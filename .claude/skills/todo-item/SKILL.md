@@ -18,6 +18,8 @@ to that page, not here. The link checker checks these links.
   [picking up someone else's work](../../../docs/develop/workflow.md#picking-up-someone-elses-work).
 - **Stopping or handing over:** follow the
   [handoff note](../../../docs/develop/workflow.md#handoff-note).
+- **Changing behaviour or publishing:** follow
+  [current claims and dated evidence](../../../docs/develop/documentation.md#current-claims-and-dated-evidence).
 - **Finishing:** run the checks in the
   [verification table](../../../docs/develop/workflow.md#verification-for-each-kind-of-change),
   work through the [definition of done](../../../docs/develop/workflow.md#definition-of-done),

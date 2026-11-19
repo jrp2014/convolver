@@ -15,7 +15,8 @@ procedure, and the [definition of done](../../../docs/develop/workflow.md#defini
 is what a ready pull request must meet. Read [AGENTS.md](../../../AGENTS.md)
 first for the rules that apply everywhere. If the procedure seems to be
 missing a check, add it to that page, not here. The link checker checks these
-links.
+links. For product claims, follow
+[current claims and dated evidence](../../../docs/develop/documentation.md#current-claims-and-dated-evidence).
 
 The review is read-only ([kinds of task](../../../docs/develop/workflow.md#kinds-of-task)):
 change no files, commit nothing and post only what the report step says. Do
