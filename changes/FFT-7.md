@@ -9,7 +9,11 @@
   (NEON on Apple silicon, SSE on Intel). The Audio Unit then carries PFFFT's
   and Ooura's notices inside the component, as it does its own (an Ooura
   build carries Ooura's), and `au.bundle` checks them. The Audio Unit
-  workflow builds and tests the component with PFFFT too. See
+  workflow builds and tests the component with PFFFT too. Its first run
+  ended `au.adapter` once with an uncaught `std::bad_alloc` in its
+  out-of-memory loop (the re-run passed), most likely a forced failure
+  landing in AudioToolbox after the Latency work logged; failures are now
+  forced only while the work holds the unit's lock. See
   [PFFFT](../docs/develop/fft-backends.md#pffft-on-linux-and-windows).
 
 ## Done
