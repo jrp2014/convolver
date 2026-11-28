@@ -449,10 +449,11 @@ full releases only. Its merge makes the tag.
    Audio Unit workflow can run it on a macOS runner, print the files'
    SHA-256 and push the files to a scratch branch, from which a cloud
    session fetches them (0.19.21's and 0.22.10's: job `capture` in `au.yml`
-   at commit 33f9e2b, #404; a printed base64 archive, as for 0.18.29, is
-   padded too long to copy back). On a draft, start the workflow by hand
-   ("Run workflow" on the branch), and remove the job before the pull
-   request is marked ready.
+   at commit 33f9e2b, #404; a base64 archive printed in the log, as for
+   0.18.29, can be too long to copy back from it). On a draft, start the
+   workflow by hand ("Run workflow" on the branch), remove the job before
+   the pull request is marked ready, and leave the scratch branches for the
+   fortnightly deletion of merged branches.
    Open a pull request with that folder. Then save a REAPER project with the
    released plug-in for the same folder (COMPAT-1 in [TODO](../../TODO.md)).
    What the folder holds and how later builds are checked against it:
