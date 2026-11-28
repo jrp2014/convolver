@@ -89,7 +89,12 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   but the job printed `au.json` and `au-state/` whole, as a base64 `tar.xz`
   archive, and every file decoded from it matched the SHA-256 the runner
   printed; its unit fell at most 1.5% of the bound from the expected
-  audio.
+  audio. 0.19.21's and 0.22.10's were made on macOS 26 too (#404, run
+  46191353189), by a temporary job that pushed `au.json` and `au-state/` to
+  a scratch branch, from which they were fetched; every file matched the
+  SHA-256 the runner printed and the ones `au.json` records, each unit fell
+  at most 1.5% of the bound from the expected audio, and 0.22.10's state
+  matches 0.19.21's byte for byte.
 
 ## The checks
 
