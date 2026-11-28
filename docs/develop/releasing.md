@@ -447,8 +447,8 @@ full releases only. Its merge makes the tag.
    that ZIP: the package's Audio Unit saves each case's `ClassInfo`, into
    the same folder. Without a Mac, a temporary job in the pull request's
    Audio Unit workflow can run it on a macOS runner and print the files as
-   a base64 `tar.xz` archive with their SHA-256 (0.18.29's: job
-   `capture-0-18-29` in `au.yml` at commit 0bc144c, #312). On a draft, start
+   a base64 `tar.xz` archive with their SHA-256 (0.19.21's and 0.22.10's:
+   job `capture` in `au.yml` at commit 4828fa0, #404). On a draft, start
    the workflow by hand ("Run workflow" on the branch), and remove the job
    before the pull request is marked ready.
    Open a pull request with that folder. Then save a REAPER project with the

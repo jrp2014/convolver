@@ -54,7 +54,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   and each case: the preset, the filter the CLI is given, the input, rate and
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
-  (0.14.0 and 0.18.29 so far): one folder per case, each a session the release's own LV2
+  (0.14.0, 0.18.29, 0.19.21 and 0.22.10 so far): one folder per case, each a session the release's own LV2
   plug-in saved through lilv (`state.ttl` and `manifest.ttl`, as Jalv and
   other lilv hosts save one), with a copy of the case's filter files, which
   the plug-in chose through its filter parameter as a host's file chooser
@@ -68,7 +68,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   CLI's file where the release's plug-in, restoring the state, rendered the
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
-- `au-state/` and `au.json` (0.14.0 and 0.18.29 so far): for each LV2 case, the same
+- `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21 and 0.22.10 so far): for each LV2 case, the same
   settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
@@ -144,6 +144,9 @@ was built with GCC 12.3, and its renders and LV2 state match 0.14.0's byte
 for byte, except the echo presets, whose filter changed in 0.18.x (three
 repeats 0.3 s apart instead of one tap at sample 257); a GCC 13.3 Release
 build with Ooura reproduced every 0.18.29 render sample for sample.
+0.19.21's and 0.22.10's renders and LV2 state match 0.18.29's byte for byte;
+their `.vstpreset` files differ, since from 0.19.21 a preset carries its own
+name. 0.22.10's files match 0.19.21's byte for byte.
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
@@ -170,7 +173,7 @@ so.
   then its LV2 state with [`capture_lv2.py`](capture_lv2.py) from the same
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
-  installed, or on a macOS CI runner as 0.14.0's and 0.18.29's were
+  installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's and 0.22.10's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   Their docstrings give the commands; each refuses to write files it would
   replace.
@@ -182,4 +185,4 @@ so.
   restore it through the adapters (COMPAT-1 in [TODO](../../TODO.md)).
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
-  only 0.14.0's and 0.18.29's are kept.
+  only those of 0.14.0, 0.18.29, 0.19.21 and 0.22.10 are kept.
