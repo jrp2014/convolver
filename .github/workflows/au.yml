@@ -70,6 +70,8 @@ jobs:
     needs: sdk
     runs-on: macos-26
     timeout-minutes: 30
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -110,15 +112,21 @@ jobs:
           python tests/upgrade/capture_au.py --package "$RUNNER_TEMP/package" \
             --renderer "$RUNNER_TEMP/avaudioengine_render" --version "$VERSION" \
             --zip "$RUNNER_TEMP/Convolver-$VERSION-macos-arm64.zip"
-      - name: Print the captured files
+      - name: Push the captured files to a scratch branch
+        # The cloud session that runs this cannot download artifacts, so the
+        # files go to claude/project-thread-uot4be-compat-au-VERSION, from
+        # which it fetches them byte for byte.
         env:
           VERSION: ${{ matrix.version }}
         run: |
           cd "tests/upgrade/$VERSION"
           shasum -a 256 au.json au-state/*
-          echo '-----BEGIN AU STATE-----'
-          tar -cJf - au.json au-state | base64 -b 76
-          echo '-----END AU STATE-----'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "claude/project-thread-uot4be-compat-au-$VERSION"
+          git add au.json au-state
+          git commit -q -m "COMPAT-1: $VERSION's Audio Unit state from run $GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/claude/project-thread-uot4be-compat-au-$VERSION"
 
   # CI-7: the newest SDK release is resolved once per run, here, and every
   # job below builds exactly that release from this lock file, so the jobs
