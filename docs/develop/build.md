@@ -346,9 +346,11 @@ ctest --test-dir build-vst3 -C Release --output-on-failure
 ```
 
 The bundle is `build-vst3/VST3/Release/Convolver.vst3`. Nothing is copied into
-plug-in folders. Shared libsndfile (and FFTW, if you chose it) must be present
-at run time; libraries built for a newer macOS do not run on an older one just
-because the bundle names an older deployment target.
+plug-in folders. On Linux and Windows a shared libsndfile (and FFTW, if you
+chose it) must be present at run time. The macOS bundle reads files with
+AudioToolbox, so it needs only an FFTW you chose; libraries built for a
+newer macOS do not run on an older one just because the bundle names an
+older deployment target.
 
 On Windows, use static libraries with the dynamic MSVC runtime, so the plug-in
 loads regardless of the host's DLL search path:
@@ -365,7 +367,7 @@ An FFTW override on Windows needs static FFTW too
 (`fftw3:x64-windows-static-md`). On Windows and Linux the plug-in reads the
 files chosen in its window with libsndfile, so configuring it with
 `-DCONVOLVER_BUILD_IO=OFF` stops with an error; `-DCONVOLVER_BUILD_CLI=OFF`
-leaves out the command-line tools, the preset tools among them. The `release-vst3` preset is the
+leaves out the command-line tools, `convolver-preset` among them. The `release-vst3` preset is the
 packaged variant; its recipe is the [preview recipe](#preview-recipe). A Git
 checkout of the SDK works too: clone the newest `v3.*` tag of
 `https://github.com/steinbergmedia/vst3sdk` and run
