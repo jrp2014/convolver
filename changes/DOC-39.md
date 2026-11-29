@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# DOC-39
+
+## Changed
+
+- Documentation (DOC-39): the README's front door is shorter and plainer.
+  A table gives each system's download, plug-ins, window, tools,
+  system-wide filtering and the hosts a person has tried. Its processor
+  figures now agree: at most 4% of a core on the slowest of four measured
+  machines, under 2% on one Linux machine. The download line links the
+  install guide, Try it starts from a preview package, and the version
+  history and test notes are left to the status page and changelog
+  ([README](../README.md)). Your first sound in a host mentions the Gain
+  modes and says that the status symbol, not the word, is green
+  ([first sound](../docs/use/first-sound-in-a-host.md#3-play)). Concepts
+  defines tap, full scale, dry and wet, and true stereo, and no longer
+  calls `auto` and `no-clip` attenuation only
+  ([concepts](../docs/use/concepts.md#vocabulary)).
+
+## Done
+
+- [x] **DOC-39 — A plainer front door for new users.** 29 November 2026,
+  from john's documentation review of 0.22.16 ([README](../README.md)).

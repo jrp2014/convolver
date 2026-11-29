@@ -61,7 +61,8 @@ as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
    and pick `presets/identity-RATE-LAYOUT/filter.cfg` for your track's rate
    and layout.
 
-**Choose File…** reads an IR file (a WAV, AIFF, FLAC or other sound file), a
+**Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
+macOS only in the packages, [FLAC and Ogg](command-line.md#flac-and-ogg)), a
 `.cfg` or a configuration list, from any folder: nothing needs installing or
 converting first. It also opens a Convolver `.vstpreset`, in the VST3
 plug-in and the Audio Unit alike
@@ -82,8 +83,8 @@ B-format plays as true stereo on a stereo track
 ([mono and true-stereo IR files](configuration.md#reverb-responses)).
 
 Under the filter's name the window shows **Sample rate** and **Channels**
-(`2 in → 2 out`), and beside it the status: **Active**, in green, when the
-filter fits and plays. The host's Status parameter reads
+(`2 in → 2 out`), and beside it the status: **Active**, with a green
+symbol, when the filter fits and plays. The host's Status parameter reads
 `Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting** means the host has not
 started audio yet: press play.
 
@@ -111,8 +112,11 @@ audio when you chose the file: start playback, then choose it again.
    sound once more, quieter.
 4. Switch the host's bypass on and off to compare.
 
-Convolver does not lower the level for you, so leave headroom with your own
-filters, or turn down **Gain** in the window ([settings](plugins.md#settings)).
+At the default Gain mode, Manual, Convolver plays your Gain and does not
+lower the level for you. With your own filters, leave headroom, turn down
+**Gain**, or choose the Gain mode **Clip-safe** (room correction and
+crossovers) or **Estimated** (reverbs), which set the level for each filter
+([which Gain mode to choose](plugins.md#settings)).
 
 ## 4. Save the project
 

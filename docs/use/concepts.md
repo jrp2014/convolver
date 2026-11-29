@@ -31,6 +31,10 @@ they are not automatically normalized.
 | Sample | One numeric value for one audio channel at one instant |
 | Frame | One sample for every channel at the same instant; stereo has two samples per frame |
 | Sample rate | Frames per second, such as 48,000 Hz |
+| Tap | One coefficient of an impulse response, one sample long; a 65,536-tap filter at 48 kHz lasts about 1.4 s |
+| Full scale, 0 dBFS | The largest level a sample can take without clipping: ±1 for floating-point samples, the largest integer for PCM. Levels below it are negative dBFS |
+| Dry / wet | The input as it arrives (dry) and after the filter (wet); the plug-ins' Mix sets the share of wet, and 100% is fully wet |
+| True stereo | A stereo reverb with four responses, left to left, left to right, right to left and right to right, so each input reaches both outputs; a four-channel IR file holds them ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)) |
 | Interleaved | Samples ordered by frame: left, right, left, right, … |
 | Planar | One separate sample buffer per channel, as used by many plug-in hosts |
 | Block size B | The command line's name for the latency (`--block-size`), in frames; not the size of the blocks the engine divides a filter into |
@@ -93,7 +97,9 @@ Floating-point samples normally use -1 to +1 as full scale, but a float WAV can
 store larger finite values. Filters and summed routes can raise the level.
 Integer output clips values outside its representable range. Use explicit gain
 and inspect the result; dither is not a limiter. The [command-line reference](command-line.md#gain-and-attenuation)
-explains fixed gain and the two automatic attenuation estimates.
+explains fixed gain and the two gains Convolver can work out for a filter,
+`auto` and `no-clip`; each turns a loud filter down and can turn a quiet one
+up.
 
 ## How long filters are calculated
 
