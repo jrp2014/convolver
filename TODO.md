@@ -63,7 +63,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-39** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, cached FFT tables, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 
@@ -671,15 +671,6 @@ relevant to a convolver unless the product changes.
   `decode_raw_samples()` for a block would do. From the second release
   audit of 0.22.0. **Done when** decoding is bit-identical in the I/O and
   fuzz tests and measured faster for a long raw IR.
-- [ ] **PERF-43 — Share FFT tables between engines.** Accelerate's
-  `FFTSetup`, PFFFT's setup and Ooura's bit-reversal and twiddle tables are read-only once
-  built, yet every engine (a filter load, a Latency change, Audacity's
-  start on every Play, `OfflineEngine` up to 131,072 points) builds and
-  frees its own per stage (`portable/fft_accelerate.cpp`,
-  `portable/fft_pffft.cpp`, `portable/fft_ooura_transform.hpp`). A small fixed cache by size (up to 2^20) would
-  avoid that, built outside processing. From the second release audit of
-  0.22.0. **Done when** output is bit-identical, `Engine::process` still
-  allocates nothing, and engine preparation is measured faster.
 - [ ] **PERF-44 — Skip the second pass for a layout that cannot match.**
   When the first pass of EDGE-3's layout choice finds no exact match, the
   second re-opens and re-parses the whole file or list
