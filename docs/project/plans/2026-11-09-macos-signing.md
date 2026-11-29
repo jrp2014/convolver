@@ -176,6 +176,10 @@ Configure these eight secrets in the protected `macos-signing` environment:
 | `NOTARY_KEY_ID` | Key ID from the Team Keys page |
 | `NOTARY_ISSUER_ID` | Issuer ID from the same page |
 
+[`signing_secrets.py set`](../../../scripts/maintenance/README.md#the-macos-signing-secrets)
+checks each exported file and sets these from it; `check` reports what the
+environment holds (REL-25).
+
 To qualify the setup, follow [Sign a macOS candidate](../../develop/releasing.md#sign-a-macos-candidate)
 on `main`. Keep the run link, both notarization submission IDs per architecture,
 and the SHA-256 values of the final ZIPs and installers.
