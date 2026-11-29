@@ -9,9 +9,8 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published eleven unsigned developer previews, the latest
-[0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10)
-(28 November 2026). Significant features come before corner and edge cases
+**In short:** the [release list](https://github.com/jrp2014/convolver/releases)
+has the published preview packages. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -42,9 +41,10 @@ parked ([decisions](docs/project/decisions.md#releases)).
 
 **Next milestone** (jrp's [guidance](docs/review-2026-10/release-readiness-guidance-2026-10-22.md),
 22 October 2026): an independent user installs and uses an exact preview
-package, following only the documentation (REL-3). The walkthrough and the
-host checks left run on the published 0.19.21 files, the baseline jrp chose
-on 28 November 2026. Finishing a dependable product matters more than
+package, following only the documentation (REL-3). The
+[walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
+starts with the newest published package. The outstanding host checks use
+0.19.21 as their baseline. Finishing a dependable product matters more than
 another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
@@ -73,7 +73,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **REL-3** | The independent walkthrough of the published 0.19.21 files | A tester, whom jrp chooses |
+| **REL-3** | The independent walkthrough of the newest published package | A tester, whom jrp chooses |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.19.21 | jrp's Mac session on 0.19.21 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
@@ -136,9 +136,10 @@ Foundation items are parked by owner decision instead.
   the Windows and Linux packages, each gate recorded as passed in its
   evidence file, and jrp publishes them as 1.0.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
-  wrote neither the code nor the guides follows the REL-2 journeys from the
-  published 0.19.21 files on their own machine, using only the documentation.
-  **Done when** the record gives the tester, package hash, system and host,
+  wrote neither the code nor the guides follows the REL-2 journeys on their own
+  machine with the newest package published when they start, using only its
+  documentation. **Done when** the record gives the tester, release tag,
+  package filename and SHA-256, system and host,
   and for each step whether it worked, where they hesitated and what needed
   help; and each finding has fixed the guides or the product, with the
   affected steps repeated.
