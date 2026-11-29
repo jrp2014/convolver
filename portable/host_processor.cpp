@@ -577,9 +577,6 @@ void HostProcessor::publish(Replacement&& r) noexcept {
 void HostProcessor::collect() noexcept {
     impl_->collect();
 }
-bool HostProcessor::has_retired() const noexcept {
-    return impl_->retired.load(std::memory_order_acquire) != nullptr;
-}
 void HostProcessor::reset() noexcept {
     impl_->reset();
 }

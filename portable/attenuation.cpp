@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace convolver {
@@ -91,64 +92,42 @@ Configuration unit_scaled(const Configuration& c, int& shift) {
 // PERF-27: the noise gain's squares are summed in the same traversal, each
 // total in its own order, so neither figure changes.
 detail::KernelSums detail::kernel_sums(const Configuration& c) {
-    std::size_t longest = 0;
-    for (const auto& p : c.paths)
-        longest = std::max(longest, p.impulse.size());
-    std::vector<double> kernel; // Sized only when two paths share a pair.
+    std::vector<double> kernel; // Reuse its storage across shared channel pairs.
+    std::vector<std::pair<const FilterPath*, double>> others;
     KernelSums sums;
     double loudest = 0; // The largest output's sum of squares.
     for (std::size_t o = 0; o < c.output_channels; ++o) {
         double total = 0, energy = 0;
         for (std::size_t i = 0; i < c.input_channels; ++i) {
-            // PERF-31: one path joining this input and output, as in nearly
-            // every real filter, is summed directly; the kernel is built only
-            // once a second path joins, in the same single pass over the
-            // paths. 0 + gain * tap is the product itself, so both sums are
-            // the kernel's, bit for bit unless the compiler fuses multiplies
-            // and adds by its own choice (GCC's default with FMA): then the
-            // squares' sum may differ in its last bit.
             const FilterPath* first = nullptr;
             double first_gain = 0;
-            std::size_t used = 0; // kernel[0, used) holds this input's sum.
-            const auto add = [&](const FilterPath& p, double gain) {
-                // Only the part this output and input use is cleared, so the
-                // cost follows the taps, not outputs x inputs x the longest.
-                if (p.impulse.size() > used) {
-                    std::fill(kernel.begin() + static_cast<std::ptrdiff_t>(used),
-                              kernel.begin() + static_cast<std::ptrdiff_t>(p.impulse.size()), 0.0);
-                    used = p.impulse.size();
-                }
-                for (std::size_t n = 0; n < p.impulse.size(); ++n)
-                    kernel[n] += gain * played(p.impulse[n]);
-            };
-            bool shared = false;
+            std::size_t length = 0;
+            others.clear();
             for (const auto& p : c.paths) {
                 double gain_in = 0, gain_out = 0;
                 for (const auto& r : p.inputs)
                     if (r.channel == i)
                         gain_in += r.gain;
+                if (gain_in == 0)
+                    continue;
                 for (const auto& r : p.outputs)
                     if (r.channel == o)
                         gain_out += r.gain;
                 const double gain = gain_in * gain_out;
                 if (gain == 0)
                     continue;
-                if (!first) {
+                length = std::max(length, p.impulse.size());
+                if (first) {
+                    others.emplace_back(&p, gain);
+                } else {
                     first = &p;
                     first_gain = gain;
-                    continue;
                 }
-                if (!shared) {
-                    shared = true;
-                    if (kernel.empty())
-                        kernel.resize(longest);
-                    add(*first, first_gain);
-                }
-                add(p, gain);
             }
             if (!first)
                 continue;
-            if (!shared) {
+            // PERF-31: the usual one-path pair needs no temporary kernel.
+            if (others.empty()) {
                 for (const float tap : first->impulse) {
                     const double v = first_gain * played(tap);
                     total += std::abs(v);
@@ -156,11 +135,22 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
                 }
                 continue;
             }
-            // The whole kernel first: paths that cancel cancel here, before
-            // either sum sees them.
-            for (std::size_t n = 0; n < used; ++n) {
-                total += std::abs(kernel[n]);
-                energy += kernel[n] * kernel[n];
+            // Sum shared paths in file order so cancellation is preserved.
+            // Release the previous pair's storage before growing: retaining
+            // it during reallocation can double the peak scratch requirement.
+            if (length > kernel.capacity())
+                std::vector<double>().swap(kernel);
+            kernel.assign(length, 0.0);
+            const auto add = [&](const FilterPath& p, double gain) {
+                for (std::size_t n = 0; n < p.impulse.size(); ++n)
+                    kernel[n] += gain * played(p.impulse[n]);
+            };
+            add(*first, first_gain);
+            for (const auto& [path, gain] : others)
+                add(*path, gain);
+            for (const double tap : kernel) {
+                total += std::abs(tap);
+                energy += tap * tap;
             }
         }
         sums.peak = std::max(sums.peak, total);
