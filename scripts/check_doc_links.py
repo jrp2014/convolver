@@ -7,8 +7,9 @@ anchors, and HTML id/name anchors. Fenced code and inline code are examples, not
 links. Dated archives/plans are not scanned as current instructions, but a link
 to one must still resolve. Change fragments under `changes/` are checked like any
 page; scripts/fold_changes.py rewrites their links as it folds them. Repository skills under `.claude/skills/` are
-scanned too: they point agents at sections of the maintained pages. This is intentionally not a full Markdown renderer
-or an external-URL availability check.
+scanned too: they point agents at sections of the maintained pages. So are the READMEs of examples/, scripts/ and
+each test area (DOC-43), but not the files kept from published releases deeper in the upgrade tests' folder. This is
+intentionally not a full Markdown renderer or an external-URL availability check.
 """
 
 import argparse
@@ -83,6 +84,12 @@ def documents(root):
     yield from sorted(root.glob('*.md'))
     yield from sorted((root / 'changes').glob('*.md'))
     yield from sorted((root / '.claude' / 'skills').rglob('*.md'))
+    # The READMEs of the examples, the scripts and each test area. Files
+    # kept byte for byte from published releases, deeper in the upgrade tests,
+    # are evidence, not instructions, so only each area's own README counts.
+    yield from sorted((root / 'examples').rglob('README.md'))
+    yield from sorted((root / 'scripts').rglob('README.md'))
+    yield from sorted((root / 'tests').glob('*/README.md'))
     for path in sorted((root / 'docs').rglob('*.md')):
         if not (set(path.relative_to(root / 'docs').parts[:-1]) & EXCLUDED):
             yield path

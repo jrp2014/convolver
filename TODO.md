@@ -65,6 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, cached FFT tables, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
+| **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 
 ### Depends on
@@ -143,6 +144,17 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
+- [ ] **REL-26 — The packages' VERSION.txt names their release channel.**
+  `cmake/ConvolverPluginPackaging.cmake` writes "Developer preview;
+  production qualification incomplete." into every package's `VERSION.txt`,
+  whatever `packaging/release-policy.json`'s channel says, and
+  `verify_artifact.py` checks only that the file exists, and
+  `collect_candidate.py` always prints "Complete developer-preview candidate
+  collected". Right for the signed
+  previews, wrong for 1.0. From jrp's check of a scripts audit, 29 November
+  2026. **Done when** a production candidate's staged `VERSION.txt` says it
+  is a release, a preview's still says preview, and a test reads the staged
+  file's text for both.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the published 0.19.21 files, with REAPER step 11's check that a file
