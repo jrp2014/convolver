@@ -3469,6 +3469,99 @@ void estimate_searched() {
             "the estimate's stop flag");
     detail::clear_figure_cache();
 }
+// PERF-56: a callback longer than the processor's 1,024-frame scratch is
+// processed in chunks, and plays exactly what shorter callbacks play: through
+// the dry delay, Mix and Gain ramps and a replacement's crossfade, and on a
+// wider host bus where the old and new filters read different inputs, with
+// input delays. No chunk allocates.
+void long_callbacks_chunked() {
+    constexpr std::size_t total = 3000, first = 256;
+    std::array<std::vector<float>, 6> in;
+    for (std::size_t c = 0; c < in.size(); ++c) {
+        in[c].resize(total);
+        for (std::size_t i = 0; i < total; ++i)
+            in[c][i] = std::sin(static_cast<float>(i) * (0.07f + 0.013f * static_cast<float>(c)));
+    }
+    // Renders `total` frames on `channels` inputs and outputs: `first`
+    // frames, then a replacement and new settings, then the rest in calls of
+    // `step` frames, each preceded by the same settings (as a host repeats
+    // its parameter values).
+    const auto render = [&](const Configuration& a, const Configuration& b, std::size_t channels,
+                            std::size_t latency, std::size_t step) {
+        HostSettings settings;
+        settings.latency = latency;
+        settings.mix = 0.6;
+        HostProcessor processor(filter_playback(a), 4096, settings, channels);
+        std::vector<std::vector<float>> out(channels, std::vector<float>(total));
+        const auto call = [&](std::size_t at, std::size_t n) {
+            std::vector<const float*> from;
+            std::vector<float*> to;
+            for (std::size_t c = 0; c < channels; ++c) {
+                from.push_back(in[c].data() + at);
+                to.push_back(out[c].data() + at);
+            }
+            audio_thread = true;
+            const bool played = processor.process(from, to, n);
+            audio_thread = false;
+            require(played, "a callback failed");
+        };
+        call(0, first);
+        processor.replace(filter_playback(b));
+        for (std::size_t at = first; at < total; at += step) {
+            processor.set_mix(0.35);
+            processor.set_gain_db(-3);
+            call(at, std::min(step, total - at));
+        }
+        processor.collect();
+        require(!processor.has_retired(), "the replaced filter was not retired");
+        return out;
+    };
+    const auto same = [](const auto& x, const auto& y, const char* what) {
+        for (std::size_t c = 0; c < x.size(); ++c)
+            for (std::size_t i = 0; i < x[c].size(); ++i)
+                require(std::bit_cast<std::uint32_t>(x[c][i]) ==
+                            std::bit_cast<std::uint32_t>(y[c][i]),
+                        std::string(what) + ": channel " + std::to_string(c) + ", frame " +
+                            std::to_string(i));
+    };
+
+    // Stereo, with a dry signal, at 256 frames' latency.
+    Configuration a{48000, 2, 2, 0, {}, {}, {}};
+    a.paths.push_back({{0.5f, 0.25f, -0.125f}, {{0, 1}}, {{0, 1}}});
+    a.paths.push_back({{0.25f, -0.5f, 0.125f}, {{1, 1}}, {{1, 1}}});
+    Configuration b{48000, 2, 2, 0, {}, {}, {}};
+    b.paths.push_back({{0.75f, -0.25f}, {{0, 1}}, {{0, 1}}});
+    b.paths.push_back({{-0.25f, 0.75f}, {{1, 1}}, {{1, 1}}});
+    const auto stereo = render(a, b, 2, 256, 256);
+    same(render(a, b, 2, 256, total - first), stereo, "one long callback");
+    same(render(a, b, 2, 256, 1500), stereo, "1,500-frame callbacks");
+
+    // PLUG-23: a 2-in, 6-out crossover with input delays on six inputs,
+    // replaced by a 6-in filter, at zero latency.
+    Configuration crossover{48000, 2, 6, 0, {}, {}, {}};
+    crossover.input_delays = {3, 1};
+    crossover.paths.push_back({{0.5f, 0.25f}, {{0, 1}}, {{0, 1}}});
+    crossover.paths.push_back({{0.25f, 0.5f}, {{1, 1}}, {{5, 1}}});
+    Configuration six{48000, 6, 6, 0, {}, {}, {}};
+    for (std::size_t c = 0; c < 6; ++c)
+        six.paths.push_back({{0.5f, -0.25f}, {{c, 1}}, {{5 - c, 1}}});
+    const auto wide = render(crossover, six, 6, 0, 64);
+    same(render(crossover, six, 6, 0, total - first), wide, "one long callback, six inputs");
+    // Before the replacement: inputs 1 and 2, delayed, and nothing from the
+    // others.
+    for (std::size_t i = 4; i < first; ++i)
+        require(std::abs(wide[0][i] - (0.5f * in[0][i - 3] + 0.25f * in[0][i - 4])) < 1e-5f &&
+                    std::abs(wide[5][i] - (0.25f * in[1][i - 1] + 0.5f * in[1][i - 2])) < 1e-5f &&
+                    wide[2][i] == 0,
+                "the crossover's outputs on six inputs, frame " + std::to_string(i));
+    // After the crossfade: the six-input filter alone, which has a dry
+    // signal, so Mix 35% applies, and Gain -3 dB to its share.
+    const double gain = std::pow(10.0, -3.0 / 20);
+    for (std::size_t i = total - 100; i < total; ++i)
+        require(std::abs(wide[0][i] - (0.35 * gain * (0.5f * in[5][i] - 0.25f * in[5][i - 1]) +
+                                       0.65 * in[0][i])) < 1e-5,
+                "the six-input filter after the crossfade, frame " + std::to_string(i));
+}
 
 int main() {
     const auto failed = convolver::test::run_cases(
@@ -3502,6 +3595,7 @@ int main() {
             {"estimate_searched", estimate_searched},
             {"kept_unless_one_plays", kept_unless_one_plays},
             {"request_changes", request_changes},
+            {"long_callbacks_chunked", long_callbacks_chunked},
             {"costly_moments_against_oracle", costly_moments_against_oracle},
         },
         [] {

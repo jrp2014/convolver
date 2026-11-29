@@ -577,15 +577,13 @@ relevant to a convolver unless the product changes.
   `HostProcessor::process` still runs its per-sample ramp loop, widens
   samples to double to check them and stores the dry signal interleaved,
   and the engine scans the input again for finite and zero samples. The
-  resource audit of 29 November 2026 adds three: when every input pointer
-  is null (the Audio Unit's `Render` turns the host's
+  resource audit of 29 November 2026 adds two (a third, the fixed-size
+  scratch, became PERF-56): when every input pointer is null (the Audio
+  Unit's `Render` turns the host's
   `kAudioUnitRenderAction_OutputIsSilence` into null inputs), give the
   engine an empty input span, which it already takes as silence, so neither
   scan runs (VST3 keeps reading input the host flags silent, by VST3-8's
-  design); size the scratch (`input`, `wet`, `old_wet` and the three share
-  vectors) to a fixed chunk of a few hundred frames, processing a longer
-  callback in chunks, instead of the host's largest block, which may be up
-  to 2^20 frames; and note while mixing whether each output is silent, so
+  design); and note while mixing whether each output is silent, so
   the VST3 adapter's scan of every output sample on every callback
   (`mark_silence` in `plugins/vst3/processor.cpp`) can go. After 1.0.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
