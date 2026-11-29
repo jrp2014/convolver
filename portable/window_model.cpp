@@ -62,15 +62,21 @@ std::vector<std::string> lines(const std::string& text) {
 }
 
 // PLUG-52: what each status word means and when it clears, in the order of
-// HostStatus.
-std::string status_help_of(int status) {
+// HostStatus. DIAG-17: what No filter and Bypassed play follows the report's
+// bypass_silence, as Status does, rather than naming both cases.
+std::string status_help_of(int status, const std::string& silence) {
+    const bool passes = silence.empty();
     switch (status) {
     case status_number(HostStatus::active):
         return "Active: the filter plays whenever the host sends audio through this track.";
     case status_number(HostStatus::no_filter):
-        return "No filter: none is loaded, so the input passes through at the Gain and Mix "
-               "settings, unchanged at their defaults (silence when the track's inputs and "
-               "outputs differ in number). Choose a filter, or drop its file on this window.";
+        return (passes ? std::string("No filter: none is loaded, so the input passes through "
+                                     "at the Gain and Mix settings, unchanged at their "
+                                     "defaults.")
+                       : std::string("No filter: none is loaded, and the outputs are silent, "
+                                     "as ") +
+                             silence + ".") +
+               " Choose a filter, or drop its file on this window.";
     case status_number(HostStatus::load_failed):
         return "Load failed: the newest filter could not be used, or the filter could not "
                "start. The message says what plays and how to put it right; this clears when "
@@ -82,11 +88,24 @@ std::string status_help_of(int status) {
         return "Fault: the audio met a problem while the filter played. The message says what "
                "plays; Copy Diagnostics gives the details for a problem report.";
     case status_number(HostStatus::bypassed):
-        return "Bypassed: the input plays unfiltered (silence where the filter has no dry "
-               "signal) until bypass is turned off.";
+        return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
+                                    "turned off.")
+                      : std::string("Bypassed: the outputs are silent, as ") + silence +
+                            ", until bypass is turned off.";
     default:
         return {};
     }
+}
+
+// DIAG-17: the Bypass button's tooltip, by the rule Status follows: where
+// there is no dry signal bypass plays silence (a crossover must not send
+// full-range audio to a driver), so the tooltip says so rather than that
+// the audio passes.
+std::string bypass_help_of(const std::string& silence) {
+    if (silence.empty())
+        return bypass_help;
+    return "Turns the filter off; here the outputs are then silent, as " + silence +
+           ". The host records the change like any other.";
 }
 
 void replace_all(std::string& text, std::string_view from, std::string_view to) {
@@ -108,6 +127,8 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.title = "Convolver";
         c.status_name = "Not available";
         c.problem = "Convolver could not read its report from the plug-in.";
+        // DIAG-17: nothing is known about what bypass plays.
+        c.bypass_help = "Turns the filter off; the host records the change like any other.";
         c.fix = "Close this window and open it again. If it keeps happening, the Convolver log "
                 "has the details.";
     } else {
@@ -116,7 +137,8 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.status = status_number(r.status.status);
         c.title = r.title;
         c.status_name = r.status_name;
-        c.status_help = status_help_of(c.status);
+        c.status_help = status_help_of(c.status, r.bypass_silence);
+        c.bypass_help = bypass_help_of(r.bypass_silence);
         c.tone = tone_of(c.status);
         c.symbol = symbol_of(c.status);
         c.problem = r.problem;

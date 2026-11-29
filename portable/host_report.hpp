@@ -136,6 +136,14 @@ struct HostReport {
     // is no dry signal (the filter's inputs and outputs differ, or with no
     // filter the host's), so Mix has no effect and bypass plays silence.
     std::string mix_note;
+    // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
+    // the input; otherwise why it plays silence, completing "silent, as ..."
+    // ("the filter's inputs and outputs differ"), by the rule Status follows:
+    // no dry signal (dry_signal_rule(), or dry_signal_before_host() before
+    // the host starts the plug-in), or a filter the plug-in could not start.
+    // The window's Bypass and status tooltips say it, so they never say the
+    // audio passes while Status says the outputs are silent.
+    std::string bypass_silence;
     // PLUG-50: for the window's Gain row in Estimated and Clip-safe: the
     // gain the mode plays, as its box writes it (gain_played()), and what
     // that box cannot say, under the row (gain_note()). Both empty in Manual.

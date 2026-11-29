@@ -94,6 +94,10 @@ struct WindowContent {
     std::vector<ReferenceLine> reference;
     // PLUG-23: why Mix has no effect; empty while it applies.
     std::string mix_note;
+    // DIAG-17: the Bypass button's tooltip: what bypass plays, by the rule
+    // Status follows (silence where there is no dry signal), so it never says
+    // audio passes while Status says the outputs are silent.
+    std::string bypass_help;
     // PLUG-50: in Estimated and Clip-safe, the gain the mode plays, for the
     // Gain row's box ("-7.3"), and what the box cannot say, under the row;
     // both empty in Manual mode.
@@ -158,6 +162,8 @@ extern const char* const facts_help;
 // (macOS's pull-down). log_help() names where Show Log shows the file
 // ("the Finder", "File Explorer"). reload_help and watch_help are the menu
 // items', where a system's menus take tooltips.
+// DIAG-17: bypass_help is the Bypass button's tooltip where bypass lets the
+// input through; WindowContent::bypass_help follows the report's dry signal.
 extern const char* const bypass_help;
 std::string choose_help(bool split);
 extern const char* const diagnostics_help;

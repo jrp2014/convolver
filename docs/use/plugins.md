@@ -375,8 +375,9 @@ no filter loaded it reads `No filter. Bypass is on: audio passes
 unchanged.` whatever Gain and Mix are. Where
 bypass plays silence, after a failed load with no filter kept or when the
 filter's or the host's inputs and outputs differ, it still says so. The
-window's report and the Convolver log say the same: with bypass on they
-say what bypass plays, not that the filter plays. A
+window's report and the Convolver log say what bypass plays. If the plug-in
+could not start the selected filter and then refuses another, the selected
+filter stays silent even with bypass on. A
 filter at Mix
 0% adds `Mix 0%: only the dry signal plays.`
 
@@ -738,7 +739,7 @@ From the top, the window has:
   | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
   | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (File, software and log, below, lists every output). `(the one-channel filter on each channel)` or `(true stereo)` follows when Convolver chose that routing |
   | Ring-out | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
-  | Worst-case peak | The loudest output any full-scale input could make through the filter, and the Gain that rules out clipping (or that it won't clip at the current Gain and Mix). For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Estimated, with Estimated's Gain once it has been found |
+  | Worst-case peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding. If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe, or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Estimated, with Estimated's Gain once it has been found |
 
   A line that does not match (a filter for another rate, say) is marked with
   a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
@@ -964,12 +965,15 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On one Apple silicon Mac
-(November 2026), Latency 0 used about 16% more processor time than 256 for
-a 30-second reverb, and nearly twice as much for a short filter of 4,096
-taps. A short filter costs little either way, so the difference matters
-only when the processor is busy. Other machines and filters give other
-figures. Keep 0 when you play, sing or monitor through the plug-in, where
+Zero added delay costs some processor time. On jrp's Apple M5 Max
+(0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
+40% less processor time than Latency 0 for room correction and crossovers,
+and up to about 20% less for 30- and 60-second reverbs, whose cost is
+mostly in their tail. These filters cost little either way (under 3% of
+one core at Latency 0), so
+the difference matters only when the processor is busy. Other machines
+and filters give other figures
+([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
 any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay
@@ -1019,6 +1023,7 @@ tell that is safe:
 | A filter is kept but does not suit the track (for example another sample rate) | Pass the input only if the filter and the track each have as many inputs as outputs: a kept 4-in, 4-out filter on a 2-in, 2-out track passes it, and a kept 2→6 crossover stays silent |
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
+| The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 
 The same applies to a mono instance (one input, one output). An instance
 with no filter passes its input until a load fails; then it stays silent
@@ -1029,7 +1034,9 @@ below 100%: after a failure, `Silent: ...` means Mix passes nothing either.
 At Mix 100%, and for bypass, the Convolver log's `Settings:` line and the
 window's copied diagnostics say whether there is a dry signal, and why not,
 such as `mix 100% wet (a load failed and no filter is kept, so there is no dry
-signal)`.
+signal)`. In the window, the tooltips of the status word and (VST3) the
+Bypass checkbox say the same as Status: they say the input passes only where
+bypass passes it, and otherwise that the outputs are silent, and why.
 
 This is Convolver's own **Bypass** (the host's bypass button where it uses
 it). A host that takes the effect out of the signal path altogether, such as

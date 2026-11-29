@@ -105,6 +105,25 @@ class DocumentationLinks(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('changes/PLUG-1.md:4: missing target: docs/use/guide.md', result.stderr)
 
+    def test_example_script_and_test_area_readmes_are_checked(self):
+        # DOC-43: a broken link in the first-use examples' README once passed.
+        broken = '# Readme\n[Gone](../../README.md#gone)\n'
+        for readme in (
+            'examples/first-use/README.md',
+            'scripts/maintenance/README.md',
+            'portable/third_party/pffft/README.md',
+            'tests/area/README.md',
+        ):
+            with self.subTest(readme=readme):
+                result = self.run_check(
+                    {'README.md': '# Home\n', readme: broken.replace('../../', '../' * readme.count('/'))}
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f'{readme}:2: missing anchor', result.stderr)
+        # Files kept deeper in a test area (from published releases) are not instructions.
+        result = self.run_check({'README.md': '# Home\n', 'tests/area/0.1.0/package/README.md': broken})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_html_anchors_in_markdown_code_are_not_destinations(self):
         result = self.run_check(
             {
