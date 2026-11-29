@@ -340,51 +340,50 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   4,096-frame chunk of noise. So a search stopped before it starts still
   copies the gains, validates the filter, copies and scales it
   (`unit_scaled`) and prepares an `OfflineEngine`: on the session helper's
-  120 s stereo filter
-  ([load timing](docs/develop/load-timing.md)) a search stopped in advance made 291 allocations and took 32 to 43 ms in
-  three runs on an Apple M5 Max (jrp's review of 0.22.17, 29 November
-  2026). `HostEstimator::stop()` joins that worker when an instance closes,
-  and a replacement's own search waits behind it. Read the flag before each
-  stage of preparation, and say in `attenuation.hpp` which stages can be
-  interrupted and which run to their end, starting in `search_estimate`
-  and `claim_estimate`. **Done when** a search stopped in
-  advance returns before it copies or prepares the filter, a test stops a
-  search during preparation and another after it, the comment names the
-  stages, and the host and attenuation tests pass with unchanged figures.
-- [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only
-  when there is something to say.** Both windows leave about 95 pt empty
-  between the filter's facts and Choose Filter in normal playback (jrp's
-  REAPER screenshot of 0.19.21 on PR #417; still so on 0.22.17): a line
-  reserved for a file note, the message slot's two reserved lines
-  (`least_message`) and their padding, and since PLUG-52 the slot keeps the
-  height of the tallest message shown until the window closes (`tallest_`
-  in `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
+  120 s stereo filter ([load timing](docs/develop/load-timing.md)) a search
+  stopped in advance made 291 allocations and took 32 to 43 ms in three runs
+  on an Apple M5 Max (jrp's review of 0.22.17, 29 November 2026).
+  `HostEstimator::stop()` joins that worker when an instance closes, and a
+  replacement's own search waits behind it. Read the flag before each stage
+  of preparation, and say in `attenuation.hpp` which stages can be
+  interrupted and which run to their end, starting in `search_estimate` and
+  `claim_estimate`. **Done when** a search stopped in advance returns before
+  it copies or prepares the filter, a test stops a search during preparation
+  and another after it, the comment names the stages, and the host and
+  attenuation tests pass with unchanged figures.
+- [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
+  there is something to say.** Both windows leave about 95 pt empty between
+  the filter's facts and Choose Filter in normal playback (jrp's REAPER
+  screenshot of 0.19.21 on PR #417; still so on 0.22.17): a line reserved
+  for a file note, the message slot's two reserved lines (`least_message`)
+  and their padding, and since PLUG-52 the slot keeps the height of the
+  tallest message shown until the window closes (`tallest_` in
+  `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
   `window_model.hpp`). The layout jrp chose on 29 November 2026
-  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose
-  Filter on its own row directly under the filter's facts, aligned with the
+  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter
+  on its own row directly under the filter's facts, aligned with the
   filter's name, so the name and status keep the full width for a long name
-  beside Load failed; any
-  refusal, warning or reload note immediately below the button, so the
-  button stays put when someone tries another file; no reserved message
-  space and no `tallest_` ratchet, keeping `most_text` so long messages
-  still scroll; whether there is something to say comes from the report
-  (`host_report.cpp`), not a list of statuses, including when a refused
-  replacement leaves the previous filter playing. Ordinary bypass with a
-  dry signal needs no sentence beyond the checked box and Bypassed, so
-  turning it on or off moves nothing, while a bypass with no dry signal,
-  such as a 2-in/6-out crossover, still says the outputs are silent. The
-  labelled filter facts and the Audio section's host values stay
-  ([decision of 6 November 2026](docs/project/decisions.md#plug-in-behaviour)).
-  To settle while building: whether the reload note sits beside Choose
-  Filter, so turning the reload setting on or off moves nothing. The
-  110 to 130 pt saving is an estimate until the revised window is measured.
-  **Done when** both editors and the window-model and host-report tests
-  follow this layout, and on jrp's checks in REAPER (VST3), GarageBand (the
-  Audio Unit) and the Windows VST3 the sequence load a valid filter, refuse
-  a replacement, load a valid filter again keeps the name and Choose
-  Filter in place, says what is actually audible after the refusal and
-  leaves no empty space on recovery, and ordinary stereo bypass and a
-  crossover's bypass each behave as above.
+  beside Load failed; any refusal, warning or reload note immediately below
+  the button, so the button stays put when someone tries another file; no
+  reserved message space and no `tallest_` ratchet, keeping `most_text` so
+  long messages still scroll; whether there is something to say comes from
+  the report (`host_report.cpp`), not a list of statuses, including when a
+  refused replacement leaves the previous filter playing. Ordinary bypass
+  with a dry signal needs little beyond the checked box and Bypassed (jrp),
+  while a bypass with no dry signal, such as a 2-in/6-out crossover, still
+  says the outputs are silent. The labelled filter facts and the Audio
+  section's host values stay ([decision of 6 November
+  2026](docs/project/decisions.md#plug-in-behaviour)). The 110 to 130 pt
+  saving is an estimate until the revised window is measured. **Done when**
+  both editors, the window-model and host-report tests, the Audio Unit's
+  PLUG-52 window test ([testing](docs/develop/testing.md)) and the plug-in
+  guide's [window section](docs/use/plugins.md#convolvers-window) follow
+  this layout, and on jrp's checks in REAPER (VST3), GarageBand (the Audio
+  Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
+  replacement, load a valid filter again) keeps the name and Choose Filter
+  in place, says what is actually audible after the refusal and leaves no
+  empty space on recovery, and ordinary stereo bypass and a crossover's
+  bypass each behave as above.
 - [ ] **PLUG-77 — The gap under Mix in the macOS window.**
   `diagnostic_view.mm` sets 4 pt after the Mix row for the note that can
   follow it, but the note is hidden whenever Mix applies, so in normal
@@ -515,13 +514,13 @@ relevant to a convolver unless the product changes.
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session, the
   CPU indication beside the Latency menu and block sizes tuned on Apple
   silicon ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine)).
-- [ ] **PERF-29 — A quicker start for long filters in Audacity.**
-  Audacity 4 makes a fresh plug-in pair at every Play, so the filter is
-  prepared from scratch each time: a 120 s filter adds 0.40 s from Play to
-  first sound on jrp's Mac, and on a Linux cloud machine preparing it (the
-  forward transforms of every partition) cost more than restoring and
-  saving its state together
-  ([PERF-22's measurements](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+- [ ] **PERF-29 — A quicker start for long filters in Audacity.** Audacity 4
+  makes a fresh plug-in pair at every Play, so the filter is prepared from
+  scratch each time: a 120 s filter adds 0.40 s from Play to first sound on
+  jrp's Mac, and on a Linux cloud machine preparing it (the forward
+  transforms of every partition) cost more than restoring and saving its
+  state together ([PERF-22's
+  measurements](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
   First run `convolver_vst3_restore_benchmark` on jrp's Mac, since the split
   there is not known. If preparation dominates there too, investigate
   sharing immutable prepared filter data between instances before spreading
@@ -531,26 +530,25 @@ relevant to a convolver unless the product changes.
   instance under a bounded memory policy while each instance keeps its own
   convolution history. Build on PERF-35's sharing within one engine, or
   build that first step here if PERF-29 comes first, and share PERF-43's FFT
-  tables under the same design: key
-  shared data by coefficient content and the preparation settings that
-  shape it (FFT backend, rate, partition layout), let simultaneous loads of
-  one filter share one preparation, as PERF-47's figure cache and PLUG-74's
-  shared search already do for gain figures, and bound the memory kept.
-  Channel histories, scratch, overlap, smoothers, bypass and old tails stay
-  private to each instance, and lookup, allocation and the last release
-  happen off the audio thread. Instances share only within one process, so
-  hosts that run each plug-in in its own process gain nothing. Measure
-  project-open time, peak memory and callback p99 with four identical and
-  four different filters, and compare exports after replacing one of the
-  four. jrp's core benchmark of 29 November 2026 gives the baseline: four
-  stereo engines with the same 10 s filter at 48 kHz and 128-frame callbacks
-  on an Apple M5 Max held 62.6 MiB of prepared buffers, took 15.6 ms to
-  prepare one after another and 5.4 ms at once, and finished every callback
-  within the 2,667 µs period of a 128-frame callback, each output
-  bit-identical to one instance's. Lower priority, and only with a simple
-  design, sketched for jrp first. **Done when** the benchmark and jrp's Audacity
-  test show the gain, output is bit-identical, and the VST3 adapter and
-  load-timing tests still pass.
+  tables under the same design: key shared data by coefficient content and
+  the preparation settings that shape it (FFT backend, rate, partition
+  layout), let simultaneous loads of one filter share one preparation, as
+  PERF-47's figure cache and PLUG-74's shared search already do for gain
+  figures, and bound the memory kept. Channel histories, scratch, overlap,
+  smoothers, bypass and old tails stay private to each instance, and lookup,
+  allocation and the last release happen off the audio thread. Instances
+  share only within one process, so hosts that run each plug-in in its own
+  process gain nothing. Measure project-open time, peak memory and callback
+  p99 with four identical and four different filters, and compare exports
+  after replacing one of the four. jrp's core benchmark of 29 November 2026
+  gives the baseline: four stereo engines with the same 10 s filter at 48
+  kHz and 128-frame callbacks on an Apple M5 Max held 62.6 MiB of prepared
+  buffers, took 15.6 ms to prepare one after another and 5.4 ms at once, and
+  finished every callback within the 2,667 µs period of a 128-frame
+  callback, each output bit-identical to one instance's. Lower priority, and
+  only with a simple design, sketched for jrp first. **Done when** the
+  benchmark and jrp's Audacity test show the gain, output is bit-identical,
+  and the VST3 adapter and load-timing tests still pass.
 - [ ] **PERF-16 — Loading stages timed inside the plug-in.** Split a load's
   hold into its stages outside the audio path, so a failed run names the
   stage, and report the time from choosing a filter until it is fully
@@ -610,23 +608,24 @@ relevant to a convolver unless the product changes.
   the kernel divergence tests.
 - [ ] **PERF-35 — One spectrum for a mono filter on each channel.** A mono
   filter played on each channel (`on_each_channel`) is copied once per
-  channel, so the engine prepares and streams 2 identical spectra in
-  stereo and 8 in 7.1. A 30 s mono filter at 48 kHz on 1, 2 and 8 channels
-  took 5.2, 9.3 and 31.0 ms to prepare and held 22.7, 44.9 and 178.0 MiB of
-  float buffers (Apple M5 Max, Release, Accelerate; the engine's buffers
-  only, without the configuration's expansion, allocator overhead or FFT
-  plans; jrp's review of 0.22.17, 29 November 2026). Prepare the immutable
-  taps and partition spectra once and share them, starting with this case: a 1-in/1-out filter on a track of equal width already says the
-  coefficients are identical, unlike per-speaker correction or four-path
-  true stereo. Each input keeps its own history, scratch, overlap and
-  convolution work. This sharing is the first step of PERF-29's sharing
-  across instances. Also skip the delay line where the delay is zero. Benchmark
-  one shared response beside genuinely different responses on 1, 2 and 8
-  channels, recording preparation time, prepared memory and callback median
-  and p99, and compare every channel's output with today's bit for bit.
-  After 1.0 (§4.4). **Done when** preparation time and filter memory for
-  such filters fall by about the channel count, output is bit-identical,
-  and the engine and host tests pass.
+  channel, so the engine prepares and streams 2 identical spectra in stereo
+  and 8 in 7.1. A 30 s mono filter at 48 kHz on 1, 2 and 8 channels took
+  5.2, 9.3 and 31.0 ms to prepare and held 22.7, 44.9 and 178.0 MiB of float
+  buffers (Apple M5 Max, Release, Accelerate; the engine's buffers only,
+  without the configuration's expansion, allocator overhead or FFT plans;
+  jrp's review of 0.22.17, 29 November 2026). Prepare the immutable taps and
+  partition spectra once and share them, starting with this case: a
+  1-in/1-out filter on a track of equal width already says the coefficients
+  are identical, unlike per-speaker correction or four-path true stereo.
+  Each input keeps its own history, scratch, overlap and convolution work.
+  This sharing is the first step of PERF-29's sharing across instances. Also
+  skip the delay line where the delay is zero. Benchmark one shared response
+  beside genuinely different responses on 1, 2 and 8 channels, recording
+  preparation time, prepared memory and callback median and p99, and compare
+  every channel's output with today's bit for bit. After 1.0 (§4.4). **Done
+  when** preparation time and filter memory for such filters fall by about
+  the channel count, output is bit-identical, and the engine and host tests
+  pass.
 - [ ] **PERF-39 — Compare long files in blocks.** `--compare`
   (`portable/compare_cli.cpp`) holds both decoded files in memory, so it
   refuses a file over 67,108,864 samples: only 2 minutes 55 seconds of 8
@@ -741,9 +740,10 @@ and the owner's decision its row names, and keeps its
   a player that runs the plug-in at each track's own rate, which no offline
   conversion can serve; first in the edges since 23 November 2026. Users of
   other players ask which filter plays after a rate change (jrp's review of
-  0.22.17); HOST-17 checks what Convolver does today. **Done when** a
-  list's entries that fit are saved in the state, the host's rate plays and a rate change crossfades, the window and Copy
-  Diagnostics name the entry that plays, other rates refused as now; needs jrp's decision on the state
+  0.22.17); HOST-17 checks what Convolver does today. **Done when** a list's
+  entries that fit are saved in the state, the host's rate plays and a rate
+  change crossfades, the window and Copy Diagnostics name the entry that
+  plays, other rates refused as now; needs jrp's decision on the state
   format. Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
