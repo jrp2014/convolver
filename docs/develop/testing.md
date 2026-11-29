@@ -2209,8 +2209,14 @@ commit and this one ([`ci_scope.py`](../../scripts/ci_scope.py),
 workflow (by the same rules as below), its jobs are skipped, and the
 `scope` job's log and summary name the run whose result stands. A page
 whose first-use commands a test runs counts as code here, whatever changed
-in it. On `main`, any change other than documentation runs every workflow
-in full as before, so every merge that changes code or tests gets the full
+in it. A guide in `docs/use/` changed since then needs the candidates when
+it has a marked command or shows an image now or at the commits whose
+results stand (that run's commit, and on a pull request the `main` commit
+it was merged into), read from GitHub because CI checks out only the last
+two commits; when those texts cannot be read, the candidates run (CI-69).
+Comparing with the commit before this one instead let a result carry past
+a commit that removed an image. On `main`, any change other than
+documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
 post-merge run; a merge of documentation alone (packaged pages included,
 unless the candidates need them) runs Lint. The version bot's `VERSION`
 commit after each merge starts no run, so it is left out of that
@@ -2235,7 +2241,8 @@ recorded no `main` commit, or `main`'s changes cannot be listed (rewritten,
 or 300 files or more), nothing is carried. Merging `main` into the branch
 changes its code, so it runs again. Each `scope` job makes few API
 calls with the run's token (a list of runs, the jobs of the passed runs
-among the last ten, the notices of one job, two comparisons). Every release and
+among the last ten, the notices of one job, two comparisons, and the
+earlier text of any changed guide). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 
