@@ -131,14 +131,14 @@ class FoldChanges(unittest.TestCase):
             fragment(
                 'CI-3',
                 '## For contributors\n\n- Write `[guide](../docs/use/guide.md)` in a fragment (CI-3); see '
-                '[guide](../docs/use/guide.md#a) and ``a `[b](../c.md)` d``.\n',
+                '[guide](../docs/use/guide.md#a), [`guide`](../docs/use/guide.md#b) and ``a `[b](../c.md)` d``.\n',
             ),
         )
         self.commit('CI-3', '2026-11-22T00:00:00Z')
         self.run_fold()
         self.assertIn(
-            '- Write `[guide](../docs/use/guide.md)` in a fragment (CI-3); see [guide](docs/use/guide.md#a) and '
-            '``a `[b](../c.md)` d``.\n',
+            '- Write `[guide](../docs/use/guide.md)` in a fragment (CI-3); see [guide](docs/use/guide.md#a), '
+            '[`guide`](docs/use/guide.md#b) and ``a `[b](../c.md)` d``.\n',
             self.read('CHANGELOG.md'),
         )
 

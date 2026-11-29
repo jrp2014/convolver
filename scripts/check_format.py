@@ -126,6 +126,10 @@ def main(argv=None):
         if not changed:
             # The batch failed but no single file did: let clang-format say why.
             all_formatted(binary, files, quiet=False)
+            print(
+                f'clang-format failed when given all {len(files)} files at once, but not for any one of them; '
+                'nothing was reformatted. Its output is above.'
+            )
             return 1
         subprocess.run([binary, '-i', *changed], cwd=ROOT, check=True)
         print(f'clang-format: reformatted {len(changed)} of {len(files)} files:')

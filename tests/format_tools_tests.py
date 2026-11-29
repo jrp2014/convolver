@@ -58,7 +58,7 @@ class FixTests(unittest.TestCase):
     """--fix checks a clean tree in one clang-format run (the hook's usual
     case), names and reformats only the files that change, and exits 1 then."""
 
-    def run_fix(self, unformatted):
+    def run_fix(self, unformatted, *, batch_fails=False):
         with tempfile.TemporaryDirectory(prefix='convolver-format-') as temporary:
             log = Path(temporary) / 'calls'
             fake = Path(temporary) / 'clang-format'
@@ -69,13 +69,14 @@ class FixTests(unittest.TestCase):
                 f'echo "$*" >>"{log}"\n'
                 'case "$1" in --version) echo "clang-format version 99.1.0"; exit 0 ;;\n'
                 '  --dry-run) ;; *) exit 0 ;; esac\n'
+                'if [ -n "$BATCH_FAILS" ] && [ $# -gt 3 ]; then echo "too many files" >&2; exit 1; fi\n'
                 'for f; do case " $UNFORMATTED " in *" $f "*) echo "$f: not formatted" >&2; exit 1 ;; esac; done\n',
                 encoding='utf-8',
             )
             fake.chmod(0o755)
             files = ['a.cpp', 'b.cpp', 'c.hpp']
             out = io.StringIO()
-            environment = {'UNFORMATTED': ' '.join(unformatted)}
+            environment = {'UNFORMATTED': ' '.join(unformatted), 'BATCH_FAILS': '1' if batch_fails else ''}
             with patch.dict(os.environ, environment), patch.object(
                 format_check, 'find_clang_format', return_value=str(fake)
             ), patch.object(format_check, 'sources', return_value=files), contextlib.redirect_stdout(out):
@@ -95,6 +96,12 @@ class FixTests(unittest.TestCase):
         self.assertIn('reformatted 1 of 3 files:\n  b.cpp\n', out)
         self.assertEqual(calls[-1], '-i b.cpp')
         self.assertEqual(len(calls), 1 + 3 + 1, calls)
+
+    def test_a_batch_that_fails_for_no_single_file_says_so(self):
+        status, out, calls = self.run_fix([], batch_fails=True)
+        self.assertEqual(status, 1)
+        self.assertIn('failed when given all 3 files at once, but not for any one of them', out)
+        self.assertFalse([call for call in calls if call.startswith('-i')], calls)
 
 
 if __name__ == '__main__':
