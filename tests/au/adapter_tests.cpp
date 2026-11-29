@@ -39,15 +39,22 @@ namespace {
 // unit's own Latency queue (a Latency change) is not counted with a render.
 thread_local bool counting = false;
 std::atomic<std::size_t> allocations{0};
-// When positive, the allocation that brings it to 0 fails, on any thread
-// that has not set `never_fail` (the test's own).
+// When positive, the allocation that brings it to 0 fails, on a thread that
+// has not set `never_fail` (the test's own) while it runs the Latency work's
+// locked part (`in_latency_work`, set by the start and locked hooks in
+// main()). Only there: after it, the work logs and notifies through
+// AudioToolbox, which allocates now and then, and a failure forced in
+// Apple's code, or on another of its threads, most likely ended the test
+// once with an uncaught std::bad_alloc (FFT-7's first PFFFT run, 28
+// November 2026; the re-run passed).
 std::atomic<int> fail_countdown{0};
 thread_local bool never_fail = false;
+thread_local bool in_latency_work = false;
 } // namespace
 void* operator new(std::size_t n) {
     if (counting)
         allocations.fetch_add(1, std::memory_order_relaxed);
-    if (!never_fail && fail_countdown.load(std::memory_order_relaxed) > 0 &&
+    if (in_latency_work && !never_fail && fail_countdown.load(std::memory_order_relaxed) > 0 &&
         fail_countdown.fetch_sub(1) == 1)
         throw std::bad_alloc();
     if (auto p = std::malloc(n ? n : 1))
@@ -2601,9 +2608,11 @@ int main(int argc, char** argv) {
     // The holds' hooks (AU-3: set before any unit exists; idle until a test
     // publishes a hold in latency_hold).
     au::latency_started_for_tests = [](AudioComponentInstance unit) noexcept {
+        in_latency_work = true;
         hold_latency(unit, LatencyHold::At::start);
     };
     au::latency_locked_for_tests = [](AudioComponentInstance unit) noexcept {
+        in_latency_work = false;
         hold_latency(unit, LatencyHold::At::locked);
     };
     au::latency_closing_for_tests = closing_latency;
