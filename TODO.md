@@ -360,9 +360,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   height of the tallest message shown until the window closes (`tallest_`
   in `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
   `window_model.hpp`). The layout jrp chose on 29 November 2026
-  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter on its own row directly
-  under the filter's facts, aligned with the filter's name, so the name and
-  status keep the full width for a long name beside Load failed; any
+  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose
+  Filter on its own row directly under the filter's facts, aligned with the
+  filter's name, so the name and status keep the full width for a long name
+  beside Load failed; any
   refusal, warning or reload note immediately below the button, so the
   button stays put when someone tries another file; no reserved message
   space and no `tallest_` ratchet, keeping `most_text` so long messages
