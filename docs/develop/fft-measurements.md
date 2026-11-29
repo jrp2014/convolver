@@ -1345,8 +1345,8 @@ a quiet machine. Command:
 `compare_engines.py --baseline v0.12.12 --candidate 6cf7260 --rounds 5`,
 all 450 measurements, with the build order alternating between rounds.
 Before timing, the fixtures rendered within tolerance (worst error 1.49e-7
-for the baseline, 8.94e-8 for the candidate). The raw data
-(`engines-mac.csv`, SHA-256 `838dc4b6…af802a1`) stays on jrp's Mac.
+for the baseline, 8.94e-8 for the candidate). The [archived CSV](../archive/test-results/2026-11-08-perf-2-engine/engines-mac.csv)
+contains the individual timings for all five rounds.
 
 Median over five rounds; each range covers the three layouts and both
 callback sizes:

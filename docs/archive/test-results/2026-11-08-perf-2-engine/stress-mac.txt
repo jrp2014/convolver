@@ -1,0 +1,4 @@
+engine spreading: 7 cases passed; the largest boundary did 0.987952 of its share plus one unit
+engine stress: 200 trials passed (seed 31, up to 500000 taps); worst error 5.0693e-07 of the peak, in trial 125 (seed 31): latency 17, 2 paths, longest 36848 taps, 54339 input frames, callbacks 4096
+engine soak, latency 0: 3600 s of audio, 4 paths of 480000 taps; 13742 callbacks checked, worst error 1.38566e-06 (at 814.058 s); 29930688 frames of exact silence, largest residue 1.71914e-08 before it; callback us p50 45.75, p99 185.5, p99.9 205.541, max 394.75
+engine soak, latency 256: 3600 s of audio, 4 paths of 480000 taps; 14052 callbacks checked, worst error 3.76254e-06 (at 2240.01 s); 29901785 frames of exact silence, largest residue 1.27048e-08 before it; callback us p50 34.542, p99 143.875, p99.9 162.916, max 1933.5
