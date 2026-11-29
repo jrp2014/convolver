@@ -189,22 +189,30 @@ bundle itself is the entry, whichever folder is read first and whatever
 links lie in the folders above it (macOS's `/var` is a link to
 `/private/var`). For each bundle it prints the format, the version (from
 `Info.plist`, the VST3 `moduleinfo.json` or the LV2 Turtle files), user or
-system scope, path and the date of its files (the package's build time,
-which copying keeps, not when it was installed). It keeps three things
-apart:
+system scope, path and the modification time of its executable (on
+Linux, the library for this machine's architecture; the bundle folder's
+when it has none). An installer, or a copy that keeps file
+times, leaves the time the package's files had; a plain copy gives the time
+of the copy. So it tells two installs apart, but does not prove when a
+package was built. It keeps three things apart:
 
 - **found**: the bundle is in a folder hosts scan. Which copy a host loads
   next is still the host's choice;
 - **opened**: a running program has some of the bundle's files open, such as
   Spotlight or a host's scanner reading `Info.plist`. The line says that the
   executable is not mapped, so the plug-in is not loaded;
-- **loaded**: a running program has the bundle's executable
-  (`Contents/MacOS/…`, a VST3 architecture folder, or the LV2 `.so`) mapped
-  as code, and it is the file now on disk (`lsof` for your own processes on
+- **loaded**: a running program has the bundle's executable mapped as
+  code, and it is the file now on disk (`lsof` for your own processes on
   macOS, `/proc` on Linux). Only this confirms which copy a host uses. On
   Linux a mapping counts only with execute permission, since a scanner can
   map the library read-only to read it; `lsof` on macOS does not show the
-  permission, so there any mapping of the executable (`txt`) counts.
+  permission, so there any mapping of the executable (`txt`) counts. On
+  macOS the executable is exactly the file `Info.plist` names
+  (`CFBundleExecutable`) in `Contents/MacOS/`, or, as macOS does without
+  that key, the file named after the bundle; any other file mapped, such
+  as a signed bundle's `Contents/_CodeSignature/CodeResources`, only makes
+  the bundle opened. On Linux it is any shared library in the bundle: the
+  VST3 `Contents/<architecture>-linux/….so` or the LV2 `.so`.
 
 When a program started before the bundle was reinstalled still has the old
 executable mapped (the mapped file is deleted, or its inode differs from the
@@ -231,7 +239,9 @@ Its tests build bundles from the build's own `Info.plist` templates and
 LV2 Turtle generator, and run on Linux, including a real process that
 keeps a replaced file mapped and a library mapped read-only. On macOS only
 the folder layout (with fixture bundles) and the reading of `lsof -F pcfin`
-output (with sample text, so the tests need no `lsof`) are tested; the tests reach every folder through a symbolic link, as `/var`
+output (with sample text, so the tests need no `lsof`) are tested,
+including a mapped signature file, another file in `Contents/MacOS/`, the
+current executable and a replaced one; the tests reach every folder through a symbolic link, as `/var`
 is on a Mac. Not yet checked on a Mac: that `lsof` lists the executable of
 a loaded bundle as `txt` for REAPER, Audacity and GarageBand's Audio Unit
 host, whether a scanner that only reads the executable shows the same way,
