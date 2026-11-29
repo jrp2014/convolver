@@ -4,9 +4,9 @@
 ## For contributors
 
 - `TODO.md` records the verified parts of an external resource-usage audit
-  of 29 November 2026: PERF-52 (saving and restoring a long filter's state
-  with one copy of it), PERF-53 (estimates for many different filters at
-  once, measured first) and PERF-54 (smoother callbacks at small buffers,
+  of 29 November 2026: PERF-53 (saving and restoring a long filter's state
+  with one copy of it), PERF-54 (estimates for many different filters at
+  once, measured first) and PERF-55 (smoother callbacks at small buffers,
   a design sketch for jrp first). PERF-7 gains the host's silence flags, a
   fixed-size scratch and output silence noted while mixing; PERF-33 a timer
   tolerance; PERF-34 the finding that spread blocks do not call

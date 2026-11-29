@@ -66,7 +66,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-39** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, cached FFT tables, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
-| **PERF-52**, **PERF-53** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
+| **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 
 ### Depends on
 
@@ -92,7 +92,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | The decision |
 | --- | --- | --- |
 | **REL-1**, **PLUG-20** | Signing and notarization, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp’s approval for the [first signed candidate](docs/develop/releasing.md#sign-a-macos-candidate) and the remaining [production gates](docs/develop/releasing.md#production-gates) |
-| **PERF-54** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
+| **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
 ### Parked
@@ -734,7 +734,7 @@ relevant to a convolver unless the product changes.
   every repeated or unselected IR path in `Resolver::visit()`. From the
   second release audit of 0.22.0. **Done when** each is gone with
   bit-identical output and the native tests pass.
-- [ ] **PERF-52 — Save and restore state with one copy of the filter.**
+- [ ] **PERF-53 — Save and restore state with one copy of the filter.**
   Saving a long filter's state holds it twice: VST3's `write_state()`
   (`plugins/vst3/processor.cpp`) encodes the whole state into a vector
   before writing it to the host's stream, and the Audio Unit's
@@ -751,7 +751,7 @@ relevant to a convolver unless the product changes.
   one copy of the filter (peak memory measured), the saved bytes are
   identical, the same damaged states are refused, and the state, preset
   and adapter tests pass.
-- [ ] **PERF-53 — Estimates for many different filters at once.** Gain mode
+- [ ] **PERF-54 — Estimates for many different filters at once.** Gain mode
   Estimated searches on a thread that each instance keeps from its first
   search until it closes (`portable/host_estimator.hpp`, PLUG-74). Opening
   a project with many instances in Estimated, each with a different long
@@ -773,7 +773,7 @@ relevant to a convolver unless the product changes.
   resource audit of 29 November 2026. **Done when** the measurement is
   recorded, each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
-- [ ] **PERF-54 — Smoother callbacks at small buffers.** The engine spreads
+- [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
   cannot be split: a forward transform, one partition's multiply-add, a
