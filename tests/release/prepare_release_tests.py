@@ -313,6 +313,15 @@ class PrepareReleaseTests(Fixture):
         self.assertNotIn('Gatekeeper', notes.split('## Known limitations')[1])
         self.assertNotIn('Unsigned developer preview', notes)
         self.assertIn('Windows shows a SmartScreen warning', notes)
+        # Signed but not notarized: the gate refuses it before any notes, and
+        # the notes' own reading counts it as unsigned, never as their words.
+        record = mac[0]
+        record['notarized'] = False
+        candidate_path.write_text(json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, 'not notarized despite signing evidence'):
+            self.prepare()
+        signers = prepare_release.macos_signing(candidate, {record['artifact']})
+        self.assertEqual(signers, {record['artifact']: None})
 
     def test_notes_give_each_attached_sum_and_no_other(self):
         self.prepare()
