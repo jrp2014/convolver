@@ -611,9 +611,7 @@ std::string filter_reference(const HostRequest& r) {
 
 std::string latency_value_text(std::size_t frames, int sample_rate) {
     auto text = std::to_string(frames) + " frames";
-    if (frames == 0)
-        return text + " (none)";
-    if (sample_rate > 0)
+    if (frames > 0 && sample_rate > 0)
         text += " (" + detail::fixed_text(1000.0 * static_cast<double>(frames) / sample_rate, 1) +
                 " ms)";
     return text;

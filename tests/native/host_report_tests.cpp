@@ -811,7 +811,7 @@ void cases() {
                 "title: " + r.title);
     }
     // PLUG-44: the Latency values hosts' own controls show.
-    require(latency_value_text(0, 48000) == "0 frames (none)" &&
+    require(latency_value_text(0, 48000) == "0 frames" &&
                 latency_value_text(256, 48000) == "256 frames (5.3 ms)" &&
                 latency_value_text(1024, 0) == "1024 frames",
             "Latency value text: " + latency_value_text(256, 48000));

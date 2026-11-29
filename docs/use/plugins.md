@@ -718,10 +718,9 @@ From the top, the window has:
   other change (a typed value, a menu choice, Option-click) is one change
   of its own: the Audio Unit sends the parameter's begin and end gestures,
   as the VST3 window sends its edits. Not yet tried in GarageBand or Logic.
-- **Latency**: a menu of delays in frames, from `0 frames (none)` up, with the delay
-  a choice adds at the host's rate beside it ("adds 21.3 ms", or "adds no
-  delay" for none). A new choice
-  plays at once; if it cannot (the computer is out of memory, say), the old
+- **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
+  a choice adds at the host's rate beside it ("adds 21.3 ms", or "No added
+  delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
   one keeps playing, the row says the choice is "not in use yet" (the
   message does not repeat it) and the Convolver log says why
   ([settings](#settings)). While the host has the plug-in stopped, the row
@@ -862,7 +861,7 @@ Which Gain mode to choose:
 | A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
 
 - In a host's own controls (its generic window or parameter list), a
-  Latency value reads as its frames, with `0 frames (none)` for 0, and in
+  Latency value reads as its frames, with `0 frames` for 0, and in
   VST3 and the Audio Unit, once the host has started the plug-in, the time
   it adds at the host's rate: `256 frames (5.3 ms)`. Where a VST3 host lets you type a value, type one of
   the menu's frame counts (`256`); another number is refused. VST3 hosts with narrow controls show

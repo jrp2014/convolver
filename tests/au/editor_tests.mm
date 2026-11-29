@@ -734,12 +734,11 @@ void window() {
         return false;
     };
     NSPopUpButton* latency = view.settingMenus[1];
-    require(latency.numberOfItems == 8 &&
-                [latency.itemTitles[0] isEqualToString:@"0 frames (none)"] &&
+    require(latency.numberOfItems == 8 && [latency.itemTitles[0] isEqualToString:@"0 frames"] &&
                 [latency.itemTitles[7] isEqualToString:@"4096 frames"] &&
                 latency.indexOfSelectedItem == 0 &&
                 [latency.accessibilityLabel isEqualToString:@"Latency"] &&
-                [view.settingValues[3].stringValue isEqualToString:@"adds no delay"],
+                [view.settingValues[3].stringValue isEqualToString:@"No added delay"],
             "Latency menu: " + text([latency.itemTitles componentsJoinedByString:@", "]));
     [latency selectItemAtIndex:4];
     [latency sendAction:latency.action to:latency.target];

@@ -67,7 +67,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
-| **PLUG-78**, **DIAG-19**, **PLUG-79** | From jrp's review of PR #421 (29 November 2026), in his order: name the refused file beside Choose Filter and what keeps playing; the quickest fix before the routing explanation; one Latency phrase at 0 frames | After PR #421; PLUG-78 first. None changes the API, saved state or sound |
+| **PLUG-78**, **DIAG-19** | From jrp's review of PR #421 (29 November 2026), in his order: name the refused file beside Choose Filter and what keeps playing; the quickest fix before the routing explanation | After PR #421; PLUG-78 first. None changes the API, saved state or sound |
 
 ### Depends on
 
@@ -401,12 +401,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   and window tests cover a refusal while a filter plays, while it is kept
   but silent and with no filter kept, and the plug-in guide's
   [window section](docs/use/plugins.md#convolvers-window) says so.
-- [ ] **PLUG-79 — One Latency phrase at 0 frames.** The Latency row reads
-  "0 frames (none) · adds no delay" (`latency_note()` in
-  `window_model.cpp`, the menu's "(none)" from `host_report.cpp`). jrp:
-  "0 frames" in the menu and "No added delay" beside it; a nonzero choice
-  keeps frames and milliseconds. **Done when** both windows read so and
-  the window-model test checks both cases.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using

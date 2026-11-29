@@ -1067,7 +1067,7 @@ void latency_parameter() {
     CFStringGetCString(static_cast<CFStringRef>(CFArrayGetValueAtIndex(names, 0)), first,
                        sizeof first, kCFStringEncodingUTF8);
     CFRelease(names);
-    require(std::string(first) == "0 frames (none)", std::string("first Latency name: ") + first);
+    require(std::string(first) == "0 frames", std::string("first Latency name: ") + first);
     require(value_name(unit, au::latency_parameter, 5) == "1024 frames",
             "Latency 5 reads " + value_name(unit, au::latency_parameter, 5));
     require(parameter(unit, au::latency_parameter) == 0, "Latency default");

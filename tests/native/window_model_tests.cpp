@@ -223,9 +223,9 @@ void latency_tests() {
     require(latency_note(256, 0, true, false) == "Not in use yet", "waiting without a rate");
     require(latency_note(256, 0, false, false).empty(), "nothing to say");
     // PLUG-52: none is said too, beside the host's block size.
-    require(latency_note(0, 48000, false, false) == "adds no delay" &&
-                latency_note(0, 0, false, false) == "adds no delay" &&
-                latency_note(0, 0, true, false) == "adds no delay, not in use yet",
+    require(latency_note(0, 48000, false, false) == "No added delay" &&
+                latency_note(0, 0, false, false) == "No added delay" &&
+                latency_note(0, 0, true, false) == "No added delay, not in use yet",
             latency_note(0, 0, true, false));
     // AU-19 (jrp's review, 22 November 2026): with the plug-in stopped, the
     // choice is selected for the next start.

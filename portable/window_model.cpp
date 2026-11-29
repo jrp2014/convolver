@@ -189,7 +189,7 @@ std::string latency_note(double frames, int sample_rate, bool waits, bool next_s
     // PLUG-52 (jrp, 26 November 2026): said even for none, so the host's
     // block size is not read as delay Convolver adds.
     if (frames <= 0)
-        time = "adds no delay";
+        time = "No added delay";
     else if (sample_rate > 0)
         time = "adds " + detail::fixed_text(1000 * frames / sample_rate, 1) + " ms";
     if (waits)
