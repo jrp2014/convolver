@@ -699,7 +699,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // DIAG-17: as host_status() says: a filter the plug-in could not start
     // has no processor, so nothing plays, bypassed or not.
     const auto& shown = filter.shown_failure();
-    r.bypass_silence = host && shown && shown->kind == HostFailureKind::activation
+    // Before the host's layout is known too: a first start that fails
+    // never records it (independent review).
+    r.bypass_silence = shown && shown->kind == HostFailureKind::activation
                            ? "the plug-in could not start the filter"
                            : no_dry_reason(dry);
     const auto* gains = filter.filter() ? &filter.gains() : nullptr;

@@ -1619,6 +1619,12 @@ void bypass_follows_status() {
         f.load(HostState{filter(44100, 2)}, stereo);
         f.fail_activation("no memory");
         all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
+        // A first start that fails never records the host's layout.
+        auto unknown = facts(std::nullopt);
+        all.push_back({"activation failure, layout unknown", host_report(f, unknown), true});
+        unknown.bypassed = true;
+        all.push_back(
+            {"activation failure, layout unknown, bypassed", host_report(f, unknown), true});
     }
     {
         // No filter on a track whose inputs and outputs differ.
