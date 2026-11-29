@@ -237,8 +237,14 @@ class Lv2 final : public lc::Driver {
         plugin_->pause_at(fs::exists(queued_) ? lv2::WorkerPoint::prepared
                                               : lv2::WorkerPoint::read);
         queued_ = path;
-        std::thread worker([&] { plugin_->run_deferred_work(1); });
-        plugin_->wait_until_paused();
+        // Earlier engine collection may be ahead of the file. Only
+        // process the jobs already queued, leaving the overtaking file pending.
+        const auto queued = plugin_->queued_work();
+        std::thread worker([&] { plugin_->run_deferred_work(queued); });
+        if (!plugin_->wait_until_paused_for(std::chrono::seconds(10))) {
+            worker.join();
+            throw std::runtime_error("LV2 worker did not reach the file preparation pause");
+        }
         plugin_->set_filter(path.string());
         plugin_->run_empty();
         plugin_->resume();
@@ -250,10 +256,12 @@ class Lv2 final : public lc::Driver {
     // it. Held: the worker's time; true once the file plays.
     timing::Outcome request_file(const fs::path& path, timing::Audio& audio) {
         audio.before_next([&] { plugin_->set_filter(path.string()); });
-        if (plugin_->queued_work() != 1)
+        const auto queued = plugin_->queued_work();
+        if (!queued)
             return {};
         const auto begun = std::chrono::steady_clock::now();
-        plugin_->run_deferred_work();
+        // Collection can be queued alongside the file request.
+        plugin_->run_deferred_work(queued);
         const std::chrono::duration<double> held = std::chrono::steady_clock::now() - begun;
         audio.wait_callbacks(2); // The answer arrives after the next run().
         return {saved_path() == path.string(), held};
