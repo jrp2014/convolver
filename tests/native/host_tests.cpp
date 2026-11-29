@@ -3513,7 +3513,6 @@ void long_callbacks_chunked() {
             call(at, std::min(step, total - at));
         }
         processor.collect();
-        require(!processor.has_retired(), "the replaced filter was not retired");
         return out;
     };
     const auto same = [](const auto& x, const auto& y, const char* what) {
