@@ -166,6 +166,9 @@ int run_comparison(int argc, char** argv) {
         const double output_peak = peak(output.samples);
         const double limit = compare_limit(expected_peak);
         const auto found = difference(output.samples, expected.samples, channels);
+        const bool within_tolerance = found.largest <= limit;
+        if (within_tolerance && found.largest > 0)
+            std::cout << "Warning: ";
         std::cout << "Largest difference: " << number("%.3g", found.largest);
         if (found.largest > 0 && expected_peak > 0)
             std::cout << " (" << decibels(found.largest / expected_peak)
@@ -174,8 +177,13 @@ int run_comparison(int argc, char** argv) {
         if (found.largest > 0)
             std::cout << ", channel " << found.channel + 1 << ", frame " << found.frame << " ("
                       << milliseconds(found.frame, rate) << ")";
+        // Use the kernel-divergence tests' -120 dB bounds relative to both full
+        // scale and the reference peak for this narrower playback judgment.
+        if (within_tolerance && found.largest > 0 &&
+            found.largest <= 1e-6 * std::min(1.0, expected_peak))
+            std::cout << ". This difference is expected to be inaudible at normal playback levels.";
         std::cout << '\n';
-        if (found.largest <= limit) {
+        if (within_tolerance) {
             std::cout << "Match: no sample differs by more than the limit (" << limit_words
                       << ").\n";
             return 0;
