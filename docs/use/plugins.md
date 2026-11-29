@@ -645,8 +645,7 @@ From the top, the window has:
 - **Refusal note and message**, immediately under Choose Filter, shown only
   when there is something to say and collapsing again once resolved so
   Choose Filter stays in place and normal playback leaves no empty gap. When
-  the newest file was refused, a small note names it (`broken.wav was
-  refused.`, also while a kept filter waits for settings that suit it),
+  the newest file was refused, a small note names it (`Could not load “broken.wav”.`, also while a kept filter waits for settings that suit it),
   distinct from the watched file named beside Choose Filter. A refusal has its own red box, even if the badge is green; another problem
   uses the colour of its status; a plain notice sits in the same
   place (for example, Bypassed's explanation when there is no dry signal, as

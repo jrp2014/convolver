@@ -516,7 +516,7 @@ format.
   ("Bypass is on: the input plays unfiltered. Loaded: …"), a refused
   replacement (the log's "The previous filter is kept. Bypass is on: the
   input plays unfiltered."; the window's report names the kept filter
-  instead, "room.cfg is still selected. Bypass is on: …", from
+  instead, "The filter “room.cfg” is still selected. Bypass is on: …", from
   `kept_words()` in `host_report.cpp`, which says "keeps playing" only
   while the host runs the plug-in and, for a kept filter that does not
   suit the host, what it will play at, explaining the refused request

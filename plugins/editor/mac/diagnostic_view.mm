@@ -842,8 +842,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _watchNoteField.accessibilityLabel = shown.length ? shown : nil;
 }
 
-// PLUG-76: below Choose Filter, a refused file's note ("broken.wav was
-// refused."), hidden when empty. Whether the visibility or text changed.
+// PLUG-76: below Choose Filter, a refused file's note ("Could not load “broken.wav”."), hidden when
+// empty. Whether the visibility or text changed.
 - (BOOL)showFilterNote:(const std::string&)refused {
     NSString* shown = ns(refused);
     const BOOL hidden = shown.length == 0;

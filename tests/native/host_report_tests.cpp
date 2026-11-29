@@ -462,7 +462,7 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"Unreadable preset. room.wav is still selected. Convolver plays silence."},
+         {"Unreadable preset. The filter “room.wav” is still selected. Convolver plays silence."},
          {"input plays unfiltered", "keeps playing"}},
     };
     for (const auto& c : all) {
@@ -879,7 +879,8 @@ void cases() {
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
     refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
-    require(host_report(refused, facts(stereo)).filter_note == "Alternative.vstpreset was refused.",
+    require(host_report(refused, facts(stereo)).filter_note ==
+                "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
     const auto unknown = host_report(refused, facts(std::nullopt));
     const auto waiting_badge = view::window_content(&unknown, true);
@@ -889,7 +890,7 @@ void cases() {
             "a refusal tinted the badge before the host supplied settings");
     // PLUG-44: the note names the refused file; the message says once what
     // becomes of the kept filter.
-    require(rr.filter_note == "room-48k.cfg was refused." &&
+    require(rr.filter_note == "Could not load “room-48k.cfg”." &&
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg, request 2",
             "refused file: " + rr.filter_note);
@@ -913,7 +914,8 @@ void cases() {
         stopped.running = false;
         auto bypassed = facts(stereo);
         bypassed.bypassed = true;
-        require(host_report(unreadable, stopped).plays == "room.cfg is still selected.",
+        require(host_report(unreadable, stopped).plays ==
+                    "The filter “room.cfg” is still selected.",
                 "stopped after refusal");
         const auto rb = host_report(unreadable, bypassed);
         require(view::window_content(&rb, true).status_name == "Bypassed",
@@ -924,12 +926,12 @@ void cases() {
                     contains(silent.plays, "plays silence"),
                 "the retained filter cannot start");
         require(has_fact(ru, "Host") && !has_fact(ru, "Host sample rate") &&
-                    ru.filter_note == "broken.wav was refused." &&
+                    ru.filter_note == "Could not load “broken.wav”." &&
                     ru.problem.rfind("broken.wav could not be read", 0) == 0 &&
-                    ru.plays == "room.cfg keeps playing." &&
+                    ru.plays == "The filter “room.cfg” keeps playing." &&
 
-                    rb.plays ==
-                        "room.cfg is still selected. Bypass is on: the input plays unfiltered.",
+                    rb.plays == "The filter “room.cfg” is still selected. Bypass is on: the input "
+                                "plays unfiltered.",
                 "unreadable refusal: " + ru.filter_note + " | " + ru.problem + " | " + ru.plays);
     }
     // VST3-11: the window's Reload and its watch on the files take the
@@ -993,7 +995,7 @@ void cases() {
         require(rk.filter_name == "Stereo echo" &&
                     reference(rk, "Filter file") ==
                         "impulse.wav, from /presets/Stereo echo.vstpreset, request 7" &&
-                    contains(rk.plays, "Stereo echo keeps playing"),
+                    contains(rk.plays, "The filter “Stereo echo” keeps playing"),
                 "chosen preset, then refused: " + rk.filter_name + " | " +
                     reference(rk, "Filter file") + " | " + rk.plays);
         HostRequest direct{HostFilterSource::file, "/filters/room.wav", 9};
@@ -1400,7 +1402,7 @@ void awaiting_validation() {
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
     require(view::window_content(&r, true).status_name == "Waiting" &&
-                r.filter_note == "broken.wav was refused." &&
+                r.filter_note == "Could not load “broken.wav”." &&
                 reference(r, "Refused file") == "/filters/broken.wav, request 2" &&
                 s.status == HostStatus::load_failed &&
                 contains(s.text, "the filter is for 48000 Hz, the host runs at 44100 Hz"),
@@ -1409,18 +1411,17 @@ void awaiting_validation() {
     require(contains(partial.plays, "only the dry signal plays"), partial.plays);
     // jrp's review of 735b0af: the chosen room.cfg (48 kHz) waits in a 44.1
     // kHz host, then broken.wav is refused. The message explains broken.wav,
-    // the latest action, and says room.cfg is still selected and what it
+    // the latest action, and says the filter is still selected and what it
     // plays at, rather than telling the user to change the rate as the fix.
     f.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
              HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(f, facts(placeholder));
-    require(
-        r.problem.rfind("broken.wav could not be read", 0) == 0 &&
-            r.plays ==
-                "room.cfg is still selected and will play at 48000 Hz. Convolver plays silence." &&
-            !contains(r.fix, "48000 Hz") && r.filter_note == "broken.wav was refused.",
-        "a file refused while a chosen filter waits: " + r.problem + " | " + r.plays + " | " +
-            r.fix);
+    require(r.problem.rfind("broken.wav could not be read", 0) == 0 &&
+                r.plays == "The filter “room.cfg” is still selected and will play at 48000 Hz. "
+                           "Convolver plays silence." &&
+                !contains(r.fix, "48000 Hz") && r.filter_note == "Could not load “broken.wav”.",
+            "a file refused while a chosen filter waits: " + r.problem + " | " + r.plays + " | " +
+                r.fix);
 }
 
 // PLUG-40 (jrp, 21 November 2026): a list refused before the host's
@@ -1466,8 +1467,8 @@ void unsettled_list() {
                 r.fix == now_known && !contains(r.cause, "not known yet") &&
                 !contains(r.explanation, "Play audio once"),
             "once they are known: " + s.text + " | " + r.explanation);
-    require(r.filter_note == "rates.txt was refused." &&
-                view::window_content(&r, true).filter_note == "rates.txt was refused.",
+    require(r.filter_note == "Could not load “rates.txt”." &&
+                view::window_content(&r, true).filter_note == "Could not load “rates.txt”.",
             "a drop hint beside the refusal: " + view::window_content(&r, true).filter_note);
     require(f.take_unsettled_list() == "/filters/rates.txt" && f.take_unsettled_list().empty(),
             "the refused list is not given once to read again");

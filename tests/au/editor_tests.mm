@@ -860,7 +860,7 @@ void files() {
                 contains(reference_text(r), ("Refused file: " + three.string()).c_str()),
             "three-channel file refusal: " + text(r.explanation));
     require([view.filterNameField.stringValue isEqualToString:@"stereo.wav"] &&
-                [view.filterNoteField.stringValue hasPrefix:@"three.wav was refused."] &&
+                [view.filterNoteField.stringValue hasPrefix:@"Could not load “three.wav”."] &&
                 contains(reference_text(r), "Refused file: "),
             "Filter row after a refused file: " + text(view.filterNameField.stringValue) + " / " +
                 text(view.filterNoteField.stringValue));
@@ -963,7 +963,7 @@ void files() {
             std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
             NSEqualRects(in_view(view.chooseButton), chooser_then) &&
             [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-            [view.filterNoteField.stringValue isEqualToString:@"three.wav was refused."] &&
+            [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
             !view.filterNoteField.superview.hidden &&
             NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
             NSMinY(message_frame) > NSMaxY(refusal_frame),

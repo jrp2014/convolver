@@ -107,13 +107,12 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
     }
     return original_fix.empty() ? "See File, software and log for details." : original_fix;
 }
-// PLUG-44 (jrp's review of 735b0af): what becomes of the filter Convolver
-// keeps after a request was refused, naming it, so the refused file and the
-// kept one each have an owner: "room.cfg keeps playing." only while the host
-// plays it; otherwise "room.cfg is still selected.", and when it does not suit
-// the host, what it will play at ("... and will play at 48000 Hz.").
+// The retained filter has its own sentence after the refusal. Keep its name
+// verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
-    const std::string name = heading_name(filter.accepted(), "The previous filter");
+    const auto selected = heading_name(filter.accepted(), "");
+    const std::string name =
+        selected.empty() ? "The previous filter" : "The filter “" + selected + "”";
     const auto& host = facts.host;
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
@@ -730,8 +729,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         const auto& request = refusal->request;
         const auto attempted = request.source == HostFilterSource::file && !request.path.empty()
                                    ? file_name(request.path)
-                                   : heading_name(request, "The requested filter");
-        r.filter_note = attempted + " was refused.";
+                                   : heading_name(request, "");
+        r.filter_note = attempted.empty() ? "Could not load the requested filter."
+                                          : "Could not load “" + attempted + "”.";
         r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
         r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
     }
