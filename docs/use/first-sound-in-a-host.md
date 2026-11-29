@@ -88,6 +88,10 @@ symbol, when the filter fits and plays. The host's Status parameter reads
 `Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting** means the host has not
 started audio yet: press play.
 
+<img src="images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS with the stereo example active: Sample rate 48000 Hz, Channels 2 in to 2 out, and the Audio section saying the host suits the filter" width="560">
+
+The window above plays the first-use stereo example in REAPER on macOS.
+
 If the status still reads **Waiting** while the host plays, or reads
 **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the

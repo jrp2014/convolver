@@ -32,6 +32,8 @@ a configuration list naming several of them.
 | Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
 | Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
 
+<img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
+
 ## What sets it apart
 
 Convolver's niche is playing a filter faithfully, to within float
