@@ -568,18 +568,17 @@ relevant to a convolver unless the product changes.
   `HostProcessor::process` still runs its per-sample ramp loop, widens
   samples to double to check them and stores the dry signal interleaved,
   and the engine scans the input again for finite and zero samples. The
-  resource audit of 29 November 2026 adds three: when the host marks every
-  input silent (the Audio Unit's `kAudioUnitRenderAction_OutputIsSilence`,
-  which `Render` already turns into null inputs, or VST3's input
-  `silenceFlags`, which `process()` does not read), give the engine an
-  empty input span, which it already takes as silence, so neither scan
-  runs; size the scratch (`input`, `wet`, `old_wet` and the three share
+  resource audit of 29 November 2026 adds three: when every input pointer
+  is null (the Audio Unit's `Render` turns the host's
+  `kAudioUnitRenderAction_OutputIsSilence` into null inputs), give the
+  engine an empty input span, which it already takes as silence, so neither
+  scan runs (VST3 keeps reading input the host flags silent, by VST3-8's
+  design); size the scratch (`input`, `wet`, `old_wet` and the three share
   vectors) to a fixed chunk of a few hundred frames, processing a longer
   callback in chunks, instead of the host's largest block, which may be up
   to 2^20 frames; and note while mixing whether each output is silent, so
-  the adapters' own scans of every output sample
-  (`plugins/vst3/processor.cpp`, `plugins/au/effect.cpp`) can go. After
-  1.0.
+  the VST3 adapter's scan of every output sample on every callback
+  (`mark_silence` in `plugins/vst3/processor.cpp`) can go. After 1.0.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
   Remove a copy only where a profiler shows it in preparation time or peak
   memory.
@@ -627,8 +626,8 @@ relevant to a convolver unless the product changes.
   register-blocking faster only below about 1,025 bins, so measure first.
   After 1.0 (§4.2). **Done when** a measured gain, bit-identical output and
   the kernel divergence tests. The resource audit of 29 November 2026
-  found that at the default Latency 0 only blocks of the first size and
-  whole blocks call `accumulate()`: every larger block is spread
+  found that at the default Latency 0 only blocks of the first size call
+  `accumulate()`: every larger block is spread
   (`portable/partitions.cpp`), and `advance()` (`portable/engine.cpp`)
   calls `multiply()` one partition at a time, a few partitions per 64-frame
   boundary. Tiling therefore helps the offline engine and larger Latency
@@ -787,13 +786,19 @@ relevant to a convolver unless the product changes.
   was 4.3 times the mean for a 65,536-tap stereo correction and 4.4 times
   for a 30 s stereo reverb, and 32 correction instances on one thread had
   a p99 callback of 2,400 µs against a period of 1,333 µs, or 1,040 µs with
-  each instance's schedule shifted. Hosts drop out on the peak, not the
-  mean. A design sketch for jrp first: choosing the boundary for each
-  forward transform and multiply-add is bit-identical, since they never
-  touch the output rings; finishing each block size's work a different
-  number of boundaries early, or shifting each instance's schedule,
-  changes the order of additions to the output, so output changes by float
-  rounding and the PLUG-2 comparison of plug-in and command line needs an
+  each instance's schedule shifted. These figures are not yet in the
+  [measurements](docs/develop/fft-measurements.md), and Ooura is no longer
+  a plug-in FFT, so the item measures again first. Hosts drop out on the
+  peak, not the mean. A design sketch for jrp first: choosing the boundary
+  for each forward transform and multiply-add is bit-identical, since they
+  never touch the output rings, as long as every inverse transform keeps
+  its boundary and its place in `boundary()`'s order and each path's
+  multiply-adds still follow the previous path's inverse (a block size
+  has one accumulator); that cannot move the inverse transforms that share
+  the callback, the largest part of the peak. Finishing each block size's
+  work a different number of boundaries early, or shifting each instance's
+  schedule, can change the order of additions to the output, so output
+  can change by float rounding and the PLUG-2 comparison of plug-in and command line needs an
   offset of 0 or a tolerance (jrp decides). Measure with PFFFT and
   Accelerate, the plug-ins' FFTs now. From the resource audit of 29
   November 2026, which confirmed the performance-wins finding of the day
