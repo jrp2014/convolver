@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, cached FFT tables, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
-| **PLUG-75**, **DIAG-17** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
+| **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 
 ### Depends on
@@ -223,7 +223,7 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-17 — `--compare` names a short render beside a level or
+- [ ] **DIAG-18 — `--compare` names a short render beside a level or
   polarity difference.** The diagnosis in `portable/compare_cli.cpp`
   reports a missing tail with a timing shift, or when the output matches as
   far as it goes, but its level and polarity branches compare only the
@@ -363,8 +363,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter
   on its own row directly under the filter's facts, aligned with the
   filter's name, so the name and status keep the full width for a long name
-  beside Load failed; any refusal, warning or reload note immediately below
-  the button, so the button stays put when someone tries another file; no
+  beside Load failed; the one-line reload (watch) note beside the button,
+  so turning the reload setting on or off moves nothing; any refusal or
+  warning immediately below the button, so the button stays put when
+  someone tries another file; no
   reserved message space and no `tallest_` ratchet, keeping `most_text` so
   long messages still scroll; whether there is something to say comes from
   the report (`host_report.cpp`), not a list of statuses, including when a
