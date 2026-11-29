@@ -76,8 +76,8 @@ then takes up one of the EDGE items.
   recorded 29 November 2026 at jrp's request). A reference convolver:
   verifiable, transparent, light on the system and hard to surprise, with
   three pillars (audibly exact, sound-aware efficiency; never silently
-  wrong; a live engineering tool). The ranked order stays as it is until
-  better evidence shows which users it should lead with
+  wrong; a live engineering tool). Which users it leads with is not
+  chosen: the ranked order stays in the absence of better evidence
   ([decision 8](#decisions-for-jrp)).
 
 Contents: [the products compared](#the-products-compared) ·
@@ -716,9 +716,8 @@ modulation and deep reshaping of reverbs, where Audio Ease, LiquidSonics
 and Valhalla lead and Convolver has no structural advantage; that agrees
 with what this plan does [not pursue](#not-pursued). This section keeps the
 traits, each checked against `main` at `62bd9d3` (0.22.19). It does not
-change the [ranked order](#ranked-edges-to-build), which stays until
-better evidence shows which users the identity should lead with
-([decision 8](#decisions-for-jrp)). The
+change the [ranked order](#ranked-edges-to-build), which stays in the
+absence of better evidence ([decision 8](#decisions-for-jrp)). The
 public statement of the traits Convolver has is the README's
 [what sets it apart](../../../README.md#what-sets-it-apart).
 
