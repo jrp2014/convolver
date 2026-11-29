@@ -1981,7 +1981,17 @@ The `sources` job first runs the release scripts' contract tests: every
 `tests/release/*_tests.py`, found by
 `python -m unittest discover -s tests/release -p '*_tests.py'` (CI-64), so a
 new file matching that pattern runs without a change to the workflow, and a
-run that finds no test fails. It then assembles the corresponding source from a
+run that finds no test fails. CTest, in a build with
+`CONVOLVER_BUILD_TESTS` and `CONVOLVER_PACKAGE_PLUGINS`, runs only seven of
+these modules, as the tests `release.manifest`, `release.source` and five
+more; to run every module as CI does, run the same command from the
+repository root:
+
+```sh
+python3 -m unittest discover -s tests/release -p '*_tests.py'
+```
+
+The `sources` job then assembles the corresponding source from a
 clean checkout on Linux with `build_sources.py --latest`, and each candidate
 checks that archive against its own manifest and the dependency archives it
 builds against their records (no candidate builds FFTW, so only `build_sources.py`
