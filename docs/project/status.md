@@ -93,7 +93,14 @@ How the first preview was qualified (its gates, journeys and the defects
 jrp's reviews found) is [archived](../archive/releases/2026-11-08-first-preview-gates.md).
 
 The first approved [signed Mac candidate](../develop/releasing.md#sign-a-macos-candidate)
-for both architectures is still to be qualified (REL-1). Other work outside this milestone includes
+passed on 28 November 2026: run 46194402890, from `main` at `ae36bc29`,
+signed, notarized and stapled the Apple silicon and Intel downloads, and
+its separate verification jobs passed on both. jrp then checked its files
+on his Mac: every `SHA256SUMS` entry matched, Gatekeeper accepted both
+installers as notarized Developer ID, the installers and the four AU and
+VST3 bundles passed the stapled-ticket check, and the ZIPs' plug-ins and
+tools passed strict signature verification. The first signed preview is
+to be built and signed again from its own tag (REL-1). Other work outside this milestone includes
 other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 <a id="what-still-blocks-the-first-preview"></a><a id="user-journeys-for-the-first-preview"></a>

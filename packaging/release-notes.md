@@ -24,117 +24,69 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.19.21
+0.22.10
 
 ## What changed
 
-- The command line now picks the output's file type from its name when
-  `--output-format` is not given: `out.flac` writes a 24-bit FLAC file
-  (FLAC has no float type), and `.rf64`, `.w64`, `.aif`, `.aiff`, `.aifc`,
-  `.caf`, `.raw` and `.pcm` write 32-bit float in that type. A `.wav` name,
-  or a name without a known extension, still gives 32-bit float WAV, as
-  before. Until now `out.flac` was a WAV file with the wrong name. When
-  `--output-format` names another type than the file's name, the file is
-  written as `--output-format` says, with a warning. A build without FLAC
-  refuses an output named `.flac` before creating anything.
-- `--gain-db no-clip` and `--gain-db auto` now report their figure as
-  `no-clip gain` and `optimum gain` (were `no-clip attenuation` and
-  `optimum attenuation`), since it is a gain as `--gain-db` takes it: a
-  negative figure lowers the level. The figure and the output are
-  unchanged.
-- A filter that plays as silence, because every tap of its impulse
-  responses is zero or too small to count, now gets a warning on the
-  command line and in the VST3 plug-in and the Audio Unit: their Status
-  says "The filter plays as silence", and the window and the Convolver log
-  say why and what to check. It still loads and plays, silently. Gain mode
-  Estimated and Clip-safe, and `--gain-db auto` and `no-clip`, give such a
-  filter 0 dB; a filter of tiny taps was given hundreds of decibels before.
-- With `--gain-db no-clip` and float output, a sample that the
-  convolution's rounding takes a hair over full scale is no longer put
-  down to input beyond full scale; the note says it can be that rounding
-  and that 0.001 dB more keeps it within full scale.
-- On Windows, Convolver's window gives the tooltips the macOS window gives
-  (a long filter name or speaker list in full, the filter's taps, and what
-  each Audio fact means), and the status word is in the ordinary text
-  colour with the colour on its dot, as on macOS. Clicking the Gain or Mix
-  slider after typing in its box, without pressing Return, is now one
-  change; it set the typed value first, or beeped at text that is not a
-  number.
-- In VST3, a project or preset that holds a Latency the plug-in could not
-  apply before (out of memory, say) tries it again when it is restored, as
-  the Audio Unit does. A host that passed a control value that is not a
-  number could crash the plug-in when it asked for Latency's or Gain mode's
-  text, and Gain's and Mix's text read "nan"; such a value now counts as
-  the control's default, as in the Audio Unit. With a host that joins the plug-in's two halves on another thread
-  than its window's, Gain, Mix and Bypass could show values the plug-in was
-  not playing until the next restore; they now keep in step.
-- In the Audio Unit, switching bypass while the plug-in was busy (applying a
-  Latency or Gain mode change, say) could leave the host's Status and
-  Convolver's window showing the old bypass setting when no filter was
-  playing; and a filter chosen in the window now tells the host about the
-  change on its main thread, as the plug-in's other notices do.
-- If the plug-in could not get ready to play when the host started it, and
-  memory then ran out while Convolver recorded why, its Status could read
-  Active although nothing played; it now says Load failed.
-- When a filter is refused only for its sample rate, the message now says
-  the file needs audio at its rate instead of describing its channels.
-  `convolver --validate` names the filter once in such a refusal.
-  `convolver-equalizer-apo` refuses an option it does not know, instead of
-  making a folder named after it (such as `--output`).
-- `convolver-preset`: without `--name`, a preset's name drops only the
-  format's ending, as the help says (`Concert.preset.aupreset` is named
-  `Concert.preset`, not `Concert`). A filter redirected to `/dev/stdin`, or
-  given as `/dev/fd/N`, is read as that file, as rendering already did, so
-  the preset keeps the filter file's name (it was `stdin`) and a `.cfg`
-  finds its IR files beside it; `--compare` reads such a file too, which on
-  macOS was reported as an unknown format. An output that already exists
-  is refused at once, before a long filter is read, and writing a
-  `.vstpreset` takes less memory.
-- Loading a long filter finds its gain figures sooner (about 17 ms instead
-  of 50 ms for a 120-second stereo filter on a test machine); the figures
-  are the same, apart from a possible change in the last bit on some
-  compilers, far too small to change any gain.
-- A filter or configuration read from a pipe is written to its temporary
-  file as it arrives instead of being held whole in memory first; the size
-  limit is the same.
-- On macOS, `uninstall.sh` now removes itself, so
-  `/Library/Application Support/Convolver` no longer stays behind holding
-  only the uninstaller. A folder holding files of your own is still kept.
-- `convolver -h` now shows the help, and `convolver-preset --version` gives
-  the tool's version. Source builds no longer make `convolver-vst3-preset`,
-  the preset tool's older name: use `convolver-preset`.
-- Saved projects and presets: every project and preset saved with an
-  earlier preview opens, except one whose filter is within 960 samples (all
-  impulse responses together: 20 ms of a mono filter at 48 kHz) of the
-  largest filter that preview accepted, about 16.8 million samples.
-  Convolver now keeps 4 KiB of the 64 MiB a project holds for its settings
-  and a preset name, so that later versions can add to it without refusing
-  filters this one accepts; such a filter is refused, with the size
-  explanation, rather than shortened. Shorten its impulse responses and
-  load it again, or keep the earlier preview for that project: saving the
-  project after the refusal keeps no filter. The largest filter a plug-in
-  accepts is 960 samples shorter.
-- For programs built on Convolver's C++ library: the installed package no
-  longer includes the plug-ins' host layer, `convolver/host.hpp` and
-  `Convolver::host`: `HostProcessor`, `HostFilter`, the host settings and
-  gain helpers (`filter_gains()` among them), the saved-state codec, the
-  routing and status helpers, all of `host.hpp`. Nor does it include
-  `convolver/advice.hpp` (`Advice`), whose parts an exception's `what()`
-  gives, or `Convolver::configuration`, whose `.cfg` loader is now inside
-  `Convolver::io`. The library is `Convolver::core` and `Convolver::io`.
-  The `OutputFormat` shorthands and `Pcm16Quantizer` are gone from
-  `io.hpp`. A core-only installation over an earlier full one no longer
-  passes for one with `io`. `worst_case_peak()` now refuses a configuration it cannot use,
-  as the library's other functions do, and a moved-from `Quantizer` is safe
-  to use. `CHANGELOG.md` lists every removed name and what to use instead,
-  and `docs/develop/library.md` in the source says how to build against the
-  library.
-- New guides: "Free impulse responses to try" lists free reverb
-  collections, their licences and how Convolver plays each, and the
-  Audacity guide gives how long a long filter delays the start of playback.
-  The preset guide now says up front that a mono filter plays on each
-  channel, so a mono reverb needs no stereo copy, and the command-line
-  guide gives `--compare`'s size limit.
+- On a Mac, download the signed and notarized `.pkg` for your processor:
+  `macos-arm64` for Apple silicon or `macos-x86_64` for Intel, and open it
+  normally in Installer. macOS no longer asks you to allow it in Privacy &
+  Security, and the plug-ins and tools in the Mac ZIP archives are signed
+  and notarized too. Windows downloads remain unsigned.
+- On Linux and Windows the plug-ins now use PFFFT for their FFT instead of
+  Ooura: each instance needs 19–38% less CPU on a Linux x86-64 machine (a
+  stereo room-correction filter at 48 kHz falls from about 0.85% to 0.54%
+  of a core), the slowest audio callbacks take about half as long, and
+  filters load faster (about 40% less preparation for a 30-second stereo
+  filter). The output changes only by float rounding, under 7e-7. The
+  command-line tools in the Linux and Windows downloads use PFFFT too; the
+  Mac downloads keep Apple's Accelerate. `convolver --version` names it
+  (`PFFFT / 1.3.2, SSE1`), as does the plug-ins' log, and the packages hold
+  its licence as `licenses/PFFFT.txt`.
+- In Gain mode Estimated, the plug-ins find the filter's noise estimate
+  (seconds for a long reverb) in the background. Choosing Estimated in the
+  VST3 window no longer freezes the host (a 30-second reverb held it for
+  1.5 s), a project opens without waiting for each estimate in turn (four
+  30-second instances: 5.8 s down to 1.7 s on a 4-core machine), and
+  instances of the same filter share one search. Until the estimate is
+  ready, Estimated plays at the Clip-safe level, never louder, then fades
+  to its own. An export plays Estimated's own level from its first
+  sample.
+- The plug-ins keep the gain figures of the last eight filters loaded while
+  the host runs, so another instance of the same filter, a reopened
+  project, or Audacity's next Play uses them at once: restoring a
+  30-second stereo filter in Estimated took 1.8 s every time on a Linux
+  cloud machine and now takes 49 ms after the first. Every figure is the same as before.
+- The window's clipping advice is now safe to follow. Worst-case peak
+  rounds the peak up and the recommended Manual gain down, each to a tenth
+  of a decibel: a filter that doubles the input shows "up to +6.1 dB" and
+  "set Manual gain to −6.1 dB or lower", where −6.0 dB still let
+  full-scale input clip. When Manual cannot go low enough, the window
+  offers Clip-safe instead.
+- The plug-ins use less memory and prepare filters sooner: FFT tables and
+  working buffers are shared between instances and stages. On an Apple M5
+  Max, eight stereo room-correction instances need 22% less memory and a
+  65,536-tap stereo filter prepares in less than half the time. The audio
+  is the same, bit for bit. One long impulse response in a filter no longer
+  makes the gain analysis of its unrelated short paths allocate a buffer as
+  long (46 MB in one test, now 2 KB).
+- Bypass explanations now match Status. When a filter could not start and a
+  later preset or file is refused, the window and Copy Diagnostics name the
+  filter still selected and say the output is silent, even in bypass. The
+  status word's tooltip (VST3 and Audio Unit) and the VST3 window's Bypass
+  tooltip no longer say bypass lets the audio through when the outputs are
+  silent: with a crossover, after a failed first load, or with a filter
+  the plug-in could not start.
+- The guides are plainer for a first-time user: the README starts with a
+  table of what each system gets and a picture of Convolver's window in
+  REAPER, the stereo check refuses the crossover it should, the plug-in
+  guide gives which Gain mode suits which filter, and troubleshooting
+  adds three causes of silence.
+- Before 1.0, nothing promises that presets and saved projects keep
+  loading in later versions; a preview that drops old ones will say so in
+  its notes. So far, those saved with every published preview still open,
+  apart from a filter within 960 samples of the largest an earlier preview
+  accepted, as 0.22.10's notes say.
 
 ## Known limitations
 
@@ -226,9 +178,12 @@ pre-commit runs it whenever the file changes.
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
-- Checked only by automated tests: new since 0.19.21, everything under What
-  changed; new in 0.19.21, the changes [its
-  notes]({base}/releases/tag/v0.19.21) list; new in 0.18.29, the changes [its
+- Checked only by automated tests: new since 0.22.10, everything under What
+  changed, apart from the Mac signing, which was also checked by hand on a
+  Mac for a candidate built from `main` at 0.22.15; new in
+  0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
+  in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;
+  new in 0.18.29, the changes [its
   notes]({base}/releases/tag/v0.18.29) list, including the new way the VST3
   plug-in's two halves keep in step, which every VST3 check above predates;
   new in 0.18.12, the changes [its notes]({base}/releases/tag/v0.18.12)
@@ -254,4 +209,5 @@ pre-commit runs it whenever the file changes.
   0.18.29 as saved by a newer version; a project whose filter was chosen
   straight from a file still opens there. Projects and presets saved with
   earlier previews open in this one, except one whose filter is within 960
-  samples of the largest an earlier preview accepted (see What changed).
+  samples of the largest an earlier preview accepted (see [0.22.10's
+  notes]({base}/releases/tag/v0.22.10)).
