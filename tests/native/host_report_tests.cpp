@@ -689,7 +689,7 @@ void cases() {
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
         // In Manual no estimate is found yet: the note says to try it.
         const auto untried = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
-        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.1 dB or "
+        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.2 dB or "
                            "lower rules out clipping)",
                 "far bound in Manual before an estimate: " + untried);
         require(long_filter.estimate(true), "the reverb's estimate");
@@ -702,7 +702,7 @@ void cases() {
             played.replace(0, 1, "−");
         const auto set_note = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
         require(set_note == "(rarely reached by music: Gain mode Estimated plays " + played +
-                                "; Gain −36.1 dB or lower rules out clipping)",
+                                "; Gain −36.2 dB or lower rules out clipping)",
                 "far bound in Manual: " + set_note);
         const auto estimate_mode =
             fact(host_report(long_filter, facts(stereo, {0, 1, 0, GainMode::estimate})),
@@ -1578,6 +1578,55 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
+// DIAG-15: the one-decimal Manual setting the report recommends must keep a
+// full-scale sample within full scale, including at the bottom of Gain's range.
+void manual_gain_advice() {
+    const HostLayout mono{48000, 1, 1};
+    struct Limit {
+        float tap;
+        double db;
+        const char* text;
+    };
+    for (const Limit limit : {Limit{2, -6.1, "−6.1"}, Limit{.5f, 6.0, "+6.0"},
+                              Limit{10, -20.0, "−20.0"}, Limit{100000, -100.0, "−100.0"}}) {
+        HostFilter f(8);
+        f.load(
+            HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{limit.tap}, {{0, 1}}, {{0, 1}}}}}},
+            mono);
+        HostSettings s{max_gain_db, 1};
+        const auto note = [&](const HostSettings& settings) {
+            return fact(host_report(f, facts(mono, settings)), "Worst-case peak").note;
+        };
+        require(contains(note(s), std::string("Gain ") + limit.text + " dB or lower"),
+                "Manual limit for tap " + std::to_string(limit.tap) + ": " + note(s));
+        s.gain_db = limit.db;
+        require(contains(note(s), "won't clip"), "recommended gain: " + note(s));
+        auto processor = f.start(mono, 1, s, false);
+        const float input = 1.f;
+        float output = 0.f;
+        const float* in = &input;
+        float* out = &output;
+        require(processor->process({&in, 1}, {&out, 1}, 1) && output > .98f && output <= 1.f,
+                "output at recommended Manual gain: " + std::to_string(output));
+    }
+    HostFilter loud(8);
+    loud.load(HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{100001}, {{0, 1}}, {{0, 1}}}}}},
+              mono);
+    const auto r = host_report(loud, facts(mono, {min_gain_db, 1}));
+    require(contains(fact(r, "Worst-case peak").note, "Gain mode Clip-safe"),
+            "Manual cannot go low enough: " + fact(r, "Worst-case peak").note);
+
+    // A bound beyond the float range has no Clip-safe gain at all.
+    const float largest = std::numeric_limits<float>::max();
+    HostFilter beyond(8);
+    beyond.load(HostState{Configuration{
+                    48000, 1, 1, 0, {}, {}, {{{largest, largest}, {{0, 1}}, {{0, 1}}}}}},
+                mono);
+    const auto too_loud = host_report(beyond, facts(mono));
+    require(contains(fact(too_loud, "Worst-case peak").note, "Clip-safe plays silence"),
+            "no Clip-safe figure: " + fact(too_loud, "Worst-case peak").note);
+}
+
 int main() {
     if (convolver::test::run_cases({
             {"awaiting_validation", awaiting_validation},
@@ -1585,6 +1634,7 @@ int main() {
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},
+            {"manual_gain_advice", manual_gain_advice},
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"wider_inputs", wider_inputs},
