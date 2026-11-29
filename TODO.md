@@ -733,6 +733,20 @@ relevant to a convolver unless the product changes.
   every repeated or unselected IR path in `Resolver::visit()`. From the
   second release audit of 0.22.0. **Done when** each is gone with
   bit-identical output and the native tests pass.
+- [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
+  After a live replacement or watched-file reload, the replaced engine
+  stays allocated until the host saves state or another filter loads (45
+  MiB for a 30 s stereo reverb). #424 freed it after the 5.3 ms crossfade,
+  but it was reverted before the first signed preview: LV2's collect
+  request, queued from `run()`, was often still queued when a host that
+  drops its queue closed the plug-in, so `cleanup()` waited its full
+  100 ms for it, and `lv2.lifecycle` timed out at 600 s in every Linux
+  candidate run. A new design must not make a close wait for a request
+  that only frees memory, for example by freeing in `deactivate()` and
+  asking the worker only when nothing else will. **Done when** the engine
+  is freed promptly in all three formats, a close in a host that drops its
+  queue does not wait for it, and `lv2.lifecycle` takes about as long as
+  before (9 s on the Linux candidate).
 - [ ] **PERF-53 — Save and restore state with one copy of the filter.**
   Saving a long filter's state holds it twice: VST3's `write_state()`
   (`plugins/vst3/processor.cpp`) encodes the whole state into a vector
