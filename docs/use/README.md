@@ -27,7 +27,7 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 
 | I want to… | Start with | Then |
 | --- | --- | --- |
-| Filter WAV files, or a stream through a pipe | [Your first filter](first-filter.md) | [Check file rendering with the command line](check-files-with-the-command-line.md), [command-line reference](command-line.md) |
+| Filter sound files (WAV, AIFF, CAF and others), or a stream through a pipe | [Your first filter](first-filter.md) | [Check file rendering with the command line](check-files-with-the-command-line.md), [command-line reference](command-line.md) |
 | Filter audio in a DAW or other plug-in host | [Install](install.md), then [your first sound in a host](first-sound-in-a-host.md) | [Check a stereo filter in a host](check-a-stereo-filter.md), [check a crossover in a host](check-a-crossover-in-a-host.md), [plug-in presets](presets.md), [how the plug-ins behave](plugins.md) |
 | Filter everything Windows plays | [Equalizer APO export](equalizer-apo.md) | |
 | Filter everything Linux plays | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
