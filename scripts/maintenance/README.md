@@ -3,8 +3,9 @@
 
 Housekeeping for the maintainer's clone, the GitHub repository and the
 computer used for host tests: deleting merged branches, removing finished
-worktrees, local branches and old clones, and listing the Convolver
-plug-ins installed before a host test. Nothing here builds or tests
+worktrees, local branches and old clones, listing the Convolver
+plug-ins installed before a host test, and checking or replacing the
+credentials of the macOS signing environment. Nothing here builds or tests
 Convolver: those scripts are in [`scripts/`](../README.md), and
 [where a script goes](../../docs/develop/architecture.md#where-a-script-goes)
 says which folder a new one belongs in. Run each from the root of a
@@ -15,8 +16,9 @@ and moves nothing, but it does fetch: remote-tracking branches are updated,
 and those of branches deleted on GitHub are pruned. A word or folder a
 command does not take stops it instead of being ignored. The host doctor
 never fetches or changes anything. Their tests are in
-[`tests/maintenance_tests.py`](../../tests/maintenance_tests.py) and
-[`tests/host_doctor_tests.py`](../../tests/host_doctor_tests.py).
+[`tests/maintenance_tests.py`](../../tests/maintenance_tests.py),
+[`tests/host_doctor_tests.py`](../../tests/host_doctor_tests.py) and
+[`tests/signing_secrets_tests.py`](../../tests/signing_secrets_tests.py).
 
 ## Merged branches on GitHub
 
@@ -234,3 +236,57 @@ is on a Mac. Not yet checked on a Mac: that `lsof` lists the executable of
 a loaded bundle as `txt` for REAPER, Audacity and GarageBand's Audio Unit
 host, whether a scanner that only reads the executable shows the same way,
 how it shows a replaced file, and how long it takes.
+
+## The macOS signing secrets
+
+A signed candidate run ([sign a macOS candidate](../../docs/develop/releasing.md#sign-a-macos-candidate))
+reads eight secrets from the GitHub environment `macos-signing`. GitHub never
+shows a stored value again, so a certificate file and the secret made from
+it can differ unnoticed until a run fails: the first signed run, on
+28 November 2026, stopped at `security import` until the two certificates
+and their passwords were set again. [`signing_secrets.py`](signing_secrets.py)
+(REL-25) checks and sets them from the Mac that holds the exported files. It
+needs Python 3.8 or later (macOS's `/usr/bin/python3` will do), and GitHub's
+`gh` tool signed in (`brew install gh`, then `gh auth login`). Run with no
+options, each command asks for the files, passwords and IDs it needs and
+says what each step does; `--help` lists the options and the eight secrets.
+
+```sh
+python3 scripts/maintenance/signing_secrets.py check
+python3 scripts/maintenance/signing_secrets.py set
+```
+
+- **`check`** changes nothing. It imports each `.p12` you name, with the
+  password you type at a hidden prompt, into a throwaway keychain that it
+  deletes straight afterwards, and prints whose Developer ID it holds, its
+  Team ID against [the release policy](../../packaging/release-policy.json)
+  and when it expires. It reports a wrong password, a file exported in a
+  format `security` cannot read, an expired or otherwise invalid
+  certificate (with the reason `security` gives), swapped files and
+  another team. It checks
+  that a `.p8` notary key is a private key. Then it lists which of the eight
+  secrets the environment holds and when each was set, its required
+  reviewers (there must be one), whether administrators can bypass them
+  (shown only), which branches and tags may use it (only `main` and `v*`
+  tags pass; "protected branches" allows no tag, so a release tag could
+  not sign), and any repository secrets with the same names, which should
+  go once the environment holds them. `--no-github` checks only the files.
+- **`set`** checks the files the same way and sets nothing if any check
+  fails. It then lists the secrets it would replace in the repository it
+  names and asks you to type `yes`, then sets each with `gh secret set`,
+  passing the value on standard input: no value is printed or put on gh's
+  command line. A `.p12` and its password are always set together, as a
+  renewed certificate needs; if `gh` fails part-way, run `set` again with
+  the same file. As in the signing workflow, the check hands a `.p12`
+  password to `security import -P`, so it is in that one process's
+  arguments while the import runs. `--new-keychain-password` sets
+  `SIGNING_KEYCHAIN_PASSWORD` to a new random value, which nobody needs to
+  know. The notary key needs its Key ID and Issuer ID from App Store
+  Connect. Only a signed run proves the stored values, so run the trial on
+  `main` afterwards.
+
+Its tests replace `security`, `openssl` and `gh` with small fakes, so they
+run on Linux; what the real tools print on a Mac is not checked there. The
+checks repeat what jrp ran by hand on 28 November 2026 before setting the
+secrets again for the first successful signed run,
+[46194402890](https://github.com/jrp2014/convolver/actions/runs/46194402890).

@@ -373,7 +373,7 @@ A new script goes where its job puts it:
 | The script… | Goes in | Examples |
 | --- | --- | --- |
 | Builds, tests, checks, versions or releases Convolver, or runs in CI | [`scripts/`](../../scripts/README.md); release and packaging steps in [`scripts/release/`](../../scripts/release/) | `check_repository.py`, `ci_scope.py`, `reaper_check.py`, `release/candidate.py` |
-| Looks after a copy of the repository or the developer's own computer, and takes no part in building, testing or releasing Convolver | [`scripts/maintenance/`](../../scripts/maintenance/README.md) | `delete_merged_branches.py`, `workspace.sh` |
+| Looks after a copy of the repository, the developer's own computer or the repository's settings, such as its signing secrets, and is not itself a step of building, testing or releasing Convolver | [`scripts/maintenance/`](../../scripts/maintenance/README.md) | `delete_merged_branches.py`, `workspace.sh`, `signing_secrets.py` |
 | Is a build step of one component | Beside that component | `plugins/lv2/generate_ttl.py` |
 | Belongs to one test, example or dated record | Beside it | `tests/upgrade/capture.py`, `examples/host-audio/generate.py`, `docs/benchmarks/2026-11-22-macos-stereo/kit/` |
 | Sits where a tool looks for it | That place | `.claude/hooks/session-start.sh`, `.github/actions/` |
