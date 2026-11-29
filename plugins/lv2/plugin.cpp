@@ -117,7 +117,6 @@ enum class RequestKind : std::uint32_t {
     faults = 1,    // DIAG-1: log the faults run() saw; not answered.
     latency = 2,   // LV2-7: build a processor with the newest Latency; not answered.
     gain_mode = 3, // PLUG-10: apply the newest Gain mode (Estimated's figure); not answered.
-    collect = 4,   // PERF-50: free retired engines after a crossfade; not answered.
 };
 struct Request {
     std::uint64_t generation = 0;
@@ -221,8 +220,6 @@ struct Instance {
     // measured from is the processor's (HostProcessor::clear_faults(), which
     // HostFilter::load calls on an accepted load; a new processor starts at 0).
     std::atomic<bool> fault_report_queued{false};
-    // PERF-50: whether a worker request to free retired engines is queued.
-    std::atomic<bool> collect_queued{false};
     // The fault total the last report covers: set by run() when it schedules
     // one and by work() when it has logged, never both at once (one report at
     // a time); reset with the processor.
@@ -258,13 +255,10 @@ struct Instance {
         return s;
     }
     // Control side: frees the processor run() played before `host`, once
-    // run() has taken `host` (so run() no longer uses it and never will), and
-    // any retired engine `host` has finished crossfading out (PERF-50).
+    // run() has taken `host` (so run() no longer uses it and never will).
     void retire() noexcept {
         if (retiring && !handover.load(std::memory_order_acquire))
             retiring.reset();
-        if (host)
-            host->collect();
     }
     // Control side: makes `next` the newest processor and offers it to run().
     void stage(std::unique_ptr<HostProcessor> next) noexcept {
@@ -664,7 +658,6 @@ void activate_locked(Instance& p) {
     p.fault_report_queued.store(false, std::memory_order_release);
     p.latency_queued.store(false, std::memory_order_release);
     p.gain_mode_queued.store(false, std::memory_order_release);
-    p.collect_queued.store(false, std::memory_order_release);
     p.faults_reported.store(0, std::memory_order_relaxed);
     p.update_status();
 }
@@ -937,15 +930,6 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
         p.latency_queued.store(false, std::memory_order_release);
         return LV2_WORKER_SUCCESS;
     }
-    if (r.kind == RequestKind::collect) { // PERF-50; no answer.
-        try {
-            std::lock_guard lock(p.control);
-            p.retire();
-        } catch (...) {
-        }
-        p.collect_queued.store(false, std::memory_order_release);
-        return LV2_WORKER_SUCCESS;
-    }
     if (r.kind != RequestKind::file || r.generation == 0)
         return LV2_WORKER_ERR_UNKNOWN;
     // A damaged request is still answered, as a failure, so the status does
@@ -1163,17 +1147,6 @@ void report_faults(Instance& p) {
         p.fault_report_queued.store(false, std::memory_order_release);
 }
 
-// PERF-50: asks the worker to free retired engines once a crossfade finishes.
-void request_collect(Instance& p) {
-    if (!p.schedule || !p.playing || !p.playing->has_retired() ||
-        p.collect_queued.exchange(true, std::memory_order_acq_rel))
-        return;
-    Request r;
-    r.kind = RequestKind::collect;
-    if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS)
-        p.collect_queued.store(false, std::memory_order_release);
-}
-
 // LV2-7: asks the worker for a processor with a newly chosen Latency. Without
 // a worker, the next activation builds it; a full queue is tried again in the
 // next call. While a request waits, a newer Latency needs none of its own:
@@ -1265,7 +1238,6 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     if (p.status)
         *p.status = static_cast<float>(shown_status(p));
     report_faults(p);
-    request_collect(p);
     write_notification(p);
 }
 
@@ -1285,7 +1257,7 @@ void deactivate(LV2_Handle handle) {
 }
 
 // Waits until the worker has worked every queued request that run() queues
-// one at a time (Latency, Gain mode, fault reporting, engine collection) and no work() call
+// one at a time (a Latency, a Gain mode, a fault report) and no work() call
 // is in progress. Gives up after 100 ms of waiting for a request no call has
 // taken, as with a host that dropped its queue on deactivation, which LV2
 // allows (JUCE's worker looks for work every millisecond). Without the
@@ -1298,8 +1270,7 @@ void wait_for_queued_requests(const Instance& p) noexcept {
         // The flags first: work() counts itself before it clears one.
         const bool queued = p.latency_queued.load(std::memory_order_acquire) ||
                             p.gain_mode_queued.load(std::memory_order_acquire) ||
-                            p.fault_report_queued.load(std::memory_order_acquire) ||
-                            p.collect_queued.load(std::memory_order_acquire);
+                            p.fault_report_queued.load(std::memory_order_acquire);
         if (p.working.load(std::memory_order_acquire) > 0)
             since = clock::now();
         else if (!queued || clock::now() - since > patience)
