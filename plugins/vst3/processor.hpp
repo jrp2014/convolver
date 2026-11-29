@@ -255,17 +255,14 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // and tail the host reads, from host() or, with none, filter_. Before the
     // host is notified, so it reads at once what the next block uses.
     void publish_timing() noexcept;
-    // control_, held for this object's lifetime. Taking it first frees any
-    // replaced processors neither process() nor setProcessing() still holds,
-    // and any retired engine the newest processor's audio thread has finished
-    // crossfading out (PERF-50), so neither waits for getState() or the next
-    // filter load. Only deactivation waits for a callback the host is still
-    // running (PlayingProcessor::clear()).
+    // control_, held for this object's lifetime. Taking it first frees the
+    // replaced processors neither process() nor setProcessing() still
+    // holds, so a processor a new Latency replaced lives until the first
+    // control call after its reader lets go. Only deactivation waits for a
+    // callback the host is still running (PlayingProcessor::clear()).
     struct Locked {
         explicit Locked(Processor& p) : lock(p.control_) {
             p.playing_.reclaim();
-            if (auto* h = p.host())
-                h->collect();
         }
         std::lock_guard<std::mutex> lock;
     };

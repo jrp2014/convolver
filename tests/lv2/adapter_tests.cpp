@@ -516,22 +516,10 @@ void status_and_log(host::World& world, const Fixture& f) {
         d->activate();
         check(d->restore(state_of(a), chunk(world)) == LV2_STATE_SUCCESS,
               label + "deferred: filter");
-        const std::vector<float> clean(f.input.size());
-        // A host can drop collection work at deactivation. A later
-        // crossfade must still be able to queue its own collection.
-        static_cast<void>(render(*d, clean, 2000, 300));
-        check(d->queued_work() == 1, label + "deferred: queues engine collection");
-        d->deactivate();
-        d->drop_queued_work();
-        d->activate();
-        static_cast<void>(render(*d, clean, 2000, 300));
-        check(d->restore(state_of(other(a)), chunk(world)) == LV2_STATE_SUCCESS,
-              label + "deferred: restore after dropping collection");
-        static_cast<void>(render(*d, clean, 2000, 300));
-        check(d->run_deferred_work() == 1, label + "deferred: queues collection again");
         std::vector<float> invalid(f.input.size());
         for (std::size_t i = 0; i < invalid.size(); i += 301)
             invalid[i] = std::numeric_limits<float>::quiet_NaN(); // One per run.
+        const std::vector<float> clean(f.input.size());
         static_cast<void>(render(*d, invalid, 2000, 300));
         check(d->status == static_cast<float>(lv2::Status::fault) && d->queued_work() == 1,
               label + "deferred: one fault report however many runs");

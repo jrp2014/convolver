@@ -25,11 +25,13 @@
 
 // The processing and reset contract forbids C++ heap allocation. FFTW plans
 // and scratch storage have already been prepared before this guard is enabled.
-static bool forbid_allocation = false;
+constexpr std::size_t unlimited = std::numeric_limits<std::size_t>::max();
+static std::size_t allocation_limit = unlimited;
 void* operator new(std::size_t bytes) {
-    if (forbid_allocation)
+    bytes = std::max(bytes, std::size_t{1});
+    if (bytes > allocation_limit)
         throw std::bad_alloc();
-    if (auto* p = std::malloc(bytes ? bytes : 1))
+    if (auto* p = std::malloc(bytes))
         return p;
     throw std::bad_alloc();
 }
@@ -602,7 +604,7 @@ void idle_after_tail() {
 void no_processing_allocation() {
     Engine engine(mono(std::vector<float>(71, .01f)), 7);
     std::vector<float> input(100, 1), output(100);
-    forbid_allocation = true;
+    allocation_limit = 0;
     try {
         engine.process(input, output, 100);
         engine.process({}, output, 100);
@@ -612,10 +614,10 @@ void no_processing_allocation() {
         engine.process(input, output, 100);
         engine.reset();
     } catch (...) {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         throw;
     }
-    forbid_allocation = false;
+    allocation_limit = unlimited;
     Configuration c{48000, 2, 2, 0, {}, {}, {}};
     for (const std::size_t length :
          {std::size_t{5}, std::size_t{40}, std::size_t{17}, std::size_t{3}})
@@ -623,16 +625,16 @@ void no_processing_allocation() {
             {std::vector<float>(length, .01f), {{length % 2, 1}}, {{0, 1}, {1, .5f}}});
     Engine shared(c, 4);
     std::vector<float> stereo(200, 1), stereo_out(200);
-    forbid_allocation = true;
+    allocation_limit = 0;
     try {
         shared.process(stereo, stereo_out, 100);
         shared.process({}, stereo_out, 100);
         shared.reset();
     } catch (...) {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         throw;
     }
-    forbid_allocation = false;
+    allocation_limit = unlimited;
 }
 void invalid() {
     rejects([] { Engine e(mono(), max_block_frames + 1); });
@@ -856,15 +858,16 @@ void kernel_sums_one_pass() {
                     .c_str());
     }
     // PERF-31: with one path for each pair nothing is allocated.
-    bool allocated = false;
-    forbid_allocation = true;
-    try {
-        (void)detail::kernel_sums(separate);
-    } catch (const std::bad_alloc&) {
-        allocated = true;
-    }
-    forbid_allocation = false;
-    require(!allocated, "one path for each pair allocated a kernel");
+    allocation_limit = 0;
+    (void)detail::kernel_sums(separate);
+    allocation_limit = unlimited;
+    // A long unshared path must not determine the scratch size for two short
+    // paths that do share a pair. Their cancellation also checks the sums.
+    cancel.paths.back().impulse.resize(16000);
+    allocation_limit = 2 * loud.size() * sizeof(double);
+    const auto skewed = detail::kernel_sums(cancel);
+    allocation_limit = unlimited;
+    require(skewed.peak == .5 && skewed.noise_gain == .5, "wrong mixed-routing kernel sums");
     const auto& wholly = cases[1].second;
     require(detail::kernel_sums(wholly).peak == .5 && detail::kernel_sums(wholly).noise_gain == .5,
             "cancelling paths were summed path by path");
@@ -1217,7 +1220,7 @@ int main() {
     // every stage (PERF-2).
     static const detail::PartitionLayout small[] = {{4, 16, 2}, {2, 32, 4}, {8, 64, 4}};
     const auto defaults = [] {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         detail::force_partition_layout(nullptr);
         detail::force_baseline_kernels(false);
         detail::disable_idle(false);
