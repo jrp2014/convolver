@@ -286,8 +286,9 @@ and the rounding-only ones stay within the kernels' divergence bound.
 
 **Current position.** The non-uniform engine shipped in 0.13.2. The
 [workload measurements](../../develop/fft-measurements.md#the-non-uniform-engine)
-record what it achieved. PERF-2 in [TODO](../../../TODO.md#fft-libraries-and-performance)
-lists the remaining host and Apple silicon work.
+record what it achieved. The Apple silicon block-size measurements are complete.
+[PERF-2](../../../TODO.md#fft-libraries-and-performance) still tracks host
+check 9 and the CPU indication beside the Latency menu.
 
 **Original approach (6 November 2026).** First measure long reverbs (10, 30 and 60 s; stereo and true
 stereo; 48 and 96 kHz) in PERF-3, and take rank 2's savings. Then, in
