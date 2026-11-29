@@ -6,7 +6,6 @@
 #include "fft.hpp"
 #include "convolver/engine.hpp"
 #include "fft_ooura_transform.hpp"
-#include "third_party/pffft/include/pffft/pffft.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -15,6 +14,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <pffft/pffft.h>
 #include <stdexcept>
 
 namespace convolver {
@@ -22,11 +22,12 @@ const char* fft_backend_name() noexcept {
     return "PFFFT";
 }
 const char* fft_backend_version() noexcept {
-    // The vendored release (portable/third_party/pffft/README.md) and the
+    // The resolved upstream release and the
     // instructions it was compiled for: SSE1, NEON or scalar.
     static const auto text = [] {
         std::array<char, 64> buffer{};
-        std::snprintf(buffer.data(), buffer.size(), "1.3.1, %s", pffft_simd_arch());
+        std::snprintf(buffer.data(), buffer.size(), CONVOLVER_PFFFT_VERSION ", %s",
+                      pffft_simd_arch());
         return buffer;
     }();
     return text.data();
