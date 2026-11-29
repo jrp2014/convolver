@@ -664,6 +664,7 @@ void activate_locked(Instance& p) {
     p.fault_report_queued.store(false, std::memory_order_release);
     p.latency_queued.store(false, std::memory_order_release);
     p.gain_mode_queued.store(false, std::memory_order_release);
+    p.collect_queued.store(false, std::memory_order_release);
     p.faults_reported.store(0, std::memory_order_relaxed);
     p.update_status();
 }
@@ -1284,7 +1285,7 @@ void deactivate(LV2_Handle handle) {
 }
 
 // Waits until the worker has worked every queued request that run() queues
-// one at a time (a Latency, a Gain mode, a fault report) and no work() call
+// one at a time (Latency, Gain mode, fault reporting, engine collection) and no work() call
 // is in progress. Gives up after 100 ms of waiting for a request no call has
 // taken, as with a host that dropped its queue on deactivation, which LV2
 // allows (JUCE's worker looks for work every millisecond). Without the

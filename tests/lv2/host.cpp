@@ -398,6 +398,13 @@ void Plugin::wait_until_paused() {
     std::unique_lock lock(pause_mutex_);
     pause_changed_.wait(lock, [&] { return paused_; });
 }
+bool Plugin::wait_until_paused_for(std::chrono::milliseconds timeout) {
+    std::unique_lock lock(pause_mutex_);
+    if (pause_changed_.wait_for(lock, timeout, [&] { return paused_; }))
+        return true;
+    armed_.reset();
+    return false;
+}
 void Plugin::resume() {
     std::unique_lock lock(pause_mutex_);
     const auto pause = pauses_;
