@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tests for scripts/ci_scope.py and for the workflows that rely on it."""
 
+import base64
 import importlib.util
 import io
 import json
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -1137,6 +1139,7 @@ class CarryForward(unittest.TestCase):
         ]
         self.comparison = {'status': 'ahead', 'files': [{'filename': 'TODO.md'}]}
         self.comparisons = {}  # 'old...new': answer, where it differs.
+        self.contents = {}  # (path, commit): text, as GitHub returns it.
         self.requests = []
         patcher = mock.patch.object(ci_scope, 'github', self.github)
         patcher.start()
@@ -1160,6 +1163,17 @@ class CarryForward(unittest.TestCase):
 
     def github(self, path):
         self.requests.append(path)
+        if '/contents/' in path:
+            # A file at a commit (CI-69): its text, None for a file the
+            # commit lacks (404), or an exception to raise.
+            name, _, ref = path.split('/contents/')[1].partition('?ref=')
+            text = self.contents.get((name, ref))
+            if isinstance(text, Exception):
+                raise text
+            if text is None:
+                raise urllib.error.HTTPError(path, 404, 'Not Found', None, None)
+            content = base64.b64encode(text.encode('utf-8')).decode('ascii')
+            return {'type': 'file', 'encoding': 'base64', 'content': content}
         if '/compare/' in path:
             return self.comparisons.get(path.split('/compare/')[1], self.comparison)
         if '/check-runs/' in path:
@@ -1385,6 +1399,69 @@ class CarryForward(unittest.TestCase):
                     {'build': 'true', 'package': 'true', 'full': 'true', 'proving': 'true'},
                 )
         self.assertEqual(self.answer('push', None, None)['proving'], 'true')
+
+    def test_a_guide_is_compared_with_the_commits_whose_results_are_carried(self):
+        """CI-69: the last full run's guide showed an image, the next commit
+        removed it and the last changed only prose. The candidates last ran
+        on the page with the image, so they must run again: comparing with
+        HEAD^1, which already lacked it, carried the result forward."""
+        guide = 'docs/use/guide.md'
+        git_test = ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false']
+        git_test += ['-c', 'core.hooksPath=/dev/null']
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary)
+            cwd = Path.cwd()
+            os.chdir(repository)  # carried_versions() reads the page as checked out
+            self.addCleanup(os.chdir, cwd)
+
+            def commit(text, message):
+                (repository / 'docs' / 'use').mkdir(parents=True, exist_ok=True)
+                (repository / guide).write_text(text, encoding='utf-8')
+                for args in (['add', '.'], ['commit', '-q', '-m', message]):
+                    subprocess.run(
+                        [*git_test, *args],
+                        cwd=repository,
+                        env=CLEAN,
+                        check=True,
+                        capture_output=True,
+                    )
+
+            subprocess.run(['git', 'init', '-q', '-b', 'main'], cwd=repository, env=CLEAN, check=True)
+            with_image = '# Guide\n\n![The window](images/window.png)\n'
+            commit(with_image, 'the full run passed here')
+            commit('# Guide\n\nThe window.\n', 'image removed')
+            commit('# Guide\n\nThe window, reworded.\n', 'prose only')
+            self.assertFalse(ci_scope.guide_needs_candidates(guide), 'HEAD^1 alone lacks the image')
+
+            self.contents[(guide, self.BASE)] = with_image
+            self.assertFalse(ci_scope.main_carries([guide], [self.BASE]), 'the candidates must run again')
+            self.assertEqual(self.answer('push', None, [guide], 'release')['package'], 'true')
+            # A pull request: the image only in the main commit the earlier run merged into.
+            self.contents[(guide, self.BASE)] = '# Guide\n'
+            self.contents[(guide, self.MAIN)] = with_image
+            self.assertTrue(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            self.assertFalse(ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE])['package'])
+
+            # No image or example then or now: the result stands; a page new since then too.
+            self.contents[(guide, self.MAIN)] = '# Guide\n'
+            self.assertTrue(ci_scope.main_carries([guide], [self.BASE, self.MAIN]))
+            del self.contents[(guide, self.BASE)], self.contents[(guide, self.MAIN)]
+            self.assertTrue(ci_scope.main_carries([guide], [self.BASE]))
+            # The earlier text cannot be read: the candidates run.
+            for failure in (OSError('refused'), urllib.error.HTTPError('', 500, 'Server Error', None, None)):
+                with self.subTest(failure=failure):
+                    self.contents[(guide, self.BASE)] = failure
+                    self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
+            with mock.patch.dict(os.environ, {'GITHUB_TOKEN': ''}):
+                self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
+
+    def test_carried_from_names_the_commits_relied_on(self):
+        _, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())
+        self.assertEqual(run['compared'], [self.BASE, self.MAIN])
+        _, run = ci_scope.carried_from('vst3', 'push', {})
+        self.assertEqual(run['compared'], [self.BASE])
 
     def test_draft_matrices(self):
         text = '[\n  # A comment\n  {"os": "ubuntu-latest"},\n  {"os": "macos-latest"},\n  {"os": "windows-2022"}\n]'
