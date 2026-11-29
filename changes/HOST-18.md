@@ -19,5 +19,5 @@
 ## Done
 
 - [x] **HOST-18 — The host doctor's "loaded" means the bundle executable.**
-  29 November 2026, from jrp's check of a scripts audit
+  29 November 2026, PR #423, from jrp's check of a scripts audit
   ([installed plug-ins before a host test](../scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).

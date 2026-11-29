@@ -189,8 +189,9 @@ bundle itself is the entry, whichever folder is read first and whatever
 links lie in the folders above it (macOS's `/var` is a link to
 `/private/var`). For each bundle it prints the format, the version (from
 `Info.plist`, the VST3 `moduleinfo.json` or the LV2 Turtle files), user or
-system scope, path and the modification time of its executable (the
-bundle folder's when it has none). An installer, or a copy that keeps file
+system scope, path and the modification time of its executable (on
+Linux, the library for this machine's architecture; the bundle folder's
+when it has none). An installer, or a copy that keeps file
 times, leaves the time the package's files had; a plain copy gives the time
 of the copy. So it tells two installs apart, but does not prove when a
 package was built. It keeps three things apart:
@@ -207,10 +208,10 @@ package was built. It keeps three things apart:
   map the library read-only to read it; `lsof` on macOS does not show the
   permission, so there any mapping of the executable (`txt`) counts. On
   macOS the executable is exactly the file `Info.plist` names
-  (`CFBundleExecutable`) in `Contents/MacOS/`; any other file mapped, such
+  (`CFBundleExecutable`) in `Contents/MacOS/`, or, as macOS does without
+  that key, the file named after the bundle; any other file mapped, such
   as a signed bundle's `Contents/_CodeSignature/CodeResources`, only makes
-  the bundle opened, and a bundle whose `Info.plist` names no executable is
-  never counted as loaded. On Linux it is the bundle's shared library: the
+  the bundle opened. On Linux it is any shared library in the bundle: the
   VST3 `Contents/<architecture>-linux/….so` or the LV2 `.so`.
 
 When a program started before the bundle was reinstalled still has the old

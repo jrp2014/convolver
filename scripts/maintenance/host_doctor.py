@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from platform import machine
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 IDENTITIES = REPOSITORY / 'plugins' / 'identities.json'
@@ -147,28 +148,33 @@ def bundle_identity(bundle, suffix, identities):
 
 def bundle_executable(bundle):
     """The bundle's executable, relative to it: on macOS (a bundle with an
-    Info.plist) Contents/MacOS/ and the CFBundleExecutable it names, or ''
-    when it names none, so that nothing counts as its executable; None for a
-    bundle with no Info.plist (Linux), whose executable is its shared library."""
+    Info.plist) Contents/MacOS/ and the CFBundleExecutable it names, or, as
+    CoreFoundation does when the key is absent, the bundle's name without
+    its extension; '' when the name it gives cannot be a file name, so that
+    nothing counts as its executable; None for a bundle with no Info.plist
+    (Linux), whose executable is its shared library."""
     plist = read_plist(bundle / 'Contents' / 'Info.plist')
     if plist is None:
         return None
-    name = plist.get('CFBundleExecutable')
-    if not isinstance(name, str) or not name or '/' in name or name in ('.', '..'):
+    name = plist.get('CFBundleExecutable', Path(bundle).resolve().stem)
+    if not isinstance(name, str) or not name or '/' in name or '\0' in name or name in ('.', '..'):
         return ''
     return f'Contents/MacOS/{name}'
 
 
 def executable_file(bundle, executable):
     """The executable file itself, for its modification time: the one
-    bundle_executable names, or else the bundle's first shared library."""
+    bundle_executable names, or else the bundle's shared library, this
+    machine's architecture folder's first where there are several."""
     if executable:
         return bundle / executable
     if executable is None:
         try:
-            return next(iter(sorted(path for path in bundle.rglob('*') if is_executable(str(path), None))), None)
+            libraries = sorted(path for path in bundle.rglob('*') if is_executable(str(path), None))
         except OSError:
             return None
+        here = f'/{machine()}-'
+        return next((path for path in libraries if here in str(path)), libraries[0] if libraries else None)
     return None
 
 
@@ -203,7 +209,7 @@ def installed_plugins(folders, identities):
             try:
                 modified = dt.datetime.fromtimestamp(stamped.stat().st_mtime).astimezone()
                 modified_what = 'executable'
-            except (AttributeError, OSError):
+            except (AttributeError, OSError, ValueError):
                 # No executable to read: the folder's time is all there is.
                 try:
                     modified = dt.datetime.fromtimestamp(real.stat().st_mtime).astimezone()
@@ -299,8 +305,9 @@ def open_files(platform, proc=Path('/proc')):
 def is_executable(relative, executable):
     """Whether a path inside a bundle is its executable: exactly the one
     bundle_executable names on macOS (EXECUTABLE), or, for a bundle with no
-    Info.plist (EXECUTABLE None), a shared library: VST3's
-    Contents/<architecture>-linux/NAME.so, or an LV2 bundle's .so."""
+    Info.plist (EXECUTABLE None), any shared library in it (.so, .dylib or
+    .dll), such as VST3's Contents/<architecture>-linux/NAME.so or an LV2
+    bundle's .so."""
     if executable is not None:
         return relative == executable
     return relative.endswith(('.so', '.dylib', '.dll'))

@@ -18,6 +18,7 @@ import io
 import json
 import mmap
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -411,15 +412,56 @@ class Doctor(unittest.TestCase):
         self.assertIn('opened by amfid (pid 10): files read, executable not mapped, so not loaded', text)
         self.assertNotIn('loaded by amfid', text)
 
-    def test_an_info_plist_naming_no_executable_is_never_loaded(self):
+    def test_the_executable_named_by_info_plist_or_by_the_bundle(self):
+        # Without CFBundleExecutable, CoreFoundation loads the file named after
+        # the bundle; a name that cannot be a file names no executable.
         bundle = self.vst3('0.19.21')
         plist = bundle / 'Contents' / 'Info.plist'
-        text = plist.read_text(encoding='utf-8')
-        plist.write_text(text.replace('<key>CFBundleExecutable</key><string>Convolver</string>', ''), encoding='utf-8')
+        template = plist.read_text(encoding='utf-8')
         executable = bundle / 'Contents' / 'MacOS' / 'Convolver'
         listing = f'p12\ncREAPER\nftxt\ni{executable.stat().st_ino}\nn{executable}\n'
-        use = doctor.loaded_by({'path': bundle}, doctor.parse_lsof(listing))
-        self.assertEqual(use, {'loaded': [], 'opened': [('12', 'REAPER')], 'stale': []})
+        key = '<key>CFBundleExecutable</key><string>Convolver</string>'
+        for case, replacement, state in (
+            ('no key: the bundle name', '', 'loaded'),
+            ('another name', key.replace('>Convolver<', '>Other<'), 'opened'),
+            ('a path', key.replace('>Convolver<', '>../Convolver<'), 'opened'),
+            ('an empty name', key.replace('>Convolver<', '><'), 'opened'),
+        ):
+            with self.subTest(case):
+                plist.write_text(template.replace(key, replacement), encoding='utf-8')
+                use = doctor.loaded_by({'path': bundle}, doctor.parse_lsof(listing))
+                self.assertEqual([state], [name for name, users in use.items() if users], use)
+        # A name with a NUL in it (possible in a binary plist) does not stop the doctor.
+        with (plist).open('wb') as handle:
+            plistlib.dump(
+                {
+                    'CFBundleIdentifier': IDENTITIES['vst3']['macos_bundle_id'],
+                    'CFBundleShortVersionString': '0.19.21',
+                    'CFBundleExecutable': 'Con\0volver',
+                },
+                handle,
+                fmt=plistlib.FMT_BINARY,
+            )
+        status, text = self.run_doctor('--expect', '0.19.21')
+        self.assertEqual(status, 0, text)
+        self.assertIn("its bundle folder's modification time", text)
+
+    def test_loaded_through_every_path_to_the_bundle(self):
+        # lsof prints the path the host opened: through the alias folder, the
+        # resolved one (/private/var on a Mac), or a link in another folder.
+        real = self.vst3('0.19.21', scope='system')
+        user_folder = self.home / 'Library/Audio/Plug-Ins/VST3'
+        user_folder.mkdir(parents=True)
+        link = user_folder / 'Convolver.vst3'
+        link.symlink_to(real.resolve())
+        executable = real / 'Contents' / 'MacOS' / 'Convolver'
+        inode = executable.stat().st_ino
+        plugins = doctor.installed_plugins(doctor.plugin_folders('mac', self.home, self.system), IDENTITIES)
+        self.assertEqual(len(plugins), 1)
+        for shown in (executable, executable.resolve(), link / 'Contents' / 'MacOS' / 'Convolver'):
+            with self.subTest(shown=shown):
+                use = doctor.loaded_by(plugins[0], doctor.parse_lsof(f'p12\ncREAPER\nftxt\ni{inode}\nn{shown}\n'))
+                self.assertEqual(use['loaded'], [('12', 'REAPER')])
 
     def test_the_time_shown_is_the_executables_modification_time(self):
         bundle = self.vst3('0.19.21')
@@ -434,6 +476,25 @@ class Doctor(unittest.TestCase):
         library = self.lv2('0.19.21') / 'convolver.so'
         os.utime(library, (0, 1_700_000_000))
         status, text = self.run_doctor('--expect', '0.19.21', platform='linux')
+        self.assertEqual(status, 0, text)
+        self.assertIn(f"its executable's modification time: {shown}", text)
+
+    def test_a_linux_vst3_shows_this_machines_library_time(self):
+        bundle = self.home / '.vst3' / 'Convolver.vst3' / 'Contents'
+        (bundle / 'Resources').mkdir(parents=True)
+        (bundle / 'Resources' / 'moduleinfo.json').write_text(
+            f'{{"Version": "0.19.21", "Classes": [{{"CID": "{IDENTITIES["vst3"]["processor_class_id"]}"}}]}}',
+            encoding='utf-8',
+        )
+        for architecture, when in (('aarch64', 1_600_000_000), ('x86_64', 1_700_000_000)):
+            (bundle / f'{architecture}-linux').mkdir()
+            library = bundle / f'{architecture}-linux' / 'Convolver.so'
+            library.write_bytes(b'\0' * 64)
+            os.utime(library, (0, when))
+        with unittest.mock.patch.object(doctor, 'machine', return_value='x86_64'):
+            status, text = self.run_doctor('--expect', '0.19.21', platform='linux')
+        self.assertEqual(status, 0, text)
+        shown = dt.datetime.fromtimestamp(1_700_000_000).astimezone().strftime('%Y-%m-%d %H:%M')
         self.assertIn(f"its executable's modification time: {shown}", text)
 
     def test_links_name_only_bundles_and_downloads(self):
