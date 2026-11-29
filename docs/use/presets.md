@@ -241,11 +241,14 @@ give the same explanations as `convolver`; see
 
 ## Old and new versions
 
-- Presets made today keep loading in later versions of every plug-in, on any
-  arrangement with matching sample rate and channel counts. The one
-  exception, before 1.0: a preset or project an earlier version (up to 0.19) saved with
-  a filter within 960 samples of the size limit is refused, as too large to
-  save ([size limit](plugins.md#when-a-filter-does-not-fit)). A recorded speaker
+- Before 1.0, nothing promises that a preset keeps loading in later
+  versions; a preview that drops old presets says so in its release notes.
+  So far, presets made by every published preview keep loading in later
+  versions of every plug-in, on any arrangement with matching sample rate
+  and channel counts. The one exception: a preset or project an earlier
+  version (up to 0.19) saved with a filter within 960 samples of the size
+  limit is refused, as too large to save
+  ([size limit](plugins.md#when-a-filter-does-not-fit)). A recorded speaker
   layout only ever gives a note; it never makes a preset fail.
 - A preset made by a newer version that records something an older plug-in
   cannot read is refused by that older plug-in: a filter already playing keeps
