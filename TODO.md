@@ -1023,6 +1023,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-37 — Compare recurring reverb complaints with current behavior.**
+  29 November 2026, in the [comparison plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite).
 - [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build
   pristine upstream C, report the resolved release, and retain offline
   candidate builds, notices and allocation-failure coverage. See the

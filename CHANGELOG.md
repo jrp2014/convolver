@@ -158,6 +158,9 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- DOC-37 updates the reverb comparison with published previews and measured
+  engine behavior. User reports point to checks for rate changes, clipping
+  advice and projects reopened after their impulse responses move.
 - FFT (FFT-9): fresh PFFFT builds select the maintained fork's newest stable
   release at configure time. Candidates build the exact source in their
   archive. PFFFT 1.3.2 includes the setup allocation fix previously carried
