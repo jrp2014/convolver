@@ -743,10 +743,15 @@ relevant to a convolver unless the product changes.
   100 ms for it, and `lv2.lifecycle` timed out at 600 s in every Linux
   candidate run. A new design must not make a close wait for a request
   that only frees memory, for example by freeing in `deactivate()` and
-  asking the worker only when nothing else will. **Done when** the engine
-  is freed promptly in all three formats, a close in a host that drops its
-  queue does not wait for it, and `lv2.lifecycle` takes about as long as
-  before (9 s on the Linux candidate).
+  asking the worker only when nothing else will. A delay before asking
+  is not enough: a host can stop with the request still queued (jrp, 29
+  November 2026). **Done when** two acceptance tests pass: with the window
+  closed and playback continuing, the old engine is freed off the audio
+  thread and the replacement plays correctly; with the host stopping
+  immediately after the swap and dropping queued work, closing completes
+  without the 100 ms wait. Also: the engine is freed promptly in all three
+  formats, and `lv2.lifecycle` takes about as long as before (9 s on the
+  Linux candidate).
 - [ ] **PERF-53 — Save and restore state with one copy of the filter.**
   Saving a long filter's state holds it twice: VST3's `write_state()`
   (`plugins/vst3/processor.cpp`) encodes the whole state into a vector
