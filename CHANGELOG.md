@@ -24,6 +24,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.27] - 2026-11-29
+
+The twelfth [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) includes signed and notarized Mac
+installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsigned.
+
 ### Added
 
 - Release candidates (REL-1) can request Developer ID signing and notarization
@@ -5678,7 +5683,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.18.29...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.27...HEAD
+[0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
 [0.18.12]: https://github.com/jrp2014/convolver/releases/tag/v0.18.12
 [0.18.10]: https://github.com/jrp2014/convolver/releases/tag/v0.18.10
