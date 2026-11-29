@@ -113,13 +113,28 @@ Use these steps when the release notes identify your download as unsigned.
 Preview installers are also made for macOS and Windows; Linux has the ZIP
 archive only. They have not yet been tried by a person on a clean computer. The Windows installer puts the plug-in in the
 all-users VST3 folder and the tools in the Convolver folder you choose;
-upgrading removes the previous version's files first. The macOS package
-installs into `/Library/Audio/Plug-Ins/VST3`,
-`/Library/Audio/Plug-Ins/Components` (the Audio Unit) and
-`/Library/Application Support/Convolver`, which holds `uninstall.sh`; its
-**Customize** button lets you leave out the VST3 plug-in, the Audio Unit or the
-tools. Run `uninstall.sh` with administrator rights only to remove Convolver:
-it removes itself too, and the folder unless you kept files of your own there.
+upgrading removes the previous version's files first.
+
+On macOS, choose the installer for your Mac's processor. In **Destination
+Select**, choose **Install for me only** for your home folder's `~/Library`
+or **Install for all users of this computer** for `/Library`. The installer
+shows existing Convolver versions in both locations before you choose. To
+update an existing copy, choose its location. The 0.22.27 installer offered
+only the all-users location.
+
+Both plug-ins and the tools are selected by default. **Customize** shows the
+version and destination of each item and lets you leave items out. Inside the
+selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
+`Audio/Plug-Ins/Components` and the tools in `Application Support/Convolver`.
+An update leaves copies in the other Library in place. A host may find those
+copies too.
+
+To remove a per-user installation with the tools, close your host and run
+`sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
+all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
+The script removes the shipped files in its own Library and leaves your
+own presets and files. If you installed just a plug-in, remove its bundle
+from the matching Library.
 After installing, refresh the Audio Unit list as above.
 
 ## Replace or remove

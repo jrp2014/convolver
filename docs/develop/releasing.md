@@ -124,10 +124,12 @@ Linux candidate with the build machine's lilv, which is not shipped.
 
 The macOS installer (`.pkg`) has three packages, each with a
 permanent receipt identity in
-[`identities.json`](../../plugins/identities.json): the VST3 plug-in into
-`/Library/Audio/Plug-Ins/VST3`, the Audio Unit into
-`/Library/Audio/Plug-Ins/Components`, and everything else, with
-`uninstall.sh`, into `/Library/Application Support/Convolver`. The Windows
+[`identities.json`](../../plugins/identities.json): the VST3 plug-in in
+`Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`, and
+the tools with `uninstall.sh` in `Application Support/Convolver`. The
+destination selected in Installer places all three under either `~/Library`
+or `/Library`. The signed package is assembled with the same distribution
+and payload layout as the unsigned candidate. The Windows
 installer (`…-unsigned-setup.exe`) puts the plug-in in the all-users VST3
 folder and the rest in the folder chosen.
 
@@ -143,7 +145,7 @@ What the candidates check automatically, on the runner that built each one:
 | `release.stage` and `package_smoke.py` (staged, then after the ZIP is unpacked into a folder with spaces and `ü`) | Every file above is present; the tools run from the moved folder and reproduce the shipped presets and first-use renders; the VST3 validator and probe load each example preset; on macOS both bundles' signatures hold and the component passes `au.bundle`'s checks (identities, version, one exported symbol, macOS libraries only, notices); the logo is Steinberg's file and each guide that mentions VST shows it from inside the package; the plug-in's credits carry the wording |
 | `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 14, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
-| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
+| `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
 | `windows_installer.py` (Windows only) | Upgrade and locked-file recovery of the NSIS installer |
 
 These are package checks on CI runners. They do not replace a clean

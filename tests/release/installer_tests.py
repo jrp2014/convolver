@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Installer ownership is an exact mapping, never a recursive removal scope."""
 
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -80,57 +82,89 @@ class InstallerTests(unittest.TestCase):
                 with (output / plist).open('rb') as stream:
                     self.assertEqual(plistlib.load(stream)[0]['RootRelativeBundlePath'], bundle)
             script = (output / 'uninstall.sh').read_text(encoding='utf-8')
-            self.assertIn('rmdir -- /Library/Audio/Plug-Ins/Components/Convolver.component 2>/dev/null', script)
-            self.assertNotIn('rmdir -- /Library/Audio/Plug-Ins/Components 2>', script)
+            self.assertIn('rmdir -- Library/Audio/Plug-Ins/Components/Convolver.component 2>/dev/null', script)
+            self.assertNotIn('rmdir -- Library/Audio/Plug-Ins/Components 2>', script)
 
-    def test_macos_uninstall_preserves_custom_files(self):
+    def test_macos_uninstall_stays_in_either_selected_scope(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            roots = [Path(temporary) / 'system', Path(temporary) / "User's Home"]
             paths = [
                 'VST3/Convolver.vst3/Contents/MacOS/Convolver',
                 'Components/Convolver.component/Contents/MacOS/Convolver',
                 'presets/identity.vstpreset',
             ]
-            # Use a test prefix: exercise the actual generated uninstall script.
-            mapping = self.installers.destinations(paths, 'Darwin', prefix=root)
+            mapping = self.installers.destinations(paths, 'Darwin')
+            for root in roots:
+                for dest in mapping.values():
+                    path = root / dest.lstrip('/')
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b'owned')
+                support = root / 'Library/Application Support/Convolver'
+                self.installers.write_uninstaller(mapping, support / 'uninstall.sh')
+            user_support = roots[1] / 'Library/Application Support/Convolver'
+            preset = user_support / 'presets/custom.vstpreset'
+            preset.write_bytes(b'user preset')
+            subprocess.run(['sh', user_support / 'uninstall.sh'], check=True)
+            self.assertEqual(preset.read_bytes(), b'user preset')
             for dest in mapping.values():
-                path = Path(dest)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(b'owned')
-            custom = root / 'Library/Application Support/Convolver/presets/custom.vstpreset'
-            custom.write_bytes(b'user preset')
-            script = root / 'uninstall.sh'
-            # The prefix keeps the script's own removal and rmdir calls
-            # inside the temporary folder, away from a Mac's real /Library.
-            self.installers.write_uninstaller(mapping, script, prefix=root)
-            import subprocess
+                self.assertFalse((roots[1] / dest.lstrip('/')).exists())
+                self.assertEqual((roots[0] / dest.lstrip('/')).read_bytes(), b'owned')
+            support = roots[0] / 'Library/Application Support/Convolver'
+            subprocess.run(['sh', support / 'uninstall.sh'], check=True)
+            self.assertFalse(support.exists())
+            self.assertEqual(preset.read_bytes(), b'user preset')
+            self.assertTrue((roots[0] / 'Library/Audio/Plug-Ins/VST3').is_dir())
 
-            subprocess.run(['sh', str(script)], check=True)
-            self.assertEqual(custom.read_bytes(), b'user preset')
-            self.assertTrue(all(not Path(p).exists() for p in mapping.values()))
+    def test_failed_home_update_cleans_only_the_fixture(self):
+        import macos_installer
 
-    def test_macos_uninstall_removes_itself_and_its_folder(self):
-        """REL-22 (second audit of 0.22.0): uninstall.sh, installed in
-        Application Support/Convolver, removes itself, so with nothing of the
-        user's left the folder goes too."""
+        identities = {'tools_package_id': 'org.example.rel27.tools'}
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            support = home / macos_installer.SUPPORT.relative_to('/')
+            receipt = home / 'Library/Receipts/org.example.rel27.tools.plist'
+            sibling = support.parent / 'another product'
+            sibling.mkdir(parents=True)
+
+            def forget(command):
+                self.assertEqual(command, ['pkgutil', '--volume', home, '--forget', identities['tools_package_id']])
+                receipt.unlink()
+
+            with patch.object(macos_installer, 'run', side_effect=forget), self.assertRaisesRegex(
+                AssertionError, 'fixture failure'
+            ), macos_installer.disposable_home(home, identities):
+                support.mkdir()
+                (support / 'VERSION.txt').write_text('old')
+                receipt.parent.mkdir(parents=True)
+                receipt.touch()
+                raise AssertionError('fixture failure')
+            self.assertFalse(support.exists())
+            self.assertFalse(receipt.exists())
+            self.assertTrue(sibling.is_dir())
+            support.mkdir()
+            with self.assertRaisesRegex(RuntimeError, 'existing'), macos_installer.disposable_home(home, identities):
+                self.fail('must refuse a pre-existing installation')
+            self.assertTrue(support.is_dir())
+
+    @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
+    def test_macos_uninstall_refuses_link_to_other_scope(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            mapping = self.installers.destinations(
-                ['VST3/Convolver.vst3/Contents/MacOS/Convolver', 'bin/convolver', 'presets/identity.vstpreset'],
-                'Darwin',
-                prefix=root,
-            )
-            for dest in mapping.values():
-                Path(dest).parent.mkdir(parents=True, exist_ok=True)
-                Path(dest).write_bytes(b'owned')
-            support = root / 'Library/Application Support/Convolver'
+            mapping = self.installers.destinations(['bin/convolver'], 'Darwin')
+            support = root / 'user/Library/Application Support/Convolver'
+            support.mkdir(parents=True)
+            other = root / 'other-scope'
+            other.mkdir()
+            tool = other / 'convolver'
+            tool.write_bytes(b'keep')
+            (support / 'bin').symlink_to(other, target_is_directory=True)
             script = support / 'uninstall.sh'
-            self.installers.write_uninstaller(mapping, script, prefix=root)
-            import subprocess
-
-            subprocess.run(['sh', str(script)], check=True)
-            self.assertFalse(support.exists(), sorted(str(p) for p in support.rglob('*')))
-            self.assertTrue((root / 'Library/Audio/Plug-Ins/VST3').is_dir(), 'removed a shared system folder')
+            self.installers.write_uninstaller(mapping, script)
+            result = subprocess.run(['sh', script], capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('symbolic link', result.stderr)
+            self.assertTrue(script.exists())
+            self.assertEqual(tool.read_bytes(), b'keep')
 
 
 if __name__ == '__main__':
