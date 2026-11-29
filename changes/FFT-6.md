@@ -9,7 +9,11 @@
   workload's share of a core, slowest buffers, preparation and memory.
   Room correction now costs about half what it did on 21 November on the
   Linux and Windows runners, and a full 8 × 8 matrix at 96 kHz fits there.
-  See [processor load](../docs/use/limits.md#filter-length-channels-and-processor-load).
+  The README gains a table of measured load and states the design aims
+  with current figures (accuracy about −130 dB, Latency's trade-off, idle
+  after the tail, subnormals, the background gain estimate), and the
+  plug-in guide's Latency figures agree with the limits guide. See
+  [processor load](../docs/use/limits.md#filter-length-channels-and-processor-load).
 
 ## For contributors
 

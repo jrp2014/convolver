@@ -959,12 +959,14 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On one Apple silicon Mac
-(November 2026), Latency 0 used about 16% more processor time than 256 for
-a 30-second reverb, and nearly twice as much for a short filter of 4,096
-taps. A short filter costs little either way, so the difference matters
-only when the processor is busy. Other machines and filters give other
-figures. Keep 0 when you play, sing or monitor through the plug-in, where
+Zero added delay costs some processor time. On jrp's Apple M5 Max
+(0.22.17 built with PFFFT, November 2026), Latency 0 used about 40 to 60%
+more processor time than 256 for room correction and crossovers, and 5 to 20% more for
+30- and 60-second reverbs, whose cost is mostly in their tail. These
+filters cost little either way (under 1.5% of one core at Latency 0), so
+the difference matters only when the processor is busy. Other machines
+and filters give other figures
+([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
 any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay
