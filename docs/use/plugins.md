@@ -375,8 +375,9 @@ no filter loaded it reads `No filter. Bypass is on: audio passes
 unchanged.` whatever Gain and Mix are. Where
 bypass plays silence, after a failed load with no filter kept or when the
 filter's or the host's inputs and outputs differ, it still says so. The
-window's report and the Convolver log say the same: with bypass on they
-say what bypass plays, not that the filter plays. A
+window's report and the Convolver log say what bypass plays. If the plug-in
+could not start the selected filter and then refuses another, the selected
+filter stays silent even with bypass on. A
 filter at Mix
 0% adds `Mix 0%: only the dry signal plays.`
 
@@ -1014,6 +1015,7 @@ tell that is safe:
 | A filter is kept but does not suit the track (for example another sample rate) | Pass the input only if the filter and the track each have as many inputs as outputs: a kept 4-in, 4-out filter on a 2-in, 2-out track passes it, and a kept 2→6 crossover stays silent |
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
+| The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 
 The same applies to a mono instance (one input, one output). An instance
 with no filter passes its input until a load fails; then it stays silent
@@ -1024,7 +1026,9 @@ below 100%: after a failure, `Silent: ...` means Mix passes nothing either.
 At Mix 100%, and for bypass, the Convolver log's `Settings:` line and the
 window's copied diagnostics say whether there is a dry signal, and why not,
 such as `mix 100% wet (a load failed and no filter is kept, so there is no dry
-signal)`.
+signal)`. In the window, the tooltips of the status word and (VST3) the
+Bypass checkbox say the same as Status: they say the input passes only where
+bypass passes it, and otherwise that the outputs are silent, and why.
 
 This is Convolver's own **Bypass** (the host's bypass button where it uses
 it). A host that takes the effect out of the signal path altogether, such as

@@ -1178,7 +1178,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   rather than no note for a Worst-case peak that cannot clip, since a blank
   note could mean safe or unchecked.
 - **26 November 2026.** From the window's design review, jrp chose
-  "Everything except the naming": a steady window height, Worst-case peak
+  "Everything except the naming": a steady window height (replaced
+  29 November 2026), Worst-case peak
   naming Estimated for long reverbs, Audio Unit change gestures, the
   warning colour for a silent kept filter, a Gain slider taper, a visible
   reload note, file names in the Cause, a Ctrl-click reset on Windows and

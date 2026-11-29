@@ -101,6 +101,9 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
                (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
     }
+    // A retained filter that failed to start has no processor to pass even dry audio.
+    if (filter.failure()->silent)
+        return name + " is still selected. Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
@@ -696,6 +699,14 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // and a failed load with no filter kept has no dry signal whatever the
     // host (jrp, 7 November 2026), as Status says.
     const auto dry = host ? dry_signal_rule(filter, *host) : dry_signal_before_host(filter);
+    // DIAG-17: as host_status() says: a filter the plug-in could not start
+    // has no processor, so nothing plays, bypassed or not.
+    const auto& shown = filter.shown_failure();
+    // Before the host's layout is known too: a first start that fails
+    // never records it (independent review).
+    r.bypass_silence = shown && shown->kind == HostFailureKind::activation
+                           ? "the plug-in could not start the filter"
+                           : no_dry_reason(dry);
     const auto* gains = filter.filter() ? &filter.gains() : nullptr;
     r.settings = settings_words(facts.settings, dry, gains);
     r.gain_note = gain_note(facts.settings, filter.gains(), gains != nullptr);
@@ -778,7 +789,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 3; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 4; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -934,9 +945,9 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.filter_taps) && io.text(r.filter_identity) && io.text(r.filter_saved_name) &&
            io.text(r.filter_path) && io.texts(r.filter_files) && io.facts(r.audio) &&
            io.text(r.settings) && io.rate(r.sample_rate) && io.flag(r.latency_waits) &&
-           io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.gain_note) &&
-           io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
-           io.text(r.log_path) && io.flag(r.log_written);
+           io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.bypass_silence) &&
+           io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
+           io.pairs(r.reference) && io.text(r.log_path) && io.flag(r.log_written);
 }
 } // namespace
 
