@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// AU-6, VST3-11: Convolver's window on macOS, laid out as jrp approved on 1 November 2026
-// and, for PLUG-22, on 6 November 2026 (docs/use/plugins.md#convolvers-window): the
-// title line with Bypass at its end; the filter's file name as the heading, with the
-// status beside it as a symbol and a word; under them DIAG-2's message (the problem,
-// in a box, what plays, its cause and the fix, a button that carries out the fix when
-// the window can (Choose Filter or Copy Diagnostics), and a note), shown only when
-// there is something to say; the Choose Filter menu (PLUG-50); a form with Gain
-// (led by the Gain mode menu) and Mix (slider, typed value, unit; Option-click
-// resets) and Latency (menu and the time it adds); the Audio facts in plain words;
-// and the file, software and log lines folded away, with Copy Diagnostics and Show
-// Log on their row. A filter file can also be dropped on it, picked from the recent
+// AU-6, VST3-11, PLUG-76: Convolver's window on macOS (docs/use/plugins.md#convolvers-window):
+// the title line with Bypass at its end; the filter's file name as the heading,
+// with the status beside it as a symbol and a word; under them the filter's
+// own facts, then Choose Filter (PLUG-50) aligned with the filter's name with
+// the reload-watch note beside it, and below Choose Filter any refused-file
+// note and DIAG-2's message (the problem, in a box, what plays, its cause and
+// the fix, a button that carries out the fix when the window can, and a note),
+// shown only when there is something to say; a form with Gain (led by the Gain
+// mode menu) and Mix (slider, typed value, unit; Option-click resets) and
+// Latency (menu and the time it adds); the Audio facts in plain words; and the
+// file, software and log lines folded away, with Copy Diagnostics and Show Log
+// on their row. A filter file can also be dropped on it, picked from the recent
 // files, and reloaded, by hand or when it
 // changes while the window is open (VST3-11). Native AppKit controls in stack views
 // (auto layout), so screen readers, keyboard use, dark mode and text scaling come from
@@ -104,10 +105,12 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 @property(readonly, nonatomic) NSTextField* titleField;
 // The heading: the filter's file name (the report's "filter name"), then
 // the status's symbol and word at the end of the line; under it the facts
-// (glanceValues) and the report's "filter note".
+// (glanceValues), Choose Filter with watchNoteField beside it, and below
+// Choose Filter the report's "filter note" (refusal) and message.
 @property(readonly, nonatomic) NSTextField* filterNameField;
 @property(readonly, nonatomic) NSImageView* statusSymbol;
 @property(readonly, nonatomic) NSTextField* statusField;
+@property(readonly, nonatomic) NSTextField* watchNoteField;
 @property(readonly, nonatomic) NSTextField* filterNoteField;
 // Under the name, the filter's own facts as labelled columns: the values for
 // Sample rate, Channels, Length and Speakers, in that order (the report's

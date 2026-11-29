@@ -271,29 +271,32 @@ void taper_tests() {
             "taper positions beyond the ends");
 }
 
-// PLUG-52: the message keeps its height once taller text has shown, up to
-// the most it shows before scrolling, and never goes below the minimum.
+// PLUG-76: a shown message takes its own height up to the scroll cap, and 0
+// when empty (reverses PLUG-52's fixed slot).
 void slot_tests() {
-    require(message_slot(0, 0, 34, 200) == 34 && message_slot(17, 0, 34, 200) == 34,
-            "a short message keeps the minimum");
-    require(message_slot(120, 34, 34, 200) == 120 && message_slot(0, 120, 34, 200) == 120,
-            "the tallest message so far stays");
-    require(message_slot(500, 0, 34, 200) == 200 && message_slot(0, 500, 34, 200) == 200,
-            "the most before scrolling");
+    require(message_height(0, 200) == 0 && message_height(-10, 200) == 0,
+            "an empty message collapses");
+    require(message_height(17, 200) == 17 && message_height(120, 200) == 120,
+            "a message keeps its own height");
+    require(message_height(500, 200) == 200, "the most before scrolling");
 }
 
-// PLUG-52: the note that says a changed file reloads.
+// PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
 void watch_note_tests() {
     require(watch_note((fs::path("filters") / "room.cfg").string(), true) ==
                 "Reloads when room.cfg changes.",
             "watch note");
+    const auto long_file =
+        (fs::path("filters") / "very-long-room-correction-filter-name-48000.cfg").string();
+    require(watch_note(long_file, true) ==
+                "Reloads when very-long-room-correction-filter-name-48000.cfg changes.",
+            "long watch note");
     require(watch_note("/filters/room.cfg", false).empty() && watch_note("", true).empty(),
             "no watch note");
 }
 
 // PLUG-73: what both windows take from the model rather than writing
-// twice: the buttons' tooltips, Reload's title, the line under the name and
-// the Gain mode rule.
+// twice: the buttons' tooltips, Reload's title and the Gain mode rule.
 void shared_text_tests() {
     require(choose_help(false).find(", reloads it, or loads a recent one; you can also drop") !=
                     std::string::npos &&
@@ -311,12 +314,6 @@ void shared_text_tests() {
     const auto room = (fs::path("filters") / "room.cfg").string();
     require(reload_title(room) == "Reload room.cfg" && reload_title("") == "Reload",
             "Reload's title: " + reload_title(room));
-    require(filter_note_line("left.wav was refused.", room, true) ==
-                    "left.wav was refused.  \xC2\xB7  Reloads when room.cfg changes." &&
-                filter_note_line("", room, true) == "Reloads when room.cfg changes." &&
-                filter_note_line("left.wav was refused.", room, false) == "left.wav was refused." &&
-                filter_note_line("", "", true).empty(),
-            "the line under the name: " + filter_note_line("left.wav was refused.", room, true));
     require(!gain_moded(0, "-7.3", "") && !gain_moded(NAN, "-7.3", "") && !gain_moded(1, "", "") &&
                 gain_moded(1, "-7.3", "") && gain_moded(2, "", "No figure for this filter.") &&
                 gain_moded(1.4, "-7.3", ""),

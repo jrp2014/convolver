@@ -269,10 +269,25 @@ void window() {
     const auto file = folder / "room.wav";
     write_wav(file);
     require([shown loadFile:@(file.c_str())] && handler.dirty == 1, "file not loaded");
-    require([shown.statusField.stringValue isEqualToString:@"Active"] &&
-                [shown.filterNameField.stringValue isEqualToString:@"room.wav"],
-            "after loading: " + text(shown.statusField.stringValue) + ", " +
-                text(shown.filterNameField.stringValue));
+    require(
+        [shown.statusField.stringValue isEqualToString:@"Active"] &&
+            [shown.filterNameField.stringValue isEqualToString:@"room.wav"] &&
+            [shown.watchNoteField.stringValue isEqualToString:@"Reloads when room.wav changes."],
+        "after loading: " + text(shown.statusField.stringValue) + ", " +
+            text(shown.filterNameField.stringValue) + ", " +
+            text(shown.watchNoteField.stringValue));
+    // PLUG-76: ordinary stereo bypass keeps the message collapsed and height steady.
+    {
+        const CGFloat active_h = NSHeight(shown.frame);
+        c.setParamNormalized(bypass_id, 1.0);
+        [shown refresh];
+        require([shown.statusField.stringValue isEqualToString:@"Bypassed"] &&
+                    NSHeight(shown.frame) == active_h &&
+                    shown.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+                "VST3 ordinary stereo bypass moved the window or showed a message");
+        c.setParamNormalized(bypass_id, 0.0);
+        [shown refresh];
+    }
     for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ])
         require(
             [label_reading(shown, heading).toolTip isEqualToString:@(convolver::view::facts_help)],

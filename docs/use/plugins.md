@@ -546,13 +546,9 @@ From the top, the window has:
   filter names them, **Speakers** (cut short with "…" if they do not fit;
   hold the pointer over them for all of them). The Audio section further
   down gives the host's values, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. Under the facts, in
-  small text, a note when the newest file was refused (`broken.wav was
-  refused.`, also while a kept filter waits for settings that suit it),
-  and, while **Reload When the File Changes** is ticked, the file it
-  watches (`Reloads when room.cfg changes.`). The facts and this line keep
-  their place while they are empty, so nothing under them moves. Hold the
-  pointer over a heading: these are the filter's values, not the host's.
+  for 2 inputs on a host track with 6, say. The facts keep their place while
+  they are empty, so Choose Filter stays put. Hold the pointer over a
+  heading: these are the filter's values, not the host's.
 - **The status** beside the name (Active, Bypassed, No filter, Load failed,
   Waiting or Fault), the same as the Status parameter, as a symbol
   and a word. The symbol is coloured for Active (green), Load failed (red)
@@ -561,15 +557,44 @@ From the top, the window has:
   orange, with its message in an orange box, while a kept filter that does
   not suit the host plays silence. Hold the pointer over the word for what
   it means and when it clears.
-- **The message**, under the heading. A problem sits in a box tinted with
-  the status colour; Bypassed's line ("The input plays unfiltered. Turn
-  bypass off to hear the filter.", or that the outputs are silent when
-  there is no dry signal, as with a crossover; see [bypass](#bypass)) and
-  a note are plain text in the same place. Its space is kept, empty when
-  there is nothing to say, and keeps the height of the longest message
-  shown since the window opened, so the controls under it do not move when
-  a message comes, goes or changes; a message longer than about a dozen
-  lines scrolls. It explains as the log does, in parts:
+- **Choose Filter**, directly under the filter facts and aligned with the
+  filter's name: one menu with every file action,
+  so the window has one button for them. (On Windows it is a split button:
+  its main part is Choose File…, and its arrow opens the menu.) While
+  **Reload When the File Changes** is ticked for a loaded file, a single-line
+  note beside the button names the file it watches
+  (`Reloads when room.cfg changes.`, with the full filename on hover and for
+  screen readers).
+  **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
+  configuration list or a Convolver `.vstpreset`
+  ([a preset in the window](#a-preset-in-the-window)); dropping the file anywhere on the
+  window does the same. The Audio Unit reads sound files with macOS's own reader, so
+  it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
+  the other formats macOS reads, and headerless `.pcm` or `.raw` filters
+  named in a `.cfg`, as the command-line tool reads them. (A `.pcm` or
+  `.raw` file is read through a header only if it starts with one of the
+  usual container markers, such as `RIFF` or `FORM`; a headerless one is
+  refused if chosen directly, since only a `.cfg` gives its rate and
+  channels.) A list chooses its
+  entry by the host's rate and channels, as the command-line tool does.
+  The status and explanation then say whether it plays and, if not, why,
+  naming the file. A file that does not suit the plug-in leaves the
+  previous filter playing; if no filter was playing, the plug-in stays
+  silent, as for a first preset that does not fit. Either way the project
+  then saves the outcome: the filter that plays, with the failure noted.
+- **Refusal note and message**, immediately under Choose Filter, shown only
+  when there is something to say and collapsing again once resolved so
+  Choose Filter stays in place and normal playback leaves no empty gap. When
+  the newest file was refused, a small note names it (`broken.wav was
+  refused.`, also while a kept filter waits for settings that suit it),
+  distinct from the watched file named beside Choose Filter. A problem sits
+  in a box tinted with the status colour; a plain notice sits in the same
+  place (for example, Bypassed's explanation when there is no dry signal, as
+  with a crossover, or before the host sends its audio settings; ordinary
+  dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
+  Status and Copy Diagnostics still say that the input plays unfiltered; see
+  [bypass](#bypass)). A message longer than about a dozen lines scrolls. It
+  explains as the log does, in parts:
 
   | Part | What it says |
   | --- | --- |
@@ -603,26 +628,6 @@ From the top, the window has:
   there is no message: the heading and the Audio section say what plays.
   With no filter, Fix says what to load, and that a file can be dropped on
   the window, and Choose Filter is highlighted.
-- **Choose Filter**, under the message: one menu with every file action,
-  so the window has one button for them. (On Windows it is a split button:
-  its main part is Choose File…, and its arrow opens the menu.)
-  **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
-  configuration list or a Convolver `.vstpreset`
-  ([a preset in the window](#a-preset-in-the-window)); dropping the file anywhere on the
-  window does the same. The Audio Unit reads sound files with macOS's own reader, so
-  it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
-  the other formats macOS reads, and headerless `.pcm` or `.raw` filters
-  named in a `.cfg`, as the command-line tool reads them. (A `.pcm` or
-  `.raw` file is read through a header only if it starts with one of the
-  usual container markers, such as `RIFF` or `FORM`; a headerless one is
-  refused if chosen directly, since only a `.cfg` gives its rate and
-  channels.) A list chooses its
-  entry by the host's rate and channels, as the command-line tool does.
-  The status and explanation then say whether it plays and, if not, why,
-  naming the file. A file that does not suit the plug-in leaves the
-  previous filter playing; if no filter was playing, the plug-in stays
-  silent, as for a first preset that does not fit. Either way the project
-  then saves the outcome: the filter that plays, with the failure noted.
   An accepted file also becomes the plug-in's current preset, named after the
   file, and Convolver tells the host the project has changed. What the
   host does with that differs: most mark the project unsaved. A host that

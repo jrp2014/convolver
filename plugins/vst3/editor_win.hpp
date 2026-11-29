@@ -16,11 +16,12 @@ enum Control : int {
     status,
     fact_values,         // Sample rate, Channels, Length, Speakers: fact_values + 0 to 3.
     fact_headings = 110, // Their headings, fact_headings + 0 to 3.
-    filter_note = 120,
+    choose = 120,        // PLUG-50, PLUG-76: Choose Filter, aligned with the filter's name.
+    watch_note,          // PLUG-76: beside Choose Filter while Reload When the File Changes is on.
+    filter_note,         // PLUG-76: refused file's note below Choose Filter, hidden when empty.
     message,
     note_label,
     note,
-    choose, // PLUG-50: the Choose Filter split button, which holds every file action.
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under

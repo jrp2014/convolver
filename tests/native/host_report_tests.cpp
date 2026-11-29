@@ -226,8 +226,8 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::bypassed,
-         {"The input plays unfiltered. Turn bypass off to hear the filter."},
-         {"silent", "Fix:"}},
+         {},
+         {"The input plays unfiltered", "silent", "Fix:"}},
         {"bypassed, unequal counts",
          [&] {
              const HostLayout two_to_four{44100, 2, 4, 0, 0};
@@ -243,6 +243,17 @@ void cases() {
          HostStatus::bypassed,
          {"The outputs are silent: with 2 in, 4 out, the filter has no unfiltered signal"},
          {"plays unfiltered"}},
+        {"bypassed, host unknown",
+         [&] {
+             HostFilter f(8);
+             f.load(HostState{filter(44100, 2)}, std::nullopt, [](const HostPlayback&) {});
+             auto bypassed = facts(std::nullopt);
+             bypassed.bypassed = true;
+             return host_report(f, bypassed);
+         },
+         HostStatus::bypassed,
+         {"No filter is applied while bypassed. Turn bypass off to hear the filter."},
+         {"silent", "Fix:"}},
         {"bypassed without a filter",
          [&] {
              auto bypassed = facts(stereo);
@@ -462,6 +473,45 @@ void cases() {
         // PLUG-39 step 5: every field survives the transport's encoding.
         require(decode_report(encode_report(r)) == r, name + ": the encoded report differs");
         std::cout << name << ": " << r.status_name << ". " << r.explanation << "\n";
+    }
+
+    // PLUG-76: ordinary dry-path bypass collapses the window's message box
+    // (Status and copied diagnostics still say what plays), while crossover
+    // bypass and unknown-host bypass keep their visible explanation.
+    {
+        HostFilter dry(8);
+        dry.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        auto b = facts(stereo);
+        b.bypassed = true;
+        const auto dry_report = host_report(dry, b);
+        const auto dry_content = view::window_content(&dry_report, true);
+        require(!dry_content.message_shown() && dry_report.plays.empty() &&
+                    dry_report.status.text == "Bypassed: the input plays unfiltered." &&
+                    contains(diagnostics_text(dry_report, ""),
+                             "Status: Bypassed. Bypassed: the input plays unfiltered."),
+                "ordinary dry bypass: " + dry_report.plays + " | " + dry_report.status.text);
+
+        const HostLayout two_to_four{44100, 2, 4, 0, 0};
+        Configuration xover{44100, 2, 4, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 4; ++i)
+            xover.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
+        HostFilter silent_filter(8);
+        silent_filter.load(HostState{xover}, two_to_four, [](const HostPlayback&) {});
+        auto xb = facts(two_to_four);
+        xb.bypassed = true;
+        const auto xover_report = host_report(silent_filter, xb);
+        require(view::window_content(&xover_report, true).message_shown() &&
+                    contains(xover_report.plays, "The outputs are silent"),
+                "crossover bypass message: " + xover_report.plays);
+
+        HostFilter unknown(8);
+        unknown.load(HostState{filter(44100, 2)}, std::nullopt, [](const HostPlayback&) {});
+        auto ub = facts(std::nullopt);
+        ub.bypassed = true;
+        const auto unknown_report = host_report(unknown, ub);
+        require(view::window_content(&unknown_report, true).message_shown() &&
+                    contains(unknown_report.plays, "No filter is applied while bypassed."),
+                "unknown-host bypass message: " + unknown_report.plays);
     }
 
     // The Audio facts, in plain words, and the reference lines.

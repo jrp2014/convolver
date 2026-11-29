@@ -32,11 +32,8 @@ inline constexpr double form_content = inner - form_label - form_gap; // The res
 inline constexpr double fact_label = 120; // "Host sample rate" and the other Audio labels.
 inline constexpr double padding = 10;     // Inside the box round a problem.
 inline constexpr double most_text = 200;  // A longer message scrolls.
-// PLUG-52: the message's slot is at least two body lines high, even empty
-// (message_slot()).
-inline constexpr double least_message = 34;
-inline constexpr double value_box = 56;  // A setting's typed value.
-inline constexpr double unit_width = 40; // Its unit after it.
+inline constexpr double value_box = 56;   // A setting's typed value.
+inline constexpr double unit_width = 40;  // Its unit after it.
 } // namespace layout
 
 // PLUG-73: how often each window reads the report while it is on screen,
@@ -140,12 +137,9 @@ std::string latency_note(double frames, int sample_rate, bool waits, bool next_s
 double gain_position(double db);
 double gain_at_position(double position);
 
-// PLUG-52: the height of the window's message: at least `minimum` (room for
-// the one- and two-line messages such as Bypassed's, so turning bypass on or
-// off moves nothing), at least the tallest message shown since the window
-// opened (`tallest`), so the controls under it move at most once and never
-// back, and the text's own height; at most `most`, beyond which it scrolls.
-double message_slot(double text, double tallest, double minimum, double most);
+// PLUG-76: the height of a shown message: its own height, up to `most`,
+// beyond which it scrolls; 0 when empty (reverses PLUG-52's fixed slot).
+double message_height(double text, double most);
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
 // slider (`name`), with the click that puts its default back
@@ -179,12 +173,9 @@ extern const char* const choose_button;
 // again ("Reload room.cfg"), or "Reload" with none.
 std::string reload_title(const std::string& path);
 
-// PLUG-52: under the filter's facts while Reload When the File Changes is on
-// for a file: "Reloads when room.cfg changes."; empty otherwise.
+// PLUG-52, PLUG-76: beside Choose Filter while Reload When the File Changes
+// is on for a file: "Reloads when room.cfg changes."; empty otherwise.
 std::string watch_note(const std::string& path, bool watching);
-// PLUG-73: the whole line under the name: a refused file's note (the
-// report's filter note) and then watch_note(), joined by a middle dot.
-std::string filter_note_line(const std::string& refused, const std::string& path, bool watching);
 
 // PLUG-50: whether the Gain row shows what the Gain mode plays: the mode
 // (its index; NaN when the plug-in cannot say) is anything but Manual (0),

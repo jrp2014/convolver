@@ -908,28 +908,103 @@ void files() {
     require(contains(report(unit).explanation, "missing.cfg") &&
                 contains(reference_text(report(unit)), missing.c_str()),
             "missing file: " + text(report(unit).explanation));
-    // PLUG-52: a shorter message after a longer one (Active after the
-    // refusals) keeps the window's height, and the controls stay where they
-    // were; the line under the name says which file is watched for changes.
-    const auto chooser = [&] {
-        return [view convertRect:view.chooseButton.bounds fromView:view.chooseButton];
-    };
-    const CGFloat tall = NSHeight(view.frame);
-    const NSRect chooser_then = chooser();
-    require([view loadFile:@(stereo.c_str())], "the stereo file was refused after the refusals");
-    require(report(unit).status_name == "Active" && NSHeight(view.frame) == tall &&
-                NSEqualRects(chooser(), chooser_then),
-            "a shorter message moved the controls: " + std::to_string(NSHeight(view.frame)) +
-                " high, was " + std::to_string(tall) + "; Choose Filter at " +
-                text(NSStringFromRect(chooser())) + ", was " +
-                text(NSStringFromRect(chooser_then)));
-    require([view.filterNoteField.stringValue isEqualToString:@"Reloads when stereo.wav changes."],
-            "watch note: " + text(view.filterNoteField.stringValue));
+    // PLUG-76, PLUG-77: Choose Filter sits directly below the filter facts,
+    // aligned with the filter's name, with the watch note beside it and any
+    // refusal and warning message immediately below it. On recovery the empty
+    // space collapses and Choose Filter stays put.
+    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const auto long_named =
+        folder / "very-long-room-correction-filter-name-for-listening-room-44100.wav";
+    write_wav(long_named, 44100, 2, 8);
+    require([view loadFile:@(long_named.c_str())], "long-named stereo file refused");
+    const CGFloat active_height = NSHeight(view.frame);
+    const NSRect name_then = in_view(view.filterNameField);
+    const NSRect chooser_then = in_view(view.chooseButton);
+    const NSRect facts_frame = in_view(view.glanceValues[0]);
+    const NSRect watch_frame = in_view(view.watchNoteField);
+    NSString* expected_watch =
+        @"Reloads when very-long-room-correction-filter-name-for-listening-room-44100.wav changes.";
+    require(report(unit).status_name == "Active" && NSMinY(chooser_then) > NSMaxY(facts_frame) &&
+                NSMinY(chooser_then) - NSMaxY(facts_frame) <= 20 &&
+                std::abs(NSMinX(chooser_then) - NSMinX(name_then)) <= 2 &&
+                NSMinX(watch_frame) > NSMaxX(chooser_then) &&
+                std::abs(NSMidY(watch_frame) - NSMidY(chooser_then)) <= 4 &&
+                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                [view.watchNoteField.toolTip isEqualToString:expected_watch] &&
+                [view.watchNoteField.accessibilityLabel isEqualToString:expected_watch] &&
+                view.filterNoteField.superview.hidden &&
+                view.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+            "active layout with long-named watch note: chooser " +
+                text(NSStringFromRect(chooser_then)) + ", name " +
+                text(NSStringFromRect(name_then)) + ", watch " +
+                text(view.watchNoteField.stringValue));
+    // PLUG-77: while Mix's note is hidden, the gap between Mix and Latency
+    // matches the 12 pt gap between Gain and Mix (not 4 pt).
+    {
+        const NSRect mix_row = in_view(view.settingSliders[1].superview.superview);
+        const NSRect latency_row = in_view(view.settingMenus[1].superview);
+        const CGFloat gap = NSMinY(latency_row) - NSMaxY(mix_row);
+        require(gap >= 10 && gap <= 14,
+                "Mix to Latency gap with hidden note: " + std::to_string(gap));
+    }
+    // Refuse a replacement while watching: Choose Filter and the filter name
+    // stay put, the watch note still names the watched file, and the refusal
+    // note and warning box appear below Choose Filter.
+    require(![view loadFile:@(three.c_str())], "three-channel replacement accepted");
+    const CGFloat refused_height = NSHeight(view.frame);
+    const NSRect refusal_frame = in_view(view.filterNoteField);
+    const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
+    const NSRect name_now = in_view(view.filterNameField);
+    require(report(unit).status_name == "Load failed" && refused_height > active_height + 20 &&
+                std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
+                std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                [view.filterNoteField.stringValue isEqualToString:@"three.wav was refused."] &&
+                !view.filterNoteField.superview.hidden &&
+                NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
+                NSMinY(message_frame) > NSMaxY(refusal_frame),
+            "refusal layout: height " + std::to_string(refused_height) + " vs " +
+                std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
+                " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
+                text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
+                text(NSStringFromRect(chooser_then)) + ", refusal " +
+                text(NSStringFromRect(refusal_frame)) + ", message " +
+                text(NSStringFromRect(message_frame)));
+    // Recover: the refusal and warning disappear, the window shrinks back to
+    // its active height, and Choose Filter and the filter name stay put.
+    require([view loadFile:@(long_named.c_str())], "recovery load refused");
+    require(report(unit).status_name == "Active" && NSHeight(view.frame) == active_height &&
+                NSEqualRects(in_view(view.filterNameField), name_then) &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+                view.filterNoteField.superview.hidden &&
+                view.explanationView.enclosingScrollView.superview.superview.superview.hidden,
+            "recovery did not collapse empty message space: " +
+                std::to_string(NSHeight(view.frame)) + " vs " + std::to_string(active_height));
+    // Toggling watching clears and restores the watch note without moving anything.
     NSMenuItem* watch = view.watchItem; // On, as a window opens.
     [NSApp sendAction:watch.action to:watch.target from:watch];
-    require(view.filterNoteField.stringValue.length == 0 && NSHeight(view.frame) == tall,
-            "watch note while off: " + text(view.filterNoteField.stringValue));
+    require(view.watchNoteField.stringValue.length == 0 && view.watchNoteField.toolTip == nil &&
+                NSHeight(view.frame) == active_height &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then),
+            "watch note while off: " + text(view.watchNoteField.stringValue));
     [NSApp sendAction:watch.action to:watch.target from:watch];
+    require([view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                NSHeight(view.frame) == active_height,
+            "watch note back on");
+    // Ordinary stereo bypass keeps the message collapsed and height steady,
+    // while copied diagnostics still say what plays.
+    unit.set_bypass(true);
+    [view refresh];
+    require(report(unit).status_name == "Bypassed" && NSHeight(view.frame) == active_height &&
+                view.explanationView.enclosingScrollView.superview.superview.superview.hidden &&
+                contains(diagnostics(unit), "Bypassed: the input plays unfiltered."),
+            "ordinary stereo bypass: height " + std::to_string(NSHeight(view.frame)) + " vs " +
+                std::to_string(active_height));
+    unit.set_bypass(false);
+    [view refresh];
+    // Reload stereo.wav for the subsequent choose-request test.
+    require([view loadFile:@(stereo.c_str())], "the stereo file was refused after recovery");
 
     // Choose Filter's dialog answers later, perhaps after the window has
     // closed and the host has begun disposing of the unit (jrp's review).
@@ -1022,6 +1097,21 @@ void files() {
                 wide_saved.configuration->output_channels == 6,
             "the chosen crossover saved with other channel counts");
     render_block(wide, 6, 6);
+    // PLUG-76: bypassing a crossover with no dry signal keeps the visible
+    // silence message in the window.
+    {
+        CONVOLVER_DIAGNOSTIC_VIEW* wide_view =
+            (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:wide.get()
+                                                           withSize:NSMakeSize(0, 0)];
+        wide.set_bypass(true);
+        [wide_view refresh];
+        require(report(wide).status_name == "Bypassed" &&
+                    !wide_view.explanationView.enclosingScrollView.superview.superview.superview
+                         .hidden &&
+                    contains(wide_view.explanationView.string, "The outputs are silent"),
+                "crossover bypass message: " + text(wide_view.explanationView.string));
+        wide.set_bypass(false);
+    }
     require(choose(wide, fewer.string()) != noErr, "a 2-out filter chosen on 6 outputs");
     const auto still = wide.failure();
     require(still.present && !still.silent && loaded_path(wide) == crossover.string(),
