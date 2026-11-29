@@ -409,6 +409,8 @@ struct HostProcessor::Impl {
                 if (previous)
                     run(previous->engine, old_wet, n);
             } catch (...) {
+                if (invalid_input)
+                    count(rejected_input);
                 count(processing_failure);
                 reset();
                 for (auto channel : out)

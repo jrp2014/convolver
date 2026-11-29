@@ -3535,6 +3535,11 @@ void long_callbacks_chunked() {
     const auto stereo = render(a, b, 2, 256, 256);
     same(render(a, b, 2, 256, total - first), stereo, "one long callback");
     same(render(a, b, 2, 256, 1500), stereo, "1,500-frame callbacks");
+    // At 192 kHz and 512 frames' latency the warm-up and the 1,024-frame
+    // crossfade cross the first chunk's end.
+    a.sample_rate = b.sample_rate = 192000;
+    same(render(a, b, 2, 512, total - first), render(a, b, 2, 512, 64),
+         "one long callback at 192 kHz");
 
     // PLUG-23: a 2-in, 6-out crossover with input delays on six inputs,
     // replaced by a 6-in filter, at zero latency.

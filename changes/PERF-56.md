@@ -18,14 +18,17 @@
   `old_wet` and the share vectors to `min(maximum, 1024)` frames and loops
   over chunks inside `process()`; ramps, the crossfade and the dry delay
   carry across chunks, and a replaced filter retires at the end of the chunk
-  in which its crossfade ends rather than of the callback. Each prepared
+  in which its crossfade ends rather than of the callback. An output that
+  overflows still resets the processor once, at the end of the callback, as
+  before. Each prepared
   engine keeps its filter's input count; when the host has more inputs,
   `process()` packs the first ones into a `narrow` scratch for it (PLUG-23),
   replacing `fitted_engine()`.
 - Tests (PERF-56): `long_callbacks_chunked` in `tests/native/host_tests.cpp`
   checks, bit for bit, that one long callback and 1,500-frame callbacks play
   what 256-frame ones do through a replacement, Mix and Gain changes and a
-  256-frame dry delay, and that a 2-in crossover with input delays on six
+  256-frame dry delay, that one long callback at 192 kHz, where the warm-up
+  and crossfade cross a chunk's end, plays what 64-frame ones do, and that a 2-in crossover with input delays on six
   inputs, replaced by a 6-in filter, plays the same in one callback as in
   64-frame ones, with its expected outputs; no callback allocates.
 
