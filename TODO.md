@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published eleven unsigned developer previews, the latest
-[0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10)
-(28 November 2026). Significant features come before corner and edge cases
+**In short:** jrp has published twelve developer previews. The latest,
+[0.22.27](https://github.com/jrp2014/convolver/releases/tag/v0.22.27)
+(29 November 2026), has signed and notarized Mac downloads. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -1021,6 +1021,20 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PERF-57 — Free the CLI's filter samples before rendering.** 29
+  November 2026, from jrp's own draft: `portable/main.cpp` clears the
+  loaded `Configuration` once the `Engine` and the speaker mask are taken
+  from it; nothing after that point reads it.
+- [x] **PERF-56 — Plug-in scratch of a fixed size.** 29 November 2026, from
+  the resource audit of 29 November 2026 (part of PERF-7's notes) and jrp's
+  own draft: `HostProcessor` processes a long callback in 1,024-frame chunks
+  instead of sizing its scratch to the host's largest block, and no longer
+  copies a filter to widen it to a wider host bus.
+- [x] **PERF-52 — Trim trailing exact-zero partitions in `Engine`.**
+  29 November 2026, from the memory-usage audit.
+- [x] **DOC-46 — Record which users the identity leads with.** 29 November
+  2026, PR #435, from jrp's answer to the edges plan's decision 8
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
 - [x] **DOC-37 — Compare recurring reverb complaints with current behavior.**
   29 November 2026, in the [comparison plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite).
 - [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build

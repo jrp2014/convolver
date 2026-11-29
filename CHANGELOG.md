@@ -24,6 +24,59 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Command line (PERF-57): the filter's samples are freed once the engine is
+  prepared, so a render holds one copy of the filter fewer while it runs: 11
+  MiB less for a 30-second stereo IR at 48 kHz (65 to 54 MB resident on
+  Linux). The peak, reached while the engine is prepared, is unchanged, and
+  so is the output.
+- Plug-ins (PERF-56): an instance's working buffers no longer grow with the
+  largest block the host says it may send. A callback longer than 1,024
+  frames is processed in chunks of up to 1,024, so a stereo instance in a
+  host that declares the largest possible block (2^20 frames) holds about
+  50 KiB of scratch instead of 48 MiB. A filter with fewer inputs than the
+  host's bus (a 2-in, 6-out crossover on a six-channel REAPER track) is no
+  longer copied whole to widen it while it loads. The sound is unchanged:
+  long callbacks play exactly what shorter ones do.
+- Core and plug-ins (PERF-52): trailing zero taps of either sign in a filter
+  can now use fewer FFT partitions, filter spectra and input-history buffers.
+  Silent paths need no filter spectra. Tail length and storage-limit checks
+  still cover the full declared filter. Shortening the FFT layout can change
+  sample rounding within the existing numerical tolerances.
+- `--inspect` reports the active FFT size and partition counts.
+  `--compare` warns when a nonzero sample difference passes its tolerance.
+  At least 120 dB below both full scale and the expected peak, the difference
+  is expected to be inaudible at normal playback levels.
+
+### For contributors
+
+- `HostProcessor` (`portable/host_processor.cpp`) sizes `input`, `wet`,
+  `old_wet` and the share vectors to `min(maximum, 1024)` frames and loops
+  over chunks inside `process()`; ramps, the crossfade and the dry delay
+  carry across chunks, and a replaced filter retires at the end of the chunk
+  in which its crossfade ends rather than of the callback. An output that
+  overflows still resets the processor once, at the end of the callback, as
+  before. Each prepared
+  engine keeps its filter's input count; when the host has more inputs,
+  `process()` packs the first ones into a `narrow` scratch for it (PLUG-23),
+  replacing `fitted_engine()`.
+- Tests (PERF-56): `long_callbacks_chunked` in `tests/native/host_tests.cpp`
+  checks, bit for bit, that one long callback and 1,500-frame callbacks play
+  what 256-frame ones do through a replacement, Mix and Gain changes and a
+  256-frame dry delay, that one long callback at 192 kHz, where the warm-up
+  and crossfade cross a chunk's end, plays what 64-frame ones do, and that a 2-in crossover with input delays on six
+  inputs, replaced by a 6-in filter, plays the same in one callback as in
+  64-frame ones, with its expected outputs; no callback allocates.
+- Planning uses each tap's magnitude bits, so even a trailing subnormal keeps
+  its partition while arithmetic runs with subnormals flushed. Tests cover
+  both signs, all-zero filters, and padded paths sharing an output against
+  direct double convolution and a full-length FFT plan.
+- Documentation (DOC-46): the edges plan records jrp's answer to its
+  decision 8, which users the reference-convolver identity leads with: the
+  ranked order stays as it is in the absence of better evidence
+  ([decisions for jrp](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
+
 ## [0.22.27] - 2026-11-29
 
 The twelfth [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) includes signed and notarized Mac
