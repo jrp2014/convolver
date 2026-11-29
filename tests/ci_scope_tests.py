@@ -97,6 +97,9 @@ class Classification(unittest.TestCase):
             # The host doctor jrp runs before a host test, and its tests (HOST-14).
             'scripts/maintenance/host_doctor.py': 'manual',
             'tests/host_doctor_tests.py': 'manual',
+            # The signing-secrets script jrp runs by hand, and its tests (REL-25).
+            'scripts/maintenance/signing_secrets.py': 'manual',
+            'tests/signing_secrets_tests.py': 'manual',
             # The record checks and the fragment folder, and the version
             # helper (DOC-20).
             'scripts/check_repository.py': 'records',
@@ -751,6 +754,7 @@ RELEASE_REFERENCES = {
     'tests/vst3/package_probe.cpp': 'a comment',
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
+    'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
 }
 
 
