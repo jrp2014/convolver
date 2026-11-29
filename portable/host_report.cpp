@@ -101,6 +101,11 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
                (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
     }
+    // DIAG-15 (independent review): a kept filter the plug-in could not
+    // start does not play, bypassed or not, as Status and the log's
+    // rejected_line() say.
+    if (const auto& f = filter.failure(); host && f && f->silent)
+        return name + " is still selected but does not play, so Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
@@ -262,7 +267,7 @@ std::string decibels(double value) {
     return out;
 }
 
-// GAIN-6 (John, 29 November 2026: a 2x filter clipped at the "Gain −6.0 dB
+// GAIN-6 (jrp, 29 November 2026: a 2x filter clipped at the "Gain −6.0 dB
 // or lower" the window gave, as −6.02 dB is needed): a guarantee rounds
 // outward at the window's 0.1 dB, the worst-case peak up and the Gain that
 // rules out clipping down, so the figure shown, typed into the Gain box,
@@ -577,10 +582,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                  : "(" + rarely + "Gain mode Clip-safe rules out clipping)",
              false,
              "The loudest output any full-scale input could make through the filter, at most, "
-             "rounded up; the Gain named to rule out clipping is rounded down, so typing it "
-             "never clips. Music is usually quieter: this is a guarantee, not an estimate. For a "
-             "long reverb "
-             "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
+             "rounded up; the Gain named to rule out clipping is rounded down, so that Gain, "
+             "typed into the Gain box, never clips. Music is usually quieter: this is a "
+             "guarantee, not an estimate. For a long reverb it can be tens of decibels above what "
+             "music reaches; Gain mode Estimated plays a "
              "level found by playing noise through the filter."});
     }
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's

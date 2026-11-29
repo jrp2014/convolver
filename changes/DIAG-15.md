@@ -3,19 +3,22 @@
 
 ## Fixed
 
-- Plug-ins (DIAG-15): in the VST3 and Audio Unit windows, the Bypass
-  checkbox's tooltip and the status word's tooltip follow what Status says
-  bypass plays. They said the input passes whatever played, so with a
+- Plug-ins (DIAG-15): the window's status word tooltip (VST3 and Audio
+  Unit) and the VST3 window's Bypass checkbox tooltip follow what Status
+  says bypass plays. They said the input passes whatever played, so with a
   crossover, after a failed load, or with a filter the plug-in could not
   start, the window said bypass let the audio through while Status and the
   log said the outputs were silent. They now say the outputs are silent,
-  and why. See [bypass](../docs/use/plugins.md#bypass).
+  and why. The window's message no longer says a filter the plug-in could
+  not start keeps playing after a later request is refused. See
+  [bypass](../docs/use/plugins.md#bypass).
 
 ## For contributors
 
 - Tests (DIAG-15): `native.host_report`'s `bypass_follows_status` checks
   both tooltips against Status for a crossover, a failed first load, a
-  filter that could not start, an equal-count filter and no filter. The
+  filter that could not start (and a request refused after it), an
+  equal-count filter, and no filter on equal and unequal tracks. The
   report carries `bypass_silence` (report encoding 4).
 
 ## Done
