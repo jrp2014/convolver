@@ -57,7 +57,7 @@ Contents: [selection and contract](#selection-and-contract),
 | --- | --- | --- | --- |
 | FFTW (default on Linux and Windows, except plug-ins) | Supported macOS/Linux/Windows builds | Single-precision FFTW | Estimate, measured modes and saved wisdom |
 | Accelerate (default on macOS) | Apple targets | System framework | Prepared setup; no FFTW wisdom/measured modes |
-| PFFFT (default for Linux and Windows plug-ins) | Built into portable source (vendored C) | None | Prepared setup; estimate mode only |
+| PFFFT (default for Linux and Windows plug-ins) | Upstream C compiled into the core | None | Prepared setup; estimate mode only |
 | Ooura | Built into portable source | None | Prepared tables; estimate mode only |
 
 See [build commands](build.md#fft-backend) and [FFTW plan tuning](../use/command-line.md#fftw-plan-tuning). Primary references:
@@ -65,7 +65,7 @@ See [build commands](build.md#fft-backend) and [FFTW plan tuning](../use/command
 [Apple vDSP](https://developer.apple.com/documentation/accelerate/vdsp),
 [PFFFT](https://github.com/marton78/pffft) and
 [Ooura packages](https://www.kurims.kyoto-u.ac.jp/~ooura/fft.html).
-The vendored-copy records describe [PFFFT's](../../portable/third_party/pffft/README.md)
+The source records describe [PFFFT's](../../portable/third_party/pffft/README.md)
 release and build and the local [Ooura](../../portable/third_party/ooura/README.md) modifications. Its freshness was checked on 21 October 2026 (FFT-1, complete).
 
 ## Selection and contract
@@ -167,8 +167,8 @@ defaults (`packaging/release-policy.json`).
 `-DCONVOLVER_FFT_BACKEND=PFFFT`, the plug-ins' choice on Linux and Windows,
 builds Julien Pommier's PFFFT ("a Pretty Fast FFT", a SIMD version of
 FFTPACK) into the core, from the [maintained fork](https://github.com/marton78/pffft)
-at release v1.3.1, vendored in `portable/third_party/pffft/` with one
-local change ([record](../../portable/third_party/pffft/README.md)). It needs no FFT
+at its newest stable release in a fresh build
+([build instructions](build.md#fft-backend)). It needs no FFT
 library. jrp chose it on 28 November 2026 from the
 [measurements](fft-measurements.md#pffft-ooura-and-fftw-on-linux) below
 ([decision](../project/decisions.md#licences-and-dependencies)).
@@ -183,7 +183,7 @@ library. jrp chose it on 28 November 2026 from the
   upstream ships it; every 64-bit ARM processor has them, and no package
   ships a PFFFT build for ARM yet.
   `convolver --version` names the instructions, for example
-  `FFT backend: PFFFT / 1.3.1, SSE1`.
+  `FFT backend: PFFFT / 1.3.2, SSE1`.
 - **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's ordered real
   transforms behind `RealFft`, with aligned buffers and a work buffer of its
   own for each transform, all made when the engine is prepared. The ordered
@@ -202,9 +202,8 @@ library. jrp chose it on 28 November 2026 from the
   transform given its work buffer allocates nothing, and the library keeps
   no mutable global state, so instances and other plug-ins with their own
   PFFFT cannot interfere.
-- **Out of memory:** upstream's `pffft_new_setup` writes through its
-  allocations without checking them; the local change makes it return
-  `NULL`, which the adapter turns into `std::bad_alloc`, so a filter that
+- **Out of memory:** upstream's `pffft_new_setup` frees a partial setup
+  and returns `NULL` when allocation fails, which the adapter turns into `std::bad_alloc`, so a filter that
   cannot be prepared fails as any other does instead of crashing the host.
   `native.pffft_allocation` fails each allocation in turn.
 - **Licence:** FFTPACK's NCAR licence and its authors' BSD-style notices,

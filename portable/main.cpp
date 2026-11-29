@@ -952,7 +952,7 @@ int run(int argc, char** argv) {
         auto layout = convolver::detail::FilterLayout::as_is;
         // IO-17: a filter from a pipe is loaded from a copy, removed once loaded.
         const bool piped_filter = convolver::cli::is_stream(filter);
-        const auto config = [&] {
+        auto config = [&] {
             const PipedFilter piped(convolver::cli::readable_path(filter));
             try {
                 return convolver::detail::load_configuration(
@@ -1098,6 +1098,9 @@ int run(int argc, char** argv) {
                                   : "convolver: the configuration declares no speaker mask; the "
                                     "output channels stay unlabelled\n");
         }
+        // PERF-57: the engine holds its own prepared spectra, so the filter's
+        // samples are freed before the output opens and the render starts.
+        config = {};
         const auto open_output = [&] {
             try {
                 return convolver::AudioWriter(output, {info.sample_rate, engine.output_channels()},

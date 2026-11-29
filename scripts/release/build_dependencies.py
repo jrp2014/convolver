@@ -119,7 +119,9 @@ def build(
             continue
         dep_root = source / dep['directory']
         notice = dep_root / dep.get('notice', 'LICENSE.txt' if name.startswith('vst3') else 'COPYING')
-        shutil.copyfile(notice, licenses / (name + '.txt'))
+        # CMake installs the compiled float sources' combined PFFFT.txt.
+        if name != 'pffft':
+            shutil.copyfile(notice, licenses / (name + '.txt'))
         # Preserve additional upstream notices alongside the main licence.
         for path in dep_root.rglob('*'):
             if path.is_file() and path.name.lower().startswith(('copying', 'license', 'copyright', 'authors')):

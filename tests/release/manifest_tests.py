@@ -5,6 +5,7 @@ import copy
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,6 +31,14 @@ class PolicyTests(unittest.TestCase):
             policy['dependencies']['fftw'][key] = 'x'
             with self.assertRaisesRegex(ValueError, f'does not pin a {key}'):
                 self.contract.validate_policy(policy, ROOT)
+
+    def test_older_tags_use_vendored_pffft(self):
+        policy = copy.deepcopy(self.policy)
+        del policy['dependencies']['pffft']
+        with self.assertRaisesRegex(ValueError, 'missing or unexpected'):
+            self.contract.validate_policy(policy)
+        policy['schema'] = 2
+        self.contract.validate_policy(policy)
 
     def test_channel_is_named(self):
         # REL-21: the artifact manifest records the policy's channel.
@@ -91,12 +100,14 @@ class PolicyTests(unittest.TestCase):
     def test_dependencies_follow_formats_and_backend(self):
         used = self.contract.used_dependencies
         vst3 = {'vst3sdk', 'vst3-base', 'vst3-cmake', 'vst3-pluginterfaces', 'vst3-public-sdk'}
-        self.assertEqual(used(self.policy, ('vst3',), 'PFFFT'), vst3 | {'libsndfile'})
+        self.assertEqual(used(self.policy, ('vst3',), 'PFFFT'), vst3 | {'libsndfile', 'pffft'})
         self.assertEqual(used(self.policy, ('vst3',), 'OOURA'), vst3 | {'libsndfile'})
         self.assertEqual(used(self.policy, ('vst3',), 'FFTW'), vst3 | {'libsndfile', 'fftw'})
-        self.assertEqual(used(self.policy, ('lv2',), 'PFFFT'), {'lv2', 'libsndfile'})
+        self.assertEqual(used(self.policy, ('lv2',), 'PFFFT'), {'lv2', 'libsndfile', 'pffft'})
         self.assertEqual(used(self.policy, ('au',), 'ACCELERATE'), {'audiounitsdk', 'libsndfile'})
-        self.assertEqual(used(self.policy, ('vst3', 'lv2', 'au'), 'AUTO'), vst3 | {'lv2', 'audiounitsdk', 'libsndfile'})
+        for os_name, expected in [('Darwin', set()), ('Linux', {'pffft'}), ('Windows', {'pffft'})]:
+            with self.subTest(os=os_name), mock.patch.object(self.contract, 'system', return_value=os_name):
+                self.assertEqual(used(self.policy, ('vst3',), 'AUTO'), vst3 | {'libsndfile'} | expected)
         with self.assertRaisesRegex(ValueError, 'unknown plug-in formats'):
             used(self.policy, ('clap',))
 

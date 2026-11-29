@@ -93,7 +93,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | Signing and notarization, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp’s approval for the [first signed candidate](docs/develop/releasing.md#sign-a-macos-candidate) and the remaining [production gates](docs/develop/releasing.md#production-gates) |
+| **REL-1**, **PLUG-20** | Signing and notarization, verified minimum versions and the final licence review; the VST logo in the window (optional) | The first signed preview, built from its tag ([signing trial passed](docs/project/status.md), 28 November 2026), and the remaining [production gates](docs/develop/releasing.md#production-gates) |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
@@ -582,15 +582,13 @@ relevant to a convolver unless the product changes.
   `HostProcessor::process` still runs its per-sample ramp loop, widens
   samples to double to check them and stores the dry signal interleaved,
   and the engine scans the input again for finite and zero samples. The
-  resource audit of 29 November 2026 adds three: when every input pointer
-  is null (the Audio Unit's `Render` turns the host's
+  resource audit of 29 November 2026 adds two (a third, the fixed-size
+  scratch, became PERF-56): when every input pointer is null (the Audio
+  Unit's `Render` turns the host's
   `kAudioUnitRenderAction_OutputIsSilence` into null inputs), give the
   engine an empty input span, which it already takes as silence, so neither
   scan runs (VST3 keeps reading input the host flags silent, by VST3-8's
-  design); size the scratch (`input`, `wet`, `old_wet` and the three share
-  vectors) to a fixed chunk of a few hundred frames, processing a longer
-  callback in chunks, instead of the host's largest block, which may be up
-  to 2^20 frames; and note while mixing whether each output is silent, so
+  design); and note while mixing whether each output is silent, so
   the VST3 adapter's scan of every output sample on every callback
   (`mark_silence` in `plugins/vst3/processor.cpp`) can go. After 1.0.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
@@ -1028,6 +1026,92 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-37 — Compare recurring reverb complaints with current behavior.**
+  29 November 2026, in the [comparison plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite).
+- [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build
+  pristine upstream C, report the resolved release, and retain offline
+  candidate builds, notices and allocation-failure coverage. See the
+  [build guide](docs/develop/build.md#fft-backend).
+- [x] **PERF-48 — Size gain-analysis storage to the contributing paths.**
+  29 November 2026, from the review of 0.22.17
+  ([load timing](docs/develop/load-timing.md)).
+- [x] **DOC-45 — Record the identity the edges build.** 29 November 2026,
+  PR #430, from jrp's request to document the traits of an outside analysis
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
+- [x] **DIAG-15 — A usable Manual Gain in the clipping advice.** 29 November
+  2026, from the review of 0.22.17 ([plug-in window](docs/use/plugins.md#convolvers-window)).
+- [x] **PERF-51 — Share transient FFT scratch across stages and merge `frequency`/`sum`.**
+  29 November 2026, from the memory-usage audit; removes duplicate per-stage
+  FFT buffers across all four FFT backends.
+- [x] **PERF-43 — Share FFT tables between engines.**
+  29 November 2026; caches Accelerate, PFFFT and Ooura read-only setups up to
+  2^20 across engines, cutting macOS Accelerate 65k prep time 2.4× and
+  removing ~1.8 MiB/instance of duplicate vDSP setup tables.
+- [x] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** 29
+  November 2026: one paired run on jrp's M5 Max; PFFFT 10 to 28% cheaper in
+  real time, Accelerate kept as the Mac default; PR #418
+  ([measurements](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+- [x] **CI-70 — Small fixes to three scripts from the scripts audit.**
+  29 November 2026, PR #427, from jrp's check of a scripts audit
+  ([scripts](scripts/README.md)).
+- [x] **CI-69 — Carry a guide's result only from the commits it was
+  tested on.** 29 November 2026, PR #425, from jrp's check of a scripts audit
+  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+- [x] **DOC-44 — Record the resource-usage audit as TODO items.** 29
+  November 2026, from an external audit of memory, callback peaks, saving,
+  estimates and the window's timer, each claim checked against `main`.
+- [x] **DOC-43 — Check the example and script READMEs' links.**
+  29 November 2026, PR #426, from jrp's check of a scripts audit
+  ([plug-in candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+- [x] **DIAG-16 — Report silence after a failed start and a refused replacement.**
+  29 November 2026 ([plug-ins](docs/use/plugins.md#status-and-the-convolver-log)).
+- [x] **ROBUST-13 — Retire a worktree only with its HEAD saved.**
+  29 November 2026, PR #422, from jrp's check of a scripts audit
+  ([the local workspace](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **HOST-18 — The host doctor's "loaded" means the bundle executable.**
+  29 November 2026, PR #423, from jrp's check of a scripts audit
+  ([installed plug-ins before a host test](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
+- [x] **DIAG-17 — The window's bypass tooltips follow Status.** 29 November
+  2026, found beside the failed-start bypass message fix.
+- [x] **DOC-41 — Record the review of 0.22.17 as TODO items.** 29 November
+  2026, PR #419, from jrp's review before the first signed preview.
+- [x] **REL-25 — Check and set the signing secrets from the Mac.** 29
+  November 2026, PR #406
+  ([the macOS signing secrets](scripts/maintenance/README.md#the-macos-signing-secrets)).
+- [x] **DOC-39 — A plainer front door for new users.** 29 November 2026,
+  PR #417, from john's documentation review of 0.22.16 ([README](README.md)).
+- [x] **DOC-38 — Wrong statements in the contributor build guide.**
+  29 November 2026, PR #414, from john's documentation review of 0.22.16
+  ([build from source](docs/develop/build.md#which-libraries-each-build-uses)).
+- [x] **DOC-40 — Wrong and stale statements in the user guides.**
+  29 November 2026, PR #413, from john's documentation review of 0.22.16
+  ([plug-ins](docs/use/plugins.md#settings)).
+- [x] **FFT-7 — PFFFT as a Mac build option.** 28 November 2026, at jrp's
+  request: Mac plug-ins can be built with PFFFT beside Accelerate, with the
+  Audio Unit's notices and CI coverage; Accelerate stays the default
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-68 — Workflow comments in step with what they run after FFT-2.**
+  28 November 2026, from jrp's request to align the workflows' tags and
+  comments.
+- [x] **PLUG-74 — Find Estimated's estimate off the host's thread.**
+  28 November 2026, PR #395, from the investigation of user-visible
+  performance wins ([contract](docs/develop/plugin-contract.md#settings)).
+- [x] **REL-24 — Require the newest manual tag CI runs to pass before drafting
+  a release.** 28 November 2026, PR #399
+  ([releasing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **PERF-47 — Keep the gain figures of the last eight filters loaded in a host session.**
+  28 November 2026, PR #394, from the investigation of user-visible
+  performance wins ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+- [x] **FFT-2 — PFFFT as the Linux and Windows plug-ins' FFT.** 28 November
+  2026, after measurements on Linux x86-64: 19–38% less CPU per instance
+  than Ooura, with the same oracle accuracy; Ooura, FFTW and Accelerate stay
+  selectable, and FFT-6 compares PFFFT with Accelerate on the Mac
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-67 — One host setup for both windows' Mix-note tests.**
+  28 November 2026, PR #389, from jrp's review of the test suite
+  ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+- [x] **GAIN-5 — The silent-filter test checks the new gain labels.**
+  28 November 2026, from the external audit of 0.22.7.
 - [x] **CI-66 — One 24-bit RIFF layout builder for both readers' tests.**
   28 November 2026, PR #387, from jrp's review of the test suite
   ([native tests](docs/develop/testing.md#native-production-tests)).

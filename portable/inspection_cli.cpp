@@ -435,7 +435,9 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
             out << "  latency " << c.analysis->latency_frames << " frames, tail "
                 << c.analysis->tail_frames << " frames, FFT " << c.analysis->fft_frames
                 << ", accounted buffers " << c.analysis->accounted_buffer_bytes
-                << " bytes (excludes plan internals, allocator and decoding)\n";
+                << " bytes (budget includes declared padding and excludes plan internals, "
+                   "allocator and "
+                   "decoding)\n";
         else
             out << "  coefficients and renderability not verified\n";
     }

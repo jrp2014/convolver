@@ -152,6 +152,9 @@ def build(archive, identifier, work, cmake, jobs=None):
         # Everything comes from the archive; nothing may be downloaded.
         '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
     ]
+    if candidate['backend'] == 'PFFFT' and 'pffft' in policy['dependencies']:
+        pffft = deps / 'sources' / policy['dependencies']['pffft']['directory']
+        configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft))
     if 'au' in formats:
         # The Audio Unit reads filter files with AudioToolbox and uses
         # Accelerate (the defaults), so it links nothing beyond macOS.
@@ -380,6 +383,7 @@ def package(archive, identifier, work, output, nsis=None):
         for p, kind in [(zip_path, 'binary'), (source_archive, 'source'), (sidecar, 'manifest')]
         + ([(installer, 'installer')] if installer else [])
     ]
+    sealed = json.loads(artifact_manifest.read_text(encoding='utf-8'))
     record = {
         'id': identifier,
         'artifact': zip_path.name,
@@ -388,7 +392,7 @@ def package(archive, identifier, work, output, nsis=None):
         'source': source_archive.name,
         # REL-23: the channel its files were built for; production requires
         # the release's own.
-        'channel': json.loads(artifact_manifest.read_text(encoding='utf-8'))['channel'],
+        'channel': sealed['channel'],
         'notices': True,
         'signed': False,
         'notarized': False,
@@ -400,7 +404,7 @@ def package(archive, identifier, work, output, nsis=None):
         'installer_evidence': {},
         'dependencies': {
             name: {key: dep[key] for key in ('version', 'revision', 'sha256')}
-            for name, dep in policy['dependencies'].items()
+            for name, dep in sealed['dependencies'].items()
         },
     }
     if nsis_version:
