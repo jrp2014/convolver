@@ -227,10 +227,10 @@ Release, AVX2+FMA kernels), PFFFT against Ooura and an SSE/AVX FFTW 3.3.10:
 Its output differs from Ooura's by float rounding (under 7e-7 in the
 paired CLI comparison), as any change of backend does. A stereo
 room-correction instance at 48 kHz falls from about 0.85% to 0.54% of a core
-there. Windows has no measurement of its own yet; the runners'
+there. Windows has no paired measurement yet; the runners'
 [workload budget](fft-measurements.md#supported-workloads) measures the
 shipped build before each preview. On Apple silicon, with NEON, PFFFT cost
-10 to 28% less than Accelerate and 15 to 32% less than Ooura in one paired
+10 to 28% less than Accelerate and 11 to 32% less than Ooura in one paired
 run ([FFT-6](fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)),
 and Mac builds keep Accelerate by jrp's choice
 ([Accelerate by default](#accelerate-by-default-on-macos)).

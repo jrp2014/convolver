@@ -20,7 +20,7 @@
   ([the everyday budget](#the-everyday-budget)). Measured again at 0.22.17
   (29 November 2026), with PFFFT the full 7.1 matrix at 96 kHz is also
   within the ceiling on the Linux and Windows runners, and room correction
-  costs about half as much as on 21 November
+  costs about half as much as on 21 November, on runners with other CPUs
   ([again at 0.22.17](#again-at-02217-with-pffft)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
   filter in large blocks, the historical 4.3 and current engines both ran
@@ -438,11 +438,11 @@ as the default FFT library for the Mac";
 Mac build option (FFT-7).
 
 **Source and machine.** `main` at `4656486` (0.22.17), three Release builds
-(`-O3 -DNDEBUG`, sanitizers off): PFFFT 1.3.1 with NEON, Accelerate (vDSP)
-and Ooura (`fftsg`). Apple M5 Max (arm64), macOS 27.2.0, Apple Clang
-21.0.0. The workloads ran through `HostProcessor`, single-threaded, as the
-plug-ins drive the engine, with `convolver_callback_benchmark` and the
-[supported workloads](#supported-workloads)' noise filters. Three rounds,
+(`-O3 -DNDEBUG`): PFFFT 1.3.1 with NEON, Accelerate (vDSP) and Ooura
+(`fftsg`). Apple M5 Max (arm64), macOS 27.2.0, Apple Clang 21.0.0. The
+workloads, the [supported workloads](#supported-workloads)' room
+correction, crossover, matrix and reverb filters, ran through
+`HostProcessor`, single-threaded, as the plug-ins drive the engine. Three rounds,
 the three builds in rotated order in each; 3,456 to 453,632 timed callbacks
 per workload per round. The tables give medians over the rounds. jrp's
 driver script and raw CSVs stay on his Mac until they are added beside the
@@ -474,12 +474,12 @@ Latency 256; and preparation, the forward transform of every partition:
 | Stereo reverb 60 s | 1.292 | 1.427 | 1.445 | 9.5% | 12.1% | 21.10 / 21.80 / 31.07 |
 | 7.1 reverb 10 s | 1.704 | 2.009 | 2.312 | 15.1% | 21.8% | 13.29 / 15.34 / 20.61 |
 
-PFFFT also cost 15 to 32% less than Ooura. Accelerate was cheaper than
-Ooura everywhere, by little for the long reverbs, where the
-multiply-accumulate rather than the transforms takes the time. A shared
-machine and other applications running mean the absolute figures carry
-some spread; the builds alternated, so the comparison holds better than
-the absolute figures, as on Linux.
+PFFFT also cost 11 to 32% less than Ooura at Latency 0 (jrp's summary
+gave 15 to 32%; the table's long reverbs are the lower end). Accelerate was
+cheaper than Ooura everywhere, by little for the long reverbs, where the
+multiply-accumulate rather than the transforms takes the time. The builds
+alternated in every round, so the comparison holds better than the
+absolute figures, as on Linux.
 
 **What a PFFFT instance costs on this Mac.** The same run, PFFFT, Latency 0,
 64-frame callbacks: the 99th-percentile callback, preparation, and the
@@ -519,8 +519,8 @@ stereo correction (65,536 taps) 0.149 → 0.0061% of a core (96% less), true
 stereo (65,536 taps) 0.236 → 0.0062% (97%), the 2-to-6 crossover 0.339 →
 0.0068% (98%) and a 10.7 s stereo reverb (512k taps) 0.304 → 0.0061% (98%).
 
-**Subnormals.** A 30 s reverb on noise decaying into the subnormal range
-(`convolver_callback_benchmark` with its decaying input, Latency 0, 64-frame
+**Subnormals.** A 30 s reverb filter of noise decaying into the subnormal
+range (`convolver_callback_benchmark --filter decaying`, Latency 0, 64-frame
 callbacks), with the calling thread set to flush subnormals and to keep
 IEEE gradual underflow (`--thread-denormals`), as a host might leave it
 (PERF-15): PFFFT 152.5 and 152.7 ns per frame (p99 20.8 µs both),
@@ -1440,12 +1440,12 @@ What the sweep shows:
 - **A larger largest block lowers the mean and raises the peak.** One
   transform of twice the largest block cannot be split across callbacks, so
   the p99.9 callback rose from 26 µs at 8,192 to 48, 119 and 192 µs at
-  16,384, 32,768 and 65,536. From 4,096 to 8,192 both improved (34% less
+  16,384, 32,768 and 65,536. From 4,096 to 8,192 both improved (33% less
   CPU, p99.9 55 → 26 µs).
 - **16,384 is the one step worth testing.** From 8,192 it cost 33% less CPU
   on the 30 s reverb (0.76 → 0.51% at Latency 0, 0.61 → 0.42% at 256) for
   0.8 MiB more and 1.4 ms more preparation, with a p99.9 of 48 µs, 3.6% of
-  the period on this Mac. The next steps saved only 14 and 10% while the
+  the period on this Mac. The next steps saved only 14 and 11% while the
   p99.9 rose 2.5 and 1.6 times. A slower x86-64 machine at 96 kHz in
   64-frame callbacks (667 µs) has a much smaller margin for one large
   transform, so PERF-49 measures there before any change.
@@ -1453,7 +1453,7 @@ What the sweep shows:
   the planner chose the same stages (direct 64, then blocks of 64, 256,
   1,024 and 4,096 frames) for every largest block from 4,096 to 32,768:
   0.26% of a core at Latency 0, 0.18% at 256, 0.15% at 1,024.
-- **Growth 4 stays.** It beat growth 2 in CPU and peaks at every largest
+- **Growth 4 stays.** It cost less than growth 2 at every largest
   block (0.76 against 0.81% at 8,192; 0.51 against 0.58% at 16,384), as on
   the Linux VM: fewer intermediate stages, fewer transforms.
 - **What Latency saves.** The tail uses the large blocks at every Latency,
@@ -1483,7 +1483,9 @@ asked for 50% less CPU on silent input with no p99 regression on music.
 Kept: silent input after the tail costs 93 to 99% less, and music is
 unchanged within the run-to-run spread. The saving is for silence after the
 tail has ended only; normal playback costs what it did. These figures are
-from Linux; Apple silicon and Windows are not yet measured.
+from Linux; on jrp's M5 Max (29 November 2026) silence after the tail cost
+96 to 98% less ([FFT-6](#pffft-accelerate-and-ooura-on-apple-silicon)).
+Windows is not yet measured.
 
 Baseline: `main` at `b08fe37`. Candidate: the EDGE-11 branch after its
 independent review. Both were built with the branch's `convolver_benchmark`
@@ -1709,7 +1711,14 @@ the Linux runner's. Below about 10 MiB the figure is lost in the empty
 process's own pages. The figure includes the filter's samples, which a
 plug-in also keeps, and the benchmark's record of its callback times (8
 bytes a callback), which raises the empty process's figure on the macOS and
-Windows runners when many short callbacks are timed:
+Windows runners when many short callbacks are timed. Correction (29
+November 2026): on Linux the measured peak includes the pages of the Python
+script that starts each run, about 19 MiB, because the peak a process
+reports carries over when it starts another program; the Linux figures
+below therefore understate what a large filter adds by roughly that much,
+and the claim that the four machines agree does not hold. The Windows
+runner, whose empty run is about 6 MiB, gives the better figure
+([again at 0.22.17](#again-at-02217-with-pffft)):
 
 | Workload | Filter samples | Playing | Replacing |
 | --- | ---: | ---: | ---: |
@@ -2010,9 +2019,14 @@ What changed:
   most of it, 0 to 30% less. The everyday budget's two workloads used 0.34
   to 0.51% (stereo correction) and 0.79 to 1.36% (crossover) of a core on
   the three runners, against 0.6 to 1.0% and 1.3 to 2.1% on 21 November.
-- **Memory did not change** beyond a few MiB: it does not depend on the FFT
-  library. The 30 s true-stereo filter at 48 kHz used about 74 MiB beyond
-  the empty process playing and 163 MiB during a replacement.
+- **Memory, from the Windows runner.** On Linux the peak a run reports
+  includes the starting Python script's 19 MiB or so, so the Windows runner
+  (an empty run, 512-frame callbacks: 6 MiB) gives what a filter adds. The
+  30 s stereo filter at 48 kHz added 54 MiB playing and 110 MiB during a
+  replacement, the 30 s true-stereo filter 87 and 176 MiB, the 7.1 matrix
+  51 and 104 MiB; the M5 Max's figures (FFT-6, less its 7 MiB empty
+  process) agree within a few MiB. The memory does not depend on the FFT
+  library.
 - **Preparation is faster on the x86 runners:** a 30 s stereo filter at
   48 kHz prepared in 26 ms on Linux and 16 ms on Windows, against 38 and
   41 ms, and every filter that fits in at most 104 ms on every runner.

@@ -47,7 +47,7 @@ tried.
 - **Accurate.** Automated tests on Linux, macOS and Windows compare the
   engine's output with a double-precision convolution written independently
   of it. With each FFT library the plug-ins use, the worst difference
-  recorded for the current engine is 2.9e-7 to 4.1e-7 of the output's peak,
+  recorded for the current engine is 3.1e-7 to 4.1e-7 of the output's peak,
   about −128 to −130 dB, on Linux and on an Apple M5 Max
   ([Linux](docs/develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux),
   [Mac](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)),
@@ -65,8 +65,8 @@ tried.
   and a 30-second stereo reverb 0.9%, and on every machine measured the
   slowest buffers stayed far inside their time
   ([measured load](#measured-load)). A Latency of 256 frames
-  (5.3 ms at 48 kHz) uses 25 to 40% less processor time for room
-  correction and crossovers, and up to about 15% less for long reverbs,
+  (5.3 ms at 48 kHz) uses about 20 to 40% less processor time for room
+  correction and crossovers, and up to about 20% less for long reverbs,
   when you are not monitoring live. Once the input has been silent for
   longer than the filter's tail, an instance costs 93 to 99% less
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
@@ -144,23 +144,25 @@ collections to download, what their files hold and how to play each.
 
 One plug-in instance's processing, measured on 29 November 2026 (0.22.17)
 at 48 kHz with no added delay (Latency 0) in 64-sample audio buffers, a
-demanding setting. **Apple M5 Max** is jrp's desktop Mac, with Accelerate,
-the FFT the Mac plug-ins use. **Test machines** are GitHub's shared
-servers: Linux and Windows on 4-core AMD EPYC processors, with PFFFT, and
-macOS on a 3-core Apple M1 virtual machine; each figure there is the
+demanding setting. **Apple M5 Max** is jrp's Mac, with Accelerate, the FFT
+the Mac plug-ins use. **Test machines** are GitHub's shared servers: Linux
+and Windows with 4 virtual processors on AMD EPYC servers, with PFFFT, and
+macOS on an Apple M1 virtual machine with 3; each of their figures is the
 highest of the three. The slowest buffers are the slowest 1 in 100, as a
 share of the buffer's time, over Latency 0 and 256 and buffers of 64 and
-512 samples. Memory is what the filter adds while it plays; it about
-doubles for a moment while a newly chosen filter replaces it.
+512 samples. Preparing is the time to get a loaded filter ready to play.
+Memory is what the filter adds while it plays, on the Windows test
+machine; it about doubles for a moment while a newly chosen filter
+replaces it.
 
-| Filter | Core, Apple M5 Max | Core, test machines | Slowest buffers | Loading | Memory |
+| Filter | Core, Apple M5 Max | Core, test machines | Slowest buffers, test machines | Preparing, test machines | Memory, Windows test machine |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Stereo room correction (1.4 s) | 0.35% | 0.5% | 1% | 2 ms | Under 10 MiB |
 | 2→6 crossover (1.4 s per output) | 0.75% | 1.4% | 3% | 4 ms | Under 10 MiB |
-| 7.1 room correction (1.4 s per channel) | 1.3% | 2.0% | 4% | 7 ms | Under 10 MiB |
-| 30 s stereo reverb | 0.9% | 1.6% | 4% | 26 ms | 41 MiB |
-| 30 s true-stereo reverb | 1.6% | 2.8% | 9% | 85 ms | 74 MiB |
-| 60 s stereo reverb | 1.4% | 2.6% | 8% | 53 ms | 96 MiB |
+| 7.1 room correction (1.4 s per channel) | 1.3% | 2.0% | 4% | 7 ms | 9 MiB |
+| 30 s stereo reverb | 0.9% | 1.6% | 4% | 26 ms | 54 MiB |
+| 30 s true-stereo reverb | 1.6% | 2.8% | 9% | 85 ms | 87 MiB |
+| 60 s stereo reverb | 1.4% | 2.6% | 8% | 53 ms | 109 MiB |
 
 Your computer, host and other plug-ins differ, so treat these as a guide.
 [Limits](docs/use/limits.md#filter-length-channels-and-processor-load)
@@ -177,7 +179,7 @@ playing for hours with the window closed. Convolver is built for that:
   REW or Audiolense wrote, with its routing, gains and per-driver delays, up
   to 8 inputs and 8 outputs in a plug-in. On the measured machines, a
   correction or crossover with a 1.4-second filter per output took at most
-  2% of one core at 48 kHz (5% at 96 kHz), with no added delay
+  2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
   ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
   The window (in the Audio Unit, and in VST3 on macOS and Windows) shows
   the filter that plays, its rate and channels, and which
@@ -205,7 +207,7 @@ playing for hours with the window closed. Convolver is built for that:
   left, left to right, right to left, right to right); a `.cfg` routes any
   other layout
   ([mono and true-stereo IR files](docs/use/configuration.md#mono-and-true-stereo-ir-files)). A reverb of up
-  to 30 seconds took at most 3% of one core at 48 kHz with no added delay,
+  to 30 seconds took under 4% of one core at 48 kHz with no added delay,
   and once the input has been silent for longer than the tail, an instance
   costs 93 to 99% less
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).

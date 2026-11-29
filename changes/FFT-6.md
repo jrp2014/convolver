@@ -3,12 +3,15 @@
 
 ## Changed
 
-- Documentation: the limits guide's processor-load table was measured again
+- Documentation (FFT-6): the limits guide's processor-load table was measured again
   at 0.22.17 on GitHub's Linux and Windows runners (PFFFT) and Apple M1
   runner (Accelerate), with jrp's Apple M5 Max beside them: one table of each
   workload's share of a core, slowest buffers, preparation and memory.
   Room correction now costs about half what it did on 21 November on the
-  Linux and Windows runners, and a full 8 × 8 matrix at 96 kHz fits there.
+  Linux and Windows runners (which also drew other CPUs), and a full 8 × 8
+  matrix at 96 kHz fits there. Memory figures now come from the Windows
+  runner: on Linux the peak a run reports includes the starting script's
+  own memory, which understated what a large filter adds.
   The README gains a table of measured load and states the design aims
   with current figures (accuracy about −130 dB, Latency's trade-off, idle
   after the tail, subnormals, the background gain estimate), and the
@@ -35,7 +38,7 @@
 
 - [x] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** 29
   November 2026: one paired run on jrp's M5 Max; PFFFT 10 to 28% cheaper in
-  real time, Accelerate kept as the Mac default
+  real time, Accelerate kept as the Mac default; PR #418
   ([measurements](../docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
 
 ## Decisions: Licences and dependencies
@@ -43,5 +46,6 @@
 - **29 November 2026.** The Mac plug-ins and tools keep Accelerate as their
   FFT, although PFFFT with NEON cost 10 to 28% less CPU in FFT-6's paired
   run (john: "Don't change Accelerate as the default FFT library for the
-  Mac"). PFFFT stays a Mac build option (FFT-7). See
+  Mac"). This settles the paired comparison the PFFFT decision of 28
+  November 2026 left open. PFFFT stays a Mac build option (FFT-7). See
   [Accelerate by default on macOS](../docs/develop/fft-backends.md#accelerate-by-default-on-macos).
