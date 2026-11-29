@@ -1,24 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 <installer-gui-script minSpecVersion="2">
-  <title>Convolver</title>
-  <options customize="always" require-scripts="false"/>
-  <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+  <title>Convolver @VERSION@</title>
+  <options customize="always" require-scripts="true"/>
+  <domains enable_localSystem="true" enable_currentUserHome="true" enable_anywhere="false"/>
+  <installation-check script="installedCopies()"/>
+  <conclusion file="conclusion.txt" mime-type="text/plain"/>
   <choices-outline>
     <line choice="vst3"/>
     <line choice="au"/>
     <line choice="tools"/>
   </choices-outline>
-  <choice id="vst3" title="Convolver VST® 3 plug-in" description="Install the VST 3 plug-in for all users, in /Library/Audio/Plug-Ins/VST3. VST is a registered trademark of Steinberg Media Technologies GmbH.">
+  <choice id="vst3" start_selected="true" title="Convolver VST® 3 plug-in @VERSION@" description="Install or update Convolver.vst3 in Library/Audio/Plug-Ins/VST3 in the selected destination. VST is a registered trademark of Steinberg Media Technologies GmbH.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3"/>
   </choice>
-  <choice id="au" title="Convolver Audio Unit" description="Install the Audio Unit for all users, in /Library/Audio/Plug-Ins/Components.">
+  <choice id="au" start_selected="true" title="Convolver Audio Unit @VERSION@" description="Install or update Convolver.component in Library/Audio/Plug-Ins/Components in the selected destination.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.au"/>
   </choice>
-  <choice id="tools" title="Command-line tools, examples and guides" description="Install tools and documentation in /Library/Application Support/Convolver.">
+  <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools in Library/Application Support/Convolver in the selected destination.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tools"/>
   </choice>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3">Convolver-vst3.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.au">Convolver-au.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tools">Convolver-tools.pkg</pkg-ref>
+  <script><![CDATA[
+    function inventory(root, receiptDir) {
+        var installed = [];
+        var library = root + '/Library/';
+        function bundle(path) {
+            path = library + 'Audio/Plug-Ins/' + path;
+            if (system.files.fileExistsAtPath(path)) {
+                var info = system.files.plistAtPath(path + '/Contents/Info.plist');
+                var version = info && (info.CFBundleShortVersionString || info.CFBundleVersion);
+                var action = !version ? 'version unavailable' : version;
+                if (version) {
+                    var order = system.compareVersions(version, '@VERSION@');
+                    action += order > 0 ? ' (keep newer plug-in)' : order < 0 ? ' → @VERSION@' : ' (same version)';
+                }
+                installed.push(path + ' — ' + action);
+            }
+        }
+        bundle('VST3/Convolver.vst3');
+        bundle('Components/Convolver.component');
+        var tools = library + 'Application Support/Convolver';
+        if (system.files.fileExistsAtPath(tools + '/bin/convolver')) {
+            var receipt = system.files.plistAtPath(receiptDir + '/io.github.jrp2014.convolver.pkg.tools.plist');
+            installed.push(tools + ' — ' + (receipt && receipt.PackageVersion || 'version unavailable'));
+        }
+        return installed;
+    }
+    function installedCopies() {
+        var home = system.env.HOME;
+        var installed = inventory('', '/private/var/db/receipts');
+        if (home) installed = installed.concat(inventory(home, home + '/Library/Receipts'));
+        if (!installed.length) return true;
+        my.result.type = 'Warning';
+        my.result.title = 'Existing Convolver installations';
+        my.result.message = installed.join('\n') + '\n\nChoose Only for me or All users. '
+            + 'Selected items install or update to @VERSION@ there. Copies in the other destination stay in place.';
+        return false;
+    }
+  ]]></script>
 </installer-gui-script>

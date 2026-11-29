@@ -1,0 +1,3 @@
+The selected items are available in the destination you chose. Open your host again and rescan its plug-ins.
+
+For “Only for me”, look in your home folder’s Library. For “All users”, look in /Library. The plug-ins are in Audio/Plug-Ins, and the tools, examples and uninstaller are in Application Support/Convolver.
