@@ -507,6 +507,10 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
+- [ ] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Use the
+  upstream allocation fix, record the exact source for offline candidates,
+  and retain the setup-allocation regression.
+
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
   the CPU indication beside the Latency menu
