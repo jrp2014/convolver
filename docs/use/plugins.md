@@ -810,8 +810,9 @@ as the VST3 window above, except:
 - The status is a dot and a word. The dot is filled where macOS draws a
   filled symbol (Active in green, Load failed in red, Fault in orange) and a
   ring otherwise: orange for Waiting with a kept filter that does not suit
-  the host, which plays silence, and grey for the other statuses. Each
-  colour is a dark shade, above 4.5:1 against the window. The word is in
+  the host, which plays silence, and grey for the other statuses. The
+  green, red and orange are dark shades, each above 4.5:1 against the
+  window. The word is in
   the ordinary text colour, as on macOS, and always says it.
   Text in the message and in the file, software and log lines can be
   selected and copied; other labels cannot.
@@ -886,7 +887,7 @@ Which Gain mode to choose:
   does), choosing Estimated or a file there plays its estimate from the
   next block. Otherwise, Estimated chosen during a render plays the
   Clip-safe figure until the estimate is ready. The plug-in remembers the
-  figures of the last eight filters it loaded while the host runs: another
+  figures of the eight filters it used most recently while the host runs: another
   instance of the same filter, the same project reopened, or Audacity's
   next Play (which starts a fresh plug-in each time) uses the figures
   already found, the estimate included, without the wait. Each plug-in
@@ -922,7 +923,7 @@ Which Gain mode to choose:
   way. A `.vstpreset` opened in the Audio Unit's window applies its
   settings, as in the VST3 plug-in ([a preset in the window](#a-preset-in-the-window)).
   An `.aupreset` or LV2 preset that `convolver-preset` made from a
-  `.vstpreset` carries them too, but the Audio Unit and LV2 plug-ins ignore
+  `.vstpreset` a host saved carries them too, but the Audio Unit and LV2 plug-ins ignore
   them there and keep their own settings
   ([convert a VST3 preset](presets.md#convert-a-vst3-preset)). So the same filter can
   sound different in another format until you set its Gain, Gain mode, Mix

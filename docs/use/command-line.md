@@ -28,7 +28,7 @@ To build it, see [build from source](../develop/build.md).
   against the file it should match, and says why when it does not.
 - FFTW builds can save tuned FFT plans ("wisdom") with `--tune-fft` and reuse
   them with `--fft-wisdom`. On macOS the tool uses Apple's Accelerate unless it
-  was built with FFTW.
+  was built with FFTW, and the Linux and Windows packages' tools use PFFFT.
 
 Contents:
 
@@ -708,7 +708,7 @@ This applies only to builds that use FFTW (`convolver --version` says which).
 A build of only the command-line tools for Linux or Windows uses FFTW by
 default. The tools in the Linux and Windows preview packages use PFFFT, as
 the plug-ins built beside them do, and refuse `--tune-fft` and
-`--fft-wisdom`; so does a source build that includes a plug-in. On macOS
+`--fft-wisdom`; so does a Linux or Windows source build that includes a plug-in. On macOS
 the default is Apple's Accelerate, which has no tuned plans; to use them
 there, build with `-DCONVOLVER_FFT_BACKEND=FFTW`
 ([which libraries each build uses](../develop/build.md#which-libraries-each-build-uses)).
