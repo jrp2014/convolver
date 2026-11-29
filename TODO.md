@@ -380,19 +380,6 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
-- [ ] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** Mac
-  builds keep Accelerate. The only Mac evidence is indirect: on 8 November
-  PFFFT with NEON took 12–36% less time than Ooura, and Ooura was level with
-  Accelerate, in separate sessions
-  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)). Measure
-  both in one paired run on Apple silicon (the workload job on `macos-latest`
-  with `fft: PFFFT` beside Accelerate, or jrp's Mac), with the oracles, and
-  switch the Mac plug-ins only with jrp's agreement if PFFFT is clearly
-  cheaper. A Mac plug-in build with `-DCONVOLVER_FFT_BACKEND=PFFFT` (FFT-7)
-  lets the comparison also run in a host on jrp's Mac. A switch must also
-  pass the backend to the package checks' `au.bundle` calls
-  (`package_smoke.py`, `macos_installer.py`) and list the component's FFT
-  notices in `verify_artifact.py`.
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session, the
   CPU indication beside the Latency menu and block sizes tuned on Apple

@@ -30,6 +30,11 @@
   overflowed inside the convolution with every plan tried. The noise
   estimate no longer depends on either
   ([extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan)).
+- PFFFT against Accelerate (FFT-6, 29 November 2026, jrp's M5 Max): in one
+  paired run PFFFT cost 10 to 28% less CPU than Accelerate on every
+  real-time workload and prepared every filter faster, with the same oracle
+  accuracy; jrp kept Accelerate as the Mac default
+  ([on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
@@ -49,6 +54,7 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
 [PFFFT experiment](#pffft-ordered-transform-experiment) ·
 [PFFFT, Ooura and FFTW on Linux](#pffft-ooura-and-fftw-on-linux) ·
+[PFFFT, Accelerate and Ooura on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon) ·
 [processing benchmark](#processing-benchmark) ·
 [x86-64 FFTW tuning and split spectra](#fftw-tuning-on-x86-64-and-split-spectra) ·
 [overlap-add and overlap-save](#overlap-add-and-overlap-save) ·
@@ -408,6 +414,117 @@ by about 1.5 float epsilons, so it would need a second copy chosen at run
 time for no measured gain. Not measured: Windows, ARM (the
 [Mac trial](#pffft-ordered-transform-experiment) measured NEON), and GCC
 or MSVC builds; CI runs PFFFT's tests with GCC, Clang and MSVC.
+
+## PFFFT, Accelerate and Ooura on Apple silicon
+
+FFT-6's paired run, by jrp on his Mac on 29 November 2026: the three
+backends a Mac build can use, built from the same source and measured in
+one session, so that the comparison the [PFFFT experiment](#pffft-ordered-transform-experiment)
+could only make across sessions is direct. PFFFT cost 10 to 28% less CPU
+than Accelerate on every real-time workload measured and prepared every
+filter faster; Accelerate was faster only in the noise estimate for long
+reverbs. jrp kept Accelerate as the Mac default ("Don't change Accelerate
+as the default FFT library for the Mac";
+[FFT guide](fft-backends.md#accelerate-by-default-on-macos)). PFFFT stays a
+Mac build option (FFT-7).
+
+**Source and machine.** `main` at `4656486` (0.22.17), three Release builds
+(`-O3 -DNDEBUG`, sanitizers off): PFFFT 1.3.1 with NEON, Accelerate (vDSP)
+and Ooura (`fftsg`). Apple M5 Max (arm64), macOS 27.2.0, Apple Clang
+21.0.0. The workloads ran through `HostProcessor`, single-threaded, as the
+plug-ins drive the engine, with `convolver_callback_benchmark` and the
+[supported workloads](#supported-workloads)' noise filters. Three rounds,
+the three builds in rotated order in each; 3,456 to 453,632 timed callbacks
+per workload per round. The tables give medians over the rounds. jrp's
+driver script and raw CSVs stay on his Mac until they are added beside the
+other [benchmark data](../benchmarks/); the figures below are his summary.
+
+**Accuracy.** Each build passed the double-precision oracle
+(`convolver_engine_tests`) and the 16-case CLI comparison
+(`backend_equivalence.py`, 213,324 samples). Worst error relative to the
+output peak: PFFFT 3.14e-7 (2.63 float epsilons, −130.1 dB), Accelerate
+3.61e-7 (3.03 epsilons, −128.9 dB), Ooura 3.14e-7 (−130.1 dB). PFFFT and
+Accelerate agreed within 9.54e-7 (−120.4 dB), RMS 8.54e-8 (−141.4 dB).
+
+**CPU and preparation.** Mean processing time as a percentage of one core
+at 48 kHz (96 kHz where stated), 64-frame callbacks (1,333 µs at 48 kHz),
+Latency 0; how much less PFFFT cost than Accelerate at Latency 0 and at
+Latency 256; and preparation, the forward transform of every partition:
+
+| Workload | PFFFT | Accelerate | Ooura | PFFFT against Accelerate, Latency 0 | Latency 256 | Preparation ms, PFFFT / Accelerate / Ooura |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Stereo correction, 65,536 taps | 0.254 | 0.351 | 0.368 | 27.7% less | 26.9% less | 0.49 / 1.13 / 0.72 |
+| 2-to-6 crossover, 65,536 taps | 0.596 | 0.746 | 0.819 | 20.1% | 28.1% | 1.21 / 2.00 / 1.97 |
+| 5.1 correction, 65,536 taps | 0.802 | 0.986 | 1.174 | 18.6% | 22.5% | 1.36 / 2.17 / 2.19 |
+| 7.1 correction, 65,536 taps | 1.089 | 1.279 | 1.536 | 14.8% | 24.0% | 1.87 / 2.61 / 2.76 |
+| 7.1 matrix (64 paths), 65,536 taps | 5.726 | 6.435 | 8.159 | 11.0% | 20.8% | 12.16 / 13.94 / 19.90 |
+| 7.1 matrix (64 paths), 96 kHz | 13.966 | 15.648 | 18.794 | 10.7% | 19.5% | 23.55 / 27.10 / 40.05 |
+| Stereo reverb 10 s | 0.421 | 0.527 | 0.573 | 20.1% | 22.3% | 3.52 / 4.90 / 5.20 |
+| Stereo reverb 30 s | 0.758 | 0.889 | 0.901 | 14.8% | 16.1% | 9.47 / 11.74 / 15.19 |
+| True-stereo reverb 30 s | 1.425 | 1.613 | 1.667 | 11.6% | 15.4% | 18.22 / 20.46 / 29.48 |
+| Stereo reverb 60 s | 1.292 | 1.427 | 1.445 | 9.5% | 12.1% | 21.10 / 21.80 / 31.07 |
+| 7.1 reverb 10 s | 1.704 | 2.009 | 2.312 | 15.1% | 21.8% | 13.29 / 15.34 / 20.61 |
+
+PFFFT also cost 15 to 32% less than Ooura. Accelerate was cheaper than
+Ooura everywhere, by little for the long reverbs, where the
+multiply-accumulate rather than the transforms takes the time. A shared
+machine and other applications running mean the absolute figures carry
+some spread; the builds alternated, so the comparison holds better than
+the absolute figures, as on Linux.
+
+**What a PFFFT instance costs on this Mac.** The same run, PFFFT, Latency 0,
+64-frame callbacks: the 99th-percentile callback, preparation, and the
+process's peak resident memory while playing and during a live replacement
+(both filters and engines held over the 5.3 ms crossfade), including about
+7 MiB for the empty benchmark process:
+
+| Workload | CPU, % of one core | p99 callback, µs (% of period) | Preparation, ms | Peak memory, MiB, playing → replacing |
+| --- | ---: | ---: | ---: | --- |
+| Stereo correction, 48 kHz | 0.25 | 8.2 (0.6%) | 0.5 | 6 → 9 |
+| Stereo correction, 96 kHz | 0.62 | 10.6 (1.6%) | 0.8 | 8 → 14 |
+| 2-to-6 crossover, 48 kHz | 0.60 | 12.2 (0.9%) | 1.2 | 9 → 16 |
+| 5.1 correction, 48 kHz | 0.80 | 21.5 (1.6%) | 1.4 | 11 → 20 |
+| 7.1 correction, 48 kHz | 1.09 | 27.0 (2.0%) | 1.9 | 14 → 26 |
+| 7.1 matrix, 48 kHz | 5.73 | 126.5 (9.5%) | 12.2 | 58 → 114 |
+| 7.1 matrix, 96 kHz | 13.97 | 141.7 (21.3%) | 23.6 | 111 → 219 |
+| Stereo reverb 10 s, 48 kHz | 0.42 | 20.2 (1.5%) | 3.5 | 23 → 42 |
+| Stereo reverb 30 s, 48 kHz | 0.76 | 21.7 (1.6%) | 9.5 | 59 → 116 |
+| True-stereo reverb 30 s, 48 kHz | 1.43 | 27.8 (2.1%) | 18.2 | 92 → 182 |
+| Stereo reverb 60 s, 48 kHz | 1.29 | 27.6 (2.1%) | 21.1 | 114 → 226 |
+| True-stereo reverb 60 s, 48 kHz | 2.61 | 66.6 (5.0%) | 37.3 | 180 → 358 |
+| 7.1 reverb 10 s, 48 kHz | 1.70 | 35.9 (2.7%) | 13.3 | 80 → 157 |
+
+The 5.1 and 7.1 memory pairs were reported together (11–14 → 20–26 MiB),
+as were the two 60 s reverbs'; the table assigns the smaller figures to the
+smaller workload.
+
+**Latency 0 against 256.** Raising Latency from 0 to 256 frames cut PFFFT's
+CPU by 30 to 40% for room correction, the crossover and the 7.1 matrix
+(stereo correction 0.25 → 0.18%, crossover 0.60 → 0.38%, 7.1 matrix at
+96 kHz 13.97 → 8.81%); the 30 and 60 s reverbs cost 5 to 20% more at
+Latency 0 than at 256.
+
+**Idle after the tail on Apple silicon.** `convolver_benchmark` with and
+without `--silent` ([idle after the tail](#idle-after-the-tail)), PFFFT:
+stereo correction (65,536 taps) 0.149 → 0.0061% of a core (96% less), true
+stereo (65,536 taps) 0.236 → 0.0062% (97%), the 2-to-6 crossover 0.339 →
+0.0068% (98%) and a 10.7 s stereo reverb (512k taps) 0.304 → 0.0061% (98%).
+
+**Subnormals.** A 30 s reverb on noise decaying into the subnormal range
+(`convolver_callback_benchmark` with its decaying input, Latency 0, 64-frame
+callbacks), with the calling thread set to flush subnormals and to keep
+IEEE gradual underflow (`--thread-denormals`), as a host might leave it
+(PERF-15): PFFFT 152.5 and 152.7 ns per frame (p99 20.8 µs both),
+Accelerate 186.0 and 186.6 ns (p99 24.1 and 24.3 µs).
+
+**The noise estimate** behind Gain mode Estimated
+(`convolver_estimate_benchmark`), off the audio and user-interface threads:
+PFFFT / Accelerate / Ooura, 1.4 s stereo correction 13.2 / 16.6 / 19.8 ms;
+10 s stereo reverb 110.5 / 101.0 / 157.2 ms; 30 s stereo 435 / 397 / 574 ms;
+30 s true stereo 701 / 642 / 916 ms. Accelerate's large offline transforms
+(65,536 points) were about 9% faster than PFFFT's for the 10 to 30 s
+reverbs. The estimate's figure (`noise_attenuation_db`) agreed across the
+backends within 2.4e-6 dB.
 
 ## Processing benchmark
 

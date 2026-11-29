@@ -106,6 +106,19 @@ agree with FFTW's within the tested tolerance
 ([correctness evidence](#correctness-evidence)), and it prepares filters faster
 ([setup times](#processing-benchmark)).
 
+PFFFT is faster on Apple silicon. In FFT-6's paired run on jrp's M5 Max
+(29 November 2026, 0.22.17), PFFFT with NEON cost 10 to 28% less CPU than
+Accelerate on every real-time workload measured, from stereo room
+correction to 60 s reverbs and the full 7.1 matrix, prepared every filter
+faster (0.49 against 1.13 ms for stereo correction, 9.5 against 11.7 ms
+for a 30 s stereo reverb) and matched Accelerate's oracle accuracy (3.1e-7
+and 3.6e-7 of the peak). Accelerate was faster only in the noise estimate
+for 10 to 30 s reverbs, by about 9%
+([measurements](fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+jrp kept Accelerate as the Mac default all the same ("Don't change
+Accelerate as the default FFT library for the Mac"); PFFFT is a Mac build
+option ([below](#pffft-on-linux-and-windows)).
+
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what
 only FFTW offers, tuned plans and saved wisdom
@@ -214,12 +227,13 @@ Release, AVX2+FMA kernels), PFFFT against Ooura and an SSE/AVX FFTW 3.3.10:
 Its output differs from Ooura's by float rounding (under 7e-7 in the
 paired CLI comparison), as any change of backend does. A stereo
 room-correction instance at 48 kHz falls from about 0.85% to 0.54% of a core
-there. Windows and ARM have no measurement of their own yet; the runners'
+there. Windows has no measurement of its own yet; the runners'
 [workload budget](fft-measurements.md#supported-workloads) measures the
-shipped build before each preview. On the Mac, PFFFT with NEON took 12–36%
-less time than Ooura, which was itself level with Accelerate, but in separate
-sessions, so Mac builds keep Accelerate until a paired comparison
-([PFFFT experiment](fft-measurements.md#pffft-ordered-transform-experiment)).
+shipped build before each preview. On Apple silicon, with NEON, PFFFT cost
+10 to 28% less than Accelerate and 15 to 32% less than Ooura in one paired
+run ([FFT-6](fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)),
+and Mac builds keep Accelerate by jrp's choice
+([Accelerate by default](#accelerate-by-default-on-macos)).
 
 CI builds and tests PFFFT in every native Linux and macOS job (Clang with
 sanitizers, GCC, and Apple Clang with NEON) and compares its CLI output with
@@ -231,7 +245,9 @@ On the Mac, PFFFT is a build option beside Accelerate, the default (FFT-7):
 NEON on Apple silicon and SSE on Intel, and the Audio Unit carries its
 notices inside the component as well as in `licenses/`. The Audio Unit
 workflow builds and tests the component that way; the Mac packages stay on
-Accelerate (`packaging/release-policy.json`) until FFT-6 compares the two.
+Accelerate (`packaging/release-policy.json`), which jrp kept after FFT-6
+measured PFFFT as the cheaper of the two
+([Accelerate by default](#accelerate-by-default-on-macos)).
 
 ## Ooura (no FFT library)
 
