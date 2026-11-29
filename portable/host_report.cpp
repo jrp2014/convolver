@@ -559,7 +559,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
             // The user enters this number. Rounding to nearest could suggest
             // a gain above the bound (a twofold peak needs more than -6.0 dB).
             const double manual_db = std::floor(no_clip_db * 10) / 10;
-            note = rarely + "Gain " + decibels(manual_db) + " or lower rules out clipping";
+            note = rarely + "set Manual gain to " + decibels(manual_db) + " or lower";
         } else if (!filter.gains().no_clipping_db) {
             note = "reduce the filter's gain in the source file; Clip-safe plays silence";
         } else if (set) {
@@ -570,8 +570,15 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                        : rarely + "Gain mode Clip-safe rules out clipping";
         }
         audio.push_back(
-            {"Worst-case peak", decibels(20 * std::log10(peak)), "(" + note + ")", false,
-             "The loudest output any full-scale input could make through the filter, at most. "
+            // jrp (29 November 2026): the bound rounds up for display, the
+            // mirror of the Manual gain rounding down, so the two agree
+            // ("up to +6.1 dB", "set Manual gain to −6.1 dB") and the figure
+            // shown is never below the bound; the calculations above keep
+            // full precision.
+            {"Worst-case peak", "up to " + decibels(std::ceil(-no_clip_db * 10) / 10),
+             "(" + note + ")", false,
+             "The loudest output any full-scale input could make through the filter, at most, "
+             "rounded up to a tenth of a decibel. "
              "Allow for float rounding. Music is usually quieter. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
              "level found by playing noise through the filter."});
