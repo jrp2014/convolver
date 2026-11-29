@@ -108,7 +108,12 @@ class DocumentationLinks(unittest.TestCase):
     def test_example_script_and_test_area_readmes_are_checked(self):
         # DOC-43: a broken link in the first-use examples' README once passed.
         broken = '# Readme\n[Gone](../../README.md#gone)\n'
-        for readme in ('examples/first-use/README.md', 'scripts/maintenance/README.md', 'tests/area/README.md'):
+        for readme in (
+            'examples/first-use/README.md',
+            'scripts/maintenance/README.md',
+            'portable/third_party/pffft/README.md',
+            'tests/area/README.md',
+        ):
             with self.subTest(readme=readme):
                 result = self.run_check(
                     {'README.md': '# Home\n', readme: broken.replace('../../', '../' * readme.count('/'))}

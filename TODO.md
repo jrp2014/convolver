@@ -145,16 +145,10 @@ Foundation items are parked by owner decision instead.
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
 - [ ] **REL-26 — The packages' VERSION.txt names their release channel.**
-  `cmake/ConvolverPluginPackaging.cmake` writes "Developer preview;
-  production qualification incomplete." into every package's `VERSION.txt`,
-  whatever `packaging/release-policy.json`'s channel says, and
-  `verify_artifact.py` checks only that the file exists, and
-  `collect_candidate.py` always prints "Complete developer-preview candidate
-  collected". Right for the signed
-  previews, wrong for 1.0. From jrp's check of a scripts audit, 29 November
-  2026. **Done when** a production candidate's staged `VERSION.txt` says it
-  is a release, a preview's still says preview, and a test reads the staged
-  file's text for both.
+  Every package's `VERSION.txt` says "Developer preview", whatever the
+  release policy's channel; right for previews, wrong for 1.0. **Done when**
+  a production candidate's staged `VERSION.txt` says it is a release, a
+  preview's still says preview, and a test reads the staged file for both.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the published 0.19.21 files, with REAPER step 11's check that a file

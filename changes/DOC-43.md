@@ -4,7 +4,8 @@
 ## For contributors
 
 - Documentation (DOC-43): the link checker now reads the READMEs of
-  `examples/`, `scripts/` and each `tests/` area, leaving out the files kept
+  `examples/`, `scripts/`, the bundled third-party libraries and each
+  `tests/` area, leaving out the files kept
   from published releases under `tests/upgrade/`; it found the first-use
   examples' link to a README section that no longer exists, which now
   points to the [everyday build](../docs/develop/build.md#everyday-build).
@@ -16,5 +17,5 @@
 ## Done
 
 - [x] **DOC-43 — Check the example and script READMEs' links.**
-  29 November 2026, from jrp's check of a scripts audit
+  29 November 2026, PR #426, from jrp's check of a scripts audit
   ([plug-in candidate checks](../docs/develop/testing.md#plug-in-candidate-checks)).
