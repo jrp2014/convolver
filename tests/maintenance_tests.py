@@ -695,6 +695,82 @@ class Workspace(Repositories):
         self.assertIn('not there now', result.stderr)
         self.assertTrue((old / '.git').exists())
 
+    def git_shim(self, failing):
+        """Put a git first on PATH that fails (exit 1) when its arguments match the case pattern FAILING."""
+        shim = self.root / 'shim'
+        shim.mkdir()
+        (shim / 'git').write_text(
+            f'#!/bin/sh\ncase "$*" in {failing}) exit 1 ;; esac\nexec {shutil.which("git")} "$@"\n', encoding='utf-8'
+        )
+        (shim / 'git').chmod(0o755)
+        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+
+    def test_retire_dir_saves_a_linked_worktrees_detached_commit(self):
+        # ROBUST-13: a linked worktree's .git is a file, and its HEAD lives only
+        # in its registration, which tidy's worktree prune drops once it moves.
+        linked = self.worktree('wt-linked', 'main', '--detach')
+        self.git(linked, 'rm', '--quiet', 'start')
+        self.git(linked, 'commit', '--quiet', '-m', 'detached work in a worktree')
+        sha = self.git(linked, 'rev-parse', 'HEAD').stdout.strip()
+        retired = self.retire_to('2000-01-01')
+        preview = self.workspace('retire-dir', str(linked)).stdout
+        self.assertIn('linked worktree', preview)
+        self.assertIn('detached work in a worktree', preview, 'the commit on no remote must be named')
+        self.workspace('retire-dir', str(linked), '--apply', answer='yes\n')
+        self.assertFalse(linked.exists())
+        bundle = retired / 'wt-linked-kept' / 'refs.bundle'
+        heads = self.git(self.root, 'bundle', 'list-heads', str(bundle)).stdout
+        self.assertIn(f'{sha} refs/retired-head/HEAD', heads, "a worktree's detached commit must be saved")
+        self.assertNotIn('refs/heads/main', heads, "the main checkout's branches stay where they are")
+        self.assertTrue(Path(f'{bundle}.hash').read_text(encoding='utf-8').strip())
+
+        self.git(self.clone, 'worktree', 'prune')  # what tidy does next
+        self.assertEqual(self.git(self.clone, 'cat-file', '-t', sha, check=False).stdout.strip(), 'commit')
+        restore = self.root / 'restore.git'
+        self.git(self.root, 'init', '--quiet', '--bare', str(restore))
+        self.git(restore, 'fetch', '--quiet', str(bundle), 'refs/retired-head/HEAD:refs/heads/rescued')
+        self.assertEqual(self.git(restore, 'rev-parse', 'rescued').stdout.strip(), sha)
+        report = self.workspace('verify-backup').stdout
+        self.assertIn('OK', report)
+        self.assertIn('retired-head/HEAD', report, 'the only copy of the commit is local work')
+
+    def test_retire_dir_saves_the_branch_a_linked_worktree_has_checked_out(self):
+        self.commit('side', 'side-work')
+        linked = self.worktree('wt-side', 'side')
+        self.workspace('retire-dir', str(linked), '--apply', answer='yes\n')
+        heads = self.git(self.root, 'bundle', 'list-heads', str(self.retired() / 'wt-side-kept' / 'refs.bundle'))
+        self.assertEqual([line.split()[1] for line in heads.stdout.splitlines()], ['refs/heads/side'])
+
+    def test_retire_dir_moves_no_worktree_whose_head_is_not_bundled(self):
+        linked = self.worktree('wt-linked', 'main', '--detach')
+        self.git(linked, 'rm', '--quiet', 'start')
+        self.git(linked, 'commit', '--quiet', '-m', 'detached work in a worktree')
+        self.git_shim('*"bundle create "*')
+        result = self.workspace('retire-dir', str(linked), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('could not create the bundle', result.stderr)
+        self.assertTrue((linked / '.git').is_file(), 'a worktree whose HEAD is not saved must not move')
+
+    def test_retire_dir_refuses_a_worktree_git_cannot_read(self):
+        orphan = self.root / 'home' / 'orphan'
+        orphan.mkdir()
+        (orphan / '.git').write_text(
+            f'gitdir: {self.root / "gone" / ".git" / "worktrees" / "orphan"}\n', encoding='utf-8'
+        )
+        (orphan / 'work.txt').write_text('work', encoding='utf-8')
+        result = self.workspace('retire-dir', str(orphan), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0, 'commits Git cannot read cannot be saved')
+        self.assertIn('Git cannot read it', result.stderr)
+        self.assertTrue(orphan.exists())
+
+    def test_a_backup_whose_hash_cannot_be_recorded_fails(self):
+        self.git_shim('*"hash-object --no-filters -- "*.bundle')
+        result = self.workspace('backup', check=False)
+        self.assertNotEqual(result.returncode, 0, 'a backup without its content hash cannot be checked later')
+        self.assertIn('could not record the content hash', result.stderr)
+        self.assertNotIn('checked', result.stdout)
+        self.assertEqual(list(self.retired().glob('*.hash')), [], 'no empty hash may be left behind')
+
     def test_every_retired_clone_bundle_is_checked(self):
         retired = self.retire_to('2000-01-01')
         for group in ('one', 'two'):

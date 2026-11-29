@@ -97,7 +97,8 @@ two keep a backup, the last does not.
   `~/convolver-retired-DATE/convolver-local-refs-TIME.bundle`, restores the
   bundle into an empty repository to prove that it brings each one back at
   its current commit, and stops if not. It records each tip in
-  `BUNDLE.tips` and the bundle's content hash in `BUNDLE.hash`.
+  `BUNDLE.tips` and the bundle's content hash in `BUNDLE.hash`, and stops,
+  removing nothing, if either cannot be written.
   Just before removing a worktree it checks again that it is the one in
   the plan (same place, branch or detached state and commit, still clean
   and unlocked), and keeps it, saying why, if anything changed. It copies
@@ -123,7 +124,15 @@ two keep a backup, the last does not.
   `~/convolver-retired-DATE/NAME-kept/refs.bundle`, proves as `tidy` does
   that the bundle restores them all, and copies there, with a manifest, the files whose content Git
   has never seen and the logs and results in its build folders. It then
-  moves the whole clone into the retired folder. The folder must be found
+  moves the whole clone into the retired folder. A linked worktree (its
+  `.git` is a file naming the main checkout) keeps its branches, tags and
+  stashes in the main checkout, but its HEAD only in its registration
+  there, which `tidy` prunes once the folder has moved. So `retire-dir`
+  saves the worktree's HEAD instead, the branch it has checked out or its
+  detached commit, in the same bundle, proves that it restores, and moves
+  nothing if it does not. A folder with a `.git` that Git cannot read, such
+  as a worktree whose main checkout is gone, is refused: its commits cannot
+  be saved. The folder must be found
   on its own: it refuses anything that is, holds or is inside the checkout
   it works on or that checkout's Git data, a folder holding another Git
   checkout below its top (retire that one first), a clone with linked
