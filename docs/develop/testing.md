@@ -457,9 +457,7 @@ cases.
   marked as problems, the Routing of a filter that is not playing, what is
   known before the host starts, one Host line when the host suits the
   filter, Ring-out only where it differs from Length), the Worst-case peak and the Gain that rules
-  out clipping (the same at any Mix above 0; nothing clips at Mix 0; GAIN-6,
-  `safe_gain_figure`: both rounded in the safe direction, so full-scale DC through a 2x
-  filter at the Gain shown stays within full scale), the message's parts and
+  out clipping (the same at any Mix above 0; nothing clips at Mix 0), the message's parts and
   the window's action for each kind (DIAG-2: choose filter only where the window chooses
   files, none for a preparation failure, Copy Diagnostics for a processing failure, other
   faults in its note), the filter's name and

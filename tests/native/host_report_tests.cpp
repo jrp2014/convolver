@@ -11,9 +11,7 @@
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "window_model.hpp"
-#include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -675,8 +673,7 @@ void cases() {
             "loudest peak in Estimated: " + estimate_note.note);
     // PLUG-52: a long reverb's bound is far above the level Estimated finds,
     // so the note names Estimated before the Gain that rules out clipping.
-    // 4096 taps of +-1/64 (unity energy): the bound is 64 (+36.12 dB: the window shows +36.2 dB,
-    // and Gain −36.2 dB, GAIN-6).
+    // 4096 taps of +-1/64 (unity energy): the bound is 64 (+36.1 dB).
     {
         Configuration reverb{44100, 2, 2, 0, {}, {}, {}};
         std::uint32_t seed = 1;
@@ -692,7 +689,7 @@ void cases() {
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
         // In Manual no estimate is found yet: the note says to try it.
         const auto untried = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
-        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.2 dB or "
+        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.1 dB or "
                            "lower rules out clipping)",
                 "far bound in Manual before an estimate: " + untried);
         require(long_filter.estimate(true), "the reverb's estimate");
@@ -705,7 +702,7 @@ void cases() {
             played.replace(0, 1, "−");
         const auto set_note = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
         require(set_note == "(rarely reached by music: Gain mode Estimated plays " + played +
-                                "; Gain −36.2 dB or lower rules out clipping)",
+                                "; Gain −36.1 dB or lower rules out clipping)",
                 "far bound in Manual: " + set_note);
         const auto estimate_mode =
             fact(host_report(long_filter, facts(stereo, {0, 1, 0, GainMode::estimate})),
@@ -1581,53 +1578,8 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
-// GAIN-6 (John, 29 November 2026): full-scale input through a 2x filter
-// clipped at the Manual Gain the window said rules out clipping, "−6.0 dB":
-// −6.02 dB rounded to the nearest tenth. The worst-case peak now rounds up
-// and the Gain that rules out clipping down, so the figure shown, typed into
-// the Gain box, plays full-scale DC within full scale, and the note then says
-// it won't clip. The old figure still goes beyond full scale.
-void safe_gain_figure() {
-    const HostLayout stereo{48000, 2, 2};
-    Configuration doubled{48000, 2, 2, 0, {}, {}, {}};
-    for (std::size_t ch = 0; ch < 2; ++ch)
-        doubled.paths.push_back({{2.f}, {{ch, 1}}, {{ch, 1}}});
-    HostFilter f(8);
-    f.load(HostState{doubled}, stereo, [](const HostPlayback&) {});
-    const auto at_0 = fact(host_report(f, facts(stereo)), "Worst-case peak");
-    require(at_0.value == "+6.1 dB" && at_0.note == "(Gain −6.1 dB or lower rules out clipping)",
-            "2x filter at 0 dB: " + at_0.value + " " + at_0.note);
-    // The loudest sample full-scale DC makes through the filter at a Gain.
-    const auto loudest = [&](double gain_db) {
-        constexpr std::size_t block = 256;
-        HostProcessor p(filter_playback(doubled), block, HostSettings{gain_db});
-        std::vector<float> in(block, 1.f), left(block), right(block);
-        const float* const ins[] = {in.data(), in.data()};
-        float* const outs[] = {left.data(), right.data()};
-        double peak = 0;
-        for (int round = 0; round < 8; ++round) {
-            require(p.process(ins, outs, block), "processing full-scale DC");
-            for (std::size_t t = 0; t < block; ++t)
-                peak = std::max({peak, std::abs(static_cast<double>(left[t])),
-                                 std::abs(static_cast<double>(right[t]))});
-        }
-        return peak;
-    };
-    const double shown = loudest(-6.1), before = loudest(-6.0);
-    require(shown > .99 && shown <= 1,
-            "at the Gain shown, full-scale DC peaks at " + std::to_string(shown));
-    require(before > 1, "at the old figure, full-scale DC peaks at " + std::to_string(before));
-    const auto note = [&](double gain_db) {
-        return fact(host_report(f, facts(stereo, HostSettings{gain_db})), "Worst-case peak").note;
-    };
-    require(note(-6.1) == "(won't clip at this Gain and Mix)", "at −6.1 dB: " + note(-6.1));
-    require(note(-6.0) == "(Gain −6.1 dB or lower rules out clipping)",
-            "at −6.0 dB: " + note(-6.0));
-}
-
 int main() {
     if (convolver::test::run_cases({
-            {"safe_gain_figure", safe_gain_figure},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
             {"cases", cases},

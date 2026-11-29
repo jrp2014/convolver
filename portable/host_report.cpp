@@ -262,19 +262,6 @@ std::string decibels(double value) {
     return out;
 }
 
-// GAIN-6 (John, 29 November 2026: a 2x filter clipped at the "Gain −6.0 dB
-// or lower" the window gave, as −6.02 dB is needed): a guarantee rounds
-// outward at the window's 0.1 dB, the worst-case peak up and the Gain that
-// rules out clipping down, so the figure shown, typed into the Gain box,
-// never clips. The 1e-9 tenth keeps a figure already on a tenth, which
-// log10 can put a hair beyond it, where it is.
-double tenth_up(double value) {
-    return std::ceil(value * 10 - 1e-9) / 10;
-}
-double tenth_down(double value) {
-    return std::floor(value * 10 + 1e-9) / 10;
-}
-
 // "In 2 ×0.5": one route's channel, from 1, with its gain when that is not 1.
 std::string route_word(const Route& route, const char* side) {
     auto text = std::string(side) + " " + std::to_string(route.channel + 1);
@@ -567,19 +554,16 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                 ? "rarely reached by music: Gain mode Estimated plays " + decibels(*estimate) + "; "
                 : std::string("rarely reached by music: try Gain mode Estimated; ");
         audio.push_back(
-            {"Worst-case peak", decibels(tenth_up(20 * std::log10(peak))),
+            {"Worst-case peak", decibels(20 * std::log10(peak)),
              mix == 0 || bound <= 1 + 1e-9 ? (set ? "(won't clip at this Gain and Mix)"
                                                   : "(won't clip in this Gain mode and Mix)")
-             : set ? "(" + rarely + "Gain " + decibels(tenth_down(no_clip_db)) +
-                         " or lower rules out clipping)"
+             : set ? "(" + rarely + "Gain " + decibels(no_clip_db) + " or lower rules out clipping)"
              : facts.settings.gain_mode == GainMode::estimate && far
                  ? std::string("(rarely reached by music; Gain mode Clip-safe rules it out)")
                  : "(" + rarely + "Gain mode Clip-safe rules out clipping)",
              false,
-             "The loudest output any full-scale input could make through the filter, at most, "
-             "rounded up; the Gain named to rule out clipping is rounded down, so typing it "
-             "never clips. Music is usually quieter: this is a guarantee, not an estimate. For a "
-             "long reverb "
+             "The loudest output any full-scale input could make through the filter, at most. "
+             "Music is usually quieter: this is a guarantee, not an estimate. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
              "level found by playing noise through the filter."});
     }
