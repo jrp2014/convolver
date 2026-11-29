@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Behaviour tests for scripts/maintenance/signing_secrets.py (REL-25).
+
+The contract under test: `check` imports each .p12 into a throwaway keychain
+that is deleted afterwards, names the identity, its Team ID against the
+release policy and its expiry, and reports a wrong password, swapped files,
+another team, a missing secret, an unprotected environment and repository
+duplicates; `set` uploads exactly the file's Base64 and the typed password
+on standard input, only after every check passed and the user typed yes;
+no secret value is ever printed or put on gh's command line; and the secret
+names are the ones the signing step reads.
+
+The `security`, `openssl` and `gh` programs are small fakes on PATH, so the
+tests run anywhere; what the real tools print is not checked here.
+"""
+
+import ast
+import base64
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / 'scripts' / 'maintenance' / 'signing_secrets.py'
+sys.path.insert(0, str(SCRIPT.parent))
+import signing_secrets  # noqa: E402
+
+TEAM = json.loads((ROOT / 'packaging' / 'release-policy.json').read_text(encoding='utf-8'))['macos_signing_team_id']
+APPLICATION = f'Developer ID Application: Test Person ({TEAM})'
+INSTALLER = f'Developer ID Installer: Test Person ({TEAM})'
+
+# A fake .p12 is JSON naming its password and identity; anything else is
+# "Unknown format", as the real tool says of an OpenSSL 3 export.
+FAKE_SECURITY = r"""
+import json, os, sys
+from pathlib import Path
+log = Path(os.environ['FAKE_DIR']) / 'security.log'
+with log.open('a') as f:
+    f.write(json.dumps(sys.argv[1:]) + '\n')
+command, args = sys.argv[1], sys.argv[2:]
+if command == 'create-keychain':
+    Path(args[-1]).write_text('[]')
+elif command == 'import':
+    keychain = Path(args[args.index('-k') + 1])
+    password = args[args.index('-P') + 1]
+    try:
+        p12 = json.loads(Path(args[0]).read_text())
+    except ValueError:
+        sys.exit('security: SecKeychainItemImport: Unknown format in import.')
+    if p12['password'] != password:
+        sys.exit('security: SecKeychainItemImport: MAC verification failed during PKCS12 import (wrong password?)')
+    keychain.write_text(json.dumps(json.loads(keychain.read_text()) + p12['identities']))
+elif command == 'find-identity':
+    names = json.loads(Path(args[-1]).read_text())
+    for number, name in enumerate(names, 1):
+        print(f'  {number}) {"AB" * 20} "{name}"')
+    print(f'     {len(names)} valid identities found')
+elif command == 'find-certificate':
+    print('-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----')
+elif command == 'delete-keychain':
+    Path(args[-1]).unlink()
+"""
+
+FAKE_OPENSSL = r"""
+import sys
+sys.stdin.read()
+print('notAfter=Nov 28 12:00:00 2031 GMT')
+"""
+
+FAKE_GH = r"""
+import json, os, sys
+from pathlib import Path
+folder = Path(os.environ['FAKE_DIR'])
+args = sys.argv[1:]
+with (folder / 'gh.log').open('a') as f:
+    f.write(json.dumps(args) + '\n')
+if args[:2] == ['repo', 'view']:
+    print('owner/convolver')
+elif args[:2] == ['secret', 'list']:
+    print((folder / ('environment-secrets.json' if '--env' in args else 'repository-secrets.json')).read_text())
+elif args[0] == 'api':
+    name = 'policies.json' if args[1].endswith('deployment-branch-policies') else 'environment.json'
+    print((folder / name).read_text())
+elif args[:2] == ['secret', 'set']:
+    with (folder / 'set.log').open('a') as f:
+        f.write(json.dumps({'name': args[2], 'args': args, 'value': sys.stdin.read()}) + '\n')
+"""
+
+GOOD_ENVIRONMENT = {
+    'protection_rules': [{'type': 'required_reviewers', 'reviewers': [{'reviewer': {'login': 'jrp2014'}}]}],
+    'can_admins_bypass': False,
+    'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+}
+GOOD_POLICIES = {'branch_policies': [{'name': 'main', 'type': 'branch'}, {'name': 'v*', 'type': 'tag'}]}
+
+
+class SigningSecrets(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='convolver-signing-secrets-')
+        self.dir = Path(self.tmp.name)
+        bin_dir = self.dir / 'bin'
+        bin_dir.mkdir()
+        for name, source in (('security', FAKE_SECURITY), ('openssl', FAKE_OPENSSL), ('gh', FAKE_GH)):
+            path = bin_dir / name
+            path.write_text(f'#!{sys.executable}\n{source}', encoding='utf-8')
+            path.chmod(0o755)
+        self.application = self.p12('application.p12', 'app-secret', [APPLICATION])
+        self.installer = self.p12('installer.p12', 'inst-secret', [INSTALLER])
+        self.key = self.dir / 'AuthKey.p8'
+        self.key.write_text('-----BEGIN PRIVATE KEY-----\nMIGTAgEA\n-----END PRIVATE KEY-----\n', encoding='ascii')
+        self.github(
+            environment=GOOD_ENVIRONMENT,
+            policies=GOOD_POLICIES,
+            environment_secrets=[{'name': n, 'updatedAt': '2026-11-28T23:58:00Z'} for n in signing_secrets.SECRETS],
+            repository_secrets=[],
+        )
+        self.passwords = {}
+        patches = [
+            unittest.mock.patch.dict(
+                os.environ, {'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'FAKE_DIR': str(self.dir)}
+            ),
+            unittest.mock.patch.object(signing_secrets.sys, 'platform', 'darwin'),
+            unittest.mock.patch.object(signing_secrets.getpass, 'getpass', self.typed_password),
+            unittest.mock.patch.object(signing_secrets, 'interactive', lambda: self.at_terminal),
+        ]
+        self.at_terminal = False
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def p12(self, name, password, identities):
+        path = self.dir / name
+        path.write_text(json.dumps({'password': password, 'identities': identities}), encoding='utf-8')
+        return path
+
+    def github(self, environment, policies, environment_secrets, repository_secrets):
+        for name, value in (
+            ('environment.json', environment),
+            ('policies.json', policies),
+            ('environment-secrets.json', environment_secrets),
+            ('repository-secrets.json', repository_secrets),
+        ):
+            (self.dir / name).write_text(json.dumps(value), encoding='utf-8')
+
+    def typed_password(self, prompt):
+        for name, password in self.passwords.items():
+            if name in prompt:
+                return password
+        raise AssertionError(f'unexpected prompt {prompt!r}')
+
+    def run_script(self, *argv, answer='yes'):
+        out, err = io.StringIO(), io.StringIO()
+        answers = iter(answer if isinstance(answer, list) else [answer] * 20)
+        typed = unittest.mock.patch('builtins.input', lambda _prompt: next(answers))
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), typed:
+            try:
+                status = signing_secrets.main(list(argv))
+            except SystemExit as stop:
+                status = stop.code
+        return status, out.getvalue() + err.getvalue()
+
+    def uploads(self):
+        log = self.dir / 'set.log'
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def security_calls(self):
+        return [json.loads(line) for line in (self.dir / 'security.log').read_text().splitlines()]
+
+    def assert_keychains_deleted(self):
+        calls = self.security_calls()
+        made = [c[-1] for c in calls if c[0] == 'create-keychain']
+        deleted = [c[-1] for c in calls if c[0] == 'delete-keychain']
+        self.assertTrue(made)
+        self.assertEqual(made, deleted)
+        self.assertFalse(any(Path(path).exists() for path in made))
+
+    def assert_no_secret_printed(self, output):
+        for secret in (
+            'app-secret',
+            'inst-secret',
+            'MIGTAgEA',
+            base64.b64encode(self.application.read_bytes()).decode(),
+        ):
+            self.assertNotIn(secret, output)
+
+    def test_names_match_the_signing_step(self):
+        source = (ROOT / 'scripts' / 'release' / 'macos_signing.py').read_text(encoding='utf-8')
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'SECRETS':
+                self.assertEqual(ast.literal_eval(node.value), signing_secrets.SECRETS)
+                return
+        self.fail('macos_signing.py defines no SECRETS')
+
+    def test_check_good_files_and_environment(self):
+        self.passwords = {'application.p12': 'app-secret', 'installer.p12': 'inst-secret'}
+        status, output = self.run_script(
+            'check',
+            '--application',
+            str(self.application),
+            '--installer',
+            str(self.installer),
+            '--notary-key',
+            str(self.key),
+        )
+        self.assertEqual(status, 0, output)
+        self.assertIn(f'{APPLICATION}, expires Nov 28 12:00:00 2031 GMT', output)
+        self.assertIn(INSTALLER, output)
+        self.assertIn('owner/convolver', output)
+        self.assertIn('required reviewers: jrp2014', output)
+        self.assertIn('branch main, tag v*', output)
+        self.assertIn('Nothing found that needs attention', output)
+        self.assert_keychains_deleted()
+        self.assert_no_secret_printed(output)
+        self.assertEqual(self.uploads(), [])
+
+    def test_check_wrong_password(self):
+        self.passwords = {'application.p12': 'typo'}
+        status, output = self.run_script('check', '--application', str(self.application), '--no-github')
+        self.assertEqual(status, 1)
+        self.assertIn('MAC verification failed', output)
+        self.assertIn('The password is wrong for this file', output)
+        self.assert_keychains_deleted()
+
+    def test_check_unknown_format(self):
+        self.application.write_bytes(b'\x30\x82not json')
+        self.passwords = {'application.p12': 'app-secret'}
+        status, output = self.run_script('check', '--application', str(self.application), '--no-github')
+        self.assertEqual(status, 1)
+        self.assertIn('Export it again from Keychain Access', output)
+        self.assert_keychains_deleted()
+
+    def test_check_swapped_files_and_other_team(self):
+        other = self.p12('other.p12', 'x', ['Developer ID Application: Someone (ZZZZZZZZZZ)'])
+        self.passwords = {'application.p12': 'app-secret', 'other.p12': 'x'}
+        status, output = self.run_script(
+            'check', '--application', str(other), '--installer', str(self.application), '--no-github'
+        )
+        self.assertEqual(status, 1)
+        self.assertIn('Team ID ZZZZZZZZZZ', output)
+        self.assertIn('holds a Developer ID Application identity: files swapped?', output)
+        self.assert_keychains_deleted()
+
+    def test_check_reports_environment_problems(self):
+        listed = [{'name': n, 'updatedAt': 'x'} for n in signing_secrets.SECRETS if n != 'NOTARY_KEY_P8']
+        self.github(
+            environment={'protection_rules': [], 'can_admins_bypass': True, 'deployment_branch_policy': None},
+            policies={},
+            environment_secrets=listed,
+            repository_secrets=[{'name': 'NOTARY_KEY_ID'}, {'name': 'UNRELATED'}],
+        )
+        status, output = self.run_script('check')
+        self.assertEqual(status, 1)
+        self.assertIn('NOTARY_KEY_P8', output.split('Needs attention:')[1])
+        self.assertIn('needs no reviewer', output)
+        self.assertIn('administrators can bypass', output)
+        self.assertIn('allows every branch and tag', output)
+        self.assertIn('repository secrets to remove once the environment holds them: NOTARY_KEY_ID', output)
+        self.assertNotIn('UNRELATED', output)
+
+    def test_check_files_need_macos(self):
+        self.passwords = {'application.p12': 'app-secret'}
+        with unittest.mock.patch.object(signing_secrets.sys, 'platform', 'linux'):
+            status, output = self.run_script('check', '--application', str(self.application), '--no-github')
+        self.assertEqual(status, 1)
+        self.assertIn('needs macOS', output)
+
+    def test_set_uploads_exact_values_on_standard_input(self):
+        self.passwords = {'application.p12': 'app-secret', 'installer.p12': 'inst-secret'}
+        status, output = self.run_script(
+            'set',
+            '--application', str(self.application),
+            '--installer', str(self.installer),
+            '--notary-key', str(self.key),
+            '--key-id', 'ABCDE12345',
+            '--issuer-id', '01234567-89ab-cdef-0123-456789abcdef',
+            '--new-keychain-password',
+        )  # fmt: skip
+        self.assertEqual(status, 0, output)
+        uploads = {u['name']: u for u in self.uploads()}
+        self.assertEqual(sorted(uploads), sorted(signing_secrets.SECRETS))
+        b64 = base64.b64encode
+        self.assertEqual(uploads['DEVELOPER_ID_APPLICATION_P12']['value'], b64(self.application.read_bytes()).decode())
+        self.assertEqual(uploads['DEVELOPER_ID_INSTALLER_P12']['value'], b64(self.installer.read_bytes()).decode())
+        self.assertEqual(uploads['DEVELOPER_ID_APPLICATION_P12_PASSWORD']['value'], 'app-secret')
+        self.assertEqual(uploads['DEVELOPER_ID_INSTALLER_P12_PASSWORD']['value'], 'inst-secret')
+        self.assertEqual(uploads['NOTARY_KEY_P8']['value'], b64(self.key.read_bytes()).decode())
+        self.assertEqual(uploads['NOTARY_KEY_ID']['value'], 'ABCDE12345')
+        self.assertGreaterEqual(len(uploads['SIGNING_KEYCHAIN_PASSWORD']['value']), 32)
+        for upload in uploads.values():
+            self.assertEqual(upload['args'][3:], ['--env', 'macos-signing', '-R', 'owner/convolver'])
+            self.assertNotIn(upload['value'], upload['args'])
+            self.assertNotIn(upload['value'], output)
+        self.assert_no_secret_printed(output)
+        self.assert_keychains_deleted()
+
+    def test_set_refuses_a_failed_check(self):
+        self.passwords = {'application.p12': 'app-secret', 'installer.p12': 'wrong'}
+        status, output = self.run_script(
+            'set', '--application', str(self.application), '--installer', str(self.installer)
+        )
+        self.assertEqual(status, 1)
+        self.assertIn('Nothing was set', output)
+        self.assertEqual(self.uploads(), [])
+
+    def test_set_needs_yes(self):
+        self.passwords = {'application.p12': 'app-secret'}
+        status, output = self.run_script('set', '--application', str(self.application), answer='y')
+        self.assertEqual(status, 1)
+        self.assertIn('Nothing was set', output)
+        self.assertEqual(self.uploads(), [])
+
+    def test_set_usage_errors(self):
+        for argv in (
+            ['set'],
+            ['set', '--notary-key', 'k.p8'],
+            ['set', '--notary-key', 'k.p8', '--key-id', 'short', '--issuer-id', '01234567-89ab-cdef-0123-456789abcdef'],
+            ['set', '--key-id', 'ABCDE12345'],
+        ):
+            status, _ = self.run_script(*argv)
+            self.assertEqual(status, 2, argv)
+        self.assertEqual(self.uploads(), [])
+
+    def test_set_refuses_a_notary_key_that_is_not_one(self):
+        self.key.write_text('not a key', encoding='ascii')
+        status, output = self.run_script(
+            'set', '--notary-key', str(self.key), '--key-id', 'ABCDE12345',
+            '--issuer-id', '01234567-89ab-cdef-0123-456789abcdef',
+        )  # fmt: skip
+        self.assertEqual(status, 1)
+        self.assertIn('is not a .p8 private key', output)
+        self.assertEqual(self.uploads(), [])
+
+    def test_set_asks_for_what_it_needs(self):
+        self.at_terminal = True
+        self.passwords = {'application.p12': 'app-secret'}
+        answers = [
+            f'"{self.application}"',
+            str(self.dir / 'missing.p12'),
+            '',
+            str(self.key),
+            'short',
+            'ABCDE12345',
+            '01234567-89ab-cdef-0123-456789abcdef',
+            'n',
+            'yes',
+        ]
+        status, output = self.run_script('set', answer=answers)
+        self.assertEqual(status, 0, output)
+        self.assertIn('is not a file', output)
+        self.assertIn('10 capital letters and digits', output)
+        names = sorted(u['name'] for u in self.uploads())
+        expected = ['DEVELOPER_ID_APPLICATION_P12', 'DEVELOPER_ID_APPLICATION_P12_PASSWORD']
+        self.assertEqual(names, sorted([*expected, 'NOTARY_ISSUER_ID', 'NOTARY_KEY_ID', 'NOTARY_KEY_P8']))
+        self.assert_no_secret_printed(output)
+
+    def test_check_asks_for_files_and_takes_a_finder_path(self):
+        self.at_terminal = True
+        spaced = self.dir / 'my certs'
+        spaced.mkdir()
+        moved = spaced / 'installer.p12'
+        self.installer.rename(moved)
+        self.passwords = {'installer.p12': 'inst-secret'}
+        status, output = self.run_script('check', answer=['', str(moved).replace(' ', '\\ ') + ' ', ''])
+        self.assertEqual(status, 0, output)
+        self.assertIn(INSTALLER, output)
+
+    def test_no_command_offers_a_choice(self):
+        self.at_terminal = True
+        status, output = self.run_script(answer=['check', '', '', ''])
+        self.assertEqual(status, 0, output)
+        self.assertIn('check  test the certificate files', output)
+        self.assertIn('required reviewers: jrp2014', output)
+        self.at_terminal = False
+        status, output = self.run_script()
+        self.assertEqual(status, 2)
+        self.assertIn('Run with no options and it asks for what it needs', output)
+
+
+if __name__ == '__main__':
+    unittest.main()
