@@ -100,7 +100,7 @@ on his Mac: every `SHA256SUMS` entry matched, Gatekeeper accepted both
 installers as notarized Developer ID, the installers and the four AU and
 VST3 bundles passed the stapled-ticket check, and the ZIPs' plug-ins and
 tools passed strict signature verification. The first signed preview is
-built and signed again from its own tag (REL-1). Other work outside this milestone includes
+to be built and signed again from its own tag (REL-1). Other work outside this milestone includes
 other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 <a id="what-still-blocks-the-first-preview"></a><a id="user-journeys-for-the-first-preview"></a>

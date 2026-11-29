@@ -36,7 +36,7 @@ yet folded in are in [`changes/`](changes/README.md).
   saved plug-in state keep loading in later versions. Every published
   preview's presets still do, as the upgrade tests check. See
   [old and new versions](docs/use/presets.md#old-and-new-versions).
-- Plug-ins: in Gain mode Estimated, the filter's noise estimate (seconds
+- Plug-ins (PLUG-74): in Gain mode Estimated, the filter's noise estimate (seconds
   for a long reverb) is found on a thread of the plug-in's own. Choosing
   Estimated in the VST3 window no longer freezes the host (a 30 s reverb
   held it 1.5 s, a 120 s one 15 s), and a restore returns at once, so

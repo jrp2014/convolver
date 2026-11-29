@@ -38,11 +38,11 @@ pre-commit runs it whenever the file changes.
   stereo room-correction filter at 48 kHz falls from about 0.85% to 0.54%
   of a core), the slowest audio callbacks take about half as long, and
   filters load faster (about 40% less preparation for a 30-second stereo
-  filter). The output changes only by float rounding, under 7e-7. The Mac
-  plug-ins keep Apple's Accelerate, and the command-line tools keep the FFT
-  they used. `convolver --version` and the plug-ins' log name it (`PFFFT
-  1.3.1, SSE1`), and the packages hold its licence as
-  `licenses/PFFFT.txt`.
+  filter). The output changes only by float rounding, under 7e-7. The
+  command-line tools in the Linux and Windows downloads use PFFFT too; the
+  Mac downloads keep Apple's Accelerate. `convolver --version` names it
+  (`PFFFT / 1.3.1, SSE1`), as does the plug-ins' log, and the packages hold
+  its licence as `licenses/PFFFT.txt`.
 - In Gain mode Estimated, the plug-ins find the filter's noise estimate
   (seconds for a long reverb) in the background. Choosing Estimated in the
   VST3 window no longer freezes the host (a 30-second reverb held it for
@@ -50,16 +50,18 @@ pre-commit runs it whenever the file changes.
   30-second instances: 5.8 s down to 1.7 s on a 4-core machine), and
   instances of the same filter share one search. Until the estimate is
   ready, Estimated plays at the Clip-safe level, never louder, then fades
-  to its own. Exports and offline renders always play Estimated's own
-  level from the first sample.
+  to its own. An export plays Estimated's own level from its first
+  sample.
 - The plug-ins keep the gain figures of the last eight filters loaded while
   the host runs, so another instance of the same filter, a reopened
   project, or Audacity's next Play uses them at once: restoring a
-  30-second stereo filter in Estimated took 1.8 s every time and now takes
-  49 ms after the first. Every figure is the same as before.
+  30-second stereo filter in Estimated took 1.8 s every time on a Linux
+  cloud machine and now takes 49 ms after the first. Every figure is the same as before.
 - Before 1.0, nothing promises that presets and saved projects keep
   loading in later versions; a preview that drops old ones will say so in
-  its notes. So far, those saved with every published preview still open.
+  its notes. So far, those saved with every published preview still open,
+  apart from a filter within 960 samples of the largest an earlier preview
+  accepted, as 0.22.10's notes say.
 
 ## Known limitations
 
@@ -153,7 +155,7 @@ pre-commit runs it whenever the file changes.
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
 - Checked only by automated tests: new since 0.22.10, everything under What
   changed, apart from the Mac signing, which was also checked by hand on a
-  Mac for a candidate built from `main` just before this tag; new in
+  Mac for a candidate built from `main` at 0.22.15; new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
   in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;
   new in 0.18.29, the changes [its
