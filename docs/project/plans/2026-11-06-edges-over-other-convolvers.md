@@ -76,8 +76,9 @@ then takes up one of the EDGE items.
   recorded 29 November 2026 at jrp's request). A reference convolver:
   verifiable, transparent, light on the system and hard to surprise, with
   three pillars (audibly exact, sound-aware efficiency; never silently
-  wrong; a live engineering tool). Which users it leads with, mixing and
-  reverb or room correction or both, is open.
+  wrong; a live engineering tool). The ranked order stays as it is until
+  better evidence shows which users it should lead with
+  ([decision 8](#decisions-for-jrp)).
 
 Contents: [the products compared](#the-products-compared) ·
 [edges Convolver already has](#edges-convolver-already-has) ·
@@ -715,8 +716,9 @@ modulation and deep reshaping of reverbs, where Audio Ease, LiquidSonics
 and Valhalla lead and Convolver has no structural advantage; that agrees
 with what this plan does [not pursue](#not-pursued). This section keeps the
 traits, each checked against `main` at `62bd9d3` (0.22.19). It does not
-change the [ranked order](#ranked-edges-to-build), and which users the
-identity leads with is still open ([decision 8](#decisions-for-jrp)). The
+change the [ranked order](#ranked-edges-to-build), which stays until
+better evidence shows which users the identity should lead with
+([decision 8](#decisions-for-jrp)). The
 public statement of the traits Convolver has is the README's
 [what sets it apart](../../../README.md#what-sets-it-apart).
 
@@ -802,8 +804,8 @@ for them.
 This differs from the [ranked order](#ranked-edges-to-build): it puts
 EDGE-14, EDGE-5, EDGE-2 and EDGE-4 ahead of EDGE-13, EDGE-12 and EDGE-9,
 which it does not name, and puts the EDGE-10 experiment last. It is
-recorded, not adopted: the ranked order stands until jrp decides, and
-which users lead ([decision 8](#decisions-for-jrp)) sets most of it.
+recorded, not adopted: the ranked order stands in the absence of better
+evidence ([decision 8](#decisions-for-jrp)).
 
 ## Not pursued
 
@@ -892,16 +894,16 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
 7. **Automatic gain.** Decided on 7 November 2026 ([EDGE-14](#automatic-gain)):
    a "Match loudness" checkbox, off by default. Open: the loud-filter
    warning, when EDGE-14 starts.
-8. **Which users does the identity lead with?** Open (jrp, 29 November
-   2026: "I don't yet know"). Mixing and reverb users in DAWs would put
+8. **Which users does the identity lead with?** Answered on 29 November
+   2026: the [ranked order](#ranked-edges-to-build) stays as it is in the
+   absence of better evidence ([decisions](../decisions.md#direction)).
+   The choice as it was put: mixing and reverb users in DAWs would put
    EDGE-2, EDGE-4 and EDGE-10 first; room-correction, audiophile and
    crossover users would put EDGE-1, EDGE-13 and CFG-2 first; bridging both
    as a [reference convolver](#the-identity-these-edges-build) would put
    first what serves both, the "never silently wrong" items. The decisions
    so far lean towards room correction: easy wins over the room-correction
-   convolvers first (6 November 2026) and EDGE-1 first (23 November 2026,
-   [decisions](../decisions.md#direction)). Until jrp chooses, the
-   [ranked order](#ranked-edges-to-build) stands.
+   convolvers first (6 November 2026) and EDGE-1 first (23 November 2026).
 
 ## Sources
 
