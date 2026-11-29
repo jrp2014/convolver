@@ -45,6 +45,16 @@ struct Delay {
 std::size_t delay_at(const std::vector<std::size_t>& delays, std::size_t channel) {
     return delays.empty() ? 0 : delays[channel];
 }
+// PERF-52: length of `impulse` up to its last non-zero tap (0 when every tap
+// is exact +0 or -0). Trimming trailing exact zeros saves filter spectra,
+// input history and multiply-adds with bit-identical output (output_rings
+// normalizes -0 to +0, and Engine::process rejects non-finite inputs).
+std::size_t active_taps(const std::vector<float>& impulse) noexcept {
+    std::size_t n = impulse.size();
+    while (n > 0 && impulse[n - 1] == 0.f)
+        --n;
+    return n;
+}
 // Shared by validation, tail queries, analysis and Engine construction so the
 // accounting formulas exist once. No FFT planning or spectral allocation here.
 ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
@@ -301,7 +311,7 @@ struct Engine::Impl {
           first(sizes.first) {
         std::size_t longest = 0;
         for (const auto& p : c.paths)
-            longest = std::max(longest, p.impulse.size());
+            longest = std::max(longest, active_taps(p.impulse));
         const auto layout = detail::partition(longest, l, sizes);
         planned = layout.planned;
         ring_mask = layout.output_ring - 1;
@@ -342,7 +352,7 @@ struct Engine::Impl {
             }
             auto& mix = mixes[m];
             Path path{source.outputs, m, {}, {}};
-            const auto taps = source.impulse.size();
+            const auto taps = active_taps(source.impulse);
             const auto head = layout.head_taps(taps);
             path.head.assign(source.impulse.begin(),
                              source.impulse.begin() + static_cast<std::ptrdiff_t>(head));

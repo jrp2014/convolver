@@ -1209,6 +1209,52 @@ void kernels_agree() {
     require(difference <= 1e-6f * peak, "engine output differs between kernel sets by more "
                                         "than float rounding");
 }
+// PERF-52: trailing exact zeros (+0 or -0) in a path's impulse are trimmed
+// internally without changing tail_frames() or the rendered output.
+void trailing_zero_trimming() {
+    std::mt19937 rng(0x52a1);
+    std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
+    // 1. Padded filter matches unpadded filter bit-for-bit, while keeping its
+    // declared tail_frames().
+    Configuration unpadded{48000, 2, 2, 0, {}, {}, {}};
+    Configuration padded{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t ch = 0; ch < 2; ++ch) {
+        std::vector<float> ir(ch == 0 ? 1000 : 250);
+        for (auto& x : ir)
+            x = dist(rng);
+        unpadded.paths.push_back({ir, {{ch, 1.f}}, {{ch, 1.f}}});
+        ir.resize(65536, ch == 0 ? 0.f : -0.f);
+        padded.paths.push_back({std::move(ir), {{ch, 1.f}}, {{ch, 1.f}}});
+    }
+    std::vector<float> in(2 * 3000);
+    for (auto& x : in)
+        x = dist(rng);
+    for (std::size_t latency : {std::size_t(0), std::size_t(256)}) {
+        Engine e_unpadded(unpadded, latency);
+        Engine e_padded(padded, latency);
+        require(e_padded.tail_frames() == 65535, "padded filter lost its declared tail_frames()");
+        const std::size_t total_frames = 3000 + latency + 1200;
+        const auto a = run(e_unpadded, in, total_frames, {128, 77, 512});
+        const auto b = run(e_padded, in, total_frames, {128, 77, 512});
+        require(same_bits(a, b), "trailing zero trimming changed rendered bits");
+    }
+    // 2. All-zero filter (including -0.f) produces exact +0.f with no stage work,
+    // while keeping its declared tail_frames() and latency_frames().
+    Configuration silent{48000, 2, 2, 0, {}, {}, {}};
+    silent.paths.push_back({std::vector<float>(16384, -0.f), {{0, 1.f}}, {{0, 1.f}}});
+    silent.paths.push_back({std::vector<float>(16384, 0.f), {{1, 1.f}}, {{1, 1.f}}});
+    static std::size_t silent_stage_calls = 0;
+    silent_stage_calls = 0;
+    detail::probe_stage_work([](const detail::StageWork&) noexcept { ++silent_stage_calls; });
+    Engine e_silent(silent, 128);
+    detail::probe_stage_work(nullptr);
+    require(e_silent.tail_frames() == 16383 && e_silent.latency_frames() == 128,
+            "silent filter metadata changed");
+    const auto zero_out = run(e_silent, in, 4096, {256, 512});
+    require(silent_stage_calls == 0, "all-zero filter still ran FFT stages");
+    for (float v : zero_out)
+        require(std::bit_cast<std::uint32_t>(v) == 0u, "all-zero filter did not output +0.0f");
+}
 } // namespace
 int main() {
     // Oracle checks with the kernels this CPU selects, then with the baseline set.
@@ -1257,6 +1303,7 @@ int main() {
         };
     };
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
+    list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"offline_blocks", [=] {
