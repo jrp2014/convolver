@@ -1643,6 +1643,9 @@ were recorded in the repository; this log is their first written record.
   Mac"). This settles the paired comparison the PFFFT decision of 28
   November 2026 left open. PFFFT stays a Mac build option (FFT-7). See
   [Accelerate by default on macOS](../develop/fft-backends.md#accelerate-by-default-on-macos).
+- **29 November 2026.** Resolve PFFFT's newest stable release when configuring
+  a fresh build, so new builds can pick up an upstream release without a
+  Convolver commit (FFT-9).
 
 ## Documentation
 

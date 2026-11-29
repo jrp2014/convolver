@@ -158,6 +158,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- FFT (FFT-9): fresh PFFFT builds select the maintained fork's newest stable
+  release at configure time. Candidates build the exact source in their
+  archive. PFFFT 1.3.2 includes the setup allocation fix previously carried
+  locally. The allocation-failure test runs against the selected upstream
+  sources.
 - Documentation (DOC-45): the edges plan records the identity its edges
   build, a reference convolver that is verifiable, transparent, light on
   the system and hard to surprise, from an outside analysis jrp asked to

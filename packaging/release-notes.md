@@ -41,7 +41,7 @@ pre-commit runs it whenever the file changes.
   filter). The output changes only by float rounding, under 7e-7. The
   command-line tools in the Linux and Windows downloads use PFFFT too; the
   Mac downloads keep Apple's Accelerate. `convolver --version` names it
-  (`PFFFT / 1.3.1, SSE1`), as does the plug-ins' log, and the packages hold
+  (`PFFFT / 1.3.2, SSE1`), as does the plug-ins' log, and the packages hold
   its licence as `licenses/PFFFT.txt`.
 - In Gain mode Estimated, the plug-ins find the filter's noise estimate
   (seconds for a long reverb) in the background. Choosing Estimated in the

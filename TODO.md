@@ -1023,6 +1023,10 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build
+  pristine upstream C, report the resolved release, and retain offline
+  candidate builds, notices and allocation-failure coverage. See the
+  [build guide](docs/develop/build.md#fft-backend).
 - [x] **PERF-48 — Size gain-analysis storage to the contributing paths.**
   29 November 2026, from the review of 0.22.17
   ([load timing](docs/develop/load-timing.md)).
