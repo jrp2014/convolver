@@ -85,8 +85,11 @@ class JobsTests(unittest.TestCase):
         spec.loader.exec_module(source_build)
         for jobs, expected in ((None, str(os.cpu_count() or 2)), (3, '3')):
             with self.subTest(jobs=jobs), mock.patch.object(source_build.subprocess, 'run') as run:
-                source_build.run(ROOT, Path('sdk'), Path('prefix'), 'PFFFT', 'cmake', jobs=jobs)
+                source_build.run(
+                    ROOT, Path('sdk'), Path('prefix'), 'PFFFT', 'cmake', pffft_source=Path('fft'), jobs=jobs
+                )
                 commands = [call.args[0] for call in run.call_args_list]
+                self.assertIn('-DCONVOLVER_PFFFT_SOURCE_DIR=fft', commands[0])
                 builds = [command for command in commands if '--build' in command]
                 tests = [command for command in commands if '--test-dir' in command]
                 self.assertEqual((len(builds), len(tests)), (1, 1))

@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from platform import system
 
 
 def sha256(path):
@@ -16,8 +17,8 @@ def sha256(path):
 
 
 # Every supporting library builds may use. Entries with 'formats' are used only
-# by builds of those plug-in formats; the others (FFTW, libsndfile) by every
-# build. The policy says where each comes from; resolve.py picks the newest
+# by builds of those plug-in formats; FFT dependencies follow the selected
+# backend. The policy says where each comes from; resolve.py picks the newest
 # release and records it (CI-6).
 REQUIRED_DEPENDENCIES = {
     'vst3sdk',
@@ -28,6 +29,7 @@ REQUIRED_DEPENDENCIES = {
     'lv2',
     'audiounitsdk',
     'fftw',
+    'pffft',
     'libsndfile',
 }
 PLUGIN_FORMATS = {'vst3', 'lv2', 'au'}
@@ -36,14 +38,17 @@ PLUGIN_FORMATS = {'vst3', 'lv2', 'au'}
 def used_dependencies(policy, formats=('vst3',), backend='AUTO'):
     """Names of the dependencies a build of these formats compiles.
 
-    FFTW is used only when the FFT backend is FFTW."""
+    AUTO selects Accelerate on macOS and PFFFT on other plug-in targets."""
     unknown = set(formats) - PLUGIN_FORMATS
     if unknown:
         raise ValueError(f'unknown plug-in formats: {sorted(unknown)}')
+    if backend == 'AUTO':
+        backend = 'ACCELERATE' if system() == 'Darwin' else 'PFFFT'
     return {
         name
         for name, dep in policy['dependencies'].items()
-        if (name != 'fftw' or backend == 'FFTW') and (dep.get('formats') is None or set(dep['formats']) & set(formats))
+        if (name not in ('fftw', 'pffft') or backend == name.upper())
+        and (dep.get('formats') is None or set(dep['formats']) & set(formats))
     }
 
 
@@ -57,7 +62,7 @@ def load_policy(path):
 
 
 def validate_policy(policy, source=None):
-    if policy.get('schema') != 2:
+    if policy.get('schema') not in (2, 3):
         raise ValueError('unsupported policy schema')
     if not re.fullmatch(r'\d+\.\d+\.\d+', policy.get('version', '')):
         raise ValueError('invalid version')
@@ -67,7 +72,9 @@ def validate_policy(policy, source=None):
             raise ValueError('policy version conflicts with VERSION')
     if not re.fullmatch(r'[0-9a-f]{40}', policy.get('base_commit', '')):
         raise ValueError('base_commit must be an immutable revision')
-    if set(policy.get('dependencies', {})) != REQUIRED_DEPENDENCIES:
+    # prepare_release also reads older tags, where PFFFT was vendored.
+    required = REQUIRED_DEPENDENCIES if policy['schema'] == 3 else REQUIRED_DEPENDENCIES - {'pffft'}
+    if set(policy.get('dependencies', {})) != required:
         raise ValueError('missing or unexpected dependencies')
     for name, rule in policy['dependencies'].items():
         _validate_rule(name, rule, policy['dependencies'])
