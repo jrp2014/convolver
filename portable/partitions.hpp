@@ -40,6 +40,10 @@ struct Partitioning {
     std::size_t output_ring = 0; // Frames buffered per output, a power of two.
     std::size_t input_ring = 0;  // Mixed input frames kept per input mix.
     std::vector<Stage> stages;
+    // Stages are ordered by increasing block size.
+    std::size_t fft_frames() const noexcept {
+        return stages.empty() ? 0 : 2 * stages.back().block;
+    }
     // Partitions of stage s that a filter of `taps` taps uses.
     std::size_t partitions(std::size_t s, std::size_t taps) const noexcept;
     std::size_t head_taps(std::size_t taps) const noexcept;

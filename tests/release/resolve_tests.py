@@ -49,6 +49,7 @@ TAGS = {
     },
     'https://github.com/lv2/lv2': {'v1.18.10': ('4' * 40, '5' * 40), 'v1.20.0-rc1': '6' * 40},
     'https://github.com/apple/AudioUnitSDK': {'AudioUnitSDK-1.3.0': '7' * 40, 'AudioUnitSDK-1.4.0': '8' * 40},
+    'https://github.com/marton78/pffft': {'v1.3.1': '3' * 40, 'v1.3.2': ('4' * 40, '5' * 40), 'v1.4.0-rc1': '6' * 40},
     'https://github.com/FFTW/fftw3': {'fftw-3.3.11-rc5': '9' * 40, 'fftw-3.3.11': 'a' * 40},
     'https://github.com/libsndfile/libsndfile': {'1.2.2': 'b' * 40, 'v1.0.30': 'c' * 40},
     'https://github.com/kichik/nsis': {'v311': 'd' * 40, 'v313': 'e' * 40, 'v3061': 'f' * 40, 'v2.46': '0' * 40},
@@ -193,6 +194,10 @@ class ResolveTests(unittest.TestCase):
         records = self.resolve()
         self.assertEqual(set(records), contract.REQUIRED_DEPENDENCIES)
         self.assertEqual((records['lv2']['version'], records['lv2']['revision']), ('1.18.10', '5' * 40))
+        self.assertIn('pffft', records)
+        self.assertEqual(records['pffft']['version'], '1.3.2')
+        self.assertEqual(records['pffft']['revision'], '5' * 40)
+        self.assertTrue(records['pffft']['url'].endswith('5' * 40))
         self.assertEqual(records['audiounitsdk']['version'], '1.4.0')
         self.assertEqual(records['lv2']['newer_prerelease'], 'v1.20.0-rc1')
         self.assertNotIn('newer_prerelease', records['audiounitsdk'])

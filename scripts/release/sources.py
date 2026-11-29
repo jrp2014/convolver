@@ -16,6 +16,7 @@ the plug-in builds read to name the SDK they were built with.
 import argparse
 import json
 import posixpath
+import re
 import shutil
 import sys
 import tarfile
@@ -100,6 +101,39 @@ def extract(archive, destination):
                 target.chmod(source_member.mode & 0o777)
 
 
+def pffft_notice(root, record):
+    """The upstream licence and the complete copyright comments of the compiled float sources.
+
+    Follow local headers for every SIMD target, including guarded includes.
+    """
+    parts = [
+        f'PFFFT {record["tag"]} ({record["upstream"]}, commit {record["revision"]})',
+        'LICENSE.txt\n' + (root / 'LICENSE.txt').read_text(encoding='utf-8'),
+    ]
+    headers = root / 'include/pffft'
+    pending = [root / 'src/pffft.c', root / 'src/pffft_common.c', headers / 'pffft.h']
+    visited = set()
+    while pending:
+        path = pending.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        source = path.read_text(encoding='utf-8')
+        comments = re.findall(r'/\*.*?\*/|(?:^[ \t]*//[^\n]*(?:\n|$))+', source, flags=re.DOTALL | re.MULTILINE)
+        notices = [comment.rstrip() for comment in comments if 'copyright' in comment.lower()]
+        if notices:
+            parts.append(path.relative_to(root).as_posix() + '\n' + '\n'.join(notices))
+        for include in re.findall(r'^\s*#\s*include\s*"([^"\n]+)"', source, flags=re.MULTILINE):
+            for directory in (path.parent, headers, root / 'src'):
+                header = (directory / include).resolve()
+                if root in header.parents and header.is_file():
+                    pending.append(header)
+                    break
+            else:
+                raise ValueError(f'PFFFT notice: cannot find local include {include} from {path.name}')
+    return '\n\n'.join(parts).rstrip() + '\n'
+
+
 def unpack_dependencies(policy, cache, destination, *, fetch=False, names=None):
     """Unpack every dependency the policy's resolved records name, or only
     those in names (see contract.with_records)."""
@@ -126,6 +160,9 @@ def unpack_dependencies(policy, cache, destination, *, fetch=False, names=None):
             roots = list(unpacked.iterdir())
             if len(roots) != 1 or not roots[0].is_dir():
                 raise ValueError(f'{name}: archive must have one top-level directory')
+            if name == 'pffft':
+                notice = pffft_notice(roots[0].resolve(), dependency)
+                (roots[0] / 'PFFFT.txt').write_bytes(notice.encode('utf-8'))
             shutil.copytree(roots[0], target, dirs_exist_ok=True)
         stamp.write_text(json.dumps(dict(dependency, name=name), indent=2) + '\n', encoding='utf-8')
 

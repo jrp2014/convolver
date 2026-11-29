@@ -101,6 +101,60 @@ class SourceTests(unittest.TestCase):
                     tar.addfile(info)
         return archive
 
+    def test_offline_pffft_uses_the_locked_sources_and_their_notices(self):
+        import build_dependencies
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / 'pffft.tar.gz'
+            files = {
+                'LICENSE.txt': 'Upstream licence terms',
+                'src/pffft.c': '#include "pffft.h"\n#include "simd/pf_float.h"',
+                'src/pffft_common.c': '/* Copyright Common */',
+                'include/pffft/pffft.h': '// Copyright Public header',
+                'src/simd/pf_float.h': '#include "new_float.h"',
+                'src/simd/new_float.h': '/* Copyright Márton\n * Complete conditions */',
+                'src/pffft_double.c': '/* Copyright Double */',
+            }
+            with tarfile.open(archive, 'w:gz') as tar:
+                for name, content in files.items():
+                    info = tarfile.TarInfo('upstream/' + name)
+                    data = content.encode()
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            record = {
+                'directory': 'pffft',
+                'archive': archive.name,
+                'upstream': 'https://github.com/marton78/pffft',
+                'notice': 'LICENSE.txt',
+                'version': '2.0.1',
+                'tag': 'v2.0.1',
+                'revision': 'a' * 40,
+                'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+            }
+            policy = {'dependencies': {'pffft': record}}
+            work = root / 'work'
+            build_dependencies.build(policy, root, work, backend='PFFFT')
+            source = work / 'sources/pffft'
+            notice = (source / 'PFFFT.txt').read_text(encoding='utf-8')
+            for text in (
+                record['revision'],
+                '2.0.1',
+                files['LICENSE.txt'],
+                'Copyright Common',
+                'Copyright Public header',
+                'Copyright Márton',
+                'Complete conditions',
+            ):
+                self.assertIn(text, notice)
+            self.assertNotIn('Copyright Double', notice)
+            self.assertNotIn('pffft.txt', [p.name for p in (work / 'licenses').iterdir()])
+            self.assertEqual(json.loads((source / self.sources.STAMP).read_text())['revision'], record['revision'])
+            self.assertEqual((source / 'src/pffft.c').read_text(), files['src/pffft.c'])
+            archive.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'source hash mismatch'):
+                build_dependencies.build(policy, root, root / 'second-build', backend='PFFFT')
+
     def test_repeated_or_self_referring_paths(self):
         cases = {
             # A later link shadows a regular file another link points at.

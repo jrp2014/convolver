@@ -1452,9 +1452,10 @@ inputs, or other outputs, are refused as before. Some hosts give a plug-in as
 many inputs as outputs (REAPER does for VST3, found in HOST-1), so a 2→6
 crossover would otherwise never load there. The filter reads the first
 inputs and the rest are ignored: `HostProcessor` takes the host's input count
-and widens each prepared engine to it, the extra inputs routed nowhere, so
-every filter in one processor shares the input stride while keeping its own
-dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
+and keeps each prepared engine at its filter's inputs, giving it the host's
+first inputs for each chunk (PERF-56: no widened copy of the filter), so
+filters with different input counts can crossfade in one processor, each
+keeping its own dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
 the loaded, playing and started log lines add "Inputs 3–6 are ignored: the
 filter reads inputs 1–2.", and the window report's Channels fact says the
 same (`ignored_inputs()`). Outputs stay exact: a filter is never cut to
