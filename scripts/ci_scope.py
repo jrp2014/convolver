@@ -871,7 +871,7 @@ def main(argv=None):
         if since is None:
             lines.append(f'Nothing carried forward: {base}.')
         else:
-            commits = base.get('compared') or [base['head_sha']]
+            commits = base['compared']
             if args.event == 'push':
                 carried = main_carries(since, commits)
             else:

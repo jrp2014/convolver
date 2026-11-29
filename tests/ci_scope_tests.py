@@ -1331,7 +1331,10 @@ class CarryForward(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output, payload = Path(temporary) / 'output', Path(temporary) / 'event.json'
             payload.write_text(json.dumps(self.pull_request(draft=draft) if event == 'pull_request' else {}))
-            carried = (since, self.run_record(5, self.BASE)) if since is not None else (None, 'no run')
+            run = dict(
+                self.run_record(5, self.BASE), compared=[self.BASE] + ([self.MAIN] if event == 'pull_request' else [])
+            )
+            carried = (since, run) if since is not None else (None, 'no run')
             environment = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_STEP_SUMMARY': ''}
             with mock.patch.dict(os.environ, environment), mock.patch.object(
                 ci_scope, 'changed_files', return_value=changed
@@ -1442,6 +1445,12 @@ class CarryForward(unittest.TestCase):
             self.assertTrue(
                 ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
             )
+            # Through main(): a pull request the candidates run for, with only the guide changed since.
+            needs = ['scripts/release/candidate.py', guide]
+            self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'true')
+            self.contents[(guide, self.MAIN)] = '# Guide\n'
+            self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'false')
+            self.contents[(guide, self.MAIN)] = with_image
             self.assertFalse(ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE])['package'])
 
             # No image or example then or now: the result stands; a page new since then too.
@@ -1456,6 +1465,10 @@ class CarryForward(unittest.TestCase):
                     self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
             with mock.patch.dict(os.environ, {'GITHUB_TOKEN': ''}):
                 self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
+            # Answers that are not a whole file: one over 1 MB, a link, a folder.
+            for answer in ({'type': 'file', 'encoding': 'none', 'content': ''}, {'type': 'symlink'}, []):
+                with self.subTest(answer=answer), mock.patch.object(ci_scope, 'github', return_value=answer):
+                    self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
 
     def test_carried_from_names_the_commits_relied_on(self):
         _, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())

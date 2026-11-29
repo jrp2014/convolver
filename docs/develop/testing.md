@@ -2205,8 +2205,8 @@ results stand (that run's commit, and on a pull request the `main` commit
 it was merged into), read from GitHub because CI checks out only the last
 two commits; when those texts cannot be read, the candidates run (CI-69).
 Comparing with the commit before this one instead let a result carry past
-a commit that removed an image. On `main`, any change other than documentation runs every workflow
-in full as before, so every merge that changes code or tests gets the full
+a commit that removed an image. On `main`, any change other than
+documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
 post-merge run; a merge of documentation alone (packaged pages included,
 unless the candidates need them) runs Lint. The version bot's `VERSION`
 commit after each merge starts no run, so it is left out of that
