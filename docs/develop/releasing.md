@@ -93,6 +93,9 @@ all eight secrets. Remove any repository-level duplicates after confirming the
 environment secrets are in place. Keep encrypted backups of the identities and notary key.
 When a certificate is renewed, replace the matching certificate and password
 in GitHub together. An expired or mismatched credential fails the signed run.
+[`signing_secrets.py`](../../scripts/maintenance/README.md#the-macos-signing-secrets)
+checks the files and the environment (`check`) and replaces the secrets
+from the files (`set`), from the Mac that holds them (REL-25).
 
 Each run records the compiler, runtime choice, architecture, backend, system
 build, runtime dependency inventory, source commit, source-archive checksum and

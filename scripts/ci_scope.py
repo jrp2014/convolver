@@ -68,7 +68,11 @@ the main commit it was merged into as a notice titled BASE_TITLE on its
 scope job, and when main has moved since, a later run counts what changed
 on main between that commit and the first parent of its own merge as
 changed too (but for the version bot's VERSION commits). Without that
-record, nothing is carried. On a pull request the comparison decides for
+record, nothing is carried. A guide changed since then is compared with
+its text at the commits whose results are relied on (the earlier run's
+commit, and for a pull request the main commit it was merged into), read
+from GitHub, not with the base of this run's merge (CI-69); when those
+texts cannot be read, the guide counts as needing the candidates. On a pull request the comparison decides for
 each workflow; on main every workflow runs as before when anything but
 documentation changed, so a merge that changes code or tests gets the full
 run (jrp, 21 November 2026), and one that changes only documentation runs
@@ -87,11 +91,13 @@ docs/develop/testing.md#ci-triggers.
 """
 
 import argparse
+import base64
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath
@@ -189,6 +195,8 @@ MANUAL = (
     'tests/maintenance_tests.py',
     'scripts/maintenance/host_doctor.py',
     'tests/host_doctor_tests.py',
+    'scripts/maintenance/signing_secrets.py',
+    'tests/signing_secrets_tests.py',
 )
 # The record checks and the fragment folder (DOC-20), and their tests: only
 # lint's pre-commit runs them, so they build nothing.
@@ -404,10 +412,48 @@ def guide(path):
     return path.startswith(GUIDES) and '/' not in name and name.endswith('.md')
 
 
-def guide_needs_candidates(path):
+def carried_versions(path, commits):
+    """The texts of a changed file now (the checked-out commit's) and at
+    each of the earlier commits whose results are carried forward (CI-69),
+    each where it exists. The earlier texts are read from GitHub, since CI
+    checks out only the last two commits. None when any of them cannot be
+    read (no token, a failed request, a file GitHub does not return in
+    full, or one that is not UTF-8), or when none exists."""
+    texts = []
+    try:
+        texts.append(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        pass
+    except (OSError, UnicodeDecodeError):
+        return None
+    repository = os.environ.get('GITHUB_REPOSITORY', '')
+    if not commits or not repository or not os.environ.get('GITHUB_TOKEN'):
+        return None
+    quoted = urllib.parse.quote(path)
+    for commit in commits:
+        try:
+            answer = github(f'/repos/{repository}/contents/{quoted}?ref={commit}')
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                continue  # Not in that commit.
+            return None
+        except (OSError, ValueError):
+            return None
+        if not isinstance(answer, dict) or answer.get('type') != 'file' or answer.get('encoding') != 'base64':
+            return None  # A folder, a link, or a file too large to be sent whole.
+        try:
+            texts.append(base64.b64decode(answer.get('content') or '').decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            return None
+    return texts or None
+
+
+def guide_needs_candidates(path, commits=None):
     """Whether a guide has a command the candidates run, or shows an image,
-    before or after the change. A page that cannot be read counts as one."""
-    texts = versions(path)
+    before or after the change: before is the base commit (HEAD^1), or,
+    for a result carried forward, each of COMMITS (CI-69). A page that
+    cannot be read counts as one."""
+    texts = versions(path) if commits is None else carried_versions(path, commits)
     return texts is None or any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
 
 
@@ -418,14 +464,16 @@ def carried_kind(path):
     return classify(path) if path in COMMANDED else page_kind(path)
 
 
-def candidates(paths, kind_of=page_kind):
-    """Whether a pull request changing these paths builds the candidates."""
+def candidates(paths, kind_of=page_kind, commits=None):
+    """Whether a pull request changing these paths builds the candidates.
+    COMMITS: for files changed since an earlier run, the commits its result
+    came from, which a changed guide is compared with (CI-69)."""
     for path in paths:
         what = kind_of(path)
         if what == 'documentation':
             continue
         if what == 'packaged' and guide(path):
-            if guide_needs_candidates(path):
+            if guide_needs_candidates(path, commits):
                 return True
             continue
         if what in ('packaged', 'format:editor', 'workflow:release') or matches(path, RELEASE + CANDIDATES):
@@ -438,7 +486,7 @@ def fuzzed(paths, kind_of=page_kind):
     return any(matches(path, FUZZED) and kind_of(path) == 'code' for path in paths)
 
 
-def needed(paths, kind_of=page_kind):
+def needed(paths, kind_of=page_kind, commits=None):
     """The workflows that must run for a pull request's changed paths. An
     empty list (a merge that changes nothing) runs everything."""
     if not paths:
@@ -460,7 +508,7 @@ def needed(paths, kind_of=page_kind):
             elif kind.startswith('workflow:'):
                 workflows.add(kind.split(':', 1)[1])
     workflows.discard('release')
-    if candidates(paths, kind_of):
+    if candidates(paths, kind_of, commits):
         workflows.add('release')
     if 'workflow:fuzz' not in kinds and not fuzzed(paths, kind_of):
         workflows.discard('fuzz')
@@ -468,11 +516,11 @@ def needed(paths, kind_of=page_kind):
     return workflows & set(WORKFLOWS)
 
 
-def decide(paths, workflow=None, kind_of=page_kind):
+def decide(paths, workflow=None, kind_of=page_kind, commits=None):
     """What one workflow must do: build (and test), and package, which only
     the candidate workflow reads; for the candidates the two are the same.
     Without a workflow name, build says whether any other workflow builds."""
-    workflows = needed(paths, kind_of)
+    workflows = needed(paths, kind_of, commits)
     package = 'release' in workflows
     build = bool(workflows - {'release'}) if workflow is None else workflow in workflows
     return {'build': build, 'package': package}
@@ -711,6 +759,9 @@ def carried_from(workflow, event, payload):
             paths |= on_main - {'VERSION'}
     except (OSError, KeyError, ValueError) as error:
         return None, f'could not look up earlier runs ({error})'
+    # The commits whose results this run relies on: a changed guide is
+    # compared with its text there (CI-69).
+    base['compared'] = [base['head_sha'], *([tested] if tested else [])]
     return sorted(paths), base
 
 
@@ -731,17 +782,18 @@ def changed_between(repository, old, new):
     return paths
 
 
-def main_carries(since):
+def main_carries(since, commits):
     """Whether a push to main carries the last full run's result forward:
     only when everything changed since is documentation, packaged pages
     included, that the candidates need not run for (jrp, 21 November 2026:
     keep the full post-merge run whenever code or tests change). The version
     bot's VERSION commit after each merge starts no run, so it is always in
     the comparison; it is left out, and the tag's own runs test it before a
-    release."""
+    release. A guide is compared with its text at COMMITS, the commits
+    whose results are carried (CI-69)."""
     paths = [path for path in since if path != 'VERSION']
     return all(carried_kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(
-        paths, carried_kind
+        paths, carried_kind, commits
     )
 
 
@@ -819,10 +871,11 @@ def main(argv=None):
         if since is None:
             lines.append(f'Nothing carried forward: {base}.')
         else:
+            commits = base['compared']
             if args.event == 'push':
-                carried = main_carries(since)
+                carried = main_carries(since, commits)
             else:
-                carried = not since or not runs(decide(since, args.workflow, carried_kind))
+                carried = not since or not runs(decide(since, args.workflow, carried_kind, commits))
             lines.append(
                 f'Since run {base["id"]} passed in full on {base["head_sha"][:12]} ({base.get("html_url", "")}), '
                 f'{len(since)} file(s) changed, on the branch or on main:'

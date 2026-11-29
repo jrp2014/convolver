@@ -437,6 +437,22 @@ void cases() {
          HostStatus::load_failed,
          {"The previous filter is still selected. Bypass is on: the input plays unfiltered."},
          {"keeps playing"}},
+        {"refused replacement after activation failed, bypassed",
+         [&] {
+             HostFilter f(8);
+             f.load(
+                 HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
+                 HostRequest{HostFilterSource::file, "room.wav"});
+             f.fail_activation("no memory");
+             f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
+             auto bypassed = facts(mono);
+             bypassed.running = false;
+             bypassed.bypassed = true;
+             return host_report(f, bypassed);
+         },
+         HostStatus::load_failed,
+         {"Unreadable preset. room.wav is still selected. Convolver plays silence."},
+         {"input plays unfiltered", "keeps playing"}},
     };
     for (const auto& c : all) {
         const auto r = c.make();
@@ -529,7 +545,7 @@ void cases() {
     // The identity paths have peak 1.75 (1 + .5 + .25): +4.9 dB. Gain
     // scales only the filtered path, which Mix then adds to the dry input:
     // at Gain -6 dB and Mix 25%, .25 * .501 * 1.75 + .75 = .97.
-    check(fact(r, "Worst-case peak"), "+4.9 dB", "(won't clip at this Gain and Mix)");
+    check(fact(r, "Worst-case peak"), "up to +4.9 dB", "(won't clip at this Gain and Mix)");
     // PLUG-52 (jrp, 26 November 2026): the host's block size is a reference
     // line, so its milliseconds are not read beside Latency as added delay.
     require(!has_fact(r, "Host block size") &&
@@ -620,14 +636,14 @@ void cases() {
     require(r.audio.front().label == "Host" && r.audio.back().label == "Worst-case peak",
             "Audio order");
     const auto loud = host_report(f, facts(stereo));
-    require(fact(loud, "Worst-case peak").note == "(Gain −4.9 dB or lower rules out clipping)",
+    require(fact(loud, "Worst-case peak").note == "(set Manual gain to −4.9 dB or lower)",
             "loudest peak at 0 dB: " + fact(loud, "Worst-case peak").note);
     // The Gain that rules out clipping does not depend on Mix (above 0):
     // at Mix 50% and Gain -3 dB, .5 * .708 * 1.75 + .5 = 1.12 can clip, and
     // at Mix 25% it still takes -4.9 dB. At Mix 0 nothing can clip.
     for (const HostSettings s : {HostSettings{-3, .5}, HostSettings{0, .25}})
         require(fact(host_report(f, facts(stereo, s)), "Worst-case peak").note ==
-                    "(Gain −4.9 dB or lower rules out clipping)",
+                    "(set Manual gain to −4.9 dB or lower)",
                 "loudest peak at gain " + std::to_string(s.gain_db) + ", mix " +
                     std::to_string(s.mix));
     require(fact(host_report(f, facts(stereo, {24, 0})), "Worst-case peak").note ==
@@ -689,8 +705,8 @@ void cases() {
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
         // In Manual no estimate is found yet: the note says to try it.
         const auto untried = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
-        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.1 dB or "
-                           "lower rules out clipping)",
+        require(untried == "(rarely reached by music: try Gain mode Estimated; set Manual gain "
+                           "to −36.2 dB or lower)",
                 "far bound in Manual before an estimate: " + untried);
         require(long_filter.estimate(true), "the reverb's estimate");
         const auto estimate = long_filter.gains().estimate_db;
@@ -702,7 +718,7 @@ void cases() {
             played.replace(0, 1, "−");
         const auto set_note = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
         require(set_note == "(rarely reached by music: Gain mode Estimated plays " + played +
-                                "; Gain −36.1 dB or lower rules out clipping)",
+                                "; set Manual gain to −36.2 dB or lower)",
                 "far bound in Manual: " + set_note);
         const auto estimate_mode =
             fact(host_report(long_filter, facts(stereo, {0, 1, 0, GainMode::estimate})),
@@ -1578,13 +1594,156 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
+// DIAG-15: the one-decimal Manual setting the report recommends must keep a
+// full-scale sample within full scale, including at the bottom of Gain's range.
+void manual_gain_advice() {
+    const HostLayout mono{48000, 1, 1};
+    struct Limit {
+        float tap;
+        double db;
+        const char* text;
+    };
+    for (const Limit limit : {Limit{2, -6.1, "−6.1"}, Limit{.5f, 6.0, "+6.0"},
+                              Limit{10, -20.0, "−20.0"}, Limit{100000, -100.0, "−100.0"}}) {
+        HostFilter f(8);
+        f.load(
+            HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{limit.tap}, {{0, 1}}, {{0, 1}}}}}},
+            mono);
+        HostSettings s{max_gain_db, 1};
+        const auto note = [&](const HostSettings& settings) {
+            return fact(host_report(f, facts(mono, settings)), "Worst-case peak").note;
+        };
+        require(contains(note(s), std::string("set Manual gain to ") + limit.text + " dB or lower"),
+                "Manual limit for tap " + std::to_string(limit.tap) + ": " + note(s));
+        // The peak shown is the bound rounded up, the mirror of the Manual
+        // gain: "up to +6.1 dB" beside "set Manual gain to −6.1 dB".
+        const std::string peak = limit.text[0] == '+'
+                                     ? std::string("−") + (limit.text + 1)
+                                     : std::string("+") + (limit.text + 3); // After UTF-8 "−".
+        const auto shown = fact(host_report(f, facts(mono, s)), "Worst-case peak").value;
+        require(shown == "up to " + peak + " dB",
+                "peak shown for tap " + std::to_string(limit.tap) + ": " + shown);
+        s.gain_db = limit.db;
+        require(contains(note(s), "won't clip"), "recommended gain: " + note(s));
+        auto processor = f.start(mono, 1, s, false);
+        const float input = 1.f;
+        float output = 0.f;
+        const float* in = &input;
+        float* out = &output;
+        require(processor->process({&in, 1}, {&out, 1}, 1) && output > .98f && output <= 1.f,
+                "output at recommended Manual gain: " + std::to_string(output));
+    }
+    HostFilter loud(8);
+    loud.load(HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{100001}, {{0, 1}}, {{0, 1}}}}}},
+              mono);
+    const auto r = host_report(loud, facts(mono, {min_gain_db, 1}));
+    require(contains(fact(r, "Worst-case peak").note, "Gain mode Clip-safe"),
+            "Manual cannot go low enough: " + fact(r, "Worst-case peak").note);
+
+    // A bound beyond the float range has no Clip-safe gain at all.
+    const float largest = std::numeric_limits<float>::max();
+    HostFilter beyond(8);
+    beyond.load(HostState{Configuration{
+                    48000, 1, 1, 0, {}, {}, {{{largest, largest}, {{0, 1}}, {{0, 1}}}}}},
+                mono);
+    const auto too_loud = host_report(beyond, facts(mono));
+    require(contains(fact(too_loud, "Worst-case peak").note, "Clip-safe plays silence"),
+            "no Clip-safe figure: " + fact(too_loud, "Worst-case peak").note);
+}
+
+// DIAG-17 (beside DIAG-16, jrp's report of 29 November 2026): the Bypass
+// button's and the status word's tooltips named the input whatever played,
+// so with a crossover, a failed first load or a filter that could not
+// start they said bypass let the audio through while Status and the log
+// said the outputs were silent. They now follow what Status says, and still
+// name the input where it plays.
+void bypass_follows_status() {
+    const HostLayout stereo{44100, 2, 2};
+    struct Case {
+        const char* name;
+        HostReport report;
+        bool silent;
+    };
+    std::vector<Case> all;
+    const auto bypassed = [](const HostLayout& host, HostSettings s = {}) {
+        auto f = facts(host, s);
+        f.bypassed = true;
+        return f;
+    };
+    {
+        // A crossover: no dry signal, so bypass fades to silence.
+        const HostLayout two_to_four{44100, 2, 4, 0, 0};
+        Configuration c{44100, 2, 4, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 4; ++i)
+            c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
+        HostFilter f(8);
+        f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
+        all.push_back({"crossover", host_report(f, bypassed(two_to_four)), true});
+    }
+    {
+        // A failed first load keeps no filter, so nothing plays.
+        HostFilter f(8);
+        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+        all.push_back({"failed first load", host_report(f, bypassed(stereo, {0, .5})), true});
+    }
+    {
+        // A filter the plug-in could not start has no processor.
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo);
+        f.fail_activation("no memory");
+        all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
+        // A first start that fails never records the host's layout.
+        auto unknown = facts(std::nullopt);
+        all.push_back({"activation failure, layout unknown", host_report(f, unknown), true});
+        unknown.bypassed = true;
+        all.push_back(
+            {"activation failure, layout unknown, bypassed", host_report(f, unknown), true});
+    }
+    {
+        // No filter on a track whose inputs and outputs differ.
+        HostFilter empty(8);
+        all.push_back({"no filter, 2 in and 4 out",
+                       host_report(empty, bypassed(HostLayout{44100, 2, 4, 0, 0})), true});
+    }
+    {
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        all.push_back({"equal counts", host_report(f, bypassed(stereo)), false});
+        HostFilter empty(8);
+        all.push_back({"no filter", host_report(empty, bypassed(stereo)), false});
+    }
+    for (const auto& [name, report, silent] : all) {
+        const auto c = view::window_content(&report, true);
+        const auto status = report.status.text;
+        const bool status_silent = contains(status, "ilent") || contains(report.plays, "silence") ||
+                                   contains(report.plays, "silent");
+        require(status_silent == silent,
+                std::string(name) + ": Status " + status + " | " + report.plays);
+        require(contains(c.bypass_help, "the outputs are then silent, as ") == silent &&
+                    contains(c.bypass_help, "Lets the audio through") == !silent,
+                std::string(name) + ": Bypass tooltip " + c.bypass_help);
+        require(!silent || (!contains(c.status_help, "passes") &&
+                            !contains(c.status_help, "plays unfiltered")),
+                std::string(name) + ": status tooltip " + c.status_help);
+        // The statuses whose tooltip says what plays say silence by name.
+        const bool says_plays = report.status.status == HostStatus::bypassed ||
+                                report.status.status == HostStatus::no_filter;
+        require(!says_plays || contains(c.status_help, "the outputs are silent, as ") == silent,
+                std::string(name) + ": status tooltip " + c.status_help);
+        require(decode_report(encode_report(report)) == report,
+                std::string(name) + ": the encoded report differs");
+    }
+}
+
 int main() {
     if (convolver::test::run_cases({
+            {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},
+            {"manual_gain_advice", manual_gain_advice},
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"wider_inputs", wider_inputs},

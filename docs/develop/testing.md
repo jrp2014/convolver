@@ -1981,7 +1981,17 @@ The `sources` job first runs the release scripts' contract tests: every
 `tests/release/*_tests.py`, found by
 `python -m unittest discover -s tests/release -p '*_tests.py'` (CI-64), so a
 new file matching that pattern runs without a change to the workflow, and a
-run that finds no test fails. It then assembles the corresponding source from a
+run that finds no test fails. CTest, in a build with
+`CONVOLVER_BUILD_TESTS` and `CONVOLVER_PACKAGE_PLUGINS`, runs only seven of
+these modules, as the tests `release.manifest`, `release.source` and five
+more; to run every module as CI does, run the same command from the
+repository root:
+
+```sh
+python3 -m unittest discover -s tests/release -p '*_tests.py'
+```
+
+The `sources` job then assembles the corresponding source from a
 clean checkout on Linux with `build_sources.py --latest`, and each candidate
 checks that archive against its own manifest and the dependency archives it
 builds against their records (no candidate builds FFTW, so only `build_sources.py`
@@ -2199,8 +2209,14 @@ commit and this one ([`ci_scope.py`](../../scripts/ci_scope.py),
 workflow (by the same rules as below), its jobs are skipped, and the
 `scope` job's log and summary name the run whose result stands. A page
 whose first-use commands a test runs counts as code here, whatever changed
-in it. On `main`, any change other than documentation runs every workflow
-in full as before, so every merge that changes code or tests gets the full
+in it. A guide in `docs/use/` changed since then needs the candidates when
+it has a marked command or shows an image now or at the commits whose
+results stand (that run's commit, and on a pull request the `main` commit
+it was merged into), read from GitHub because CI checks out only the last
+two commits; when those texts cannot be read, the candidates run (CI-69).
+Comparing with the commit before this one instead let a result carry past
+a commit that removed an image. On `main`, any change other than
+documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
 post-merge run; a merge of documentation alone (packaged pages included,
 unless the candidates need them) runs Lint. The version bot's `VERSION`
 commit after each merge starts no run, so it is left out of that
@@ -2225,7 +2241,8 @@ recorded no `main` commit, or `main`'s changes cannot be listed (rewritten,
 or 300 files or more), nothing is carried. Merging `main` into the branch
 changes its code, so it runs again. Each `scope` job makes few API
 calls with the run's token (a list of runs, the jobs of the passed runs
-among the last ten, the notices of one job, two comparisons). Every release and
+among the last ten, the notices of one job, two comparisons, and the
+earlier text of any changed guide). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 
@@ -2308,6 +2325,7 @@ of their own.
 | `scripts/reaper_check.py` and its tests, the [REAPER check](host-testing.md#reaper-from-one-command) jrp runs by hand (HOST-11) | none: Lint's pre-commit runs `tests/reaper_check_tests.py` (`MANUAL`) |
 | `scripts/maintenance/`, the [maintenance scripts](../../scripts/maintenance/README.md) jrp runs by hand, and `tests/maintenance_tests.py` (CI-56, CI-57) | none: Lint's pre-commit runs `tests/maintenance_tests.py` (`MANUAL`) |
 | `scripts/maintenance/host_doctor.py`, the [host doctor](../../scripts/maintenance/README.md#installed-plug-ins-before-a-host-test) jrp runs before a host test, and `tests/host_doctor_tests.py` (HOST-14) | none: Lint's pre-commit runs `tests/host_doctor_tests.py`, and `tests/maintenance_tests.py` too for a change under `scripts/maintenance/` (`MANUAL`) |
+| `scripts/maintenance/signing_secrets.py`, the [signing secrets](../../scripts/maintenance/README.md#the-macos-signing-secrets) script jrp runs on his Mac, and `tests/signing_secrets_tests.py` (REL-25) | none: Lint's pre-commit runs `tests/signing_secrets_tests.py` (also when `scripts/release/macos_signing.py` changes, whose secret names it shares), and `tests/maintenance_tests.py` (`MANUAL`) |
 | `scripts/check_repository.py`, `scripts/check_doc_links.py`, `scripts/fold_changes.py` and their tests, the record checks and the [change fragment](workflow.md#change-fragments) folder (DOC-20) | none: only Lint runs them (`RECORD_CHECKS`), through pre-commit and its large-file step (CI-58) |
 | `scripts/version_source.py` and `tests/versioning_tests.py`, the [version helper](versioning.md) (DOC-20) | native, whose CTest entry `versioning` runs the tests (`VERSIONING`); pre-commit and the version workflow on `main` run them too |
 | `.github/workflows/NAME.yml` | that workflow |

@@ -375,8 +375,9 @@ no filter loaded it reads `No filter. Bypass is on: audio passes
 unchanged.` whatever Gain and Mix are. Where
 bypass plays silence, after a failed load with no filter kept or when the
 filter's or the host's inputs and outputs differ, it still says so. The
-window's report and the Convolver log say the same: with bypass on they
-say what bypass plays, not that the filter plays. A
+window's report and the Convolver log say what bypass plays. If the plug-in
+could not start the selected filter and then refuses another, the selected
+filter stays silent even with bypass on. A
 filter at Mix
 0% adds `Mix 0%: only the dry signal plays.`
 
@@ -733,7 +734,7 @@ From the top, the window has:
   | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
   | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (File, software and log, below, lists every output). `(the one-channel filter on each channel)` or `(true stereo)` follows when Convolver chose that routing |
   | Ring-out | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
-  | Worst-case peak | The loudest output any full-scale input could make through the filter, and the Gain that rules out clipping (or that it won't clip at the current Gain and Mix). For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Estimated, with Estimated's Gain once it has been found |
+  | Worst-case peak | The loudest output any full-scale input could make through the filter, rounded up to a tenth of a decibel (`up to +6.1 dB` for a filter that doubles the input), and whether the current Gain and Mix keep it within full scale, up to float rounding. If you need to turn Manual Gain down, the window gives a safe value you can enter, rounded down to a tenth of a decibel (`set Manual gain to −6.1 dB or lower`). If Manual cannot go low enough, it suggests Clip-safe, or tells you to reduce the source filter’s gain if Clip-safe would play silence. For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Estimated, with Estimated's Gain once it has been found |
 
   A line that does not match (a filter for another rate, say) is marked with
   a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
@@ -793,7 +794,7 @@ above, except:
 - The window grows when the file, software and log lines are shown, and
   asks the host to make its window fit; the user cannot resize it.
 - The software line names macOS AudioToolbox as the reader of filter files,
-  as in the Audio Unit. Not yet tried in REAPER or Audacity.
+  as in the Audio Unit.
 
 **On Windows** the VST3 window is built from
 Windows' own controls, with the same parts in the same order, and behaves
@@ -808,9 +809,12 @@ as the VST3 window above, except:
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
 - The status is a dot and a word. The dot is filled where macOS draws a
-  filled symbol (Active, Load failed, Fault), in the status colour, a dark
-  shade (each above 4.5:1 against the window), and a grey ring otherwise;
-  the word is in the ordinary text colour, as on macOS, and always says it.
+  filled symbol (Active in green, Load failed in red, Fault in orange) and a
+  ring otherwise: orange for Waiting with a kept filter that does not suit
+  the host, which plays silence, and grey for the other statuses. The
+  green, red and orange are dark shades, each above 4.5:1 against the
+  window. The word is in
+  the ordinary text colour, as on macOS, and always says it.
   Text in the message and in the file, software and log lines can be
   selected and copied; other labels cannot.
 - The file, software and log lines fold away under a checkbox rather than
@@ -844,6 +848,14 @@ defaults play exactly as Convolver did before the settings existed.
 | **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
+Which Gain mode to choose:
+
+| Your filter | Gain mode | Why |
+| --- | --- | --- |
+| Room correction or a crossover that boosts some frequencies | **Clip-safe** | No input within full scale can clip, whatever the music |
+| A reverb or another long filter | **Estimated** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
+| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
+
 - In a host's own controls (its generic window or parameter list), a
   Latency value reads as its frames, with `0 frames (none)` for 0, and in
   VST3 and the Audio Unit, once the host has started the plug-in, the time
@@ -876,7 +888,7 @@ defaults play exactly as Convolver did before the settings existed.
   does), choosing Estimated or a file there plays its estimate from the
   next block. Otherwise, Estimated chosen during a render plays the
   Clip-safe figure until the estimate is ready. The plug-in remembers the
-  figures of the last few filters it loaded while the host runs: another
+  figures of the eight filters it used most recently while the host runs: another
   instance of the same filter, the same project reopened, or Audacity's
   next Play (which starts a fresh plug-in each time) uses the figures
   already found, the estimate included, without the wait. Each plug-in
@@ -909,10 +921,14 @@ defaults play exactly as Convolver did before the settings existed.
   Choose 256 again if you want its delay back, then save. With delay
   compensation on, the host lines the audio up either way.
 - **Settings and other formats.** Each format saves its settings its own
-  way, so a filter moved between them (a VST3 preset opened as an Audio
-  Unit, say) keeps the filter but not the settings: it plays at 0 dB, fully
-  wet, with no latency. The same project can therefore sound different in
-  another format.
+  way. A `.vstpreset` opened in the Audio Unit's window applies its
+  settings, as in the VST3 plug-in ([a preset in the window](#a-preset-in-the-window)).
+  An `.aupreset` or LV2 preset that `convolver-preset` made from a
+  `.vstpreset` a host saved carries them too, but the Audio Unit and LV2 plug-ins ignore
+  them there and keep their own settings
+  ([convert a VST3 preset](presets.md#convert-a-vst3-preset)). So the same filter can
+  sound different in another format until you set its Gain, Gain mode, Mix
+  and Latency to match.
 - **LV2 hosts** save the four controls in the session themselves, as they
   save `enabled`. A session saved before the controls existed opens at the
   defaults. A new Latency plays a moment after you choose it, once the
@@ -944,12 +960,15 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On one Apple silicon Mac
-(November 2026), Latency 0 used about 16% more processor time than 256 for
-a 30-second reverb, and nearly twice as much for a short filter of 4,096
-taps. A short filter costs little either way, so the difference matters
-only when the processor is busy. Other machines and filters give other
-figures. Keep 0 when you play, sing or monitor through the plug-in, where
+Zero added delay costs some processor time. On jrp's Apple M5 Max
+(0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
+40% less processor time than Latency 0 for room correction and crossovers,
+and up to about 20% less for 30- and 60-second reverbs, whose cost is
+mostly in their tail. These filters cost little either way (under 3% of
+one core at Latency 0), so
+the difference matters only when the processor is busy. Other machines
+and filters give other figures
+([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
 any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay
@@ -999,6 +1018,7 @@ tell that is safe:
 | A filter is kept but does not suit the track (for example another sample rate) | Pass the input only if the filter and the track each have as many inputs as outputs: a kept 4-in, 4-out filter on a 2-in, 2-out track passes it, and a kept 2→6 crossover stays silent |
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
+| The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 
 The same applies to a mono instance (one input, one output). An instance
 with no filter passes its input until a load fails; then it stays silent
@@ -1009,7 +1029,9 @@ below 100%: after a failure, `Silent: ...` means Mix passes nothing either.
 At Mix 100%, and for bypass, the Convolver log's `Settings:` line and the
 window's copied diagnostics say whether there is a dry signal, and why not,
 such as `mix 100% wet (a load failed and no filter is kept, so there is no dry
-signal)`.
+signal)`. In the window, the tooltips of the status word and (VST3) the
+Bypass checkbox say the same as Status: they say the input passes only where
+bypass passes it, and otherwise that the outputs are silent, and why.
 
 This is Convolver's own **Bypass** (the host's bypass button where it uses
 it). A host that takes the effect out of the signal path altogether, such as

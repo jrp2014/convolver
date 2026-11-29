@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Check the latest full CI runs on a candidate's tag before drafting its release."""
 
+import argparse
 import json
 import os
 import subprocess
@@ -53,8 +54,24 @@ def check_candidate_run(repository, run_id):
     return False
 
 
-if __name__ == '__main__':
-    tag, sha, run_id = sys.argv[1:]
-    repository = os.environ['GITHUB_REPOSITORY']
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='Reads GITHUB_REPOSITORY (owner/name) and calls the GitHub API through gh. On a pull request '
+        "(GITHUB_EVENT_NAME=pull_request, the publish workflow's rehearsal) missing or failed tag runs are "
+        'warnings, not errors.',
+    )
+    parser.add_argument('tag', help="the candidate's tag, such as v0.22.18")
+    parser.add_argument('sha', help='the commit the tag names')
+    parser.add_argument('run_id', help='the candidate workflow run whose packages the release uses')
+    args = parser.parse_args(argv)
+    repository = os.environ.get('GITHUB_REPOSITORY')
+    if not repository:
+        parser.error('GITHUB_REPOSITORY is not set (owner/name)')
     rehearsal = os.environ.get('GITHUB_EVENT_NAME') == 'pull_request'
-    sys.exit(not (check_tag_ci(repository, tag, sha, rehearsal=rehearsal) and check_candidate_run(repository, run_id)))
+    passed = check_tag_ci(repository, args.tag, args.sha, rehearsal=rehearsal)
+    return 0 if passed and check_candidate_run(repository, args.run_id) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -3,8 +3,9 @@
 
 Housekeeping for the maintainer's clone, the GitHub repository and the
 computer used for host tests: deleting merged branches, removing finished
-worktrees, local branches and old clones, and listing the Convolver
-plug-ins installed before a host test. Nothing here builds or tests
+worktrees, local branches and old clones, listing the Convolver
+plug-ins installed before a host test, and checking or replacing the
+credentials of the macOS signing environment. Nothing here builds or tests
 Convolver: those scripts are in [`scripts/`](../README.md), and
 [where a script goes](../../docs/develop/architecture.md#where-a-script-goes)
 says which folder a new one belongs in. Run each from the root of a
@@ -15,8 +16,9 @@ and moves nothing, but it does fetch: remote-tracking branches are updated,
 and those of branches deleted on GitHub are pruned. A word or folder a
 command does not take stops it instead of being ignored. The host doctor
 never fetches or changes anything. Their tests are in
-[`tests/maintenance_tests.py`](../../tests/maintenance_tests.py) and
-[`tests/host_doctor_tests.py`](../../tests/host_doctor_tests.py).
+[`tests/maintenance_tests.py`](../../tests/maintenance_tests.py),
+[`tests/host_doctor_tests.py`](../../tests/host_doctor_tests.py) and
+[`tests/signing_secrets_tests.py`](../../tests/signing_secrets_tests.py).
 
 ## Merged branches on GitHub
 
@@ -95,7 +97,8 @@ two keep a backup, the last does not.
   `~/convolver-retired-DATE/convolver-local-refs-TIME.bundle`, restores the
   bundle into an empty repository to prove that it brings each one back at
   its current commit, and stops if not. It records each tip in
-  `BUNDLE.tips` and the bundle's content hash in `BUNDLE.hash`.
+  `BUNDLE.tips` and the bundle's content hash in `BUNDLE.hash`, and stops,
+  removing nothing, if either cannot be written.
   Just before removing a worktree it checks again that it is the one in
   the plan (same place, branch or detached state and commit, still clean
   and unlocked), and keeps it, saying why, if anything changed. It copies
@@ -121,7 +124,19 @@ two keep a backup, the last does not.
   `~/convolver-retired-DATE/NAME-kept/refs.bundle`, proves as `tidy` does
   that the bundle restores them all, and copies there, with a manifest, the files whose content Git
   has never seen and the logs and results in its build folders. It then
-  moves the whole clone into the retired folder. The folder must be found
+  moves the whole clone into the retired folder. A linked worktree (its
+  `.git` is a file naming the main checkout) keeps its branches, tags and
+  stashes in the main checkout, but its HEAD only in its registration
+  there, which `tidy` prunes once the folder has moved. So `retire-dir`
+  saves the worktree's HEAD instead, the branch it has checked out or its
+  detached commit, in the same bundle, proves that it restores, and moves
+  nothing if it does not. It refuses a worktree with staged changes, which
+  only its index records (commit, stash or unstage them first). Afterwards
+  `git worktree prune` in the main checkout, which `tidy` runs for its own
+  checkout's worktrees, removes the stale registration; a locked one needs
+  `git worktree unlock` first. A folder with a `.git` that Git cannot read,
+  such as a worktree whose main checkout is gone, is refused: its commits
+  cannot be saved. The folder must be found
   on its own: it refuses anything that is, holds or is inside the checkout
   it works on or that checkout's Git data, a folder holding another Git
   checkout below its top (retire that one first), a clone with linked
@@ -187,22 +202,30 @@ bundle itself is the entry, whichever folder is read first and whatever
 links lie in the folders above it (macOS's `/var` is a link to
 `/private/var`). For each bundle it prints the format, the version (from
 `Info.plist`, the VST3 `moduleinfo.json` or the LV2 Turtle files), user or
-system scope, path and the date of its files (the package's build time,
-which copying keeps, not when it was installed). It keeps three things
-apart:
+system scope, path and the modification time of its executable (on
+Linux, the library for this machine's architecture; the bundle folder's
+when it has none). An installer, or a copy that keeps file
+times, leaves the time the package's files had; a plain copy gives the time
+of the copy. So it tells two installs apart, but does not prove when a
+package was built. It keeps three things apart:
 
 - **found**: the bundle is in a folder hosts scan. Which copy a host loads
   next is still the host's choice;
 - **opened**: a running program has some of the bundle's files open, such as
   Spotlight or a host's scanner reading `Info.plist`. The line says that the
   executable is not mapped, so the plug-in is not loaded;
-- **loaded**: a running program has the bundle's executable
-  (`Contents/MacOS/…`, a VST3 architecture folder, or the LV2 `.so`) mapped
-  as code, and it is the file now on disk (`lsof` for your own processes on
+- **loaded**: a running program has the bundle's executable mapped as
+  code, and it is the file now on disk (`lsof` for your own processes on
   macOS, `/proc` on Linux). Only this confirms which copy a host uses. On
   Linux a mapping counts only with execute permission, since a scanner can
   map the library read-only to read it; `lsof` on macOS does not show the
-  permission, so there any mapping of the executable (`txt`) counts.
+  permission, so there any mapping of the executable (`txt`) counts. On
+  macOS the executable is exactly the file `Info.plist` names
+  (`CFBundleExecutable`) in `Contents/MacOS/`, or, as macOS does without
+  that key, the file named after the bundle; any other file mapped, such
+  as a signed bundle's `Contents/_CodeSignature/CodeResources`, only makes
+  the bundle opened. On Linux it is any shared library in the bundle: the
+  VST3 `Contents/<architecture>-linux/….so` or the LV2 `.so`.
 
 When a program started before the bundle was reinstalled still has the old
 executable mapped (the mapped file is deleted, or its inode differs from the
@@ -229,8 +252,64 @@ Its tests build bundles from the build's own `Info.plist` templates and
 LV2 Turtle generator, and run on Linux, including a real process that
 keeps a replaced file mapped and a library mapped read-only. On macOS only
 the folder layout (with fixture bundles) and the reading of `lsof -F pcfin`
-output (with sample text, so the tests need no `lsof`) are tested; the tests reach every folder through a symbolic link, as `/var`
+output (with sample text, so the tests need no `lsof`) are tested,
+including a mapped signature file, another file in `Contents/MacOS/`, the
+current executable and a replaced one; the tests reach every folder through a symbolic link, as `/var`
 is on a Mac. Not yet checked on a Mac: that `lsof` lists the executable of
 a loaded bundle as `txt` for REAPER, Audacity and GarageBand's Audio Unit
 host, whether a scanner that only reads the executable shows the same way,
 how it shows a replaced file, and how long it takes.
+
+## The macOS signing secrets
+
+A signed candidate run ([sign a macOS candidate](../../docs/develop/releasing.md#sign-a-macos-candidate))
+reads eight secrets from the GitHub environment `macos-signing`. GitHub never
+shows a stored value again, so a certificate file and the secret made from
+it can differ unnoticed until a run fails: the first signed run, on
+28 November 2026, stopped at `security import` until the two certificates
+and their passwords were set again. [`signing_secrets.py`](signing_secrets.py)
+(REL-25) checks and sets them from the Mac that holds the exported files. It
+needs Python 3.8 or later (macOS's `/usr/bin/python3` will do), and GitHub's
+`gh` tool signed in (`brew install gh`, then `gh auth login`). Run with no
+options, each command asks for the files, passwords and IDs it needs and
+says what each step does; `--help` lists the options and the eight secrets.
+
+```sh
+python3 scripts/maintenance/signing_secrets.py check
+python3 scripts/maintenance/signing_secrets.py set
+```
+
+- **`check`** changes nothing. It imports each `.p12` you name, with the
+  password you type at a hidden prompt, into a throwaway keychain that it
+  deletes straight afterwards, and prints whose Developer ID it holds, its
+  Team ID against [the release policy](../../packaging/release-policy.json)
+  and when it expires. It reports a wrong password, a file exported in a
+  format `security` cannot read, an expired or otherwise invalid
+  certificate (with the reason `security` gives), swapped files and
+  another team. It checks
+  that a `.p8` notary key is a private key. Then it lists which of the eight
+  secrets the environment holds and when each was set, its required
+  reviewers (there must be one), whether administrators can bypass them
+  (shown only), which branches and tags may use it (only `main` and `v*`
+  tags pass; "protected branches" allows no tag, so a release tag could
+  not sign), and any repository secrets with the same names, which should
+  go once the environment holds them. `--no-github` checks only the files.
+- **`set`** checks the files the same way and sets nothing if any check
+  fails. It then lists the secrets it would replace in the repository it
+  names and asks you to type `yes`, then sets each with `gh secret set`,
+  passing the value on standard input: no value is printed or put on gh's
+  command line. A `.p12` and its password are always set together, as a
+  renewed certificate needs; if `gh` fails part-way, run `set` again with
+  the same file. As in the signing workflow, the check hands a `.p12`
+  password to `security import -P`, so it is in that one process's
+  arguments while the import runs. `--new-keychain-password` sets
+  `SIGNING_KEYCHAIN_PASSWORD` to a new random value, which nobody needs to
+  know. The notary key needs its Key ID and Issuer ID from App Store
+  Connect. Only a signed run proves the stored values, so run the trial on
+  `main` afterwards.
+
+Its tests replace `security`, `openssl` and `gh` with small fakes, so they
+run on Linux; what the real tools print on a Mac is not checked there. The
+checks repeat what jrp ran by hand on 28 November 2026 before setting the
+secrets again for the first successful signed run,
+[46194402890](https://github.com/jrp2014/convolver/actions/runs/46194402890).
