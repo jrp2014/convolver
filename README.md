@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), an
-unsigned developer preview; read [opening an unsigned preview](docs/use/install.md#unsigned-previews)
-first.
+**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), a
+developer preview. Its notes say which downloads are signed;
+[install](docs/use/install.md) says where each part goes and how to open
+an unsigned one.
 
 Convolver applies finite impulse response (FIR) filters to multichannel audio:
 digital room correction, crossovers, convolution reverb, and routing or mixing
@@ -11,7 +12,8 @@ channels, using filters made by tools such as DRC, REW or Audiolense, or a
 reverb's impulse response. It applies filters; it does not measure your room
 or design them. It runs on macOS, Linux and Windows as:
 
-- a **command-line tool** that filters WAV files or raw audio streams;
+- a **command-line tool** that filters sound files (WAV, RF64, W64, AIFF and
+  CAF, and FLAC with a libsndfile built with it) or raw audio streams;
 - **plug-ins** for audio programs: VST® 3 (Windows, macOS, Linux), Audio Unit
   (macOS) and LV2 (Linux), each with up to 8 input and 8 output channels;
 - an **Equalizer APO export**, for filtering everything Windows plays;
@@ -20,6 +22,17 @@ or design them. It runs on macOS, Linux and Windows as:
 A filter is an IR file (a multichannel impulse response in a sound file such
 as WAV), a Convolver **`.cfg`** configuration describing filters and routes, or
 a configuration list naming several of them.
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11; needs the Microsoft Visual C++ 2015–2022 x64 runtime | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
+| Plug-in window | Yes, in both | Yes | No: the host's own controls |
+| Command-line tools | Yes | Yes | Yes |
+| Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
+| Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
+
+<img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
 
 ## What sets it apart
 
@@ -44,19 +57,18 @@ tried.
 - **Light on the system.** By default Convolver adds no processing delay:
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the callbacks in between
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)). In a
-  benchmark on a Linux cloud machine at Latency 0, a 30-second stereo
-  reverb used under 2% of one core and a 30-second 2→6 crossover, with six
-  paths, about 5.5%
-  ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine)).
-  In jrp's recorded comparison on an Apple silicon Mac (8 November 2026,
-  0.13.0), at a Latency of 256 frames, the engine used 15 to 17 times less
-  processor time for 30-second filters than the first preview's engine
-  ([measurements](docs/develop/fft-measurements.md#on-apple-silicon)). On
-  the same Mac at a Latency of 256 frames (5.8 ms), the 0.18.8 engine ran a
-  65,536-tap stereo room correction 4.5 times as fast as the 2006 engine
-  when both used the same FFTW build, and 3.4 times as fast with
-  Accelerate, which the Mac plug-ins use
+  ([latency and tail](docs/use/plugins.md#latency-and-tail)). Measured on
+  four machines (Linux, Windows and Apple M1) with no added delay, a room
+  correction, a crossover or a 30-second stereo reverb took at most 4% of
+  one processor core at 48 kHz, the highest figure on any of them
+  ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
+  In jrp's November 2026 measurements on an Apple silicon Mac, each at a
+  Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
+  processor time for 30-second filters than the first preview's
+  ([measurements](docs/develop/fft-measurements.md#on-apple-silicon)); and
+  with Accelerate, which the Mac plug-ins use, the 0.18.8 engine ran a
+  65,536-tap stereo room correction 3.4 times as fast as the 2006
+  Convolver did with FFTW
   ([then and now](docs/develop/fft-measurements.md#performance-then-and-now)).
   The Latency setting trades delay for processor time when you are not
   monitoring live.
@@ -156,43 +168,25 @@ playing for hours with the window closed. Convolver is built for that:
   and once the input has been silent for longer than the tail, an instance
   costs 93 to 99% less, measured on Linux
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
+  Choose the Gain mode **Estimated**: **Clip-safe** plays a long reverb far
+  more quietly than music needs ([settings](docs/use/plugins.md#settings)).
   Gain and Mix changes ramp smoothly and keep the decay that is sounding.
   VST3 and the Audio Unit tell the host how long the tail is, so an export
   can include it; with LV2, export with some silence after the audio
   ([latency and tail](docs/use/plugins.md#latency-and-tail)).
 
-In the VST3 plug-in, whose window and audio run as two parts in the host,
-the window, the host's controls, what plays and what the project saves
-end up agreeing in each of the thousands of orders of presets, setting
-changes and reopened projects that its automated tests try, including
-when the host is slow to pass a change from one part to the other
-([VST3 tests](docs/develop/testing.md#vst3-tests)). Nobody has checked
-this in a host yet.
-
 ## Preview status
 
-Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is an
-unsigned pre-release for macOS, Windows and Linux. Its VST3 plug-in has a
-window on macOS and Windows and uses the host's controls on Linux, and the
-Linux package holds the LV2 plug-in. The [changelog](CHANGELOG.md) says
-what each preview changed. jrp ran a build of 0.18.10 on macOS in REAPER,
-Audacity and GarageBand: renders in REAPER and GarageBand matched the
-expected output, and the two faults the session found, in Audacity and
-REAPER, are fixed in 0.18.12
-([record](docs/archive/reviews/2026-11-22-live-session-0.18.10.md)).
-0.18.29 plays a mono or four-channel true-stereo IR file without a `.cfg`
-and changes how the VST3 plug-in's window and audio keep their settings in
-step; 0.19.21 adds a named preset's own name in the window, renamed Gain
-modes and fixes from jrp's reviews; 0.22.10 picks the command line's output
-type from the file's name, warns of a filter that plays as silence and
-fixes what two external release audits found. The changes since 0.18.10
-are so far checked only by automated tests.
-Nobody has
-yet tried the Windows window or the packaged LV2 plug-in in a host,
-listened for clicks during live changes, or followed these guides as an
-independent user ([status](docs/project/status.md)).
-Processing is single precision; [limits](docs/use/limits.md) lists what
-Convolver does not do.
+Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is a
+pre-release for macOS, Windows and Linux, and its notes say which downloads
+are signed. jrp has run builds of earlier previews on macOS in REAPER, Audacity and
+GarageBand; later changes are checked by automated tests. Nobody has yet
+tried the Windows window or the packaged LV2 plug-in in a host, listened
+for clicks during live changes, or followed these guides as an independent
+user. The [status page](docs/project/status.md) says what each check found
+and on which version, and the [changelog](CHANGELOG.md) what each preview
+changed. Processing is single precision; [limits](docs/use/limits.md)
+lists what Convolver does not do.
 
 ## Start here
 
@@ -206,6 +200,23 @@ Convolver does not do.
 | See what is ready, decided or planned | [Status](docs/project/status.md), [decisions](docs/project/decisions.md), [TODO](TODO.md), [changelog](CHANGELOG.md) |
 
 ## Try it
+
+From a preview package: extract the ZIP, open Terminal in its folder (on
+Windows, PowerShell, with `.\bin\convolver.exe`) and filter one of the
+bundled examples, then check the result:
+
+```sh
+./bin/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
+./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
+```
+
+The second command prints `Match`. For an unsigned Mac download, clear
+its quarantine first ([unsigned previews](docs/use/install.md#unsigned-previews)).
+[Your first filter](docs/use/first-filter.md) continues from here, and
+[your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
+plug-in in a host.
+
+### From source
 
 With CMake 3.20 or later, a C++20 compiler, libsndfile, Python 3.8 or later
 and, except on macOS, which uses its own Accelerate framework, single-precision
@@ -224,8 +235,7 @@ Then filter one of the bundled examples:
 ./build/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
 ```
 
-`stereo.wav` should match `examples/first-use/stereo/expected.wav`.
-[Your first filter](docs/use/first-filter.md) continues from here. If the build
+`stereo.wav` should match `examples/first-use/stereo/expected.wav`. If the build
 stops, [build from source](docs/develop/build.md#when-a-build-fails) explains
 the usual causes; Windows builds use vcpkg ([Windows](docs/develop/build.md#windows)).
 
