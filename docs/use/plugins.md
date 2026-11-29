@@ -582,52 +582,6 @@ From the top, the window has:
   previous filter playing; if no filter was playing, the plug-in stays
   silent, as for a first preset that does not fit. Either way the project
   then saves the outcome: the filter that plays, with the failure noted.
-- **Refusal note and message**, immediately under Choose Filter, shown only
-  when there is something to say and collapsing again once resolved so
-  Choose Filter stays in place and normal playback leaves no empty gap. When
-  the newest file was refused, a small note names it (`broken.wav was
-  refused.`, also while a kept filter waits for settings that suit it),
-  distinct from the watched file named beside Choose Filter. A problem sits
-  in a box tinted with the status colour; a plain notice sits in the same
-  place (for example, Bypassed's explanation when there is no dry signal, as
-  with a crossover, or before the host sends its audio settings; ordinary
-  dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
-  Status and Copy Diagnostics still say that the input plays unfiltered; see
-  [bypass](#bypass)). A message longer than about a dozen lines scrolls. It
-  explains as the log does, in parts:
-
-  | Part | What it says |
-  | --- | --- |
-  | Problem, in bold | What went wrong, naming the file or the values that differ |
-  | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
-  | Cause | Why, in the host's terms, naming files by name (the full path is under File, software and log) |
-  | **Fix** | What to do, the most likely fix first |
-  | Note | In smaller text: the host or design limit behind it, and when the status clears |
-
-  When a button in the window carries out the fix, it is highlighted in the
-  accent colour: **Choose Filter** when a different filter puts it right, **Copy
-  Diagnostics** for a fault in Convolver itself.
-
-  A refused file is explained first, as the latest thing you did, and
-  "What plays" then names the filter in the heading once: `room.cfg keeps
-  playing.` while the host plays it, `room.cfg is still selected.` after
-  Stop or while bypassed, and `room.cfg is still selected and will play
-  at 48000 Hz.` when that filter is kept but does not suit the host. So a
-  broken file chosen while a 48 kHz filter waits in a 44.1 kHz project
-  reads "**broken.wav could not be read …**", then that sentence, not a fix
-  for the rate.
-
-  For example, a stereo preset on a GarageBand mono track reads "**The saved
-  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
-  and 2 outputs in the host's track or routing settings, or load a filter
-  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
-  "Hosts run an effect with one channel on a mono track (GarageBand does):
-  put Convolver on a stereo track instead." While a filter simply plays,
-  there is no message: the heading and the Audio section say what plays.
-  With no filter, Fix says what to load, and that a file can be dropped on
-  the window, and Choose Filter is highlighted.
   An accepted file also becomes the plug-in's current preset, named after the
   file, and Convolver tells the host the project has changed. What the
   host does with that differs: most mark the project unsaved. A host that
@@ -685,6 +639,52 @@ From the top, the window has:
   Reload once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
   host the project has changed, as choosing the file does.
+- **Refusal note and message**, immediately under Choose Filter, shown only
+  when there is something to say and collapsing again once resolved so
+  Choose Filter stays in place and normal playback leaves no empty gap. When
+  the newest file was refused, a small note names it (`broken.wav was
+  refused.`, also while a kept filter waits for settings that suit it),
+  distinct from the watched file named beside Choose Filter. A problem sits
+  in a box tinted with the status colour; a plain notice sits in the same
+  place (for example, Bypassed's explanation when there is no dry signal, as
+  with a crossover, or before the host sends its audio settings; ordinary
+  dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
+  Status and Copy Diagnostics still say that the input plays unfiltered; see
+  [bypass](#bypass)). A message longer than about a dozen lines scrolls. It
+  explains as the log does, in parts:
+
+  | Part | What it says |
+  | --- | --- |
+  | Problem, in bold | What went wrong, naming the file or the values that differ |
+  | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
+  | Cause | Why, in the host's terms, naming files by name (the full path is under File, software and log) |
+  | **Fix** | What to do, the most likely fix first |
+  | Note | In smaller text: the host or design limit behind it, and when the status clears |
+
+  When a button in the window carries out the fix, it is highlighted in the
+  accent colour: **Choose Filter** when a different filter puts it right, **Copy
+  Diagnostics** for a fault in Convolver itself.
+
+  A refused file is explained first, as the latest thing you did, and
+  "What plays" then names the filter in the heading once: `room.cfg keeps
+  playing.` while the host plays it, `room.cfg is still selected.` after
+  Stop or while bypassed, and `room.cfg is still selected and will play
+  at 48000 Hz.` when that filter is kept but does not suit the host. So a
+  broken file chosen while a 48 kHz filter waits in a 44.1 kHz project
+  reads "**broken.wav could not be read …**", then that sentence, not a fix
+  for the rate.
+
+  For example, a stereo preset on a GarageBand mono track reads "**The saved
+  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
+  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
+  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
+  and 2 outputs in the host's track or routing settings, or load a filter
+  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
+  "Hosts run an effect with one channel on a mono track (GarageBand does):
+  put Convolver on a stereo track instead." While a filter simply plays,
+  there is no message: the heading and the Audio section say what plays.
+  With no filter, Fix says what to load, and that a file can be dropped on
+  the window, and Choose Filter is highlighted.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)

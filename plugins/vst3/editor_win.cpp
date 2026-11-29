@@ -1947,7 +1947,7 @@ void Editor::menu_command(int id) {
         watch_.settle(); // Changes made while it was off are not reloaded.
         if (shown_) {
             const WindowContent c = *shown_;
-            show(c); // The line under the name says so (PLUG-52).
+            show(c); // The note beside Choose Filter says so (PLUG-76).
         }
         return;
     case win::menu_clear_recent:

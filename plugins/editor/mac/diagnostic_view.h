@@ -122,7 +122,7 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 @property(readonly, nonatomic) NSTextView* explanationView;
 // The report's note, in its own row ("Note:"), hidden when there is none.
 @property(readonly, nonatomic) NSTextField* noteField;
-// PLUG-50: under the message, one Choose Filter pull-down (its first item
+// PLUG-50, PLUG-76: under the facts, one Choose Filter pull-down (its first item
 // is its title): Choose File…, Reload (named for the file, as "Reload
 // room.cfg"), Reload When the File Changes (ticked by default), then the
 // recent files under a Recent heading and Clear Recent.
