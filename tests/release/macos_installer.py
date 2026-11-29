@@ -19,6 +19,8 @@ named host loads the plug-ins (docs/develop/releasing.md).
 import argparse
 import hashlib
 import json
+import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -55,14 +57,89 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def check(installer, archive, version=None, also=None, *, payload_team_id=None):
+def home_update(installer, expected, identities, version):
+    """Exercise the native home domain without sudo, while the system install is in use."""
+    home = Path.home()
+    support = home / SUPPORT.relative_to('/')
+    versions = {}
+    for folder, name, old in ((VST3, 'Convolver.vst3', '0.0.1'), (COMPONENTS, 'Convolver.component', '0.0.2')):
+        target = home / folder.relative_to('/') / name
+        shutil.copytree(folder / name, target)
+        info = target / 'Contents/Info.plist'
+        metadata = plistlib.loads(info.read_bytes())
+        metadata.update(CFBundleVersion=old, CFBundleShortVersionString=old)
+        info.write_bytes(plistlib.dumps(metadata))
+        versions[target] = old
+        versions[folder / name] = version
+    preset = support / 'presets/my-room.vstpreset'
+    preset.parent.mkdir(parents=True)
+    preset.write_bytes(b'user preset')
+    notice = check_choices(installer, 'CurrentUserHomeDirectory', version)
+    versions[SUPPORT] = version
+    for path, existing in versions.items():
+        assert f'{path} — {existing}' in notice, f'update notice missed {path} at {existing}: {notice}'
+    run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory'])
+    owned = destinations(sorted(expected), 'Darwin', prefix=home)
+    for name, target in owned.items():
+        assert digest(target) == expected[name], f'home update left different bytes at {target}'
+    for package in identities.values():
+        receipt = home / 'Library/Receipts' / (package + '.plist')
+        assert plistlib.loads(receipt.read_bytes())['PackageIdentifier'] == package
+    assert preset.read_bytes() == b'user preset', 'update changed a user preset'
+    run(['sh', support / 'uninstall.sh'])
+    assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
+    assert not (support / 'uninstall.sh').exists()
+    for target in owned.values():
+        assert not Path(target).exists(), f'home uninstaller left {target}'
+    for name, target in destinations(sorted(expected), 'Darwin').items():
+        assert digest(target) == expected[name], f'home uninstaller changed {target}'
+    preset.unlink()
+    preset.parent.rmdir()
+    support.rmdir()
+    for package in identities.values():
+        run(['pkgutil', '--volume', home, '--forget', package])
+    print('Per-user mixed-version update and uninstall passed with the system installation in place')
+
+
+def check_choices(installer, target, version):
+    result = run(['installer', '-showChoicesXML', '-pkg', installer, '-target', target], capture_output=True)
+    # Some Installer versions write the advisory to stdout ahead of the plist.
+    before, declaration, plist = result.stdout.partition(b'<?xml')
+    choices = {row['choiceIdentifier']: row for row in plistlib.loads(declaration + plist)[0]['childItems']}
+    for name in ('vst3', 'au', 'tools'):
+        choice = choices[name]
+        assert choice['choiceIsSelected'] == 1 and choice['choiceIsEnabled'], (target, name, choice)
+        assert version in choice['choiceTitle'], (target, name, choice['choiceTitle'])
+    return (before + result.stderr).decode()
+
+
+def check(installer, archive, version=None, also=None, *, payload_team_id=None, require_home=False):
     """version: the package's, if not the source's VERSION; also: called with
     the package installed, before the uninstaller runs."""
     identities = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
+    version = version or (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    domains = run(['installer', '-dominfo', '-pkg', installer], capture_output=True, text=True).stdout.splitlines()
+    has_home = 'CurrentUserHomeDirectory' in domains
+    if require_home:
+        assert has_home, f'new candidate does not offer per-user installation: {domains}'
+    if has_home:
+        assert 'LocalSystem' in domains, domains
+        for domain in ('CurrentUserHomeDirectory', 'LocalSystem'):
+            check_choices(installer, domain, version)
+        # Refuse to seed fixtures over files, symlinks or receipts from a real install.
+        home = Path.home()
+        protected = [
+            home / path.relative_to('/')
+            for path in (VST3 / 'Convolver.vst3', COMPONENTS / 'Convolver.component', SUPPORT)
+        ]
+        protected.extend(home / 'Library/Receipts' / (package + '.plist') for package in identities.values())
+        for path in protected:
+            if path.exists() or path.is_symlink():
+                raise RuntimeError(f'refusing to install over an existing {path}')
     receipts = set(run(['pkgutil', '--pkgs'], capture_output=True, text=True).stdout.split())
     # Never touch an existing installation: CI runners are disposable.
     for path in (COMPONENTS / 'Convolver.component', VST3 / 'Convolver.vst3', SUPPORT):
-        if path.exists():
+        if path.exists() or path.is_symlink():
             raise RuntimeError(f'refusing to install over an existing {path}')
     if receipts & set(identities.values()):
         raise RuntimeError(f'refusing to install over existing receipts {sorted(receipts & set(identities.values()))}')
@@ -90,7 +167,6 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None):
         else:
             for bundle in (VST3 / 'Convolver.vst3', COMPONENTS / 'Convolver.component'):
                 run(['codesign', '--verify', '--deep', '--strict', bundle])
-        version = version or (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
         run(
             [
                 sys.executable,
@@ -105,6 +181,8 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None):
         validate_audio_unit()
         if also:
             also()
+        if has_home:
+            home_update(installer, expected, identities, version)
     finally:
         # REL-22: an uninstaller that removes itself must leave no folder. A
         # pull request's publishing dry run checks a candidate built before
@@ -147,4 +225,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.team_id:
         verify_signed_installer(args.installer.resolve(), args.team_id)
-    check(args.installer.resolve(), args.archive.resolve(), payload_team_id=args.team_id)
+    check(args.installer.resolve(), args.archive.resolve(), payload_team_id=args.team_id, require_home=True)

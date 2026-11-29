@@ -55,8 +55,6 @@ Brought up to date with `main` at `a174850` (0.22.1) on 28 November 2026.
 
 Check the open pull requests for an ID before starting anything.
 
-- **REL-27** — Mac installation and updates for one account or all users.
-
 ### Ready
 
 | Item | What to do | Note |
@@ -148,14 +146,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-27 — Offer per-user Mac installation and show what an update changes.**
-  Show the destination and which plug-ins and tools will be installed or
-  updated. Select VST3 and Audio Unit together by default. When another
-  installation exists, identify its location and version. **Done when**
-  a standard update replaces both formats in the selected location, the
-  installer reports the outcome, and tests cover an update from mixed
-  versions and uninstalling from one location while the other is in use.
-
 - [ ] **REL-26 — The packages' VERSION.txt names their release channel.**
   Every package's `VERSION.txt` says "Developer preview", whatever the
   release policy's channel; right for previews, wrong for 1.0. **Done when**
