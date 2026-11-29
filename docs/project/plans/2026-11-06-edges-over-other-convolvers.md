@@ -1,24 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Edges over the leading convolution plug-ins
 
-Status: written on 6 November 2026 against Convolver `f6895f3` (0.10.x), at
-jrp's request: "Make it a goal of this project to be superior to the existing
-most popular reverb plug-ins. Identify those edges and move towards them."
-Of what it ranks, only the non-uniform engine of rank 3 is in (PERF-2, in
-0.13.0). Each edge starts with the owner's decision its row names and the
-[gate](#before-an-item-starts) below, and platform- and chip-level
-micro-optimisation waits for the walkthroughs (jrp, 7 November 2026). This plan names the edges, ranks them and turns them
-into TODO items (EDGE-1 to EDGE-14, with PERF-2, PERF-3 and IO-2) to take
-up afterwards in the order given here, unless jrp
-[decides otherwise](#decisions-for-jrp). Last revised on 7 November 2026
-after jrp's review of `ecd087a`, with its status brought up to date on
-18 November 2026 (DOC-16); his decisions along the way are in
-[decisions](../decisions.md#direction), and the earlier versions in git.
-Rationale and measurements live here; TODO holds each item's acceptance
-criteria.
-
-For jrp, deciding which edges to pursue and in what order, and for whoever
-then takes up one of the EDGE items.
+For jrp and contributors deciding which improvements to convolution reverb and
+room correction to pursue. The product comparison began on 6 November 2026
+at `f6895f3`. The [backlog](../../../TODO.md#edges-over-other-convolvers)
+tracks open work and the [decisions](../decisions.md#direction) record the
+order jrp chose. The [user reports](#limitations-users-cite) were revisited
+on 29 November at `4656486b`.
 
 **In short:**
 
@@ -43,9 +31,8 @@ then takes up one of the EDGE items.
   silence rather
   than unfiltered audio when a first load fails (at the default 100% Mix,
   and always for a crossover, which has no dry signal); a Status and log that
-  say why it is silent; free GPL source for macOS, Windows and Linux in
-  VST3, Audio Unit and LV2, plus a command-line tool and a library (nothing
-  is published yet, and the first preview is macOS-only).
+  say why it is silent; free GPL source and [preview downloads](../status.md) for macOS, Windows
+  and Linux. The packages contain the plug-ins available on each platform.
 - **What users complain about** ([limitations users cite](#limitations-users-cite)).
   CPU spikes and dropouts with long responses at small host buffers; a
   filter recommended for every sample rate, with resampled filters that
@@ -55,7 +42,7 @@ then takes up one of the EDGE items.
   once an item passes the [gate](#before-an-item-starts): a reproducible
   Convolver limitation, an affected intended workflow and a measurable
   acceptance criterion.
-- **The ranked edges to build** (each a TODO item, after REL-3). First
+- **The ranked edges to build** (each tracked in TODO). First
   those that answer a complaint: a filter for every sample rate in one
   plug-in state, with opt-in resampling (EDGE-1, IO-2); savings in today's
   engine, measured first (PERF-3, EDGE-11); long reverbs at low CPU with
@@ -121,16 +108,15 @@ ease of use.
 
 ## Edges Convolver already has
 
-These are true of `main` today; the work is to keep them and say so. An
-edge here means Convolver does it and shows it, not that the others are
-known to do worse: none of them publishes figures to compare.
+The links give the implementation or measurement behind each claim. The
+numbers describe the builds on which they were measured.
 
 | Edge | Evidence | Who it matters to |
 | --- | --- | --- |
 | **Correct, and checkable.** The engine's tests compare its output with a direct double-precision convolution computed independently of it, which catches audible faults: wrong routing, a misplaced block, a lost tail or delay. Precision beyond that is not the point: the float engine's worst error, 4.4e-7 of the output peak (−127 dB), cannot be heard, and any careful float convolver should reach a similar figure. | `native.engine` on 6 November 2026 (`f6895f3`, Linux x86-64, FFTW, Release): 4.4e-7 of the peak with the AVX2+FMA kernels, 3.8e-7 with the baseline kernels. Renders reproduce their samples ([decisions](../decisions.md)). | Room correction and crossovers, where a wrong filter is worse than no filter |
 | **Fails safe.** A failed first load plays silence rather than unfiltered audio (at Mix below 100% the dry share still plays); a filter with different input and output counts, such as a crossover, has no dry signal, and bypass fades it to silence. | [Adapter contract](../../develop/plugin-contract.md), lifecycle tests (PLUG-7) | Crossovers: full-range audio never reaches a tweeter |
 | **Explains itself.** A read-only Status parameter and the Convolver log say why audio is silent and what to do. | [Status and log](../../use/plugins.md#status-and-the-convolver-log), DIAG-1 to DIAG-4 | Anyone whose host shows no error |
-| **Open and everywhere, in source.** Free, GPL; VST3, Audio Unit and LV2; macOS, Windows and Linux; command line, library and an Equalizer APO export; no copy protection. Nothing is published yet, and the first preview is macOS-only ([status](../status.md)). CamillaDSP and X-MCFX are free too; neither is a plug-in in all three formats. | [README](../../../README.md) | Linux users (none of the commercial products above run there), anyone without iLok |
+| **Open and everywhere, in source.** Free, GPL; VST3, Audio Unit and LV2; macOS, Windows and Linux; command line, library and an Equalizer APO export; no copy protection. The [preview status](../status.md) lists downloads and host checks by platform. CamillaDSP and X-MCFX are free too; neither is a plug-in in all three formats. | [README](../../../README.md) | Linux users (none of the commercial products above run there), anyone without iLok |
 | **Reads the files people have.** The `.cfg` format of Roon, JRiver and Audiolense (Hang Loose Convolver reads a `.cfg` too), with matrix routing, delays and fractional gains, up to 256 channels in the command line and 8 × 8 in the plug-ins. | [Configuration](../../use/configuration.md), [other programs](../../use/other-programs.md) | Room-correction users moving between players |
 
 Two things are parity, not edges, and are kept: subnormal numbers are
@@ -148,23 +134,48 @@ host is told the exact latency, with Mix delaying the dry signal to match
 jrp's rule (7 November 2026): where Convolver can remove a limitation that
 users cite, that comes first. The complaints below come from public forums
 and vendors' own help pages, gathered on 7 November 2026. They are
-anecdotes, not a survey; some are years old, each concerns the product
-named, and the JUCE and HISE threads come from plug-in developers rather
-than end users. Each is matched with what Convolver does today and the ranked edge
-that could answer it. These are reported problems, not evidence that a
-solution deserves priority: that takes the [gate](#before-an-item-starts).
+individual reports. They show recurring problems but give no estimate of how
+often users encounter them. The JUCE and HISE threads describe developers’
+experience. The last two columns relate each report to Convolver and the
+[criteria for starting work](#before-an-item-starts).
 
 | What users cite | Where (when) | Convolver today | Candidate edge |
 | --- | --- | --- | --- |
-| CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions are "not really suited" to responses over a second (April 2018), and tiny host buffers force frequent transforms (August 2018); Vienna Suite users: "Two instances MAX" (undated); HISE forum dropouts (2021–22) | Uniform partitions. With a host callback smaller than the Latency block, one callback in every few does all the work. A 30 s filter's longest 512-frame callbacks took 8–12 ms of a 10.7 ms period (PERF-15), and silent input costs as much as music | Ranks 2 and 3 |
-| Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | Latency is a setting from 64 to 4096 frames, so users already trade latency for CPU; zero latency is not offered | Rank 3 |
-| Bounces drop out with convolvers that use a background thread, which a faster-than-real-time render outruns | HISE forum: Cubase Direct Offline Processing and Pro Tools (2021–22) | No thread on the audio path, so offline renders are exact | Rank 3's [scheduling rule](#3-long-reverbs-at-low-cpu-and-latency) for any worker thread |
+| CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions are "not really suited" to responses over a second (April 2018), and tiny host buffers force frequent transforms (August 2018); Vienna Suite users: "Two instances MAX" (undated); HISE forum dropouts (2021–22) | Long filters use non-uniform partitions, and processing idles after the tail. The [workload measurements](../../develop/fft-measurements.md#supported-workloads) give callback time by filter, host block size and machine; [host check 9](../status.md#checks-left-before-publication) covers live playback and replacement | Ranks 2 and 3 |
+| Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | The default adds zero engine frames. A larger Latency setting trades monitoring delay for CPU. Delay in the IR itself still plays ([latency and tail](../../use/plugins.md#latency-and-tail)) | Rank 3 |
+| Bounces drop out with convolvers that use a background thread, which a faster-than-real-time render outruns | HISE forum: Cubase Direct Offline Processing and Pro Tools (2021–22) | The convolution runs on the audio thread. [Gain mode](../../use/plugins.md#settings) describes when an offline render waits for Estimated gain; [host checks](../../develop/host-testing.md) compare exported samples | Rank 3's [scheduling rule](#3-long-reverbs-at-low-cpu-and-latency) for any worker thread |
 | Roon recommends a filter for every sample rate, and users lack some rates; resampled responses changed level (up to +9.6 dB at 192 kHz in JUCE's convolution), and one user's upsampled filters clipped; pops when the rate changes | Roon's guidance and users (October 2021); JUCE forum (March 2021 to June 2022); Audirvana with the Audiolense and Acourate convolvers (undated) | A configuration list plays the entry for the host's rate, but a plug-in keeps only that entry; a missing rate plays silence with a clear Status; nothing is resampled | Rank 1 |
 | Memory per instance: hundreds of megabytes each for Steinberg's REVerence | Steinberg forum (February–March 2011) | Each path holds its own filter spectra, even when two paths hold the same response; a filter over the 64 MiB saved-state limit is refused | Rank 2 (identical responses held once) |
 | True-stereo files must be two stereo files of equal length named Left and Right; users are unsure how to give separate left and right filters | Ableton's Hybrid Reverb FAQ; Roon forum, where the guide is "woefully inadequate" for newcomers (April 2024) | True stereo needed a hand-written `.cfg` until EDGE-3 (25 November 2026); two stereo files still need one | Rank 4 |
 | Long linear-phase room-correction filters delay the sound far beyond lip sync: about 0.7 s for 65,536 symmetric taps at 48 kHz | WiiM forum (5 April 2024) and miniDSP forum (undated), both about players and streamers | Reports the engine's latency only, not the filter's own delay | Rank 5, in part: it helps hosts that compensate plug-in latency, not players |
-| A convolver says nothing about what went wrong, and `.cfg` variations need editing by hand | AV NIRVANA, a user of Hang Loose Convolver (1 November 2023; another user said it does log errors) | The Status and log explain each refusal; `.cfg` files are read as Roon, JRiver and Audiolense write them | Already an [edge](#edges-convolver-already-has) |
+| A convolver says nothing about what went wrong, and `.cfg` variations need editing by hand | AV NIRVANA, a user of Hang Loose Convolver (1 November 2023; another user said it does log errors) | Status and the log explain refusals. The [compatibility table](../../use/other-programs.md#what-convolver-accepts) distinguishes supported syntax from checks in the other programs | Already an [edge](#edges-convolver-already-has) |
 | The tap count shown is not the filter's | Roon forum (May 2023 to September 2024) | `--inspect` and the window report the rate, lengths, delay and peak of what is loaded | Already an edge; EDGE-2 adds the response |
+
+Three checks follow directly from user reports:
+
+- **Hear the right filter after a rate change.** Roon users asked how to
+  identify the active response, and an Audirvana user heard pops when the
+  rate changed and changed back. Give the 44.1 and 48 kHz entries different
+  echoes. Compare the rendered echoes and the displayed entry at selection,
+  after a rate change and after reopening. A project currently embeds the
+  selected entry. EDGE-1 covers saving several rates.
+  [Roon question](https://community.roonlabs.com/t/dsp-convolution-how-can-i-tell-which-filter-is-being-used/24050)
+  · [Audirvana report](https://community.audirvana.com/t/pops-after-samplerate-change-using-audiolense-convolver/29952)
+- **Know how much gain to use.** Users report both clipping and filters so
+  quiet they seem silent. For a boosting impulse, compare the full-scale
+  output against the gain the window recommends. For a long reverb, check
+  the displayed gain while Estimated is being calculated and after it is
+  applied. The [gain guide](../../use/plugins.md#settings) gives the
+  assumptions behind Clip-safe.
+  [Headroom question](https://community.roonlabs.com/t/convolution-filters-and-headroom-correlation/243506)
+  · [Quiet playback report](https://community.roonlabs.com/t/no-sound-with-roon-convolution-filter-activated/281426?page=4)
+- **Reopen a session after its IR library moves.** Ableton and Cubase users
+  describe changed or missing reverb after moving files. Convolver embeds
+  the accepted filter. Save a project, quit, move the source folder and
+  reopen. Compare the export with the original, including channel routing
+  and the tail. See the [saved-filter limits](../../use/plugins.md#when-a-filter-does-not-fit).
+  [Ableton report](https://forum.ableton.com/viewtopic.php?t=252501)
+  · [Cubase report](https://forums.steinberg.net/t/reverence-impulses-response-files-lost/916048)
 
 This search found nobody citing the lack of delays finer than a sample, a
 response display or level-matched comparison, nor the saved-state limit,
@@ -177,7 +188,7 @@ The complaints above show where to look. They do not show how common a
 problem is among Convolver's users: an old complaint about another product
 is a lead, not evidence that a fix deserves priority. So every EDGE item,
 and PERF-2, starts only when it passes this gate (jrp, 7 November 2026),
-besides waiting for REL-3 under the freeze:
+as the [ranked list](#ranked-edges-to-build) describes:
 
 1. **A reproducible Convolver limitation.** Shown with Convolver itself, by
    a test, a benchmark or a recorded host session, not only by a complaint
@@ -280,7 +291,13 @@ and the rounding-only ones stay within the kernels' divergence bound.
 
 ### 3. Long reverbs at low CPU and latency
 
-**Approach.** First measure long reverbs (10, 30 and 60 s; stereo and true
+**Current position.** The non-uniform engine shipped in 0.13.2. The
+[workload measurements](../../develop/fft-measurements.md#the-non-uniform-engine)
+record what it achieved. The Apple silicon block-size measurements are complete.
+[PERF-2](../../../TODO.md#fft-libraries-and-performance) still tracks host
+check 9 and the CPU indication beside the Latency menu.
+
+**Original approach (6 November 2026).** First measure long reverbs (10, 30 and 60 s; stereo and true
 stereo; 48 and 96 kHz) in PERF-3, and take rank 2's savings. Then, in
 PERF-2: non-uniform partitions (short blocks at the start for latency, ever
 longer blocks for the tail); spreading the long blocks' work evenly over
@@ -308,7 +325,7 @@ tune scheduling but never ensures correctness. Otherwise bounces
 drop out, as reported on the HISE forum. Today's engine is synchronous, so
 this is a requirement on a future design, not a defect.
 
-**Gap.** Every block of a filter is processed for every engine block: with
+**Baseline before PERF-2.** Every block of a filter was processed for every engine block: with
 256-frame engine blocks, a 30 s filter at 48 kHz is about 5,600 blocks, so
 each engine block costs about 1.4 million complex multiply-adds and reads
 12 MB of filter spectra per path (a 512-frame host callback runs two engine
@@ -328,7 +345,7 @@ prototype in the benchmark harness test it.
 answers the hypothesis on a cloud VM: non-uniform partitions (blocks of 64,
 256, 1024 and 4096 frames, then 8192 for the rest), with a direct sum of the
 first 64 taps for zero latency, took about 15 to 35 times less CPU than
-today's engine at Latency 256 for 30 and 60 s stereo reverbs (a 60 s filter:
+the uniform engine at Latency 256 for 30 and 60 s stereo reverbs (a 60 s filter:
 2.7–4.8% of a core against 90–136%), passed the double-precision oracle
 (worst −131 dB), and cost no more at zero latency than at 256. Spreading
 each large block's work over the callbacks of its slack, on the calling
@@ -551,14 +568,14 @@ filters ([output](../../benchmarks/2026-11-07-auto-gain.txt)):
 
 | Method | Wet level spread across the reverbs (bright / pink / dark input) | Loudest wet vs dry | Room correction and crossovers |
 | --- | --- | --- | --- |
-| None (Convolver today) | 31.5 / 30.4 / 29.5 dB | +34 dB | Unchanged, as designed |
+| None (Manual at 0 dB) | 31.5 / 30.4 / 29.5 dB | +34 dB | Unchanged, as designed |
 | Peak to 0.5 (quantumVerb) | 31.5 / 30.4 / 29.5 dB | +28 dB | −5 to +28 dB |
 | Energy (KlangFalter, JUCE) | 1.8 / 4.6 / 6.9 dB | +4.6 dB | +1 to +17 dB |
 | Energy, never boosting (REEV-R) | 1.8 / 4.6 / 6.9 dB | +4.6 dB | Unchanged |
 | K-weighted loudness (BS.1770, pink noise) | 2.8 / 0.0 / 2.6 dB | 0 dB | +2 to +7 dB |
 
 - **For reverbs the benefit is large.** A peak-normalised long reverb at
-  100% Mix plays up to 34 dB louder than its input today, a risk to ears
+  100% Mix and 0 dB Manual gain played up to 34 dB louder than the input in this test, a risk to ears
   and speakers when it loads. Automatic gain brings every response to
   within a few dB, so switching responses, comparing them (EDGE-4) and
   setting Mix work as users expect.
@@ -594,7 +611,7 @@ from source at the commit given.
 | Engine (commit, licence) | Used in | Partitions | Latency | Long blocks' work |
 | --- | --- | --- | --- | --- |
 | zita-convolver 4.0.3 ([GrandOrgue mirror](https://github.com/GrandOrgue/ZitaConvolver) `b60b4a3`, GPL-3.0) | jconvolver, Ardour's convolver, x42 convoLV2, Guitarix | Blocks from 64 to 8192 that double or quadruple, with the count per size chosen from a model of FFT and multiply-add cost | The host period at best; no direct head, so never zero | One thread per block size, with real-time priorities that fall as blocks grow. A late result is a gap in the output, flagged; a synchronous mode waits instead, for offline use |
-| [BruteFIR](https://github.com/atorger/brutefir) 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Spread over several processes on several cores |
+| [BruteFIR](https://github.com/atorger/brutefir) 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Worker threads in one process since 1.1.0 |
 | [CamillaDSP](https://github.com/HEnquist/camilladsp) 3 (`05e9cfc`, GPL-3.0 or MPL-2.0) | Room correction on Linux, macOS, Windows | Uniform, one block per chunk | The chunk size | On the processing thread; 64-bit floats by default |
 | PipeWire's filter-chain convolver ([`convolver.c`](https://github.com/PipeWire/pipewire), `46d9214`, MIT, adapted from FFTConvolver) | Linux desktop audio | Doubling stages from the block (64 to 256 by default) to the tail size (4096) | The block | Each stage runs whole at its block boundary; the thread code is there but switched off |
 | JUCE `dsp::Convolution` ([JUCE](https://github.com/juce-framework/JUCE) `d60b7a7`, AGPL-3.0 or commercial) | Many JUCE plug-ins | Uniform by default; optionally a head and one tail stage | Zero by default (a transform per call), or a fixed latency | Inline |
@@ -608,6 +625,12 @@ from source at the commit given.
 
 **What this shows.**
 
+- **FFTW is common to both engines.** BruteFIR defaults to single-precision
+  FFTW 3, which [Convolver can also use](../../develop/fft-backends.md#selection-and-contract).
+  To compare engine performance, use the same FFTW build, machine, filter,
+  routing, sample rate, callback size and latency. Report CPU use and worst
+  callback time. [BruteFIR manual](https://torger.se/anders/brutefir.html) ·
+  [BruteFIR build file](https://github.com/atorger/brutefir/blob/master/Makefile)
 - **The experiment's design is the established one, not KlangFalter's.** A
   direct head for zero latency (WDL, LSP, OpenAL Soft), stages that grow
   (zita-convolver, WDL, PipeWire) and the large blocks' work spread over
@@ -873,13 +896,10 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
    over features ([decisions](../decisions.md#direction)): each item keeps
    the [non-negotiables](#non-negotiables), and the reverb-shaping items
    wait for users to ask.
-3. **Does the freeze hold for all of it?** Platform- and chip-level
-   micro-optimisation waits for the walkthroughs (jrp, 7 November 2026).
-   Open: whether putting the limitations users cite first lifts the freeze
-   for any of them, such as EDGE-1 or EDGE-11. Either way, an item starts
-   only after the [gate](#before-an-item-starts). EDGE-5's user page states
-   only what is already true and could be written before REL-3; a dropout that PERF-3 measures would be a
-   fix the freeze allows, not an optional feature.
+3. **When can work start?** The runtime freeze ended on 10 November
+   ([release decision](../decisions.md#releases)). Each item still needs
+   the [gate](#before-an-item-starts), and platform- and chip-level
+   micro-optimisation waits for the walkthroughs.
 4. **The gains needed to keep each optimisation.** The figures in the
    [experiments table](#sound-aware-and-platform-aware-optimisation) are
    proposals, to be confirmed or changed before the measurements.
