@@ -603,7 +603,7 @@ from source at the commit given.
 | Engine (commit, licence) | Used in | Partitions | Latency | Long blocks' work |
 | --- | --- | --- | --- | --- |
 | zita-convolver 4.0.3 ([GrandOrgue mirror](https://github.com/GrandOrgue/ZitaConvolver) `b60b4a3`, GPL-3.0) | jconvolver, Ardour's convolver, x42 convoLV2, Guitarix | Blocks from 64 to 8192 that double or quadruple, with the count per size chosen from a model of FFT and multiply-add cost | The host period at best; no direct head, so never zero | One thread per block size, with real-time priorities that fall as blocks grow. A late result is a gap in the output, flagged; a synchronous mode waits instead, for offline use |
-| [BruteFIR](https://github.com/atorger/brutefir) 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Spread over several processes on several cores |
+| [BruteFIR](https://github.com/atorger/brutefir) 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Worker threads in one process since 1.1.0 |
 | [CamillaDSP](https://github.com/HEnquist/camilladsp) 3 (`05e9cfc`, GPL-3.0 or MPL-2.0) | Room correction on Linux, macOS, Windows | Uniform, one block per chunk | The chunk size | On the processing thread; 64-bit floats by default |
 | PipeWire's filter-chain convolver ([`convolver.c`](https://github.com/PipeWire/pipewire), `46d9214`, MIT, adapted from FFTConvolver) | Linux desktop audio | Doubling stages from the block (64 to 256 by default) to the tail size (4096) | The block | Each stage runs whole at its block boundary; the thread code is there but switched off |
 | JUCE `dsp::Convolution` ([JUCE](https://github.com/juce-framework/JUCE) `d60b7a7`, AGPL-3.0 or commercial) | Many JUCE plug-ins | Uniform by default; optionally a head and one tail stage | Zero by default (a transform per call), or a fixed latency | Inline |
@@ -617,6 +617,12 @@ from source at the commit given.
 
 **What this shows.**
 
+- **FFTW is common to both engines.** BruteFIR defaults to single-precision
+  FFTW 3, which [Convolver can also use](../../develop/fft-backends.md#selection-and-contract).
+  To compare engine performance, use the same FFTW build, machine, filter,
+  routing, sample rate, callback size and latency. Report CPU use and worst
+  callback time. [BruteFIR manual](https://torger.se/anders/brutefir.html) ·
+  [BruteFIR build file](https://github.com/atorger/brutefir/blob/master/Makefile)
 - **The experiment's design is the established one, not KlangFalter's.** A
   direct head for zero latency (WDL, LSP, OpenAL Soft), stages that grow
   (zita-convolver, WDL, PipeWire) and the large blocks' work spread over
