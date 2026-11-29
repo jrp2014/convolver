@@ -736,33 +736,59 @@ void window(const fs::path& picture) {
     require(text(item(shown, win::status)) == L"Load failed" &&
                 IsWindowVisible(item(shown, win::message)),
             "the problem is not shown when attached again");
-    require(text(item(shown, win::filter_note)).rfind(L"broken.wav was refused.", 0) == 0,
+    require(text(item(shown, win::filter_note)) == L"broken.wav was refused." &&
+                IsWindowVisible(item(shown, win::filter_note)),
             "the refused file's note: " + utf8(text(item(shown, win::filter_note))));
-    // PLUG-52: a shorter message after a longer one (Active after the
-    // refusal) keeps the window's height, and the controls stay where they
-    // were; the line under the name says which file is watched for changes.
+    require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
+                IsWindowVisible(item(shown, win::watch_note)),
+            "watch note while refused: " + utf8(text(item(shown, win::watch_note))));
+    // PLUG-76: Choose Filter sits below the filter facts aligned with the
+    // filter's name, with the watch note beside it and the refusal and warning
+    // below it; on recovery the empty space collapses and Choose Filter stays put.
     const auto own_rect = [](HWND control) {
         RECT r{};
         GetWindowRect(control, &r);
         return r;
     };
-    const RECT window_then = own_rect(shown), choose_then = own_rect(item(shown, win::choose));
+    const RECT window_then = own_rect(shown), name_then = own_rect(item(shown, win::filter_name)),
+               choose_then = own_rect(item(shown, win::choose)),
+               watch_then = own_rect(item(shown, win::watch_note)),
+               refusal_then = own_rect(item(shown, win::filter_note)),
+               message_then = own_rect(item(shown, win::message));
+    require(std::abs(choose_then.left - name_then.left) <= 2 &&
+                watch_then.left > choose_then.right && refusal_then.top > choose_then.bottom &&
+                message_then.top > refusal_then.bottom,
+            "PLUG-76 refusal order and alignment");
     menu(win::menu_reload);
     tick(shown, win::refresh_timer);
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
     require(text(item(shown, win::status)) == L"Active" &&
-                window_now.bottom - window_now.top == window_then.bottom - window_then.top &&
-                choose_now.top - window_now.top == choose_then.top - window_then.top,
-            "a shorter message moved the controls: " + utf8(text(item(shown, win::status))) +
-                ", height " + std::to_string(window_now.bottom - window_now.top) + ", was " +
+                window_now.bottom - window_now.top < window_then.bottom - window_then.top &&
+                choose_now.top - window_now.top == choose_then.top - window_then.top &&
+                !IsWindowVisible(item(shown, win::filter_note)) &&
+                !IsWindowVisible(item(shown, win::message)),
+            "recovery did not collapse message space or moved Choose Filter: " +
+                utf8(text(item(shown, win::status))) + ", height " +
+                std::to_string(window_now.bottom - window_now.top) + ", was " +
                 std::to_string(window_then.bottom - window_then.top));
-    require(text(item(shown, win::filter_note)) == L"Reloads when room.wav changes.",
-            "watch note: " + utf8(text(item(shown, win::filter_note))));
-    menu(win::menu_watch); // Off: the line stays, empty.
-    require(text(item(shown, win::filter_note)).empty() &&
+    require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
+                IsWindowVisible(item(shown, win::watch_note)),
+            "watch note: " + utf8(text(item(shown, win::watch_note))));
+    menu(win::menu_watch); // Off: watch note hides without changing height.
+    require(text(item(shown, win::watch_note)).empty() &&
+                !IsWindowVisible(item(shown, win::watch_note)) &&
                 own_rect(shown).bottom - own_rect(shown).top == window_now.bottom - window_now.top,
-            "watch note while off: " + utf8(text(item(shown, win::filter_note))));
+            "watch note while off: " + utf8(text(item(shown, win::watch_note))));
     menu(win::menu_watch);
+    // Ordinary stereo bypass keeps the message collapsed and height steady.
+    c.setParamNormalized(bypass_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::status)) == L"Bypassed" &&
+                !IsWindowVisible(item(shown, win::message)) &&
+                own_rect(shown).bottom - own_rect(shown).top == window_now.bottom - window_now.top,
+            "ordinary stereo bypass moved the window or showed a message");
+    c.setParamNormalized(bypass_id, 0.0);
+    tick(shown, win::refresh_timer);
     // PLUG-67: a window closed while it showed a refusal, whose filter was
     // fixed while it was closed, opens as tall as a new window showing what
     // plays now, without the refusal's height as a blank gap.
@@ -828,6 +854,17 @@ void mix_note() {
         if (HWND fact = GetDlgItem(shown, id))
             ignored = ignored || text(fact).find(L"inputs 3\u20136 ignored") != std::wstring::npos;
     require(ignored, "Host channels does not name the ignored inputs");
+    // PLUG-76: bypassing a crossover with no dry signal shows the visible
+    // silence explanation in the window.
+    c.setParamNormalized(bypass_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::status)) == L"Bypassed" &&
+                IsWindowVisible(item(shown, win::message)) &&
+                text(item(shown, win::message)).find(L"The outputs are silent") !=
+                    std::wstring::npos,
+            "crossover bypass message: " + utf8(text(item(shown, win::message))));
+    c.setParamNormalized(bypass_id, 0.0);
+    tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
     view->release();
     DestroyWindow(host);

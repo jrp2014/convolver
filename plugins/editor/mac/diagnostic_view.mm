@@ -27,11 +27,7 @@ constexpr CGFloat icon = 18; // The document symbol before the filter's name.
 constexpr CGFloat padding = layout::padding;
 constexpr CGFloat text_width = inner - 2 * padding;
 constexpr CGFloat most_text = layout::most_text; // A list .cfg explains each entry.
-// PLUG-52: the message's slot keeps the height of the tallest message shown
-// since the window opened (message_slot() in window_model.hpp), so the
-// controls under it do not move when a message comes, goes or changes.
-constexpr CGFloat least_message = layout::least_message;
-constexpr CGFloat message_spacing = 8; // Between the text and the note.
+constexpr CGFloat message_spacing = 8;           // Between the text and the note.
 constexpr NSTimeInterval refresh_interval = refresh_ms / 1000.0;
 constexpr unsigned ticks_per_check = files_ms / refresh_ms; // Files are checked once a second.
 
@@ -228,15 +224,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* stack_;                  // Everything, top to bottom.
     NSScrollView* scroll_;
     NSLayoutConstraint* scrollHeight_;
-    NSStackView* audio_;    // The Audio facts' rows, rebuilt when they change.
-    NSBox* message_;        // The message, in a box when it is a problem; always there.
-    NSStackView* factsRow_; // The facts under the name, clear while they are not known.
+    NSStackView* audio_;         // The Audio facts' rows, rebuilt when they change.
+    NSBox* message_;             // The message, in a box when it is a problem; hidden when empty.
+    NSStackView* factsRow_;      // The facts under the name, clear while they are not known.
+    NSStackView* chooseRow_;     // Choose Filter and the watch note beside it (PLUG-76).
+    NSStackView* filterNoteRow_; // A refused file's note below Choose Filter, hidden when empty.
     NSArray<NSTextField*>* factHeadings_; // Their headings with a tooltip (PLUG-67).
     NSStackView* noteRow_;                // "Note:" and the note, hidden without one.
-    CGFloat tallest_;         // The message slot's height so far in this window (PLUG-52).
-    NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
-    NSStackView* mixNoteRow_; // The mix note's row, hidden while Mix applies.
-    NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
+    NSStackView* mixRow_;                 // Mix's row, whose label dims when Mix has no effect.
+    NSStackView* mixNoteRow_;             // The mix note's row, hidden while Mix applies.
+    NSUInteger mix_;                      // Mix's index among the settings (NSNotFound: none).
     NSTimer* timer_;
     std::optional<WindowContent> shown_; // What was last shown, so a refresh keeps a selection.
     NSString* logPath_;
@@ -376,28 +373,81 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     fixed_width(factsRow_, inner);
     _glanceValues = values;
     factHeadings_ = headings;
-    [self add:factsRow_ after:6];
-    // Under the name, a refused file's note in the small font (PLUG-44: no
-    // drop hint; the Fix and Choose Filter's tooltip name dropping a file).
+    [self add:factsRow_ after:10];
+
+    // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
+    // with the filter's name, holding every file action (Choose File…, Reload,
+    // Reload When the File Changes, and recent files). The single-line watch
+    // note sits beside it so toggling watching never shifts anything, and the
+    // full filename stays available in its tooltip and to assistive technology.
+    _chooseButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+    _chooseButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [_chooseButton addItemWithTitle:@"Choose Filter"]; // A pull-down's first item is its title.
+    _chooseButton.menu.delegate = self;
+    _chooseButton.menu.autoenablesItems = NO; // refresh and updateFilterMenu enable each item.
+    // A chosen item does not tick itself: only Reload When the File Changes
+    // has a tick, which watchToggled: sets.
+    static_cast<NSPopUpButtonCell*>(_chooseButton.cell).altersStateOfSelectedItem = NO;
+    _chooseButton.accessibilityLabel = @"Choose Filter";
+    _chooseButton.toolTip = ns(choose_help(false)); // The whole pull-down opens the menu.
+    [_chooseButton setContentHuggingPriority:NSLayoutPriorityRequired
+                              forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_chooseButton setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                            forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSMenuItem* choose = [_chooseButton.menu addItemWithTitle:@"Choose File…"
+                                                       action:@selector(chooseFilter:)
+                                                keyEquivalent:@""];
+    choose.target = self;
+    _reloadItem = [_chooseButton.menu addItemWithTitle:@"Reload"
+                                                action:@selector(reloadFilter:)
+                                         keyEquivalent:@""];
+    _reloadItem.target = self;
+    _reloadItem.toolTip = @(reload_help);
+    _watchItem = [_chooseButton.menu addItemWithTitle:@"Reload When the File Changes"
+                                               action:@selector(watchToggled:)
+                                        keyEquivalent:@""];
+    _watchItem.target = self;
+    _watchItem.state = NSControlStateValueOn;
+    _watchItem.toolTip = @(watch_help);
+    _watchNoteField = label(small_font(), secondary_text());
+    _watchNoteField.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    _watchNoteField.usesSingleLineMode = YES;
+    _watchNoteField.maximumNumberOfLines = 1;
+    _watchNoteField.accessibilityElement = NO;
+    [_watchNoteField
+        setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    stretches(_watchNoteField);
+    if (loader_) {
+        NSView* choose_indent = [[NSView alloc] init];
+        fixed_width(choose_indent, icon);
+        [choose_indent.heightAnchor constraintEqualToConstant:1].active = YES;
+        chooseRow_ = stack(@[ choose_indent, _chooseButton, _watchNoteField ],
+                           NSUserInterfaceLayoutOrientationHorizontal, 10);
+        [chooseRow_ setCustomSpacing:6 afterView:choose_indent];
+        chooseRow_.alignment = NSLayoutAttributeCenterY;
+        chooseRow_.distribution = NSStackViewDistributionFill;
+        fixed_width(chooseRow_, inner);
+        [self add:chooseRow_ after:12];
+        [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+    }
+    [self updateFilterMenu];
+
+    // PLUG-76: a refused file's note immediately below Choose Filter, aligned
+    // with the filter's name and hidden when empty.
     _filterNoteField = wrapping(small_font(), secondary_text(), inner - icon - 6);
     NSView* note_indent = [[NSView alloc] init];
     fixed_width(note_indent, icon);
     [note_indent.heightAnchor constraintEqualToConstant:1].active = YES;
-    // PLUG-52: the line is kept when empty, so nothing under it moves; it
-    // also says which file Reload When the File Changes watches.
-    [_filterNoteField.heightAnchor
-        constraintGreaterThanOrEqualToConstant:ceil([[[NSLayoutManager alloc] init]
-                                                   defaultLineHeightForFont:small_font()])]
-        .active = YES;
-    NSStackView* filter_note_row =
+    filterNoteRow_ =
         stack(@[ note_indent, _filterNoteField ], NSUserInterfaceLayoutOrientationHorizontal, 6);
-    [self add:filter_note_row after:10];
+    filterNoteRow_.hidden = YES;
+    [self add:filterNoteRow_ after:8];
 
     // DIAG-2's message: the problem, what plays, its cause and fix, and a
-    // note. A problem sits in a box tinted with the status colour; Bypassed's
-    // line and a note are plain text in the same place. PLUG-52: the slot is
-    // always there (least_message), so the window keeps its height. No
-    // scroller unless it is longer than most_text.
+    // note. A problem sits in a box tinted with the status colour; a plain
+    // notice sits in the same place. PLUG-76: hidden when there is nothing to
+    // say, and collapses on recovery; scrolls past most_text.
     scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, text_width, 40)];
     scroll_.hasVerticalScroller = YES;
     scroll_.autohidesScrollers = YES;
@@ -455,6 +505,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     message_.cornerRadius = 6;
     message_.contentViewMargins = NSZeroSize;
     message_.translatesAutoresizingMaskIntoConstraints = NO;
+    message_.hidden = YES;
     [message_.contentView addSubview:message];
     [NSLayoutConstraint activateConstraints:@[
         [message.topAnchor constraintEqualToAnchor:message_.contentView.topAnchor],
@@ -463,45 +514,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [message.trailingAnchor constraintEqualToAnchor:message_.contentView.trailingAnchor]
     ]];
     fixed_width(message_, inner);
-    [self add:message_ after:10];
-
-    // PLUG-50: one Choose Filter pull-down under the message holds every
-    // file action: Choose File…, Reload and reloading when the file changes
-    // (for someone refining a filter in another program), then the recent
-    // files (jrp's run of 0.18.10: "Can we not do that in one button?"). A
-    // file dropped anywhere on the window does what Choose File… does.
-    _chooseButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
-    _chooseButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [_chooseButton addItemWithTitle:@"Choose Filter"]; // A pull-down's first item is its title.
-    _chooseButton.menu.delegate = self;
-    _chooseButton.menu.autoenablesItems = NO; // refresh and updateFilterMenu enable each item.
-    // A chosen item does not tick itself: only Reload When the File Changes
-    // has a tick, which watchToggled: sets.
-    static_cast<NSPopUpButtonCell*>(_chooseButton.cell).altersStateOfSelectedItem = NO;
-    _chooseButton.accessibilityLabel = @"Choose Filter";
-    _chooseButton.toolTip = ns(choose_help(false)); // The whole pull-down opens the menu.
-    NSMenuItem* choose = [_chooseButton.menu addItemWithTitle:@"Choose File…"
-                                                       action:@selector(chooseFilter:)
-                                                keyEquivalent:@""];
-    choose.target = self;
-    _reloadItem = [_chooseButton.menu addItemWithTitle:@"Reload"
-                                                action:@selector(reloadFilter:)
-                                         keyEquivalent:@""];
-    _reloadItem.target = self;
-    _reloadItem.toolTip = @(reload_help);
-    _watchItem = [_chooseButton.menu addItemWithTitle:@"Reload When the File Changes"
-                                               action:@selector(watchToggled:)
-                                        keyEquivalent:@""];
-    _watchItem.target = self;
-    _watchItem.state = NSControlStateValueOn;
-    _watchItem.toolTip = @(watch_help);
-    if (loader_) {
-        NSStackView* file_row =
-            stack(@[ _chooseButton ], NSUserInterfaceLayoutOrientationHorizontal, 8);
-        [self add:[self formRow:@"" content:file_row] after:12];
-        [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
-    }
-    [self updateFilterMenu];
+    [self add:message_ after:12];
     if (settings.count)
         [self add:separator() after:12];
 
@@ -525,7 +538,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             mixRow_ = row;
             mixNoteRow_ = [self formRow:@"" content:_mixNoteField];
             mixNoteRow_.hidden = YES;
-            [stack_ setCustomSpacing:4 afterView:row];
+            // PLUG-77: 12 pt after Mix while the note is hidden; showMixNote:
+            // tightens it to 4 pt only when the note is shown.
+            [stack_ setCustomSpacing:12 afterView:row];
             [self add:mixNoteRow_ after:12];
         }
     }
@@ -606,19 +621,27 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return row;
 }
 
-// Fits the height to the content. The message's slot (the text and the
-// note) keeps the height of the tallest message so far, up to most_text,
-// then the text scrolls (PLUG-52). Hosts that follow the view's size resize
-// the window.
+// Fits the height to the content. The message grows to its text and note up
+// to most_text, then the text scrolls, and collapses when hidden (PLUG-76).
+// Hosts that follow the view's size resize the window.
 - (void)fit {
-    NSLayoutManager* layout = _explanationView.layoutManager;
-    [layout ensureLayoutForTextContainer:_explanationView.textContainer];
-    const CGFloat text =
-        ceil(NSHeight([layout usedRectForTextContainer:_explanationView.textContainer]));
-    const CGFloat note = noteRow_.hidden ? 0 : ceil(noteRow_.fittingSize.height) + message_spacing;
-    const CGFloat slot = message_slot(text + note, tallest_, least_message, most_text);
-    tallest_ = std::max(tallest_, slot);
-    scrollHeight_.constant = std::max(slot - note, CGFloat{17});
+    if (chooseRow_)
+        [stack_ setCustomSpacing:(!filterNoteRow_.hidden || !message_.hidden) ? 8 : 12
+                       afterView:chooseRow_];
+    [stack_ setCustomSpacing:!message_.hidden ? 8 : 12 afterView:filterNoteRow_];
+    if (!message_.hidden) {
+        CGFloat text = 0;
+        if (!scroll_.hidden) {
+            NSLayoutManager* layout = _explanationView.layoutManager;
+            [layout ensureLayoutForTextContainer:_explanationView.textContainer];
+            text = ceil(NSHeight([layout usedRectForTextContainer:_explanationView.textContainer]));
+        }
+        const CGFloat note = noteRow_.hidden ? 0
+                                             : ceil(noteRow_.fittingSize.height) +
+                                                   (scroll_.hidden ? 0 : message_spacing);
+        const CGFloat slot = message_height(text + note, most_text);
+        scrollHeight_.constant = scroll_.hidden ? 0 : std::max(slot - note, CGFloat{17});
+    }
     [stack_ layoutSubtreeIfNeeded];
     [self setFrameSize:NSMakeSize(width, ceil(stack_.fittingSize.height))];
     [self layoutSubtreeIfNeeded];
@@ -677,7 +700,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                         [weakSelf tick];
                                       }];
     [[NSRunLoop mainRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
-    tallest_ = 0; // A new window starts from the message it opens with.
     [self refresh];
     [self fit];
 }
@@ -780,6 +802,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _watchItem.enabled = reloadable;
     // Every refresh: reading the settings enables every control again.
     [self showMixNote:ns(c.mix_note)];
+    [self showWatchNote];
     const BOOL noted = [self showFilterNote:c.filter_note];
     if (shown_ && *shown_ == c) {
         if (noted)
@@ -800,19 +823,35 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField.attributedStringValue = reference_text(c.reference);
     [self fit];
     // A message longer than the slot scrolls: show that there is more.
-    if (NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
+    if (!message_.hidden && !scroll_.hidden &&
+        NSHeight(_explanationView.frame) > scrollHeight_.constant + 1)
         [scroll_ flashScrollers];
 }
 
-// Under the name: a refused file's note and, while Reload When the File
-// Changes is on, the file it watches ("Reloads when room.cfg changes.",
-// PLUG-52), so that the menu's state is visible. Whether the text changed.
+// PLUG-76: beside Choose Filter while Reload When the File Changes is on,
+// the single-line watch note ("Reloads when room.cfg changes."), with the
+// full text in its tooltip and accessibility label.
+- (void)showWatchNote {
+    NSString* shown =
+        ns(watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn));
+    if ([_watchNoteField.stringValue isEqualToString:shown])
+        return;
+    _watchNoteField.stringValue = shown;
+    _watchNoteField.toolTip = shown.length ? shown : nil;
+    _watchNoteField.accessibilityElement = shown.length > 0;
+    _watchNoteField.accessibilityLabel = shown.length ? shown : nil;
+}
+
+// PLUG-76: below Choose Filter, a refused file's note ("broken.wav was
+// refused."), hidden when empty. Whether the visibility or text changed.
 - (BOOL)showFilterNote:(const std::string&)refused {
-    NSString* shown = ns(filter_note_line(refused, watch_.path(),
-                                          loader_ && _watchItem.state == NSControlStateValueOn));
-    if ([_filterNoteField.stringValue isEqualToString:shown])
+    NSString* shown = ns(refused);
+    const BOOL hidden = shown.length == 0;
+    if ([_filterNoteField.stringValue isEqualToString:shown] && filterNoteRow_.hidden == hidden)
         return NO;
     _filterNoteField.stringValue = shown;
+    _filterNoteField.toolTip = hidden ? nil : shown;
+    filterNoteRow_.hidden = hidden;
     return YES;
 }
 
@@ -824,6 +863,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL applies = mixNote.length == 0;
     _mixNoteField.stringValue = mixNote;
     mixNoteRow_.hidden = applies;
+    [stack_ setCustomSpacing:applies ? 12 : 4 afterView:mixRow_]; // PLUG-77.
     for (NSSlider* slider in settings_.sliders)
         if ([slider isDescendantOf:settings_.rows[mix_]])
             slider.enabled = applies;
@@ -859,18 +899,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _glanceValues[3].accessibilityElement = c.facts_shown && speakers.length > 0;
 }
 
-// The message under the heading: in a box tinted with the status colour
-// when it states a problem, and plain text in the same place otherwise
-// (Bypassed's line, a note), with the same insets, so the text does not
-// move when the box comes or goes.
+// The message below Choose Filter: in a box tinted with the status colour
+// when it states a problem, plain text in the same place for a notice, and
+// hidden when there is nothing to say (PLUG-76).
 - (void)showMessage:(const WindowContent&)c {
+    const BOOL shown = c.message_shown();
+    message_.hidden = !shown;
+    scroll_.hidden = _explanationView.string.length == 0;
     const BOOL boxed = c.boxed();
     NSColor* tint = coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     // PLUG-67: tints that follow Light and Dark while the box shows.
     message_.fillColor = boxed ? with_alpha(tint, 0.08) : [NSColor clearColor];
     message_.borderColor = boxed ? with_alpha(tint, 0.4) : [NSColor clearColor];
-    // Always 1: a custom box's border takes room inside it, so a border only
-    // round a problem made the window 2 points taller (au.editor, PLUG-52).
+    // Always 1: a custom box's border takes room inside it.
     message_.borderWidth = 1;
 }
 
@@ -901,8 +942,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     item.state =
         item.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
     watch_.settle(); // Changes made while it was off are not reloaded.
-    if ([self showFilterNote:shown_ ? shown_->filter_note : std::string()])
-        [self fit];
+    [self showWatchNote];
 }
 
 - (void)reloadFilter:(id)sender {

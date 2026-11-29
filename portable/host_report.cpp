@@ -189,17 +189,18 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         if (filter.faults().processing_failure)
             m.action = "copy diagnostics";
     } else if (status == HostStatus::bypassed) {
-        // PLUG-22: as HostProcessor bypasses, the input when there is a dry
-        // signal, otherwise silence (dry_signal_rule(), PLUG-23).
-        // Nothing is wrong, so turning it off is part of the sentence, not a fix.
+        // PLUG-76: Status already says "Bypassed: the input plays unfiltered."
+        // (and copied diagnostics include Status), so ordinary dry-path bypass
+        // shows no message box. Keep the visible explanation when a filter has
+        // no dry signal (such as a crossover) or the host layout is unknown.
         const auto& c = *filter.filter();
-        m.plays =
-            (!host ? std::string("No filter is applied while bypassed.")
-             : dry_signal(filter, *host)
-                 ? std::string("The input plays unfiltered.")
-                 : "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
-                       ", the filter has no unfiltered signal to play.") +
-            " Turn bypass off to hear the filter.";
+        if (!host) {
+            m.plays = "No filter is applied while bypassed. Turn bypass off to hear the filter.";
+        } else if (!dry_signal(filter, *host)) {
+            m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
+                      ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
+                      "filter.";
+        }
     } else if (status == HostStatus::active || status == HostStatus::unchecked) {
         // PLUG-22: while it plays, the window's heading names the filter and
         // the Audio section describes it, so nothing is said here.

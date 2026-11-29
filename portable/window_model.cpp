@@ -265,8 +265,8 @@ const char* const value_box_help = "Type a value and press Return to set it exac
 const char* const facts_help = "The filter's own sample rate, channels and length. The Audio "
                                "section gives the host's, which need not be the same.";
 
-double message_slot(double text, double tallest, double minimum, double most) {
-    return std::min(std::max({text, tallest, minimum}), most);
+double message_height(double text, double most) {
+    return std::min(std::max(text, 0.0), most);
 }
 
 const char* const bypass_help = "Lets the audio through without the filter, as the host's own "
@@ -318,13 +318,6 @@ std::string watch_note(const std::string& path, bool watching) {
     if (!watching || path.empty())
         return {};
     return "Reloads when " + file_name(path) + " changes.";
-}
-
-std::string filter_note_line(const std::string& refused, const std::string& path, bool watching) {
-    const auto watched = watch_note(path, watching);
-    if (watched.empty())
-        return refused;
-    return refused.empty() ? watched : refused + "  \xC2\xB7  " + watched;
 }
 
 bool gain_moded(double mode, std::string_view played, std::string_view note) {
