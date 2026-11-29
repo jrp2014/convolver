@@ -1,0 +1,159 @@
+[a-slap-compare.txt]
+Output:   a-slap.wav: 48000 Hz, 2 channels, 1104000 frames (23000.00 ms)
+Expected: live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 1.79e-07 (-122.91 dB relative to the expected peak of 0.25), channel 2, frame 145063 (3022.15 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[a-slap-reopened-compare.txt]
+Output:   a-slap-reopened.wav: 48000 Hz, 2 channels, 1104000 frames (23000.00 ms)
+Expected: live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 1.79e-07 (-122.91 dB relative to the expected peak of 0.25), channel 2, frame 145063 (3022.15 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b-slap-compare.txt]
+Output:   b-slap.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 2.38e-07 (-120.41 dB relative to the expected peak of 0.25), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b-slap-reopened-compare.txt]
+Output:   b-slap-reopened.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 2.38e-07 (-120.41 dB relative to the expected peak of 0.25), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b4-vendor-quiet-compare.txt]
+Output:   ~/convolver-live/current/b4-vendor-quiet.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/convolver-live/current/live/ref/quiet-48000.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b4-vendor-slap-compare.txt]
+Output:   ~/convolver-live/current/b4-vendor-slap.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/convolver-live/current/live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 2.38e-07 (-120.41 dB relative to the expected peak of 0.25), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b5-bypassed-compare.txt]
+Output:   b5-bypassed.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/identity-48000.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b5-dry-compare.txt]
+Output:   ~/convolver-live/current/b5-dry.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/convolver-live/current/live/beeps-48000.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b5-enabled-compare.txt]
+Output:   b5-enabled.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/slap-48000.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 2.38e-07 (-120.41 dB relative to the expected peak of 0.25), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b5-half-compare.txt]
+Output:   ~/convolver-live/current/b5-half.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: <scratch>/mix-half-48000.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Largest difference: 1.19e-07 (-129.95 dB relative to the expected peak of 0.375), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[b5-minus12-compare.txt]
+Output:   ~/convolver-live/current/b5-minus12.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: <scratch>/gain-minus12.wav: 48000 Hz, 2 channels, 1032000 frames (21500.00 ms)
+Largest difference: 5.96e-08 (-120.45 dB relative to the expected peak of 0.0628), channel 1, frame 72965 (1520.10 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[c-slap-compare.txt]
+Output:   c-slap.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: live/ref/slap-44100.wav: 44100 Hz, 2 channels, 948150 frames (21500.00 ms)
+Largest difference: 1.19e-07 (-126.47 dB relative to the expected peak of 0.25), channel 1, frame 245667 (5570.68 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[compat-historical-reopen-compare.txt]
+Output:   ~/convolver-live/evidence/compat-historical-reopen.wav: 48000 Hz, 2 channels, 52096 frames (1085.33 ms)
+Expected: ~/convolver-live/evidence/compat1-0.14.0-render.wav: 48000 Hz, 2 channels, 52096 frames (1085.33 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[compat-preview-upgrade-compare.txt]
+Output:   ~/convolver-live/evidence/compat-preview-upgrade.wav: 48000 Hz, 2 channels, 52096 frames (1085.33 ms)
+Expected: ~/convolver-live/evidence/compat1-0.14.0-render.wav: 48000 Hz, 2 channels, 52096 frames (1085.33 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[d5-first-compare.txt]
+Output:   d5-first.wav: 48000 Hz, 6 channels, 52096 frames (1085.33 ms)
+Expected: examples/first-use/crossover/expected.wav: 48000 Hz, 6 channels, 4249 frames (88.52 ms)
+Largest difference: 7.45e-08 (-132.56 dB relative to the expected peak of 0.316), channel 6, frame 2708 (56.42 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[d5-reopen-compare.txt]
+Output:   d5-reopen.wav: 48000 Hz, 6 channels, 52096 frames (1085.33 ms)
+Expected: examples/first-use/crossover/expected.wav: 48000 Hz, 6 channels, 4249 frames (88.52 ms)
+Largest difference: 7.45e-08 (-132.56 dB relative to the expected peak of 0.316), channel 6, frame 2708 (56.42 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[e-list-compare.txt]
+Output:   e-list.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/triple-48000.wav: 48000 Hz, 2 channels, 1065600 frames (22200.00 ms)
+Largest difference: 0.25 (0.00 dB relative to the expected peak of 0.25), channel 1, frame 48000 (1000.00 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+The output is silent. Check that the render includes the track, and that the filter loaded: a plug-in plays silence when its filter is for another rate or channel count.
+
+[e-list-foreground-retry-compare.txt]
+Output:   e-list-foreground-retry.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/triple-48000.wav: 48000 Hz, 2 channels, 1065600 frames (22200.00 ms)
+Largest difference: 0.25 (0.00 dB relative to the expected peak of 0.25), channel 1, frame 48000 (1000.00 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+The output is silent. Check that the render includes the track, and that the filter loaded: a plug-in plays silence when its filter is for another rate or channel count.
+
+[e-list-rechosen-compare.txt]
+Output:   e-list-rechosen.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/triple-48000.wav: 48000 Hz, 2 channels, 1065600 frames (22200.00 ms)
+Largest difference: 1.19e-07 (-126.43 dB relative to the expected peak of 0.25), channel 2, frame 163308 (3402.25 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[e-list-reopened-compare.txt]
+Output:   e-list-reopened.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: live/ref/triple-48000.wav: 48000 Hz, 2 channels, 1065600 frames (22200.00 ms)
+Largest difference: 0.25 (0.00 dB relative to the expected peak of 0.25), channel 1, frame 48000 (1000.00 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+The output is silent. Check that the render includes the track, and that the filter loaded: a plug-in plays silence when its filter is for another rate or channel count.
+
+[f-latency-compare.txt]
+Output:   f-latency.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: live/ref/slap-44100.wav: 44100 Hz, 2 channels, 948150 frames (21500.00 ms)
+Largest difference: 3.28e-07 (-117.65 dB relative to the expected peak of 0.25), channel 1, frame 243349 (5518.12 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[f1-refused-click-off-compare.txt]
+Output:   f1-refused-click-off.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: live/ref/slap-44100.wav: 44100 Hz, 2 channels, 948150 frames (21500.00 ms)
+Largest difference: 1.19e-07 (-126.47 dB relative to the expected peak of 0.25), channel 1, frame 245667 (5570.68 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[f1-refused-compare.txt]
+Output:   f1-refused.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: live/ref/slap-44100.wav: 44100 Hz, 2 channels, 948150 frames (21500.00 ms)
+Largest difference: 0.898 (11.11 dB relative to the expected peak of 0.25), channel 1, frame 6 (0.14 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+Check that the output was rendered from the example's input.wav with its filter, and that nothing else on the track changed the sound.
+
+[f2-aligned-1024-compare.txt]
+Output:   ~/convolver-live/current/f2-aligned-1024.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: <scratch>/two-aligned-44100.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Largest difference: 1.19e-07 (-133.48 dB relative to the expected peak of 0.562), channel 1, frame 44078 (999.50 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[f2-aligned-zero-compare.txt]
+Output:   ~/convolver-live/current/f2-aligned-zero.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: <scratch>/two-aligned-44100.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Largest difference: 0
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[f2-zero-vs-1024-compare.txt]
+Output:   ~/convolver-live/current/f2-aligned-1024.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Expected: ~/convolver-live/current/f2-aligned-zero.wav: 44100 Hz, 2 channels, 926100 frames (21000.00 ms)
+Largest difference: 1.19e-07 (-133.48 dB relative to the expected peak of 0.562), channel 1, frame 44078 (999.50 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).

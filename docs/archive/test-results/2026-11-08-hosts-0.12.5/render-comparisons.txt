@@ -1,0 +1,24 @@
+[echo-after-refusal-compare.txt]
+Output:   ~/rel3-0.12.5/garageband/echo-after-refusal.wav: 44100 Hz, 2 channels, 882000 frames (20000.00 ms)
+Expected: ~/rel3-0.12.5/garageband/echo-expected.wav: 44100 Hz, 2 channels, 882257 frames (20005.83 ms)
+Largest difference: 1.42e-07 (-112.99 dB relative to the expected peak of 0.0632), channel 2, frame 365366 (8284.94 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+Exit: 0
+
+[echo-restored-compare.txt]
+Output:   ~/rel3-0.12.5/garageband/echo-restored.wav: 44100 Hz, 2 channels, 882000 frames (20000.00 ms)
+Expected: ~/rel3-0.12.5/garageband/echo-expected.wav: 44100 Hz, 2 channels, 882257 frames (20005.83 ms)
+Largest difference: 0.925 (23.31 dB relative to the expected peak of 0.0632), channel 2, frame 88241 (2000.93 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+The output would match at a different level: it is 23.89 dB relative to the expected file. Check the track's volume, pan and gain settings.
+
+Exit: 1
+
+[echo-restored-no-normalize-compare.txt]
+Output:   ~/rel3-0.12.5/garageband/echo-restored-no-normalize.wav: 44100 Hz, 2 channels, 882000 frames (20000.00 ms)
+Expected: ~/rel3-0.12.5/garageband/echo-expected.wav: 44100 Hz, 2 channels, 882257 frames (20005.83 ms)
+Largest difference: 1.42e-07 (-112.99 dB relative to the expected peak of 0.0632), channel 2, frame 365366 (8284.94 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+Exit: 0

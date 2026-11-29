@@ -1,0 +1,28 @@
+{
+  "run": 42431674090,
+  "pr_head": "7d6a8b46025c0a6bdc19cfc84b6e68238ecd2092",
+  "source_commit": "3cce4f9c8bfb52add265f1381607ae1f21aac1c4",
+  "version": "0.12.1",
+  "assets": [
+    {
+      "name": "Convolver-0.12.1-preview-macos-arm64.zip",
+      "sha256": "41e0516867be46ad9ccee8affc8855c92102654c46d9d084906ab967f6004c6d",
+      "kind": "binary"
+    },
+    {
+      "name": "Convolver-source.tar.gz",
+      "sha256": "6e54e7305009478ceb76f9ce23598d08b642bfc7620c0fbb6d165da565dbb059",
+      "kind": "source"
+    },
+    {
+      "name": "macos-arm64-artifact-manifest.json",
+      "sha256": "ac75ab08eab3f703da6479a782ab7a5b5c1805c6bc44b37c13f0681cc6393993",
+      "kind": "manifest"
+    },
+    {
+      "name": "Convolver-0.12.1-preview-macos-arm64-unsigned.pkg",
+      "sha256": "23ae87ef6e6f3a71d0f19ad366e9f7f8d12788910a3dc8475ad9f51b39e4d79b",
+      "kind": "installer"
+    }
+  ]
+}

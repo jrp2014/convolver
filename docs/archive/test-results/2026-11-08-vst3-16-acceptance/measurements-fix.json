@@ -1,0 +1,170 @@
+[
+  {
+    "phase": "f1024stopped",
+    "frames": [
+      196800,
+      196800
+    ],
+    "channels": [
+      {
+        "channel": 1,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 1.1920928955078125e-07,
+        "pass": true
+      },
+      {
+        "channel": 2,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 1.1920928955078125e-07,
+        "pass": true
+      }
+    ],
+    "status": "pass"
+  },
+  {
+    "phase": "f256playing",
+    "frames": [
+      196800,
+      196800
+    ],
+    "channels": [
+      {
+        "channel": 1,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 5.960464477539063e-08,
+        "pass": true
+      },
+      {
+        "channel": 2,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 5.960464477539063e-08,
+        "pass": true
+      }
+    ],
+    "status": "pass"
+  },
+  {
+    "phase": "f1024playing",
+    "frames": [
+      196800,
+      196800
+    ],
+    "channels": [
+      {
+        "channel": 1,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 1.1920928955078125e-07,
+        "pass": true
+      },
+      {
+        "channel": 2,
+        "reference_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "convolver_peaks": [
+          24000,
+          72000,
+          120000,
+          168000
+        ],
+        "offset_frames": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "largest_unaligned_error": 1.1920928955078125e-07,
+        "pass": true
+      }
+    ],
+    "status": "pass"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "reopened": "Match",
+  "online-restored": "Match; sample-identical to reopened baseline",
+  "mix-zero": "Match; sample-identical to reopened baseline",
+  "normal-restored": "Match; sample-identical to reopened baseline",
+  "roundtrip": "Match; sample-identical to reopened baseline",
+  "plugin-bypass": "Exactly zero on all six channels",
+  "offline": "Exact source on channels 1-2; channels 3-6 and trailing samples zero"
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "case": "identity",
+    "audacity_frames": 960255,
+    "cli_frames": 960000,
+    "unmatched_frames": 255,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "echo",
+    "audacity_frames": 960255,
+    "cli_frames": 960257,
+    "unmatched_frames": 2,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "repeat",
+    "audacity_frames": 960255,
+    "cli_frames": 972000,
+    "unmatched_frames": 11745,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "echo-applied",
+    "audacity_frames": 960255,
+    "cli_frames": 960257,
+    "unmatched_frames": 2,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "echo-after-refusal",
+    "audacity_frames": 960255,
+    "cli_frames": 960257,
+    "unmatched_frames": 2,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "bypass",
+    "audacity_frames": 960000,
+    "cli_frames": 960000,
+    "unmatched_frames": 0,
+    "unmatched_peak": 0,
+    "unmatched_nonzero_samples": 0
+  },
+  {
+    "case": "echo-reopened",
+    "audacity_frames": 960255,
+    "cli_frames": 960257,
+    "unmatched_frames": 2,
+    "unmatched_peak": 0.0,
+    "unmatched_nonzero_samples": 0
+  }
+]

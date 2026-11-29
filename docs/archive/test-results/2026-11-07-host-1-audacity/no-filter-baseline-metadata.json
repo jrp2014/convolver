@@ -1,0 +1,32 @@
+{
+  "format": [
+    3,
+    2,
+    48000,
+    384000,
+    8,
+    32
+  ],
+  "frames": 960255,
+  "input_frames": 960000,
+  "extra_frames": 255,
+  "extra_peak": 0.0,
+  "chunks": [
+    {
+      "id": "fmt ",
+      "size": 16
+    },
+    {
+      "id": "fact",
+      "size": 4
+    },
+    {
+      "id": "PEAK",
+      "size": 24
+    },
+    {
+      "id": "data",
+      "size": 7682040
+    }
+  ]
+}

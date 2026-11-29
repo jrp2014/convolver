@@ -1,0 +1,17 @@
+$ ./bin/convolver --version
+Convolver portable 0.10.9
+FFT backend: Accelerate / vDSP (system framework)
+CPU kernels: baseline
+libsndfile-1.2.2 (no FLAC output: built without FLAC)
+
+$ ./bin/convolver --compare cli-render.wav examples/first-use/stereo/expected.wav
+Output:   cli-render.wav: 48000 Hz, 2 channels, 7144 frames (148.83 ms)
+Expected: examples/first-use/stereo/expected.wav: 48000 Hz, 2 channels, 7144 frames (148.83 ms)
+Largest difference: 1.49e-07 (-131.08 dB relative to the expected peak of 0.534), channel 1, frame 810 (16.88 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+$ ./bin/convolver --compare cli-crossover.wav examples/first-use/crossover/expected.wav
+Output:   cli-crossover.wav: 48000 Hz, 6 channels, 4249 frames (88.52 ms)
+Expected: examples/first-use/crossover/expected.wav: 48000 Hz, 6 channels, 4249 frames (88.52 ms)
+Largest difference: 1.19e-07 (-128.47 dB relative to the expected peak of 0.316), channel 5, frame 1748 (36.42 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
