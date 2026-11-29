@@ -32,6 +32,45 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-in window and Copy Diagnostics (DIAG-15): Worst-case peak rounds
+  the peak up and the recommended Manual gain down, each to a tenth of a
+  decibel: for a filter that doubles the input it shows "up to +6.1 dB" and
+  "set Manual gain to −6.1 dB or lower". At the old recommendation of
+  −6.0 dB, full-scale input peaked at 1.00237. When Manual cannot go low
+  enough, the message offers Clip-safe if the filter has that figure.
+- Core & plug-ins (PERF-51): each convolution engine now shares one
+  64-byte-aligned FFT scratch workspace across all of its partition stages and
+  reuses a single spectrum buffer for forward output and inverse input (which
+  never overlap). This reduces per-instance scratch memory (~150–470 KiB per
+  instance depending on filter length and backend) with bit-identical output
+  and better L1/L2 cache locality.
+- Core & plug-ins (PERF-43): read-only FFT setup tables (Accelerate's
+  `FFTSetup`, PFFFT's `PFFFT_Setup`, and Ooura's twiddle and bit-reversal
+  tables) are now cached once per power-of-two size (up to 2^20) across all
+  engines in the process. On macOS (Apple M5 Max, Accelerate), preparing a
+  65,536-tap stereo filter dropped from 0.85 ms to 0.36 ms (2.4× faster), and
+  8 stereo room-correction instances dropped from 32.73 MiB to 25.40 MiB
+  (−22%) when combined with PERF-51. Output is bit-identical and
+  `Engine::process` still allocates nothing.
+- Plug-ins (PERF-50): after a live filter replacement or watched-file reload,
+  the replaced convolution engine is freed as soon as its 5.3 ms crossfade ends
+  and a control call or LV2 worker runs, instead of staying allocated until the
+  host saves project state or another filter is loaded. For a 30-second stereo
+  reverb, this avoids leaving 45 MiB (68 MiB for true stereo) held after a swap.
+- Documentation (FFT-6): the limits guide's processor-load table was measured again
+  at 0.22.17 on GitHub's Linux and Windows runners (PFFFT) and Apple M1
+  runner (Accelerate), with jrp's Apple M5 Max beside them: one table of each
+  workload's share of a core, slowest buffers, preparation and memory.
+  Room correction now costs about half what it did on 21 November on the
+  Linux and Windows runners (which also drew other CPUs), and a full 8 × 8
+  matrix at 96 kHz fits there. Memory figures now come from the Windows
+  runner: on Linux the peak a run reports includes the starting script's
+  own memory, which understated what a large filter adds.
+  The README gains a table of measured load and states the design aims
+  with current figures (accuracy about −130 dB, Latency's trade-off, idle
+  after the tail, subnormals, the background gain estimate), and the
+  plug-in guide's Latency figures agree with the limits guide. See
+  [processor load](docs/use/limits.md#filter-length-channels-and-processor-load).
 - Documentation (DOC-39): the README's front door is shorter and plainer.
   A table gives each system's download, plug-ins, window, tools,
   system-wide filtering and the hosts a person has tried. Its processor
@@ -121,6 +160,95 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Documentation (DOC-45): the edges plan records the identity its edges
+  build, a reference convolver that is verifiable, transparent, light on
+  the system and hard to surprise, from an outside analysis jrp asked to
+  have documented. It lists the traits Convolver has, each checked against
+  `main`, the three pillars with the EDGE and PERF items behind them, what
+  the analysis would not prioritise and the order it proposes, which is
+  recorded but not adopted. Which users the identity leads with is a new
+  open question for jrp
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
+- Added `detail::AlignedFloats` and `detail::FftScratch` in `portable/fft.hpp`,
+  implemented across all four backends (`portable/fft_accelerate.cpp`,
+  `portable/fft_pffft.cpp`, `portable/fft_ooura.cpp`, `portable/fft_fftw.cpp`).
+- `RealFft::frequency()` and `RealFft::sum()` now alias one spectrum buffer,
+  and `Engine::Impl` owns a single `FftScratch` (declared before `stages` so it
+  outlives all FFTW plans) passed to every stage's `RealFft`.
+- Updated `validate()`'s `accounted_buffer_bytes` in `portable/engine.cpp` and
+  added shared-scratch round-trip tests in `tests/native/fft_tests.cpp`.
+- Added thread-safe function-local table caches (for powers of two up to 2^20,
+  backed by `std::shared_ptr`) in `portable/fft_accelerate.cpp`,
+  `portable/fft_pffft.cpp`, and `portable/fft_ooura_transform.hpp`.
+- Added concurrent multi-threaded table-cache coverage in
+  `tests/native/fft_tests.cpp`.
+- Added lock-free `HostProcessor::has_retired()` (`include/convolver/host.hpp`,
+  `portable/host_processor.cpp`).
+- VST3 (`plugins/vst3/processor.hpp`) and Audio Unit (`plugins/au/effect.hpp`,
+  `plugins/au/effect_properties.cpp`) now call `host()->collect()` whenever the
+  control lock is acquired (alongside `PlayingProcessor::reclaim()`).
+- LV2 (`plugins/lv2/plugin.cpp`) now calls `host->collect()` in
+  `Instance::retire()` and schedules a lightweight `RequestKind::collect` worker
+  request from `run()` when `has_retired()` is true, freeing retired engines
+  even when no editor or save runs.
+- Measurements (PERF-2): jrp's sweep of the partition layout on an Apple M5
+  Max at 0.22.17. Uniform partitions drop out from 8,192-frame blocks up;
+  in the shipped non-uniform layout a largest block of 16,384 frames cost
+  33% less CPU than 8,192 on a 30 s reverb, with the p99.9 callback 48
+  against 26 µs, while larger blocks saved little more for much longer
+  callbacks; growth 4 beat growth 2; 1.4 s filters never reach the cap.
+  PERF-49 tests 16,384 on the x86-64 runners. See
+  [largest block and Latency on Apple silicon](docs/develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- Measurements (FFT-6): jrp's paired run of PFFFT, Accelerate and Ooura on
+  an Apple M5 Max at 0.22.17. PFFFT cost 10 to 28% less CPU than
+  Accelerate on every real-time workload measured and prepared every filter
+  faster, with the same oracle accuracy (3.1e-7 and 3.6e-7 of the peak);
+  Accelerate was about 9% faster only in the noise estimate for 10 to 30 s
+  reverbs. The record also gives each workload's p99 callback and memory on
+  that Mac, Latency 0 against 256, idle after the tail and subnormal
+  immunity there. Mac builds keep Accelerate. The Workload measurements
+  ran again at 0.22.17, the first full run with PFFFT on the Linux and
+  Windows runners
+  ([again at 0.22.17](docs/develop/fft-measurements.md#again-at-02217-with-pffft)).
+  See
+  [PFFFT, Accelerate and Ooura on Apple silicon](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon).
+- Scripts (CI-70): `scripts/release/tag_ci.py` takes its tag, commit and
+  candidate run through argparse, so `--help` explains them instead of
+  failing with a traceback, and a missing argument or `GITHUB_REPOSITORY`
+  is a usage error. `scripts/fold_changes.py` leaves a link written inside
+  inline code as written instead of rewriting it for the page it lands in.
+  `scripts/check_format.py --fix`, which the pre-commit hook runs, checks a
+  clean tree in one clang-format run instead of one per file, and checks
+  file by file only when something needs formatting; what it prints and
+  its exit status are unchanged. From jrp's check of a scripts audit
+  ([scripts](scripts/README.md)).
+- CI (CI-69): when a later push carries a passed result forward, a changed
+  guide in `docs/use/` is compared with its text at the commits whose
+  results stand (the earlier run's commit, and on a pull request the `main`
+  commit it was merged into), read from GitHub, instead of with the commit
+  before the current one. A guide whose image was removed in one commit
+  and reworded in the next no longer carries the candidates' result past
+  the removal; when the earlier text cannot be read, the candidates run.
+  From jrp's check of a scripts audit
+  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+- `TODO.md` records the verified parts of an external resource-usage audit
+  of 29 November 2026: PERF-53 (saving and restoring a long filter's state
+  with one copy of it), PERF-54 (estimates for many different filters at
+  once, measured first) and PERF-55 (smoother callbacks at small buffers,
+  a design sketch for jrp first). PERF-7 gains the host's silence flags, a
+  fixed-size scratch and output silence noted while mixing; PERF-33 a timer
+  tolerance; PERF-34 the finding that spread blocks do not call
+  `accumulate()`; EDGE-12 a smaller sample encoding for saved state.
+- Documentation (DOC-43): the link checker now reads the READMEs of
+  `examples/`, `scripts/`, the bundled third-party libraries and each
+  `tests/` area, leaving out the files kept
+  from published releases under `tests/upgrade/`; it found the first-use
+  examples' link to a README section that no longer exists, which now
+  points to the [everyday build](docs/develop/build.md#everyday-build).
+  The testing guide gives the command that runs every release script test
+  module, as CI does, since CTest runs seven of them
+  ([plug-in candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+  From jrp's check of a scripts audit.
 - Maintenance (ROBUST-13): `workspace.sh retire-dir` on a linked worktree
   now saves its HEAD, the branch it has checked out or its detached commit,
   in `NAME-kept/refs.bundle` and moves the folder only once that bundle

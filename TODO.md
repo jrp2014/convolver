@@ -1009,6 +1009,38 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-45 — Record the identity the edges build.** 29 November 2026,
+  PR #430, from jrp's request to document the traits of an outside analysis
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
+- [x] **DIAG-15 — A usable Manual Gain in the clipping advice.** 29 November
+  2026, from the review of 0.22.17 ([plug-in window](docs/use/plugins.md#convolvers-window)).
+- [x] **PERF-51 — Share transient FFT scratch across stages and merge `frequency`/`sum`.**
+  29 November 2026, from the memory-usage audit; removes duplicate per-stage
+  FFT buffers across all four FFT backends.
+- [x] **PERF-43 — Share FFT tables between engines.**
+  29 November 2026; caches Accelerate, PFFFT and Ooura read-only setups up to
+  2^20 across engines, cutting macOS Accelerate 65k prep time 2.4× and
+  removing ~1.8 MiB/instance of duplicate vDSP setup tables.
+- [x] **PERF-50 — Reclaim retired `HostProcessor` engines promptly after replacement.**
+  29 November 2026, from the memory-usage audit; frees outgoing engines after
+  the 5.3 ms crossfade instead of holding them until state save or the next
+  load.
+- [x] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** 29
+  November 2026: one paired run on jrp's M5 Max; PFFFT 10 to 28% cheaper in
+  real time, Accelerate kept as the Mac default; PR #418
+  ([measurements](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+- [x] **CI-70 — Small fixes to three scripts from the scripts audit.**
+  29 November 2026, PR #427, from jrp's check of a scripts audit
+  ([scripts](scripts/README.md)).
+- [x] **CI-69 — Carry a guide's result only from the commits it was
+  tested on.** 29 November 2026, PR #425, from jrp's check of a scripts audit
+  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+- [x] **DOC-44 — Record the resource-usage audit as TODO items.** 29
+  November 2026, from an external audit of memory, callback peaks, saving,
+  estimates and the window's timer, each claim checked against `main`.
+- [x] **DOC-43 — Check the example and script READMEs' links.**
+  29 November 2026, PR #426, from jrp's check of a scripts audit
+  ([plug-in candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
 - [x] **DIAG-16 — Report silence after a failed start and a refused replacement.**
   29 November 2026 ([plug-ins](docs/use/plugins.md#status-and-the-convolver-log)).
 - [x] **ROBUST-13 — Retire a worktree only with its HEAD saved.**

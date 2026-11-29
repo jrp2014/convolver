@@ -57,6 +57,19 @@ pre-commit runs it whenever the file changes.
   project, or Audacity's next Play uses them at once: restoring a
   30-second stereo filter in Estimated took 1.8 s every time on a Linux
   cloud machine and now takes 49 ms after the first. Every figure is the same as before.
+- The window's clipping advice is now safe to follow. Worst-case peak
+  rounds the peak up and the recommended Manual gain down, each to a tenth
+  of a decibel: a filter that doubles the input shows "up to +6.1 dB" and
+  "set Manual gain to −6.1 dB or lower", where −6.0 dB still let
+  full-scale input clip. When Manual cannot go low enough, the window
+  offers Clip-safe instead.
+- The plug-ins use less memory and prepare filters sooner. A replaced or
+  reloaded filter's engine is freed as soon as its crossfade ends, instead
+  of staying held until the project is saved (45 MiB for a 30-second
+  stereo reverb). FFT tables are shared between instances and stages:
+  on an Apple M5 Max, eight stereo room-correction instances need 22% less
+  memory and a 65,536-tap stereo filter prepares in less than half the
+  time. The audio is the same, bit for bit.
 - Bypass explanations now match Status. When a filter could not start and a
   later preset or file is refused, the window and Copy Diagnostics name the
   filter still selected and say the output is silent, even in bypass. The

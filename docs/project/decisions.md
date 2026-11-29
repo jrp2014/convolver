@@ -1216,6 +1216,15 @@ Contents: [direction](#direction) · [releases](#releases) ·
   (jrp: "That puts the action next to the filter it replaces and keeps it in
   the same place when someone needs to try another file"). See PLUG-76 in
   [TODO](../../TODO.md).
+- **29 November 2026.** No partition or block-size setting for users, and
+  no timing of partition layouts when a filter is loaded or its gain
+  estimated. The planner already chooses the cheapest stages for each
+  filter and Latency; the balance between mean cost and the largest
+  callback depends on the host's buffer, rate, processor and other
+  plug-ins, which the plug-in cannot know, and timing at load would vary
+  between sessions; Latency is the user's setting for the trade-off (john:
+  findings "to document, so that we don't revisit"). See
+  [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
 
 ## Identities and file formats
 
@@ -1628,6 +1637,12 @@ were recorded in the repository; this log is their first written record.
   other options and variants buildable and documented. Make sure that the
   packaging works"). See
   [PFFFT on Linux and Windows](../develop/fft-backends.md#pffft-on-linux-and-windows).
+- **29 November 2026.** The Mac plug-ins and tools keep Accelerate as their
+  FFT, although PFFFT with NEON cost 10 to 28% less CPU in FFT-6's paired
+  run (john: "Don't change Accelerate as the default FFT library for the
+  Mac"). This settles the paired comparison the PFFFT decision of 28
+  November 2026 left open. PFFFT stays a Mac build option (FFT-7). See
+  [Accelerate by default on macOS](../develop/fft-backends.md#accelerate-by-default-on-macos).
 
 ## Documentation
 
