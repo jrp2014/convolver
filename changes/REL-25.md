@@ -18,5 +18,5 @@
 ## Done
 
 - [x] **REL-25 — Check and set the signing secrets from the Mac.** 29
-  November 2026, PR #NNN
+  November 2026, PR #406
   ([the macOS signing secrets](../scripts/maintenance/README.md#the-macos-signing-secrets)).
