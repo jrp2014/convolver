@@ -28,6 +28,16 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
+- The Mac installer lets you choose this account or all users. Before you
+  install, it lists the versions already present in each location. Both
+  AU and VST3 are selected by default, so you can update them together.
+  The uninstaller removes the shipped files from the location you chose.
+- In the Mac and Windows plug-in windows, Choose Filter sits directly
+  below the filter name and facts. If a new filter is refused, the badge
+  still shows what that instance is playing. The refused choice and the
+  first step to fix it appear beside Choose Filter. The details and Copy
+  Diagnostics give the full explanation. The message closes when the
+  problem clears. In the Latency menu, “0 frames” means “No added delay”.
 - Filters padded with silence at the end can use less memory and fewer
   FFT partitions. The host still gets the full declared tail length.
   `convolver --inspect` shows the active FFT size and partition counts.
@@ -133,8 +143,12 @@ pre-commit runs it whenever the file changes.
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
-- Checked only by automated tests: new since 0.22.27, everything under What
-  changed. For 0.22.27, see [its release notes]({base}/releases/tag/v0.22.27)
+- Checks of the changes since 0.22.27 include automated tests for the
+  window, installer, memory use and audio. On an Apple silicon Mac running
+  REAPER 7.86, a source build played the stereo example at 48 kHz. When
+  the window refused a 44.1 kHz preset, the playing filter stayed Active
+  and the preset's name appeared below Choose Filter. Choosing the stereo
+  preset again cleared the message. For 0.22.27, see [its release notes]({base}/releases/tag/v0.22.27)
   and the later REAPER check above. Earlier automated checks covered: new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
   in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;

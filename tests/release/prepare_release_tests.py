@@ -390,10 +390,11 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('a Gain mode other than Manual is refused by every preview before 0.13.20', text)
         # LV2-9's 100 ms wait mitigates, not rules out, the JUCE host crash (jrp's review of 19 November 2026).
         self.assertIn('this mitigates a host crash rather than ruling it out', text)
-        # What each preview added that only automated tests have checked (0.13.20, 0.14, 0.18.10, 0.18.12,
+        # What evidence each preview has for its changes (0.13.20, 0.14, 0.18.10, 0.18.12,
         # 0.18.29 and since the previous preview, which the notes page names).
         previous = prepare_release.notes_text()['previous']
-        self.assertIn(f'Checked only by automated tests: new since {previous}, everything under What changed', text)
+        self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
+        self.assertIn('REAPER 7.86, a source build played the stereo example at 48 kHz', text)
         self.assertIn(f'Since {previous}:', text)
         self.assertIn('new in 0.14, the quicker restore of the playing filter', text)
         # VST3-26 changed how the two VST3 halves keep in step. Later host checks name their build.
