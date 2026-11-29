@@ -134,7 +134,7 @@ jobs:
           # CI-40: every source directly in portable/ that this build
           # compiles, chosen from its compile_commands.json, so a new file is
           # analysed without editing a list; the vendored code in
-          # portable/third_party/ (PFFFT and Ooura's FFT) is below it and left
+          # portable/third_party/ (Ooura's FFT) is below it and left
           # out. The same command
           # is in CONTRIBUTING.md.
           run-clang-tidy.py -quiet -p build "^$PWD/portable/[^/]+\.cpp$"
@@ -183,7 +183,8 @@ jobs:
             -LE 'repository|backend-independent'
           version="$(./build-pffft/convolver --version)"
           echo "$version"
-          grep -q 'FFT backend: PFFFT' <<<"$version"
+          pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
+          grep -Fq "FFT backend: PFFFT / $pffft_version, " <<<"$version"
       - name: Compare FFTW and PFFFT output
         run: python tests/native/backend_equivalence.py build/convolver build-pffft/convolver
       - name: Build and test the dependency-free Ooura backend

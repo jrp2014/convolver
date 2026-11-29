@@ -222,7 +222,7 @@ One FFT library serves every target in a build, chosen with
 | `AUTO` (default) | Accelerate on macOS; elsewhere FFTW, except in a plug-in build: PFFFT |
 | `FFTW` | FFTW's single-precision library |
 | `ACCELERATE` | Apple's Accelerate framework (macOS only); searches for and links no FFTW |
-| `PFFFT` | PFFFT, built into the library (vendored C; SSE on x86-64, NEON on 64-bit ARM, Apple silicon included), with Ooura's transform for lengths under 32 points; the only remaining dependency is libsndfile for the CLI. On macOS an option beside Accelerate for the plug-ins too ([PFFFT](fft-backends.md#pffft-on-linux-and-windows)) |
+| `PFFFT` | PFFFT, built into the library (upstream C; SSE on x86-64, NEON on 64-bit ARM, Apple silicon included), with Ooura's transform for lengths under 32 points; the only remaining dependency is libsndfile for the CLI. On macOS an option beside Accelerate for the plug-ins too ([PFFFT](fft-backends.md#pffft-on-linux-and-windows)) |
 | `OOURA` | Ooura's FFT, built into the library: plain C++, no SIMD, slower than PFFFT; the only remaining dependency is libsndfile for the CLI |
 
 The choice is fixed when building, not at run time. On macOS `AUTO` prefers
@@ -235,6 +235,26 @@ also needs a C compiler: CMake takes the one beside the C++ compiler (`clang`
 beside `clang++`, `gcc` beside `g++`) unless `CMAKE_C_COMPILER` or `CC`
 names another, so that sanitizer runtimes match. The
 [FFT guide](fft-backends.md) has the numerical contract and the measurements.
+
+A fresh PFFFT build needs Git, Python 3.8+ and network access at configure
+time. The release resolver selects the newest stable upstream tag, downloads
+the archive for its exact Git revision, and records its SHA-256 in
+`_deps/pffft/.convolver-source.json` under the build directory.
+Reconfiguring that directory reuses the recorded source offline. Start in a
+new build directory to pick up a later release.
+
+For an offline build, pass `-DCONVOLVER_PFFFT_SOURCE_DIR=/path/to/pffft`
+to reuse a source directory unpacked by the resolver. From the root of an
+extracted corresponding source package, prepare that directory with:
+
+```sh
+python3 convolver/scripts/release/sources.py --lock source-manifest.json \
+    --cache dependencies --destination unpacked pffft
+```
+
+Point CMake at `unpacked/pffft`. Release candidates use their archived
+sources this way. Other FFT backends
+skip PFFFT resolution.
 
 ## Windows
 
@@ -267,6 +287,7 @@ source and records exactly which releases it used.
 | `CONVOLVER_BUILD_IO` | ON | libsndfile and configuration adapter |
 | `CONVOLVER_BUILD_CLI` | Same as I/O on first configure | Command-line renderer; requires I/O |
 | `CONVOLVER_FFT_BACKEND` | AUTO | See [FFT backend](#fft-backend) |
+| `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
@@ -693,6 +714,10 @@ cmake --build --preset release-vst3
 ctest --preset release-vst3
 cmake --install build/presets/release-vst3 --config Release --prefix stage --component PluginDistribution
 ```
+
+On Linux and Windows add
+`-DCONVOLVER_PFFFT_SOURCE_DIR="$PWD/build/deps/sources/pffft"` to the CMake
+command to compile the release in the dependency inventory.
 
 On macOS the package holds the Audio Unit too (AU-5), and configuring a
 package without it stops with an error. Add `--formats vst3 au` to the
