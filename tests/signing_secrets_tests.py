@@ -48,6 +48,9 @@ command, args = sys.argv[1], sys.argv[2:]
 if command == 'create-keychain':
     Path(args[-1]).write_text('[]')
 elif command == 'import':
+    tools = ('/usr/bin/codesign', '/usr/bin/productsign')
+    if args[args.index('-f') + 1] != 'pkcs12' or args[args.index('-T') + 1] not in tools:
+        sys.exit('fake security: import needs -f pkcs12 and -T codesign or productsign')
     keychain = Path(args[args.index('-k') + 1])
     password = args[args.index('-P') + 1]
     try:
@@ -58,10 +61,19 @@ elif command == 'import':
         sys.exit('security: SecKeychainItemImport: MAC verification failed during PKCS12 import (wrong password?)')
     keychain.write_text(json.dumps(json.loads(keychain.read_text()) + p12['identities']))
 elif command == 'find-identity':
-    names = json.loads(Path(args[-1]).read_text())
-    for number, name in enumerate(names, 1):
-        print(f'  {number}) {"AB" * 20} "{name}"')
-    print(f'     {len(names)} valid identities found')
+    # On a real Mac, -p codesigning leaves out the Installer identity.
+    if args[args.index('-p') + 1] != 'basic':
+        sys.exit('fake security: find-identity needs -p basic')
+    identities = json.loads(Path(args[-1]).read_text())
+    valid = [i for i in identities if not i.startswith('!')]
+    if '-v' in args:
+        for number, name in enumerate(valid, 1):
+            print(f'  {number}) {"AB" * 20} "{name}"')
+        print(f'     {len(valid)} valid identities found')
+    else:
+        for number, name in enumerate(identities, 1):
+            text, _, reason = name.lstrip('!').partition('|')
+            print(f'  {number}) {"AB" * 20} "{text}"' + (f' ({reason})' if reason else ''))
 elif command == 'find-certificate':
     print('-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----')
 elif command == 'delete-keychain':
@@ -99,6 +111,11 @@ GOOD_ENVIRONMENT = {
     'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
 }
 GOOD_POLICIES = {'branch_policies': [{'name': 'main', 'type': 'branch'}, {'name': 'v*', 'type': 'tag'}]}
+
+
+def escaped(path):
+    """A path as Terminal types it when a file is dragged in."""
+    return str(path).replace(' ', '\\ ').replace('(', '\\(').replace(')', '\\)')
 
 
 class SigningSecrets(unittest.TestCase):
@@ -260,7 +277,8 @@ class SigningSecrets(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('NOTARY_KEY_P8', output.split('Needs attention:')[1])
         self.assertIn('needs no reviewer', output)
-        self.assertIn('administrators can bypass', output)
+        self.assertIn('administrators can bypass the review: yes', output)
+        self.assertNotIn('bypass', output.split('Needs attention:')[1])
         self.assertIn('allows every branch and tag', output)
         self.assertIn('repository secrets to remove once the environment holds them: NOTARY_KEY_ID', output)
         self.assertNotIn('UNRELATED', output)
@@ -363,12 +381,12 @@ class SigningSecrets(unittest.TestCase):
 
     def test_check_asks_for_files_and_takes_a_finder_path(self):
         self.at_terminal = True
-        spaced = self.dir / 'my certs'
+        spaced = self.dir / 'my certs (2026)'
         spaced.mkdir()
         moved = spaced / 'installer.p12'
         self.installer.rename(moved)
         self.passwords = {'installer.p12': 'inst-secret'}
-        status, output = self.run_script('check', answer=['', str(moved).replace(' ', '\\ ') + ' ', ''])
+        status, output = self.run_script('check', answer=['', escaped(moved) + ' ', ''])
         self.assertEqual(status, 0, output)
         self.assertIn(INSTALLER, output)
 
@@ -382,6 +400,32 @@ class SigningSecrets(unittest.TestCase):
         status, output = self.run_script()
         self.assertEqual(status, 2)
         self.assertIn('Run with no options and it asks for what it needs', output)
+
+    def test_check_explains_an_expired_certificate(self):
+        expired = self.p12('expired.p12', 'x', [f'!{APPLICATION}|CSSMERR_TP_CERT_EXPIRED'])
+        self.passwords = {'expired.p12': 'x'}
+        status, output = self.run_script('check', '--application', str(expired), '--no-github')
+        self.assertEqual(status, 1)
+        self.assertIn('CSSMERR_TP_CERT_EXPIRED', output)
+        self.assertIn('The certificate has expired', output)
+        self.assert_keychains_deleted()
+
+    def test_check_refuses_protected_branches_only(self):
+        environment = dict(GOOD_ENVIRONMENT, deployment_branch_policy={'protected_branches': True})
+        listed = [{'name': n, 'updatedAt': 'x'} for n in signing_secrets.SECRETS]
+        self.github(environment=environment, policies={}, environment_secrets=listed, repository_secrets=[])
+        status, output = self.run_script('check')
+        self.assertEqual(status, 1)
+        self.assertIn('a release tag cannot sign', output)
+
+    def test_check_reports_files_when_github_is_unreachable(self):
+        self.passwords = {'application.p12': 'typo'}
+        (self.dir / 'bin' / 'gh').write_text(f'#!{sys.executable}\nimport sys\nsys.exit("not logged in")\n')
+        status, output = self.run_script('check', '--application', str(self.application))
+        self.assertEqual(status, 1)
+        self.assertIn('MAC verification failed', output)
+        self.assertIn('GitHub not checked', output)
+        self.assertIn('gh auth login', output)
 
 
 if __name__ == '__main__':

@@ -19,8 +19,10 @@ a signing run fails at `security import`, as the first run did on
   set    checks the files you name the same way, refuses if any check fails,
          asks you to type yes, then sets their secrets in the environment
          with `gh secret set`, passing each value on standard input (never on
-         a command line, and never printed). Passwords are typed at a hidden
-         prompt, so no newline or shell history is involved.
+         gh's command line, and never printed). Passwords are typed at a
+         hidden prompt, so no newline or shell history is involved. Like the
+         signing workflow, the check hands a .p12 password to `security
+         import -P`, so it is in that one process's arguments while it runs.
 
 Only a signed run proves the stored values: after `set`, run the trial on
 main (docs/develop/releasing.md, "Sign a macOS candidate").
@@ -96,7 +98,8 @@ def ask_path(question):
             return None
         if len(text) > 1 and text[0] == text[-1] and text[0] in '\'"':
             text = text[1:-1]
-        path = Path(text.replace('\\ ', ' ')).expanduser()
+        # Terminal escapes spaces, brackets and quotes in a dragged-in path.
+        path = Path(re.sub(r'\\(.)', r'\1', text)).expanduser()
         if path.is_file():
             return path
         print(f'  {path} is not a file. Type the path again, or press Enter to skip.')
@@ -128,8 +131,9 @@ def repository(name):
     result = run('gh', 'repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner')
     if result.returncode or not result.stdout.strip():
         raise StopError(
-            "gh could not name this checkout's GitHub repository; give it with --repo OWNER/NAME "
-            f'({result.stderr.strip() or "no output"})'
+            "gh could not name this checkout's GitHub repository "
+            f'({result.stderr.strip() or "no output"}). Run this from the checkout, or give --repo OWNER/NAME; '
+            'if gh says you are not signed in, run "gh auth login".'
         )
     return result.stdout.strip()
 
@@ -140,10 +144,10 @@ def check_identity(path, kind, password, team):
         raise StopError('checking a .p12 file needs macOS: it uses the security tool')
     with tempfile.TemporaryDirectory(prefix='convolver-signing-check-') as folder:
         keychain = str(Path(folder) / 'check.keychain-db')
-        made = run('security', 'create-keychain', '-p', secrets.token_urlsafe(24), keychain)
-        if made.returncode:
-            raise StopError(f'security could not make a throwaway keychain: {made.stderr.strip()}')
         try:
+            made = run('security', 'create-keychain', '-p', secrets.token_urlsafe(24), keychain)
+            if made.returncode:
+                raise StopError(f'security could not make a throwaway keychain: {made.stderr.strip()}')
             imported = run(
                 'security', 'import', str(path), '-f', 'pkcs12', '-k', keychain, '-P', password, '-T', KINDS[kind][1]
             )
@@ -158,8 +162,18 @@ def check_identity(path, kind, password, team):
             listing = run('security', 'find-identity', '-v', '-p', 'basic', keychain).stdout
             found = [m.groups() for m in map(IDENTITY.match, listing.splitlines()) if m]
             if len(found) != 1:
-                names = ', '.join(name for name, _, _ in found) or 'no Developer ID identity'
-                return None, [f'{kind} file {path} should hold one Developer ID {kind} identity; it holds {names}']
+                names = ', '.join(name for name, _, _ in found) or 'no valid Developer ID identity'
+                problem = f'{kind} file {path} should hold one valid Developer ID {kind} identity; it holds {names}'
+                if not found:
+                    # find-identity -v hides invalid identities; without -v it
+                    # prints each with the reason, such as CSSMERR_TP_CERT_EXPIRED.
+                    every = run('security', 'find-identity', '-p', 'basic', keychain).stdout
+                    reasons = sorted({line.strip() for line in every.splitlines() if 'Developer ID' in line})
+                    if reasons:
+                        problem += '. security lists: ' + '; '.join(reasons)
+                    if any('EXPIRED' in line for line in reasons):
+                        problem += '. The certificate has expired: make a new one (signing plan, step 2).'
+                return None, [problem]
             name, found_kind, found_team = found[0]
             problems = []
             if found_kind != kind:
@@ -168,7 +182,13 @@ def check_identity(path, kind, password, team):
                 problems.append(f'{kind} file {path} is for Team ID {found_team}; the release policy names {team}')
             return f'{name}, {expiry(name, keychain)}', problems
         finally:
-            run('security', 'delete-keychain', keychain)
+            if Path(keychain).exists():
+                deleted = run('security', 'delete-keychain', keychain)
+                if deleted.returncode:
+                    print(
+                        f'  Could not delete the throwaway keychain; run: security delete-keychain {keychain}',
+                        file=sys.stderr,
+                    )
 
 
 def expiry(name, keychain):
@@ -198,7 +218,10 @@ def gh_json(*args):
             f'gh {" ".join(args[:2])} failed: {result.stderr.strip() or result.stdout.strip()}. '
             'If gh says you are not signed in, run "gh auth login" and try again.'
         )
-    return json.loads(result.stdout or 'null')
+    try:
+        return json.loads(result.stdout or 'null')
+    except ValueError:
+        raise StopError(f'gh {" ".join(args[:2])} did not answer in JSON; is gh up to date?') from None
 
 
 def check_github(repo):
@@ -219,9 +242,8 @@ def check_github(repo):
     print('  required reviewers: ' + (', '.join(reviewers) or 'none'))
     if not reviewers:
         problems.append(f"{ENVIRONMENT} needs no reviewer's approval: add jrp as a required reviewer")
-    if environment.get('can_admins_bypass'):
-        print('  administrators can bypass the review: yes')
-        problems.append(f"administrators can bypass {ENVIRONMENT}'s review: turn that off")
+    # Shown, not judged: no recorded rule asks for it either way.
+    print('  administrators can bypass the review: ' + ('yes' if environment.get('can_admins_bypass') else 'no'))
     policy = environment.get('deployment_branch_policy')
     if not policy:
         print('  branches and tags allowed: all')
@@ -235,6 +257,10 @@ def check_github(repo):
             problems.append(f'{ENVIRONMENT} should allow only branch main and tag v*')
     else:
         print('  branches and tags allowed: protected branches')
+        problems.append(
+            f'{ENVIRONMENT} allows protected branches and no tags, so a release tag cannot sign: '
+            'choose "Selected branches and tags" and allow branch main and tag v*'
+        )
     listed = gh_json('secret', 'list', '--env', ENVIRONMENT, '-R', repo, '--json', 'name,updatedAt') or []
     stored = {s['name']: s.get('updatedAt', '?') for s in listed}
     width = max(map(len, SECRETS))
@@ -343,7 +369,10 @@ def command_check(args):
     if not args.no_github:
         if problems:
             print()
-        problems += check_github(repository(args.repo))
+        try:
+            problems += check_github(repository(args.repo))
+        except StopError as error:
+            problems.append(f'GitHub not checked: {error}')
     return report(problems)
 
 
@@ -377,7 +406,12 @@ def command_set(args):
             print(f'  {name}: set')
     values.clear()
     if failed:
-        return report(['not set: ' + ', '.join(failed)])
+        return report(
+            [
+                'not set: ' + ', '.join(failed) + '. A file and its password must match: run set again with the same '
+                'file, so both are set together.'
+            ]
+        )
     print(
         '\nGitHub never shows a secret again, so only a signed run proves these values. Run the trial on main: '
         'Actions > Plug-in distribution candidates > Run workflow, branch main, tick "Sign and notarize both '

@@ -261,19 +261,25 @@ python3 scripts/maintenance/signing_secrets.py set
   deletes straight afterwards, and prints whose Developer ID it holds, its
   Team ID against [the release policy](../../packaging/release-policy.json)
   and when it expires. It reports a wrong password, a file exported in a
-  format `security` cannot read, swapped files and another team. It checks
+  format `security` cannot read, an expired or otherwise invalid
+  certificate (with the reason `security` gives), swapped files and
+  another team. It checks
   that a `.p8` notary key is a private key. Then it lists which of the eight
   secrets the environment holds and when each was set, its required
-  reviewers, whether administrators can bypass them, which branches and
-  tags may use it (only `main` and `v*` tags pass), and any repository
-  secrets with the same names, which should go once the environment holds
-  them. `--no-github` checks only the files.
+  reviewers (there must be one), whether administrators can bypass them
+  (shown only), which branches and tags may use it (only `main` and `v*`
+  tags pass; "protected branches" allows no tag, so a release tag could
+  not sign), and any repository secrets with the same names, which should
+  go once the environment holds them. `--no-github` checks only the files.
 - **`set`** checks the files the same way and sets nothing if any check
   fails. It then lists the secrets it would replace in the repository it
   names and asks you to type `yes`, then sets each with `gh secret set`,
-  passing the value on standard input: no value is printed or put on a
+  passing the value on standard input: no value is printed or put on gh's
   command line. A `.p12` and its password are always set together, as a
-  renewed certificate needs. `--new-keychain-password` sets
+  renewed certificate needs; if `gh` fails part-way, run `set` again with
+  the same file. As in the signing workflow, the check hands a `.p12`
+  password to `security import -P`, so it is in that one process's
+  arguments while the import runs. `--new-keychain-password` sets
   `SIGNING_KEYCHAIN_PASSWORD` to a new random value, which nobody needs to
   know. The notary key needs its Key ID and Issuer ID from App Store
   Connect. Only a signed run proves the stored values, so run the trial on
@@ -281,4 +287,6 @@ python3 scripts/maintenance/signing_secrets.py set
 
 Its tests replace `security`, `openssl` and `gh` with small fakes, so they
 run on Linux; what the real tools print on a Mac is not checked there. The
-checks repeat by hand what worked on 28 November 2026 on jrp's Mac.
+checks repeat what jrp ran by hand on 28 November 2026 before setting the
+secrets again for the first successful signed run,
+[46194402890](https://github.com/jrp2014/convolver/actions/runs/46194402890).
