@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -113,6 +114,37 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(support.exists())
             self.assertEqual(preset.read_bytes(), b'user preset')
             self.assertTrue((roots[0] / 'Library/Audio/Plug-Ins/VST3').is_dir())
+
+    def test_failed_home_update_cleans_only_the_fixture(self):
+        import macos_installer
+
+        identities = {'tools_package_id': 'org.example.rel27.tools'}
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            support = home / macos_installer.SUPPORT.relative_to('/')
+            receipt = home / 'Library/Receipts/org.example.rel27.tools.plist'
+            sibling = support.parent / 'another product'
+            sibling.mkdir(parents=True)
+
+            def forget(command):
+                self.assertEqual(command, ['pkgutil', '--volume', home, '--forget', identities['tools_package_id']])
+                receipt.unlink()
+
+            with patch.object(macos_installer, 'run', side_effect=forget), self.assertRaisesRegex(
+                AssertionError, 'fixture failure'
+            ), macos_installer.disposable_home(home, identities):
+                support.mkdir()
+                (support / 'VERSION.txt').write_text('old')
+                receipt.parent.mkdir(parents=True)
+                receipt.touch()
+                raise AssertionError('fixture failure')
+            self.assertFalse(support.exists())
+            self.assertFalse(receipt.exists())
+            self.assertTrue(sibling.is_dir())
+            support.mkdir()
+            with self.assertRaisesRegex(RuntimeError, 'existing'), macos_installer.disposable_home(home, identities):
+                self.fail('must refuse a pre-existing installation')
+            self.assertTrue(support.is_dir())
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):

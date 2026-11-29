@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,6 +58,40 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def require_empty_home(home, identities):
+    folders = [
+        home / path.relative_to('/') for path in (VST3 / 'Convolver.vst3', COMPONENTS / 'Convolver.component', SUPPORT)
+    ]
+    receipts = [
+        home / 'Library/Receipts' / (package + suffix)
+        for package in identities.values()
+        for suffix in ('.plist', '.bom')
+    ]
+    for path in [*folders, *receipts]:
+        if path.exists() or path.is_symlink():
+            raise RuntimeError(f'refusing to install over an existing {path}')
+    return folders
+
+
+@contextmanager
+def disposable_home(home, identities):
+    # Recheck after the system install, immediately before taking ownership
+    # of the three previously absent home directories on this disposable runner.
+    folders = require_empty_home(home, identities)
+    try:
+        yield
+    finally:
+        for folder in folders:
+            if folder.is_symlink():
+                folder.unlink()
+            elif folder.is_dir():
+                shutil.rmtree(folder)
+        for package in identities.values():
+            base = home / 'Library/Receipts' / package
+            if any(Path(str(base) + suffix).exists() for suffix in ('.plist', '.bom')):
+                run(['pkgutil', '--volume', home, '--forget', package])
+
+
 def home_update(installer, expected, identities, version):
     """Exercise the native home domain without sudo, while the system install is in use."""
     home = Path.home()
@@ -64,11 +99,16 @@ def home_update(installer, expected, identities, version):
     versions = {}
     for folder, name, old in ((VST3, 'Convolver.vst3', '0.0.1'), (COMPONENTS, 'Convolver.component', '0.0.2')):
         target = home / folder.relative_to('/') / name
-        shutil.copytree(folder / name, target)
-        info = target / 'Contents/Info.plist'
-        metadata = plistlib.loads(info.read_bytes())
+        info = Path('Contents/Info.plist')
+        metadata = plistlib.loads((folder / name / info).read_bytes())
         metadata.update(CFBundleVersion=old, CFBundleShortVersionString=old)
-        info.write_bytes(plistlib.dumps(metadata))
+        executable = Path('Contents/MacOS') / metadata['CFBundleExecutable']
+        old_binary = target / executable
+        old_binary.parent.mkdir(parents=True)
+        old_binary.write_bytes(f'Inert {name} version {old} fixture'.encode())
+        archive_path = (Path(folder.name) / name / executable).as_posix()
+        assert digest(old_binary) != expected[archive_path], f'{name} fixture already contains the candidate binary'
+        (target / info).write_bytes(plistlib.dumps(metadata))
         versions[target] = old
         versions[folder / name] = version
     preset = support / 'presets/my-room.vstpreset'
@@ -93,11 +133,10 @@ def home_update(installer, expected, identities, version):
         assert not Path(target).exists(), f'home uninstaller left {target}'
     for name, target in destinations(sorted(expected), 'Darwin').items():
         assert digest(target) == expected[name], f'home uninstaller changed {target}'
-    preset.unlink()
-    preset.parent.rmdir()
-    support.rmdir()
-    for package in identities.values():
-        run(['pkgutil', '--volume', home, '--forget', package])
+    # Check the normal uninstaller before the fixture cleanup runs.
+    assert set(support.rglob('*')) == {preset.parent, preset}
+    for folder, name in ((VST3, 'Convolver.vst3'), (COMPONENTS, 'Convolver.component')):
+        assert not (home / folder.relative_to('/') / name).exists()
     print('Per-user mixed-version update and uninstall passed with the system installation in place')
 
 
@@ -127,15 +166,7 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         for domain in ('CurrentUserHomeDirectory', 'LocalSystem'):
             check_choices(installer, domain, version)
         # Refuse to seed fixtures over files, symlinks or receipts from a real install.
-        home = Path.home()
-        protected = [
-            home / path.relative_to('/')
-            for path in (VST3 / 'Convolver.vst3', COMPONENTS / 'Convolver.component', SUPPORT)
-        ]
-        protected.extend(home / 'Library/Receipts' / (package + '.plist') for package in identities.values())
-        for path in protected:
-            if path.exists() or path.is_symlink():
-                raise RuntimeError(f'refusing to install over an existing {path}')
+        require_empty_home(Path.home(), identities)
     receipts = set(run(['pkgutil', '--pkgs'], capture_output=True, text=True).stdout.split())
     # Never touch an existing installation: CI runners are disposable.
     for path in (COMPONENTS / 'Convolver.component', VST3 / 'Convolver.vst3', SUPPORT):
@@ -182,7 +213,8 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         if also:
             also()
         if has_home:
-            home_update(installer, expected, identities, version)
+            with disposable_home(Path.home(), identities):
+                home_update(installer, expected, identities, version)
     finally:
         # REL-22: an uninstaller that removes itself must leave no folder. A
         # pull request's publishing dry run checks a candidate built before
