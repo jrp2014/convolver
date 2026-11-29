@@ -437,6 +437,22 @@ void cases() {
          HostStatus::load_failed,
          {"The previous filter is still selected. Bypass is on: the input plays unfiltered."},
          {"keeps playing"}},
+        {"refused replacement after activation failed, bypassed",
+         [&] {
+             HostFilter f(8);
+             f.load(
+                 HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
+                 HostRequest{HostFilterSource::file, "room.wav"});
+             f.fail_activation("no memory");
+             f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
+             auto bypassed = facts(mono);
+             bypassed.running = false;
+             bypassed.bypassed = true;
+             return host_report(f, bypassed);
+         },
+         HostStatus::load_failed,
+         {"Unreadable preset. room.wav is still selected. Convolver plays silence."},
+         {"input plays unfiltered", "keeps playing"}},
     };
     for (const auto& c : all) {
         const auto r = c.make();

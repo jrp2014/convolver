@@ -101,6 +101,9 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
                (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
     }
+    // A retained filter that failed to start has no processor to pass even dry audio.
+    if (filter.failure()->silent)
+        return name + " is still selected. Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
