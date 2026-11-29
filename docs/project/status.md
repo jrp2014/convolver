@@ -171,18 +171,25 @@ none qualifies a workload by itself ([responsiveness qualification](../develop/r
   predates the non-uniform engine and has not been repeated.
 - **The non-uniform engine** (PERF-2): 10 to 17 times less CPU than
   `v0.12.12` at the same latency for 10 and 30 s filters on an Apple M5 Max;
-  Latency 0 costs 16 to 96% more than 256, most for short filters. Block
-  sizes are not yet tuned for Apple silicon.
+  Latency 0 costs 16 to 96% more than 256, most for short filters. jrp's
+  sweep of block sizes on Apple silicon (29 November 2026) kept the layout;
+  PERF-49 tests a largest block of 16,384 frames on the x86-64 runners
+  ([sweep](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
 - **Idle after the tail** (EDGE-11): silence after the tail costs 93 to 99%
-  less on the Linux cloud VM, music unchanged within the spread; Apple
-  silicon and Windows not yet measured.
+  less on the Linux cloud VM, music unchanged within the spread, and 96 to
+  98% less on jrp's M5 Max; Windows not yet measured.
 - **Supported workloads** (PERF-3, 21 November 2026): on the Linux cloud
   VM and GitHub's Linux, macOS arm64 and Windows runners, every filter that
   fits the saved state, except a full 7.1 matrix at 96 kHz, used at most 20%
   of one core with its 99th-percentile callback under half its period;
-  shared machines, so indicative only. The [limits
+  shared machines, so indicative only. Measured again at 0.22.17 (29
+  November 2026), with PFFFT on Linux and Windows, the 7.1 matrix at 96 kHz
+  also fitted there, but not on the virtual Mac
+  ([again at 0.22.17](../develop/fft-measurements.md#again-at-02217-with-pffft)),
+  and jrp's M5 Max measured the main workloads with Accelerate and PFFFT
+  (FFT-6). The [limits
   guide](../use/limits.md#filter-length-channels-and-processor-load) states
-  them; jrp's Mac has not run them. Stereo room correction and the 2-to-6
+  them. Stereo room correction and the 2-to-6
   crossover have an everyday budget of 3% of one core at 48 kHz, Latency 0
   and 64-frame callbacks (0.6 to 2.1% then), checked on the runners before
   each preview (PERF-21,

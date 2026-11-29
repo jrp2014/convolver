@@ -1,24 +1,110 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "convolver/engine.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <new>
+#include <utility>
 
 namespace convolver::detail {
 // Internal callers validate the transform length before this size calculation.
-std::size_t fft_storage(std::size_t n) noexcept; // owned float buffer elements
+// Float buffer elements owned by one FftScratch of length `n` (shared across
+// an engine's stages, PERF-51).
+std::size_t fft_storage(std::size_t n) noexcept;
 // Throws std::invalid_argument for options this backend cannot honour, as
 // RealFft would. The engine checks them even when a filter needs no
 // transform (a filter short enough for the direct sum alone).
 void check_fft_options(const FftOptions&);
 
+// 64-byte-aligned float array (satisfies SIMD alignment for PFFFT, FFTW and
+// deterministic vDSP paths across macOS/Linux/Windows).
+class AlignedFloats {
+  public:
+    AlignedFloats() = default;
+    explicit AlignedFloats(std::size_t count) : count_(count) {
+        if (!count)
+            return;
+        data_ = static_cast<float*>(::operator new(count * sizeof(float), alignment));
+        std::fill_n(data_, count, 0.f);
+    }
+    ~AlignedFloats() {
+        reset();
+    }
+    AlignedFloats(AlignedFloats&& other) noexcept
+        : data_(std::exchange(other.data_, nullptr)), count_(std::exchange(other.count_, 0)) {}
+    AlignedFloats& operator=(AlignedFloats&& other) noexcept {
+        if (this != &other) {
+            reset();
+            data_ = std::exchange(other.data_, nullptr);
+            count_ = std::exchange(other.count_, 0);
+        }
+        return *this;
+    }
+    AlignedFloats(const AlignedFloats&) = delete;
+    AlignedFloats& operator=(const AlignedFloats&) = delete;
+    float* data() noexcept {
+        return data_;
+    }
+    const float* data() const noexcept {
+        return data_;
+    }
+    std::size_t size() const noexcept {
+        return count_;
+    }
+
+  private:
+    static constexpr std::align_val_t alignment{64};
+    void reset() noexcept {
+        if (data_) {
+            ::operator delete(data_, alignment);
+            data_ = nullptr;
+            count_ = 0;
+        }
+    }
+    float* data_ = nullptr;
+    std::size_t count_ = 0;
+};
+
+// PERF-51: transient FFT buffers shared across all stages of one Engine (only
+// one stage transforms at a time). Must outlive every RealFft that borrows it.
+class FftScratch {
+  public:
+    FftScratch() = default;
+    explicit FftScratch(std::size_t max_length);
+    ~FftScratch() = default;
+    FftScratch(FftScratch&&) noexcept = default;
+    FftScratch& operator=(FftScratch&&) noexcept = default;
+    FftScratch(const FftScratch&) = delete;
+    FftScratch& operator=(const FftScratch&) = delete;
+    std::size_t capacity() const noexcept {
+        return max_length_;
+    }
+    float* time() noexcept {
+        return time_.data();
+    }
+    float* spectrum() noexcept {
+        return spectrum_.data();
+    }
+    float* work() noexcept {
+        return work_.data();
+    }
+
+  private:
+    std::size_t max_length_ = 0;
+    AlignedFloats time_, spectrum_, work_;
+};
+
 // Canonical bins 0..N/2, interleaved real/imaginary; separate DC and Nyquist.
 // Forward is the mathematical DFT; inverse returns N times the real signal.
-// Buffers and setup are owned, prepared once, and never allocated in execution.
-// inverse() reads sum() and may overwrite it: callers refill it every time.
+// Read-only transform tables are cached across engines (PERF-43); scratch
+// buffers are either owned or borrowed from a caller-owned FftScratch (PERF-51)
+// and never allocated during execution. frequency() and sum() alias the same
+// spectrum buffer because forward() and inverse() never overlap; inverse()
+// reads sum() and may overwrite it, so callers refill it every time.
 class RealFft {
   public:
-    explicit RealFft(std::size_t n, FftOptions = {});
+    explicit RealFft(std::size_t n, FftOptions = {}, FftScratch* scratch = nullptr);
     ~RealFft();
     RealFft(const RealFft&) = delete;
     RealFft& operator=(const RealFft&) = delete;

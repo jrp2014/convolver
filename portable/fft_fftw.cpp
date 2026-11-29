@@ -12,11 +12,6 @@ std::mutex& planner_mutex() {
     static std::mutex mutex;
     return mutex;
 }
-struct Free {
-    void operator()(void* p) const noexcept {
-        fftwf_free(p);
-    }
-};
 unsigned planning_flags(FftOptions options) {
     unsigned flags = 0;
     switch (options.planning) {
@@ -79,13 +74,6 @@ std::string export_fft_wisdom() {
 }
 namespace detail {
 namespace {
-using Buffer = std::unique_ptr<float, Free>;
-Buffer allocate(std::size_t count) {
-    Buffer p(static_cast<float*>(fftwf_malloc(count * sizeof(float))));
-    if (!p)
-        throw std::bad_alloc();
-    return p;
-}
 struct Plan {
     fftwf_plan value = nullptr;
     ~Plan() {
@@ -100,21 +88,34 @@ void check_fft_options(const FftOptions& options) {
     static_cast<void>(planning_flags(options));
 }
 std::size_t fft_storage(std::size_t n) noexcept {
-    return n + 2 * (n + 2);
+    // time and shared spectrum (frequency/sum); FFTW needs no extra work buffer.
+    return n ? n + (n + 2) : 0;
 }
+FftScratch::FftScratch(std::size_t max_length)
+    : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0) {}
+
 struct RealFft::Impl {
-    Buffer time, frequency, sum; // Buffers outlive plans, including on exceptions.
+    FftScratch owned; // Owned scratch outlives plans, including on exceptions.
+    float* time = nullptr;
+    float* spectrum = nullptr;
     Plan forward, inverse;
-    explicit Impl(std::size_t n, FftOptions options)
-        : time(allocate(n)), frequency(allocate(n + 2)), sum(allocate(n + 2)) {
+    explicit Impl(std::size_t n, FftOptions options, FftScratch* scratch) {
         const auto flags = planning_flags(options);
+        FftScratch* active = scratch;
+        if (!active) {
+            owned = FftScratch(n);
+            active = &owned;
+        }
+        if (active->capacity() < n)
+            throw std::invalid_argument("FFT scratch is smaller than transform length");
+        time = active->time();
+        spectrum = active->spectrum();
         std::lock_guard lock(planner_mutex());
         const TimeLimit limit(options.time_limit_seconds);
-        forward.value =
-            fftwf_plan_dft_r2c_1d(static_cast<int>(n), time.get(),
-                                  reinterpret_cast<fftwf_complex*>(frequency.get()), flags);
+        forward.value = fftwf_plan_dft_r2c_1d(static_cast<int>(n), time,
+                                              reinterpret_cast<fftwf_complex*>(spectrum), flags);
         inverse.value = fftwf_plan_dft_c2r_1d(
-            static_cast<int>(n), reinterpret_cast<fftwf_complex*>(sum.get()), time.get(), flags);
+            static_cast<int>(n), reinterpret_cast<fftwf_complex*>(spectrum), time, flags);
         if (!forward.value || !inverse.value)
             throw std::runtime_error(options.wisdom_only
                                          ? "FFTW wisdom has no matching plans for this block size "
@@ -122,16 +123,17 @@ struct RealFft::Impl {
                                          : "FFTW plan creation failed");
     }
 };
-RealFft::RealFft(std::size_t n, FftOptions options) : impl_(std::make_unique<Impl>(n, options)) {}
+RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)
+    : impl_(std::make_unique<Impl>(n, options, scratch)) {}
 RealFft::~RealFft() = default;
 float* RealFft::time() noexcept {
-    return impl_->time.get();
+    return impl_->time;
 }
 float* RealFft::frequency() noexcept {
-    return impl_->frequency.get();
+    return impl_->spectrum;
 }
 float* RealFft::sum() noexcept {
-    return impl_->sum.get();
+    return impl_->spectrum;
 }
 void RealFft::forward() noexcept {
     fftwf_execute(impl_->forward.value);

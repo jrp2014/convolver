@@ -101,6 +101,9 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
                (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
     }
+    // A retained filter that failed to start has no processor to pass even dry audio.
+    if (filter.failure()->silent)
+        return name + " is still selected. Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
@@ -532,8 +535,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-10: the gain that plays in the Gain mode (silence without a
         // figure, which cannot clip either).
         const auto played = applied_gain_db(facts.settings, filter.gains());
-        const double bound =
-            played ? mix * std::pow(10.0, *played / 20) * peak + (1 - mix) : 1 - mix;
+        const double no_clip_db = -20 * std::log10(peak);
+        const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (a 2 s reverb at unity energy: +42.5 dB, where Estimated
@@ -544,7 +547,6 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // (the estimate's noise peaks about 9 dB over that gain, so this is
         // about 12 dB between the estimate and the bound).
         constexpr double far_above = 21;
-        const double no_clip_db = -20 * std::log10(peak);
         const double noise = filter.filter_noise_gain();
         const bool far = noise > 0 && 20 * std::log10(peak / noise) > far_above;
         const auto estimate = filter.gains().estimate_db;
@@ -553,17 +555,34 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
             : estimate
                 ? "rarely reached by music: Gain mode Estimated plays " + decibels(*estimate) + "; "
                 : std::string("rarely reached by music: try Gain mode Estimated; ");
+        std::string note;
+        if (within_full_scale) {
+            note = set ? "won't clip at this Gain and Mix" : "won't clip in this Gain mode and Mix";
+        } else if (set && no_clip_db >= min_gain_db) {
+            // The user enters this number. Rounding to nearest could suggest
+            // a gain above the bound (a twofold peak needs more than -6.0 dB).
+            const double manual_db = std::floor(no_clip_db * 10) / 10;
+            note = rarely + "set Manual gain to " + decibels(manual_db) + " or lower";
+        } else if (!filter.gains().no_clipping_db) {
+            note = "reduce the filter's gain in the source file; Clip-safe plays silence";
+        } else if (set) {
+            note = rarely + "Manual Gain cannot go low enough; use Gain mode Clip-safe";
+        } else {
+            note = facts.settings.gain_mode == GainMode::estimate && far
+                       ? "rarely reached by music; Gain mode Clip-safe rules it out"
+                       : rarely + "Gain mode Clip-safe rules out clipping";
+        }
         audio.push_back(
-            {"Worst-case peak", decibels(20 * std::log10(peak)),
-             mix == 0 || bound <= 1 + 1e-9 ? (set ? "(won't clip at this Gain and Mix)"
-                                                  : "(won't clip in this Gain mode and Mix)")
-             : set ? "(" + rarely + "Gain " + decibels(no_clip_db) + " or lower rules out clipping)"
-             : facts.settings.gain_mode == GainMode::estimate && far
-                 ? std::string("(rarely reached by music; Gain mode Clip-safe rules it out)")
-                 : "(" + rarely + "Gain mode Clip-safe rules out clipping)",
-             false,
-             "The loudest output any full-scale input could make through the filter, at most. "
-             "Music is usually quieter: this is a guarantee, not an estimate. For a long reverb "
+            // jrp (29 November 2026): the bound rounds up for display, the
+            // mirror of the Manual gain rounding down, so the two agree
+            // ("up to +6.1 dB", "set Manual gain to −6.1 dB") and the figure
+            // shown is never below the bound; the calculations above keep
+            // full precision.
+            {"Worst-case peak", "up to " + decibels(std::ceil(-no_clip_db * 10) / 10),
+             "(" + note + ")", false,
+             "The loudest output any full-scale input could make through the filter, at most, "
+             "rounded up to a tenth of a decibel. "
+             "Allow for float rounding. Music is usually quieter. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
              "level found by playing noise through the filter."});
     }
