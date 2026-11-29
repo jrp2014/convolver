@@ -105,6 +105,24 @@ class TagCiTests(unittest.TestCase):
                     self.assertIn(message, result.stdout)
                     self.assertEqual(result.stderr, '')
 
+    def test_tag_ci_help_and_usage_errors(self):
+        # Before argparse, --help raised "not enough values to unpack".
+        env = dict(os.environ, GITHUB_REPOSITORY='owner/repo')
+        result = subprocess.run(
+            [sys.executable, str(tag_ci.__file__), '--help'], env=env, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('usage: tag_ci.py [-h] tag sha run_id', result.stdout)
+        env.pop('GITHUB_REPOSITORY')
+        for args, message in ((['v1.2.3', 'abc'], 'required: run_id'), (['v1.2.3', 'abc', '1'], 'GITHUB_REPOSITORY')):
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [sys.executable, str(tag_ci.__file__), *args], env=env, capture_output=True, text=True, check=False
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+
     def test_candidate_rerun_must_still_have_completed_successfully(self):
         for status, conclusion, expected in [
             ('completed', 'success', True),

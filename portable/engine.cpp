@@ -85,11 +85,13 @@ ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
     account(checked_mul(c.output_channels, layout.output_ring));
     ConfigurationAnalysis result;
     for (const auto& stage : layout.stages) {
-        // Backend-owned real, spectrum and scratch buffers, and the accumulator.
-        account(detail::fft_storage(2 * stage.block));
+        // Per-stage frequency-domain accumulator (re, im).
         account(2 * (stage.block + 1));
         result.fft_frames = std::max(result.fft_frames, 2 * stage.block);
     }
+    // PERF-51: one shared FftScratch for all stages, sized to the longest FFT.
+    if (result.fft_frames)
+        account(detail::fft_storage(result.fft_frames));
     for (std::size_t channel = 0; channel < c.input_channels + c.output_channels; ++channel) {
         const auto d = channel < c.input_channels
                            ? delay_at(c.input_delays, channel)
@@ -292,6 +294,9 @@ struct Engine::Impl {
     std::vector<Delay> input_delays, output_delays;
     std::vector<Mix> mixes;
     std::vector<Path> paths;
+    // PERF-51: declared before `stages` so the shared scratch outlives every
+    // stage's RealFft (and any FFTW plan referencing these buffers).
+    detail::FftScratch fft_scratch;
     std::vector<Stage> stages;
     const detail::Kernels& k = detail::kernels();
     const detail::StageWorkProbe probe = stage_work_probe; // Tests only.
@@ -315,6 +320,11 @@ struct Engine::Impl {
             input_delays.emplace_back(delay_at(c.input_delays, i));
         for (std::size_t i = 0; i < outputs; ++i)
             output_delays.emplace_back(delay_at(c.output_delays, i) + layout.extra);
+        std::size_t max_fft = 0;
+        for (const auto& s : layout.stages)
+            max_fft = std::max(max_fft, 2 * s.block);
+        if (max_fft)
+            fft_scratch = detail::FftScratch(max_fft);
         stages.reserve(layout.stages.size());
         for (const auto& s : layout.stages) {
             // Member by member, so each allocation is owned as soon as it is made.
@@ -328,7 +338,7 @@ struct Engine::Impl {
             stage.partition_cost = 8.0 * static_cast<double>(stage.bins);
             stage.re.assign(stage.bins, 0.f);
             stage.im.assign(stage.bins, 0.f);
-            stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options);
+            stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
         }
         paths.reserve(c.paths.size());
         bool finite = true; // Every filter spectrum (EDGE-11).

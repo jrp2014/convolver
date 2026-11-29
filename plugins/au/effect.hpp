@@ -382,15 +382,23 @@ class Effect final : public ausdk::AUBase {
     // before the Latency queue runs, so whichever call publishes a new value
     // tells the listeners.
     bool publish_timing() noexcept;
+    // Under `control_`: frees replaced processors Render no longer holds, and
+    // any retired engine the newest processor has finished crossfading out
+    // (PERF-50).
+    void reclaim() noexcept {
+        playing_.reclaim();
+        if (auto* h = host())
+            h->collect();
+    }
     // `control_`, held for this object's lifetime. Taking it first frees the
-    // replaced processors Render no longer holds, so a processor a new
-    // Latency replaced lives until the first control call after Render lets
-    // it go, and no call under the lock waits for Render (whose input
-    // callback may call into the unit). The two calls that only try the
-    // lock free them once they hold it.
+    // replaced processors Render no longer holds and any retired engine
+    // (PERF-50), so neither waits for SaveState() or the next filter load, and
+    // no call under the lock waits for Render (whose input callback may call
+    // into the unit). The two calls that only try the lock free them once they
+    // hold it.
     struct Locked {
         explicit Locked(Effect& e) : lock(e.control_) {
-            e.playing_.reclaim();
+            e.reclaim();
         }
         std::lock_guard<std::mutex> lock;
     };

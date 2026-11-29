@@ -10,10 +10,11 @@ or play audio to a device by itself, and its VST® 3 plug-in has a window on
 macOS and Windows only, as has the Audio Unit on macOS. Windows preview packages are unsigned. The release notes
 identify signed and notarized Mac downloads. For all other Mac previews, follow the
 [unsigned installation instructions](install.md#unsigned-previews).
-On four shared machines, Convolver's processing, run as its plug-ins run
-it, kept up with room to spare with room correction for up to 8 channels,
-stereo reverbs up to 60 s and true-stereo reverbs up to 60 s at 48 kHz or
-30 s at 96 kHz; a full 8 × 8 matrix at 96 kHz did not on every machine
+Measured on three shared machines, Convolver's processing, run as its
+plug-ins run it, kept up with room to spare with room correction for up to
+8 channels, stereo reverbs up to 60 s and true-stereo reverbs up to 60 s at
+48 kHz or 30 s at 96 kHz; a full 8 × 8 matrix at 96 kHz did on Linux and
+Windows but not on the virtual Mac
 ([processor load](#filter-length-channels-and-processor-load)).
 
 | Convolver does not… | Instead |
@@ -38,38 +39,62 @@ need small changes first; see [other programs](other-programs.md).
 
 ## Filter length, channels and processor load
 
-How much one plug-in instance handles was measured in November 2026 on four
-shared machines: three x86-64 servers, with Linux and Windows, and an Apple
-M1 virtual machine. A test program ran Convolver's processing as its
+How much one plug-in instance handles was measured on 29 November 2026
+(0.22.17) on three shared machines, GitHub's test runners: Linux and
+Windows with 4 virtual processors on AMD EPYC servers, with PFFFT, the FFT their plug-ins use,
+and macOS on an Apple M1 virtual machine with 3 virtual processors, with Accelerate,
+the Mac plug-ins' FFT. A test program ran Convolver's processing as its
 plug-ins run it, without a host or the plug-in format's own small share of
-each buffer
-([measurements](../develop/fft-measurements.md#supported-workloads)). On
-each machine, the filters below kept up with room to spare: on average they
-used at most a fifth of one processor core, and the slowest 1 in 100 audio
-buffers took less than half the buffer's time, with buffers of 64 and 512
-frames and at Latency 0 and 256. The percentages are the highest of the
-four machines, rounded up.
+each buffer, in buffers of 64 and 512 frames at Latency 0 and 256
+([measurements](../develop/fft-measurements.md#again-at-02217-with-pffft)).
+jrp's Apple M5 Max measured the same filters with Accelerate on the same
+day
+([measurements](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
 
-| Filter | At 48 kHz | At 96 kHz |
-| --- | --- | --- |
-| Room correction or a crossover, up to 8 channels, one filter per output (1.4 s at 48 kHz) | Up to 4% of a core | Up to 9% |
-| A full 8 × 8 matrix (64 filters of 1.4 s at 48 kHz) | Up to 19% | Not on every machine: up to half a core, and the slowest 1 in 100 buffers took up to two-thirds of their time |
-| A stereo or true-stereo reverb of up to 30 s | Up to 4% | Up to 17% |
-| A 60 s reverb | Stereo up to 5%, true stereo up to 10% | Stereo up to 20%; true stereo is too large to save in a project ([size limit](plugins.md#when-a-filter-does-not-fit)), so the command line only |
-| A 10 s reverb on 8 channels | Up to 6% | Up to 19% |
+Each figure below is the highest of the three runners: the share of one
+processor core in 64-frame buffers at Latency 0, the default; the slowest 1
+in 100 buffers, as a share of the buffer's time, over all four settings;
+the time to prepare the filter after loading it; and the memory it adds on
+the Windows runner, while playing and while a newly chosen filter replaces
+it. Room correction
+and crossovers use 1.4 s filters (65,536 taps at 48 kHz), one per output.
 
-Your computer and host differ from these machines, and the host and its
-other plug-ins share the processor.
-Latency 0 costs up to about half as much again as Latency 256 for room
-correction and crossovers; for long reverbs it showed no consistent extra
-cost.
+| Filter | Core at 48 kHz | Core at 96 kHz | Core on the M5 Max, 48 kHz | Slowest 1 in 100 buffers, 48 kHz | Preparing, 48 kHz | Memory, 48 kHz: playing (replacing) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Stereo room correction | 0.5% | 1.2% | 0.35% | 1% | 2 ms | Under 10 MiB |
+| 2→6 crossover (3-way stereo) | 1.4% | 2.9% | 0.75% | 3% | 4 ms | Under 10 MiB (10 MiB) |
+| 7.1 room correction | 2.0% | 5.0% | 1.3% | 4% | 7 ms | 9 MiB (20 MiB) |
+| Full 8 × 8 matrix (64 filters) | 9.9% | 30%, too much for the virtual Mac ([below](#a-full-matrix-at-96-khz)) | 6.4% | 13% | 30 ms | 51 MiB (104 MiB) |
+| 10 s stereo reverb | 0.9% | 2.4% | 0.5% | 3% | 15 ms | 17 MiB (37 MiB) |
+| 30 s stereo reverb | 1.6% | 5.3% | 0.9% | 4% | 26 ms | 54 MiB (110 MiB) |
+| 30 s true-stereo reverb | 2.8% | 10% | 1.6% | 9% | 85 ms | 87 MiB (176 MiB) |
+| 60 s stereo reverb | 2.6% | 9.9% | 1.4% | 8% | 53 ms | 109 MiB (220 MiB) |
+| 60 s true-stereo reverb | 5.1% | Too large to save in a project ([size limit](plugins.md#when-a-filter-does-not-fit)): command line only | Not measured | 11% | 86 ms | 175 MiB (352 MiB) |
+| 10 s 7.1 reverb | 3.1% | 9.4% | 2.0% | 5% | 42 ms | 74 MiB (150 MiB) |
 
-A large filter takes about two to five times the memory of its samples while it
-plays, and twice that while a newly chosen filter replaces it: a 30 s
-true-stereo filter at 48 kHz (22 MiB of samples) used 76 MiB, and 165 MiB
-during a replacement. Preparing it took under 0.1 s; larger filters, such
-as 30 s reverbs at 96 kHz, the 8-channel ones at 96 kHz and the 60 s
-filters, took up to 0.2 s, during which the host can pause ([loading a filter](plugins.md#loading-a-filter)).
+At 96 kHz the slowest buffers took at most 20% of their time, preparation
+up to about 0.1 s and memory about twice as much, except the full matrix.
+While a filter is prepared the host can pause
+([loading a filter](plugins.md#loading-a-filter)). Your computer and host
+differ from these machines, and the host and its other plug-ins share the
+processor.
+
+### A full matrix at 96 kHz
+
+A full 8 × 8 matrix of 1.4 s filters at 96 kHz used up to 24% of a core on
+the Linux and Windows runners, with the slowest 1 in 100 buffers at up to
+34% of their time; on the virtual Mac up to 30%, and 57%. The project's
+measure of a supported workload is at most a quarter of a core with those
+buffers under half their time, so the virtual Mac was over it; the M5 Max
+used 16%. Leave other work for that core, or use a larger Latency, which
+cut the matrix's cost by a sixth to over a third at Latency 256.
+
+### Latency and processor time
+
+Latency 0 adds no delay. Latency 256 used about 20 to 40% less processor
+time for room correction and crossovers, and up to about 20% less for long
+reverbs, whose cost is mostly in their tail
+([latency and tail](plugins.md#latency-and-tail)).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

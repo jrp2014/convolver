@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "fft.hpp"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <iostream>
+#include <memory>
 #include <numbers>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 // The transform length for a block of b frames: twice the block, rounded up
@@ -52,7 +55,8 @@ int main() {
                         near(fft.frequency()[2 * k], re);
                         near(fft.frequency()[2 * k + 1], im);
                     }
-                    std::copy_n(fft.frequency(), n + 2, fft.sum());
+                    if (fft.frequency() != fft.sum())
+                        std::copy_n(fft.frequency(), n + 2, fft.sum());
                     fft.inverse();
                     for (std::size_t i = 0; i < n; ++i)
                         near(fft.time()[i] / float(n), input[i]);
@@ -81,11 +85,72 @@ int main() {
                     std::abs(fft.frequency()[2 * k + 1] - im) > tolerance)
                     throw std::runtime_error("large FFT oracle mismatch");
             }
-            std::copy_n(fft.frequency(), n + 2, fft.sum());
+            if (fft.frequency() != fft.sum())
+                std::copy_n(fft.frequency(), n + 2, fft.sum());
             fft.inverse();
             for (std::size_t i = 0; i < n; ++i)
                 if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
                     throw std::runtime_error("large FFT round trip mismatch");
+        }
+        // PERF-51: multiple RealFft sizes sharing one FftScratch produce the
+        // same round-trip result as standalone transforms, and frequency()/sum()
+        // alias the same spectrum buffer.
+        {
+            const std::vector<std::size_t> lengths{4, 8, 16, 32, 128, 512, 2048, 8192, 16384};
+            convolver::detail::FftScratch scratch(lengths.back());
+            std::vector<std::unique_ptr<convolver::detail::RealFft>> ffts;
+            for (const auto n : lengths) {
+                ffts.push_back(std::make_unique<convolver::detail::RealFft>(
+                    n, convolver::FftOptions{}, &scratch));
+                if (ffts.back()->frequency() != ffts.back()->sum())
+                    throw std::runtime_error("frequency() and sum() do not share spectrum buffer");
+                if (ffts.back()->time() != scratch.time() ||
+                    ffts.back()->frequency() != scratch.spectrum())
+                    throw std::runtime_error("RealFft did not borrow shared FftScratch");
+            }
+            for (std::size_t idx = 0; idx < lengths.size(); ++idx) {
+                const auto n = lengths[idx];
+                auto& fft = *ffts[idx];
+                std::vector<float> input(n);
+                for (std::size_t i = 0; i < n; ++i)
+                    input[i] = float(std::sin(double(i) * .17 + double(idx)));
+                std::copy(input.begin(), input.end(), fft.time());
+                fft.forward();
+                fft.inverse();
+                for (std::size_t i = 0; i < n; ++i)
+                    if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
+                        throw std::runtime_error("shared-scratch FFT round trip mismatch");
+            }
+        }
+        // PERF-43: concurrent table cache initialization and shared read-only
+        // setup use across threads.
+        {
+            std::vector<std::thread> workers;
+            std::atomic<bool> failed{false};
+            for (int t = 0; t < 4; ++t)
+                workers.emplace_back([t, &failed] {
+                    try {
+                        for (std::size_t n : {std::size_t(8), std::size_t(128), std::size_t(1024),
+                                              std::size_t(16384)}) {
+                            convolver::detail::RealFft fft(n);
+                            std::vector<float> input(n);
+                            for (std::size_t i = 0; i < n; ++i)
+                                input[i] = float(std::cos(double(i + t) * .09));
+                            std::copy(input.begin(), input.end(), fft.time());
+                            fft.forward();
+                            fft.inverse();
+                            for (std::size_t i = 0; i < n; ++i)
+                                if (std::abs(fft.time()[i] / float(n) - input[i]) > 1e-5)
+                                    failed = true;
+                        }
+                    } catch (...) {
+                        failed = true;
+                    }
+                });
+            for (auto& w : workers)
+                w.join();
+            if (failed.load())
+                throw std::runtime_error("concurrent shared-table FFT mismatch");
         }
         std::cout << "FFT layout, DC/Nyquist, direct DFT and normalization passed\n";
     } catch (const std::exception& e) {

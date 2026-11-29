@@ -17,7 +17,7 @@ double-precision convolution, the project's reference for correctness.
 
 ## Try them
 
-Build the CLI first ([Build and try it](../../README.md#build-and-try-it)), then,
+Build the CLI first ([everyday build](../../docs/develop/build.md#everyday-build)), then,
 from the repository root:
 
 <!-- first-use-example -->

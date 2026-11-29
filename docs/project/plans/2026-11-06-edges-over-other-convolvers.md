@@ -72,6 +72,12 @@ then takes up one of the EDGE items.
   apply to each item: the oracle tests, no allocation or locks on the audio
   thread, failing safe, clear diagnostics, each platform's guidelines, `.cfg`
   compatibility, and jrp's decision on anything permanent.
+- **The identity these edges build** ([section](#the-identity-these-edges-build),
+  recorded 29 November 2026 at jrp's request). A reference convolver:
+  verifiable, transparent, light on the system and hard to surprise, with
+  three pillars (audibly exact, sound-aware efficiency; never silently
+  wrong; a live engineering tool). Which users it leads with, mixing and
+  reverb or room correction or both, is open.
 
 Contents: [the products compared](#the-products-compared) ·
 [edges Convolver already has](#edges-convolver-already-has) ·
@@ -81,6 +87,7 @@ Contents: [the products compared](#the-products-compared) ·
 [automatic gain](#automatic-gain) ·
 [other convolvers and algorithms](#other-convolvers-and-algorithms) ·
 [sound-aware optimisation](#sound-aware-and-platform-aware-optimisation) ·
+[the identity these edges build](#the-identity-these-edges-build) ·
 [not pursued](#not-pursued) · [non-negotiables](#non-negotiables) ·
 [decisions for jrp](#decisions-for-jrp) · [sources](#sources)
 
@@ -695,6 +702,109 @@ changes the output by a stated amount below audibility, and needs jrp's
 decision on the bound, judged as the dither defaults were, against the
 threshold of hearing at a stated playback level.
 
+## The identity these edges build
+
+On 29 November 2026 jrp asked for the traits named in an outside analysis
+of the product's direction to be recorded ("ensure that these traits are
+documented"). The analysis argues that Convolver is built like
+test-and-measurement software rather than a studio effect, and that this
+gives it an identity few plug-ins have: a **reference convolver** that is
+verifiable, transparent, light on the system and hard to surprise. It
+warns against becoming a smaller Altiverb, with bundled libraries,
+modulation and deep reshaping of reverbs, where Audio Ease, LiquidSonics
+and Valhalla lead and Convolver has no structural advantage; that agrees
+with what this plan does [not pursue](#not-pursued). This section keeps the
+traits, each checked against `main` at `62bd9d3` (0.22.19). It does not
+change the [ranked order](#ranked-edges-to-build), and which users the
+identity leads with is still open ([decision 8](#decisions-for-jrp)). The
+public statement of the traits Convolver has is the README's
+[what sets it apart](../../../README.md#what-sets-it-apart).
+
+### Traits Convolver has
+
+The [edges Convolver already has](#edges-convolver-already-has) are traits
+of this identity: output checked against an independent double-precision
+reference (and a host's render against the command-line tool's with
+`convolver --compare`), failing safe, explaining itself, and free source
+with no copy protection. Four more:
+
+| Trait | What is true on `main` | Where |
+| --- | --- | --- |
+| Native windows without a GUI framework | AppKit on macOS (VST3 and the Audio Unit) and Windows' own controls (VST3); the controls carry names for VoiceOver and UI Automation, which CI checks on Windows, but nobody has tried a screen reader with either window yet, and on Linux the host shows its own controls | [Convolver's window](../../use/plugins.md#convolvers-window) |
+| Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample. Apart from the convolution, the Estimated gain figure is found on a thread of its own (the settings say when a render waits for it), and the Audio Unit prepares a new Latency on one | [Latency and tail](../../use/plugins.md#latency-and-tail), [settings](../../use/plugins.md#settings) |
+| One filter in every format | The three plug-in formats save the same bytes for a filter, so it sounds the same in each; the plug-ins and the command-line tool read the same `.cfg` and IR files; Equalizer APO gets an export made from the same files, not a shared format | [Plug-in presets](../../use/presets.md), [Equalizer APO export](../../use/equalizer-apo.md) |
+| Live work on a filter | While the window is open, Reload When the File Changes plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugins.md#convolvers-window) |
+
+The analysis also calls the window instant to open and the plug-ins tiny.
+Neither has been measured, so neither is claimed.
+
+### Three pillars and the work behind them
+
+1. **Audibly exact, sound-aware efficiency.** This is jrp's direction of
+   6 November 2026 ([decisions](../decisions.md#direction), EDGE-10). The
+   analysis would first take the savings that keep the output
+   bit-identical or within the kernels' rounding bound, from an audit of
+   resource use that a separate pull request is recording in TODO: one copy
+   of a filter's spectra for instances that play the same filter (PERF-29),
+   saving and restoring without a second copy of the state, trimming
+   silence at a filter's end, and callback peaks at 64-frame callbacks
+   close to the average (rounding only, within `native.kernel_divergence`'s
+   bound, as the [catalogue](#sound-aware-and-platform-aware-optimisation)
+   classes it). Then, as an option or
+   where it cannot be heard, the bounded approximations already in
+   EDGE-10's catalogue:
+   each late block kept only to its audible bandwidth, and late spectra in
+   16-bit floating point, each tested against a stated error floor. Two
+   things are new: the window would say which mode plays and what it saves
+   (the analysis's illustration: "Efficient (−120 dBFS bound): 58% of late
+   bins pruned, ~45% less CPU and RAM", not a measurement), and −120 dB
+   relative to the peak is its example of a bound. Whether such a mode
+   exists, its bound and its default stay jrp's decision
+   ([non-negotiables](#non-negotiables)), and EDGE-5 publishes the
+   evidence. That no other convolver offers bounded approximations is the
+   analysis's claim and has not been checked.
+2. **Never silently wrong.** The analysis lists five failures users meet in
+   other convolvers. Two are already prevented; three are open items.
+
+   | Failure | Convolver now | Open work |
+   | --- | --- | --- |
+   | A peak-normalised reverb loads far louder than its input | It does here too: the default Gain mode is Manual at 0 dB, and in this plan's [test](#automatic-gain) of 20 synthetic peak-normalised reverbs at 100% Mix, the loudest measured 34 dB above its input; Estimated and Clip-safe are chosen by the user | EDGE-14 (a Match loudness option, off by default) and the loud-filter warning, still open |
+   | A rate change alters a reverb's level or silences it | Nothing is resampled, so the level never changes with the rate; a rate with no filter plays silence and the Status says why | EDGE-1, then IO-2 |
+   | A long linear-phase correction breaks lip sync | Only the engine's latency is reported | EDGE-13 |
+   | A crossover fails open and sends full range to a tweeter | Prevented, as the traits above say | None |
+   | A faster-than-real-time bounce drops out | Prevented, as the traits above say | None |
+
+   That no other plug-in handles all five is the analysis's claim and has
+   not been checked.
+3. **A live engineering tool rather than eye candy.** Reload When the File
+   Changes and the native window exist. Two items would make them a daily
+   tool for mixing and room correction alike: EDGE-2, showing a filter's
+   magnitude, phase, group delay and decay (the analysis names the RT60
+   and the Schroeder decay curve as the decay view), and EDGE-4, comparing
+   two filters at matched loudness with the usual crossfade.
+
+### What the analysis would not prioritise
+
+Reshaping a reverb (EDGE-6, EDGE-7), layouts beyond 8 channels (EDGE-8)
+and more plug-in formats (HOST-2, CLAP). It counts EDGE-6's trim, fades and
+pre-delay as expected sooner or later. This matches their ranks 11 to 13
+and HOST-2's "on request"; it asks only that the code keep clean boundaries
+for them.
+
+### The order it proposes after 1.0
+
+1. The floor on resources and callback peaks: the exact savings in pillar 1.
+2. Never silently wrong: EDGE-1, EDGE-14 and EDGE-5.
+3. Seeing and comparing filters: EDGE-2 and EDGE-4.
+4. One bounded EDGE-10 experiment: audible bandwidth per late block and
+   16-bit late spectra, against a stated floor such as −120 dB.
+
+This differs from the [ranked order](#ranked-edges-to-build): it puts
+EDGE-14, EDGE-5, EDGE-2 and EDGE-4 ahead of EDGE-13, EDGE-12 and EDGE-9,
+which it does not name, and puts the EDGE-10 experiment last. It is
+recorded, not adopted: the ranked order stands until jrp decides, and
+which users lead ([decision 8](#decisions-for-jrp)) sets most of it.
+
 ## Not pursued
 
 - **A library of sampled spaces or hardware reverbs.** It is what Altiverb and
@@ -782,6 +892,16 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
 7. **Automatic gain.** Decided on 7 November 2026 ([EDGE-14](#automatic-gain)):
    a "Match loudness" checkbox, off by default. Open: the loud-filter
    warning, when EDGE-14 starts.
+8. **Which users does the identity lead with?** Open (jrp, 29 November
+   2026: "I don't yet know"). Mixing and reverb users in DAWs would put
+   EDGE-2, EDGE-4 and EDGE-10 first; room-correction, audiophile and
+   crossover users would put EDGE-1, EDGE-13 and CFG-2 first; bridging both
+   as a [reference convolver](#the-identity-these-edges-build) would put
+   first what serves both, the "never silently wrong" items. The decisions
+   so far lean towards room correction: easy wins over the room-correction
+   convolvers first (6 November 2026) and EDGE-1 first (23 November 2026,
+   [decisions](../decisions.md#direction)). Until jrp chooses, the
+   [ranked order](#ranked-edges-to-build) stands.
 
 ## Sources
 

@@ -40,6 +40,7 @@ DONE_LINE = re.compile(r'^- \[[xX]\] \*\*[A-Z][A-Z0-9]*-\d+ — ')
 # Any TODO item line, ticked or not: allowed only under Done.
 TODO_LINE = re.compile(r'^- \[[ xX]\] \*\*[A-Z][A-Z0-9]*-\d+ — ')
 INLINE_LINK = re.compile(r'(\]\()(\s*<?)([^\s()<>]+)')
+CODE_SPAN = re.compile(r'(`+).*?\1')
 FRAGMENT_NAME = re.compile(r'^[A-Z][A-Z0-9]*-\d+(?:-[a-z0-9]+)*\.md$')
 
 
@@ -139,7 +140,16 @@ def rewrite_links(lines, page):
             path = os.path.relpath(from_root, base).replace(os.sep, '/')
         return match.group(1) + match.group(2) + path + hash_mark + fragment
 
-    return [INLINE_LINK.sub(relative, line) for line in lines]
+    def outside_code(line):
+        # A link written inside inline code is an example, kept as written
+        # (as check_doc_links.py does, one line at a time).
+        parts, last = [], 0
+        for span in CODE_SPAN.finditer(line):
+            parts += [INLINE_LINK.sub(relative, line[last : span.start()]), span.group(0)]
+            last = span.end()
+        return ''.join([*parts, INLINE_LINK.sub(relative, line[last:])])
+
+    return [outside_code(line) for line in lines]
 
 
 def section_bounds(lines, heading, level, start=0, end=None):
