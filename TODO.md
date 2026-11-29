@@ -396,8 +396,8 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   room.wav. Studio stereo.wav keeps playing.", the second sentence from the
   actual playback state (`kept_words()` in `host_report.cpp`), including a
   kept filter that is selected but silent. The status beside the name then
-  differs from the Status parameter after a refusal, which jrp decides
-  before it is built. **Done when** both windows show it, the host-report
+  describes playback while the host Status parameter still reports the refusal.
+  With two plug-in windows open, each window shows its own filter and last choice. **Done when** both windows show it, the host-report
   and window tests cover a refusal while a filter plays, while it is kept
   but silent and with no filter kept, and the plug-in guide's
   [window section](docs/use/plugins.md#convolvers-window) says so.
