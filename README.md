@@ -25,7 +25,7 @@ a configuration list naming several of them.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Download | Apple silicon and Intel, macOS 14 or later | x64; needs the Microsoft Visual C++ 2015–2022 x64 runtime | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11; needs the Microsoft Visual C++ 2015–2022 x64 runtime | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
 | Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
 | Plug-in window | Yes, in both | Yes | No: the host's own controls |
 | Command-line tools | Yes | Yes | Yes |
@@ -55,19 +55,18 @@ tried.
 - **Light on the system.** By default Convolver adds no processing delay:
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the callbacks in between
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)). On four
-  measured machines (Linux, Windows and Apple M1), a room correction,
-  crossover or 30-second stereo reverb took at most 4% of one processor
-  core at 48 kHz on the slowest of them, with no added delay
-  ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load));
-  on one Linux cloud machine the reverb took under 2%
-  ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine)).
-  On an Apple silicon Mac the engine used 15 to 17 times less processor
-  time for 30-second filters than the first preview's
-  ([measurements](docs/develop/fft-measurements.md#on-apple-silicon)), and
-  ran a 65,536-tap room correction 3.4 times as fast as the 2006 Convolver
-  with Accelerate, which the Mac plug-ins use, each at a Latency of 256
-  frames
+  ([latency and tail](docs/use/plugins.md#latency-and-tail)). Measured on
+  four machines (Linux, Windows and Apple M1) with no added delay, a room
+  correction, a crossover or a 30-second stereo reverb took at most 4% of
+  one processor core at 48 kHz, the highest figure on any of them
+  ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
+  In jrp's November 2026 measurements on an Apple silicon Mac, each at a
+  Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
+  processor time for 30-second filters than the first preview's
+  ([measurements](docs/develop/fft-measurements.md#on-apple-silicon)); and
+  with Accelerate, which the Mac plug-ins use, the 0.18.8 engine ran a
+  65,536-tap stereo room correction 3.4 times as fast as the 2006
+  Convolver did with FFTW
   ([then and now](docs/develop/fft-measurements.md#performance-then-and-now)).
   The Latency setting trades delay for processor time when you are not
   monitoring live.
@@ -178,7 +177,7 @@ playing for hours with the window closed. Convolver is built for that:
 
 Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is a
 pre-release for macOS, Windows and Linux, and its notes say which downloads
-are signed. jrp has run earlier previews on macOS in REAPER, Audacity and
+are signed. jrp has run builds of earlier previews on macOS in REAPER, Audacity and
 GarageBand; later changes are checked by automated tests. Nobody has yet
 tried the Windows window or the packaged LV2 plug-in in a host, listened
 for clicks during live changes, or followed these guides as an independent
@@ -200,7 +199,7 @@ lists what Convolver does not do.
 
 ## Try it
 
-From a preview package: extract it, open Terminal in its folder (on
+From a preview package: extract the ZIP, open Terminal in its folder (on
 Windows, PowerShell, with `.\bin\convolver.exe`) and filter one of the
 bundled examples, then check the result:
 

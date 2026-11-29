@@ -6,8 +6,8 @@
 - Documentation (DOC-39): the README's front door is shorter and plainer.
   A table gives each system's download, plug-ins, window, tools,
   system-wide filtering and the hosts a person has tried. Its processor
-  figures now agree: at most 4% of a core on the slowest of four measured
-  machines, under 2% on one Linux machine. The download line links the
+  figure is the one the limits page gives, at most 4% of a core on four
+  measured machines, and its Mac comparisons name the builds measured. The download line links the
   install guide, Try it starts from a preview package, and the version
   history and test notes are left to the status page and changelog
   ([README](../README.md)). Your first sound in a host mentions the Gain
@@ -20,4 +20,4 @@
 ## Done
 
 - [x] **DOC-39 — A plainer front door for new users.** 29 November 2026,
-  from john's documentation review of 0.22.16 ([README](../README.md)).
+  PR #417, from john's documentation review of 0.22.16 ([README](../README.md)).
