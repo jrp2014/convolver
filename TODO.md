@@ -72,6 +72,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the published 0.19.21 files | A tester, whom jrp chooses |
+| **PERF-50** | Reclaim the old engine after a live filter replacement with the editor closed | Separate implementation pull request after the first signed macOS preview is tagged |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.19.21 | jrp's Mac session on 0.19.21 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu, and block sizes tuned on Apple silicon (first a largest block above 8,192 frames for filters over 30 s) | Check 9 and the [workload measurements](docs/develop/fft-measurements.md#supported-workloads) run on jrp's Mac |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
@@ -708,6 +709,21 @@ relevant to a convolver unless the product changes.
   every repeated or unselected IR path in `Resolver::visit()`. From the
   second release audit of 0.22.0. **Done when** each is gone with
   bit-identical output and the native tests pass.
+
+- [ ] **PERF-50 — Reclaim the retired engine after a live filter replacement.**
+  After the crossfade, continued playback can retain the old prepared engine
+  until a control call collects it. On 29 November 2026, an Apple M5 Max
+  running the 0.22.17 Release libraries replaced one 30 s stereo filter
+  with another with different coefficients (48 kHz, zero latency, 4,096-frame
+  callbacks). With the new filter warmed, `HostProcessor::collect()` reduced
+  live heap from 102.01 to 56.60 MiB on PFFFT (45.41 MiB reclaimed) and
+  from 105.60 to 58.39 MiB on Accelerate (47.21 MiB reclaimed). The process
+  footprint stayed about the same immediately after collection.
+  **Done when** a test keeps the editor closed, plays A, replaces it with B
+  and continues playback past warm-up and crossfade. Without a project save,
+  another replacement or an explicit test call to `collect()`, A is destroyed
+  off the audio thread and B's output matches the reference. Also check
+  stopping during the transition and tearing down the instance safely.
 
 ### Kernel rounding
 
