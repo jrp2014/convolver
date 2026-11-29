@@ -752,7 +752,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
     _statusField.toolTip = c.status_help.empty() ? nil : ns(c.status_help); // PLUG-52.
-    _bypassButton.toolTip = ns(c.bypass_help); // DIAG-15: what bypass plays now.
     NSString* symbol = status_symbol(c.symbol);
     _statusSymbol.image =
         symbol ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] : nil;

@@ -1436,7 +1436,6 @@ void Editor::show(const WindowContent& c) {
     set_text(title_, wide(c.title));
     set_text(status_, wide(c.status_name));
     set_tip(status_, wide(c.status_help)); // PLUG-52: what the status word means.
-    set_tip(bypass_, wide(c.bypass_help)); // DIAG-15: what bypass plays now.
     // PLUG-73: the colour is the dot's and the box's; the word stays in the
     // window's text colour, which reads at any tone, as macOS has it since
     // jrp's look at its window on 26 November 2026.
