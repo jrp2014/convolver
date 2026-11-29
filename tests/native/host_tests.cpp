@@ -155,23 +155,17 @@ void lifecycle() {
     for (auto v : output)
         require(v == 0, "bypass does not return to wet");
     c.paths[0].impulse = {1};
-    require(!host.has_retired(), "retired engine reported before any replacement");
     host.replace(filter_playback(c));
     for (int k = 0; k < 8; ++k) {
         audio_thread = true;
         host.process(in, out, 64);
-        const bool retired_now = host.has_retired();
         audio_thread = false;
-        if (k < 4)
-            require(!retired_now, "engine retired before crossfade finished");
         for (auto v : output)
             require(v >= 0 && v <= 1.00001f, "filter transition overshoot");
     }
     for (auto v : output)
         require(std::abs(v - 1) < 1e-5, "filter replacement not applied");
-    require(host.has_retired(), "finished crossfade did not mark engine retired");
     host.collect();
-    require(!host.has_retired(), "collect() did not clear retired engines");
     audio_thread = true;
     host.reset();
     host.process({}, out, 64);

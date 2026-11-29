@@ -323,7 +323,7 @@ HostReport Effect::report() {
         std::unique_lock lock(control_, std::try_to_lock);
         if (!lock.owns_lock())
             return report_of(*diagnostics());
-        reclaim(); // As every control call does (Locked).
+        playing_.reclaim(); // As every control call does (Locked).
         // PLUG-40, as in VST3: a list refused before the host's formats
         // were known is read again, as if chosen, once the window sees the
         // host rendering.
@@ -696,7 +696,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         try {
             std::unique_lock lock(control_, std::try_to_lock);
             if (lock.owns_lock()) {
-                reclaim(); // As every control call does (Locked).
+                playing_.reclaim(); // As every control call does (Locked).
                 faults = observe_faults();
                 update_status();
                 updated = true;
