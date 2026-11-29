@@ -65,7 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, cached FFT tables, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-17** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
-| **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then the window's layout and look, starting from jrp's proposal | PLUG-77 is a small fix; PLUG-76 changes what users see, so jrp approves its layout before it is built |
+| **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 
 ### Depends on
 
@@ -351,37 +351,39 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   advance returns before it copies or prepares the filter, a test stops a
   search during preparation and another after it, the comment names the
   stages, and the host and attenuation tests pass with unchanged figures.
-- [ ] **PLUG-76 — A tighter window layout.** In 0.19.21's macOS window
-  (jrp's REAPER screenshot of first-use-stereo at 48 kHz, on PR #417)
-  about 96 pt above Choose Filter is empty during normal playback: an empty
-  filter-note line, the message slot's two reserved lines
-  (`least_message`, kept so turning bypass on or off moves nothing) and
-  their gaps. Since PLUG-52 the slot also keeps the height of the tallest
-  message shown until the window closes (`message_slot()` in
-  `window_model.hpp`, `tallest_` in `diagnostic_view.mm`), and Choose
-  Filter sits alone in an unlabelled form row, indented to line up with
-  the settings rather than with the filter's name. jrp's proposal
-  (29 November 2026), to be checked and refined before building:
-  (1) Choose Filter on the filter's header row, aligned to the right under
-  Bypass, or directly under the filter's facts aligned with its name;
-  (2) no space reserved for messages: Bypass's checkbox and the Bypassed
-  status already say it, and only a bypass that plays silence (no dry path)
-  gets one muted line under the filter's facts; (3) the tinted alert box
-  only for a real problem or no filter, below Choose Filter so the button
-  stays put when a load fails, collapsing once resolved, with the
-  `tallest_` ratchet dropped (or, so that no setting moves at all, the box
-  above the footer); (4) the four filter facts on one line
-  (`48000 Hz · 2 in → 2 out · 62.5 ms · Front left, front right`) or
-  tighter columns; (5) under Audio, Host only as a match mark when it suits
-  the filter, with its full rate and channels when they differ. jrp
-  estimates the window 110 to 130 pt shorter in normal playback. The same
-  layout applies to the macOS window the VST3 and the Audio Unit share and
-  to the Windows window (VST3-33 keeps the two level), through the shared
-  `window_model`. It reverses PLUG-52's fixed message slot, so its fragment
-  records jrp's decision. **Done when** jrp has approved a layout drawn for both windows,
-  it is built with the window-model and editor tests updated, and his
-  screenshots in REAPER show no empty gap in normal playback and no moving
-  Choose Filter when a load fails.
+- [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only
+  when there is something to say.** Both windows leave about 95 pt empty
+  between the filter's facts and Choose Filter in normal playback (jrp's
+  REAPER screenshot of 0.19.21 on PR #417; still so on 0.22.17): a line
+  reserved for a file note, the message slot's two reserved lines
+  (`least_message`) and their padding, and since PLUG-52 the slot keeps the
+  height of the tallest message shown until the window closes (`tallest_`
+  in `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
+  `window_model.hpp`). The layout jrp chose on 29 November 2026
+  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter on its own row directly
+  under the filter's facts, aligned with the filter's name, so the name and
+  status keep the full width for a long name beside Load failed; any
+  refusal, warning or reload note immediately below the button, so the
+  button stays put when someone tries another file; no reserved message
+  space and no `tallest_` ratchet, keeping `most_text` so long messages
+  still scroll; whether there is something to say comes from the report
+  (`host_report.cpp`), not a list of statuses, including when a refused
+  replacement leaves the previous filter playing. Ordinary bypass with a
+  dry signal needs no sentence beyond the checked box and Bypassed, so
+  turning it on or off moves nothing, while a bypass with no dry signal,
+  such as a 2-in/6-out crossover, still says the outputs are silent. The
+  labelled filter facts and the Audio section's host values stay
+  ([decision of 6 November 2026](docs/project/decisions.md#plug-in-behaviour)).
+  To settle while building: whether the reload note sits beside Choose
+  Filter, so turning the reload setting on or off moves nothing. The
+  110 to 130 pt saving is an estimate until the revised window is measured.
+  **Done when** both editors and the window-model and host-report tests
+  follow this layout, and on jrp's checks in REAPER (VST3), GarageBand (the
+  Audio Unit) and the Windows VST3 the sequence load a valid filter, refuse
+  a replacement, load a valid filter again keeps the name and Choose
+  Filter in place, says what is actually audible after the refusal and
+  leaves no empty space on recovery, and ordinary stereo bypass and a
+  crossover's bypass each behave as above.
 - [ ] **PLUG-77 — The gap under Mix in the macOS window.**
   `diagnostic_view.mm` sets 4 pt after the Mix row for the note that can
   follow it, but the note is hidden whenever Mix applies, so in normal
