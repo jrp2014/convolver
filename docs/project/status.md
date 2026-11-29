@@ -99,8 +99,15 @@ its separate verification jobs passed on both. jrp then checked its files
 on his Mac: every `SHA256SUMS` entry matched, Gatekeeper accepted both
 installers as notarized Developer ID, the installers and the four AU and
 VST3 bundles passed the stapled-ticket check, and the ZIPs' plug-ins and
-tools passed strict signature verification. The first signed preview is
-to be built and signed again from its own tag (REL-1). Other work outside this milestone includes
+tools passed strict signature verification.
+
+On 29 November 2026, the [v0.22.27 candidate run](https://github.com/jrp2014/convolver/actions/runs/46306652260)
+signed and notarized the Mac installers and the plug-ins and tools in the ZIPs
+from commit `79591d33`. Separate [Apple silicon](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223050)
+and [Intel](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223087)
+jobs verified the signed downloads and exercised each installer.
+
+Other work outside this milestone includes
 other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 <a id="what-still-blocks-the-first-preview"></a><a id="user-journeys-for-the-first-preview"></a>
