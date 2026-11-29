@@ -86,8 +86,8 @@ they offer.
 
 | What you build | FFT on macOS | FFT on Linux and Windows | Sound files |
 | --- | --- | --- | --- |
-| The command-line tools (`convolver`, `convolver-preset`, `convolver-equalizer-apo`) and the C++ libraries | Accelerate | FFTW | libsndfile, on every platform (the core library alone needs none) |
-| VST3 plug-in | Accelerate | PFFFT (built in) | None: the filter arrives in a preset or the saved project |
+| The command-line tools (`convolver`, `convolver-preset`, `convolver-equalizer-apo`) and the C++ libraries | Accelerate | FFTW, or PFFFT when a plug-in is built in the same tree, as in the preview packages: one backend serves every target in a build | libsndfile, on every platform (the core library alone needs none) |
+| VST3 plug-in | Accelerate | PFFFT (built in) | For the file chosen in its window: AudioToolbox (macOS's own) on macOS, libsndfile on Linux and Windows, so configuring it there needs `CONVOLVER_BUILD_IO` on; a preset or saved project needs none |
 | Audio Unit (macOS only) | Accelerate | Not built | AudioToolbox (macOS's own), for the filter file chosen in its window; a preset needs none |
 | LV2 plug-in | Accelerate | PFFFT (built in) | libsndfile, for the filter file chosen in the host |
 
@@ -362,8 +362,10 @@ cmake -S . -B build-vst3 -A x64 -DCONVOLVER_BUILD_VST3=ON `
 ```
 
 An FFTW override on Windows needs static FFTW too
-(`fftw3:x64-windows-static-md`). A core-only plug-in build can turn I/O and the
-CLI off; the preset tools are then omitted. The `release-vst3` preset is the
+(`fftw3:x64-windows-static-md`). On Windows and Linux the plug-in reads the
+files chosen in its window with libsndfile, so configuring it with
+`-DCONVOLVER_BUILD_IO=OFF` stops with an error; `-DCONVOLVER_BUILD_CLI=OFF`
+leaves out the command-line tools, the preset tools among them. The `release-vst3` preset is the
 packaged variant; its recipe is the [preview recipe](#preview-recipe). A Git
 checkout of the SDK works too: clone the newest `v3.*` tag of
 `https://github.com/steinbergmedia/vst3sdk` and run
@@ -397,10 +399,10 @@ component`). The tools and tests need libsndfile (`brew install libsndfile`);
 a CMake installed outside Homebrew, such as conda's, may also need
 `-DCMAKE_PREFIX_PATH="$(brew --prefix)"` to find it.
 
-Build the Audio Unit and the VST3 plug-in in separate build directories:
-one tree configured with both fails at CMake's generate step, because the
-Audio Unit turns on Objective-C++ after the VST3 SDK's folder has been set
-up without it.
+The Audio Unit and the VST3 plug-in can share one build tree, as the Mac
+[preview recipe](#preview-recipe) builds them: the window's `.mm` files
+compile as C++ in both, so the VST3 SDK's folder needs no Objective-C++
+rules.
 
 The component is `build-au/plugins/au/Convolver.component`. By default it
 links only macOS's own libraries (Accelerate, and AudioToolbox for the files
@@ -461,7 +463,7 @@ releases, and where its archive is downloaded.
 | FFTW | `fftw3` tags; the archive from fftw.org | Source builds with the FFTW backend (none of the preview packages) | Job summary, source manifest |
 | libsndfile | `libsndfile` tags; the release archive, checked against the digest GitHub publishes | Preview packages and their candidates | Job summary, source and artifact manifests, `convolver --version` |
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
-| pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3 validation, later LV2 and AU | Job summary |
+| pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
 | `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job | LV2 tests | Job summary |
 | `auval` | Ships with macOS on the `macos-26` image | AU validation | Each run logs the macOS and Xcode versions |
@@ -513,8 +515,8 @@ python3 scripts/release/sources.py --lock source-manifest.json --fetch \
 
 Each SDK entry in the policy lists the plug-in `formats` that use it.
 `build_dependencies.py --formats vst3 lv2 au` unpacks those formats' SDKs and
-ships their notices; the default is `vst3`, the only format in preview
-packages. An artifact manifest lists only the dependencies its build used,
+ships their notices; the default is `vst3`, the format every preview
+package holds (the Mac packages add `au`, the Linux package `lv2`). An artifact manifest lists only the dependencies its build used,
 while the corresponding source bundle carries every dependency's archive (about
 0.4 MB more for lv2 and AudioUnitSDK), so one bundle serves every format.
 

@@ -137,7 +137,7 @@ return ([subnormal numbers](architecture.md#subnormal-numbers)).
 
 This implementation uses non-uniform partitioned overlap-add with
 input-spectrum history (small blocks first, larger ones for the rest of the
-filter), as described in [the implementation map](architecture.md#processing-data-flow). All three backends expose the same spectrum layout and
+filter), as described in [the implementation map](architecture.md#processing-data-flow). Every FFT backend (FFTW, Accelerate, PFFFT and Ooura) exposes the same spectrum layout and
 scaling; 1/N normalization is applied once when preparing IR spectra. The first
 backend measurements are recorded in [the FFT guide](fft-backends.md).
 
