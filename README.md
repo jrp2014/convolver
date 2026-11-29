@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), an
-unsigned developer preview; read [opening an unsigned preview](docs/use/install.md#unsigned-previews)
+**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), a
+developer preview. Its notes say which downloads are signed; for an unsigned
+one, read [opening an unsigned preview](docs/use/install.md#unsigned-previews)
 first.
 
 Convolver applies finite impulse response (FIR) filters to multichannel audio:
@@ -171,8 +172,9 @@ this in a host yet.
 
 ## Preview status
 
-Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is an
-unsigned pre-release for macOS, Windows and Linux. Its VST3 plug-in has a
+Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is a
+pre-release for macOS, Windows and Linux, and its notes say which downloads
+are signed. Its VST3 plug-in has a
 window on macOS and Windows and uses the host's controls on Linux, and the
 Linux package holds the LV2 plug-in. The [changelog](CHANGELOG.md) says
 what each preview changed. jrp ran a build of 0.18.10 on macOS in REAPER,

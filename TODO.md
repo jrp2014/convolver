@@ -753,6 +753,32 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **FFT-7 — PFFFT as a Mac build option.** 28 November 2026, at jrp's
+  request: Mac plug-ins can be built with PFFFT beside Accelerate, with the
+  Audio Unit's notices and CI coverage; Accelerate stays the default
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-68 — Workflow comments in step with what they run after FFT-2.**
+  28 November 2026, from jrp's request to align the workflows' tags and
+  comments.
+- [x] **PLUG-74 — Find Estimated's estimate off the host's thread.**
+  28 November 2026, PR #395, from the investigation of user-visible
+  performance wins ([contract](docs/develop/plugin-contract.md#settings)).
+- [x] **REL-24 — Require the newest manual tag CI runs to pass before drafting
+  a release.** 28 November 2026, PR #399
+  ([releasing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **PERF-47 — Keep the gain figures of the last eight filters loaded in a host session.**
+  28 November 2026, PR #394, from the investigation of user-visible
+  performance wins ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+- [x] **FFT-2 — PFFFT as the Linux and Windows plug-ins' FFT.** 28 November
+  2026, after measurements on Linux x86-64: 19–38% less CPU per instance
+  than Ooura, with the same oracle accuracy; Ooura, FFTW and Accelerate stay
+  selectable, and FFT-6 compares PFFFT with Accelerate on the Mac
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-67 — One host setup for both windows' Mix-note tests.**
+  28 November 2026, PR #389, from jrp's review of the test suite
+  ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+- [x] **GAIN-5 — The silent-filter test checks the new gain labels.**
+  28 November 2026, from the external audit of 0.22.7.
 - [x] **CI-66 — One 24-bit RIFF layout builder for both readers' tests.**
   28 November 2026, PR #387, from jrp's review of the test suite
   ([native tests](docs/develop/testing.md#native-production-tests)).

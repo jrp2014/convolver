@@ -1335,6 +1335,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
   [output formats](../use/command-line.md#output-formats).
+- **28 November 2026.** No backward compatibility for presets and saved
+  plug-in state is promised before 1.0. jrp: "I don't yet need backward
+  compatibility for presets but you could mention the point." The upgrade
+  tests still check every kept preview's files, so a break is seen and
+  stated in the release notes. See
+  [old and new versions](../use/presets.md#old-and-new-versions).
 
 ## Configuration and sound
 
@@ -1597,6 +1603,17 @@ were recorded in the repository; this log is their first written record.
   packages with Visual Studio 2022, as the card jrp chose said, so that they
   do not need the 2026 Microsoft C++ runtime (CI-43). See [Compilers and CI
   machines](../develop/build.md#compilers-and-ci-machines).
+- **28 November 2026.** PFFFT (the maintained fork, v1.3.1, BSD-style
+  FFTPACK licence, with one local fix so that a failed allocation in its
+  setup returns `NULL` instead of crashing) is a shipped dependency: the Linux and Windows plug-ins'
+  FFT in place of Ooura, compiled with SSE and without FMA on x86-64 (NEON,
+  where it is built, fuses multiply-adds as upstream ships it), using
+  its ordered transforms and not its convolution routine. Ooura, FFTW and
+  Accelerate stay buildable and tested; macOS keeps Accelerate unless a
+  paired comparison says otherwise (john: "Add PFFFT as the default. Keep
+  other options and variants buildable and documented. Make sure that the
+  packaging works"). See
+  [PFFFT on Linux and Windows](../develop/fft-backends.md#pffft-on-linux-and-windows).
 
 ## Documentation
 

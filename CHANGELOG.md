@@ -24,6 +24,173 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Release candidates (REL-1) can request Developer ID signing and notarization
+  for the Apple silicon and Intel downloads. The release notes identify signed
+  Mac packages. See [signing a candidate](docs/develop/releasing.md#sign-a-macos-candidate).
+
+### Changed
+
+- Documentation (COMPAT-1): before 1.0, nothing promises that presets and
+  saved plug-in state keep loading in later versions. Every published
+  preview's presets still do, as the upgrade tests check. See
+  [old and new versions](docs/use/presets.md#old-and-new-versions).
+- Plug-ins: in Gain mode Estimated, the filter's noise estimate (seconds
+  for a long reverb) is found on a thread of the plug-in's own. Choosing
+  Estimated in the VST3 window no longer freezes the host (a 30 s reverb
+  held it 1.5 s, a 120 s one 15 s), and a restore returns at once, so
+  instances of different filters find their estimates at the same time
+  when a project opens (four 30 s instances: 5.8 s → 1.7 s on a 4-core
+  machine), and instances of the same filter share one search. Until the
+  estimate is ready, Estimated plays the Clip-safe figure, never louder,
+  then fades to its own. The plug-in waits for it before it starts
+  processing, so an export always plays Estimated's own figure from its
+  first sample. While the host renders offline, the VST3 plug-in also
+  waits when it restores a project, and LV2 finds the estimate in the
+  host's worker, which hosts such as Ardour run inside an offline render,
+  so Estimated chosen there plays the same audio whether or not the
+  estimate was found before. The Audio Unit's
+  Latency changes no longer wait for an estimate either.
+- Plug-ins (PERF-47): a filter's gain figures, the noise estimate behind
+  Gain mode Estimated among them, are kept for the last eight filters
+  loaded while the host runs, so a filter among them is not measured
+  again. Another instance of the same filter, a project reopened, or
+  Audacity's next Play (a fresh plug-in at every Play) uses them at once:
+  restoring a 30-second stereo filter in Estimated took 1.8 s every time
+  on a Linux cloud machine, and now 49 ms after the first; a 120-second one
+  took 20 s, now 0.3 s. Every figure is the same as before, bit for bit.
+  See [settings](docs/use/plugins.md#settings).
+- Plug-ins on Linux and Windows (FFT-2): the FFT is now PFFFT, built in,
+  instead of Ooura. Each instance needs 19–38% less CPU on a Linux x86-64
+  machine (a stereo room-correction filter at 48 kHz falls from about 0.85%
+  to 0.54% of a core), the worst callbacks are about half as long, and
+  filters load faster (30 s stereo, about 40% less preparation). Output
+  changes by float rounding only, under 7e-7. macOS keeps Accelerate, and
+  the command-line tools keep FFTW where they used it. `convolver --version`
+  and the plug-ins' log name it, with the instructions it uses: `PFFFT /
+  1.3.1, SSE1`. Packages ship its licence as `licenses/PFFFT.txt`. See
+  [PFFFT on Linux and Windows](docs/develop/fft-backends.md#pffft-on-linux-and-windows).
+
+### For contributors
+
+- Releases (REL-1): the release notes call a Mac file Developer ID signed
+  and notarized only when its evidence records both, as their words say; a
+  record that says signed alone counts as unsigned there. The promotion gate
+  already refused such a record, so no notes change. From jrp's review of the
+  signing pipeline. See
+  [signing a candidate](docs/develop/releasing.md#sign-a-macos-candidate).
+- FFT (FFT-7): PFFFT is a supported Mac build option beside Accelerate,
+  which stays the default and what the Mac packages ship:
+  `-DCONVOLVER_FFT_BACKEND=PFFFT` builds it into the CLI and every plug-in
+  (NEON on Apple silicon, SSE on Intel). The Audio Unit then carries PFFFT's
+  and Ooura's notices inside the component, as it does its own (an Ooura
+  build carries Ooura's), and `au.bundle` checks them. The Audio Unit
+  workflow builds and tests the component with PFFFT too. Its first run
+  ended `au.adapter` once with an uncaught `std::bad_alloc` in its
+  out-of-memory loop (the re-run passed), most likely a forced failure
+  landing in AudioToolbox after the Latency work logged; failures are now
+  forced only while the work holds the unit's lock. See
+  [PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows).
+- Upgrade tests (COMPAT-1): the published 0.19.21's and 0.22.10's files are
+  kept in `tests/upgrade/0.19.21/` and `tests/upgrade/0.22.10/`: each
+  release's example presets and first-use examples, the audio its own CLI
+  and VST3 plug-in rendered from them, the state its LV2 plug-in saved, and
+  the `ClassInfo` its Audio Unit saved (captured on a macOS 26 runner), so
+  `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and the Audio Unit
+  workflow's state check test every later build against them. Their renders
+  and LV2 state match 0.18.29's byte for byte; their `.vstpreset` files and
+  Audio Unit state differ, since from 0.19.21 a preset carries its own name. See
+  [files from released builds](tests/upgrade/README.md).
+- CI (CI-68): the regression workflow's clang-tidy comment names both
+  vendored FFTs in `portable/third_party/` (PFFFT, since FFT-2, and
+  Ooura's), which the analysis leaves out. A check of every workflow found
+  the other comments in step with what they run: action tags (ccache's
+  pinned commit is the v1.2.26 its comment names), runner images and FFT
+  backends.
+- `HostEstimator`, `search_estimate()`, `finish_estimate()` and
+  `estimate_ready()` (`portable/host_estimator.hpp`), with
+  `HostFilter::find_estimates_later()`, `estimate_wanted()` and
+  `estimate_found()`; `detail::estimate_attenuation()` takes a stop flag,
+  read between blocks of noise, which changes nothing when unset. Every
+  adapter keeps one estimator per instance and stops it before teardown.
+  `detail::claim_estimate()` lets one search at a time find each filter's
+  estimate. A search hands what it found (`HostEstimateFound`) straight to
+  the instance that asked, through the estimator's callback and
+  `finish_estimate()`, so other filters pushing it out of the cache
+  cannot lose it; LV2's `work()` finds the estimate in place
+  (`EstimatesInPlace`). `native.host`'s `estimate_searched` case checks the search,
+  its answer for the right filter only, `finish_estimate()` (also under a
+  lock the earlier search's callback waits for, with a watchdog), an
+  estimator destroyed mid-search, one search for two instances of a filter
+  and the stop flag; `vst3.adapter`'s `estimate_waits` case checks that an
+  activation and a `kOffline` restore play the estimate from the first
+  block with an empty figure cache; `estimate_searched` also delivers an
+  estimate pushed out of the cache, and `lv2.adapter`'s `estimate_offline`
+  renders Estimated chosen offline cold and warm and compares them (both
+  reproductions from john's audits); the VST3 tests wait for the
+  "estimate is ready" log line (`test_log::wait_for()`). Timings in
+  [load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22).
+- Releases (REL-24): drafting a release requires the latest manual run of
+  each full CI workflow on the candidate tag and commit to pass. A failed,
+  cancelled or unfinished run now blocks the draft even if an earlier run passed.
+- `portable/figure_cache.hpp` keeps `HostFilter`'s figures (peak, noise
+  gain, tail, silence, and the estimate once found) for the last
+  `figure_cache_size` (8) filters accepted in the process, keyed by
+  `configuration_identity()` and a second hash keyed at random once per
+  process, both found in one pass (`detail::filter_key()`), which makes a
+  file made to take another's figures impractical (FNV-1a alone can be
+  made to collide). Unlike the same-filter test (PLUG-38), it keeps no copy
+  of the filter to compare. In
+  Manual a cached estimate stays out of `gains()`, as before, and choosing
+  Estimated takes it from the cache. `native.host`'s `figures_cached` case
+  checks the figures against `filter_gains()`, sharing between instances,
+  the Manual-then-Estimated order, how many estimates are found, eviction
+  and parallel loads; `allocation_failures` runs its limits with the cache
+  cold and warm. Timings in
+  [load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22).
+- FFT (FFT-2): `-DCONVOLVER_FFT_BACKEND=PFFFT` builds PFFFT v1.3.1,
+  vendored in `portable/third_party/pffft/` with its notices (`NOTICE.txt`,
+  installed as `licenses/PFFFT.txt` in packages and in
+  `share/doc/Convolver/licenses/` by `cmake --install`) and one local
+  change: `pffft_new_setup` returns `NULL` when an allocation fails, where
+  upstream writes through it, so running out of memory while a filter is
+  prepared throws `std::bad_alloc` instead of crashing. Behind `RealFft` in
+  `portable/fft_pffft.cpp`: ordered real transforms, SSE without FMA on
+  x86-64, NEON on 64-bit ARM (which fuses multiply-adds, as upstream ships
+  it), hidden symbols, transforms under 32 points through
+  Ooura. `AUTO` chooses it for plug-in builds on Linux and Windows, and the
+  release policy for the Linux and Windows candidates. `FFTW`, `ACCELERATE`
+  and `OOURA` stay selectable; Ooura's transform moved into
+  `portable/fft_ooura_transform.hpp`, shared by both built-in backends, with
+  bit-identical output. A PFFFT build enables C and takes the C compiler
+  beside the C++ one unless one is named. New `pffft` CMake presets. See
+  [FFT backend](docs/develop/build.md#fft-backend).
+- Tests and CI (FFT-2): every native Linux and macOS job builds and tests
+  PFFFT and compares its CLI output with FFTW's, and clang-tidy checks the
+  built-in backends' adapters; `native.fft` checks 32 points, PFFFT's
+  smallest, and 131,072; `vst3.fft_symbols` and `lv2.fft_symbols` refuse an
+  exported PFFFT symbol; `package_smoke.py` and `verify_artifact.py` require
+  `licenses/PFFFT.txt` and `licenses/Ooura.txt` in a PFFFT package, and
+  the consumer install test the same files in an installation;
+  `native.pffft_allocation` fails each of PFFFT's allocations in turn;
+  release candidates keep debugging symbols for PFFFT's C code, record its
+  C flags and refuse nonportable ones there too; both sanitizer jobs
+  instrument it; the workload job measures PFFFT on Linux and Windows. Measurements:
+  [PFFFT, Ooura and FFTW on Linux](docs/develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux).
+- Tests (CI-67): the macOS and Windows window tests' Mix-note case take
+  their shared host setup (a six-channel track, a saved 2→6 crossover
+  restored, processing set up and activated, and the teardown) from
+  `SurroundCrossover` in `tests/vst3/view_host.hpp`, beside the shared test
+  host, instead of repeating it. Each test still attaches its own native
+  view, refreshes it and checks its own Mix controls, note and Host
+  channels row ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+- Tests (GAIN-5): `native.cli`'s check that a silent filter prints no gain
+  figure looks for the labels GAIN-4 introduced, `no-clip gain` and
+  `optimum gain`; it looked for "attenuation", which GAIN-4 removed, so it
+  passed whatever was printed. From John's second external audit of
+  28 November 2026.
+
 ## [0.22.10] - 2026-11-28
 
 The eleventh published preview, for macOS, Windows and Linux, unsigned,
