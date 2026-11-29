@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), a
-developer preview. Its notes say which downloads are signed;
-[install](docs/use/install.md) says where each part goes and how to open
-an unsigned one.
+**Download:** [Convolver 0.22.27 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.27).
+On Mac, choose the signed and notarized installer for Apple silicon or Intel.
+Windows downloads are unsigned. See the [installation guide](docs/use/install.md).
 
 Convolver applies finite impulse response (FIR) filters to multichannel audio:
 digital room correction, crossovers, convolution reverb, and routing or mixing
@@ -220,10 +219,10 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Preview status
 
-Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is a
-pre-release for macOS, Windows and Linux, and its notes say which downloads
-are signed. jrp has run builds of earlier previews on macOS in REAPER, Audacity and
-GarageBand; later changes are checked by automated tests. Nobody has yet
+[0.22.27](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) is the latest developer preview.
+The signed VST3 passed playback, render and project-reopen checks in REAPER on
+Apple silicon. Earlier previews have also been tried in Audacity and GarageBand.
+Nobody has yet
 tried the Windows window or the packaged LV2 plug-in in a host, listened
 for clicks during live changes, or followed these guides as an independent
 user. The [status page](docs/project/status.md) says what each check found
@@ -236,7 +235,7 @@ lists what Convolver does not do.
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
-| Download the preview (macOS, Windows, Linux) | [0.22.10 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.10) |
+| Download the preview (macOS, Windows, Linux) | [0.22.27 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Find any page | [Documentation index](docs/README.md) |
