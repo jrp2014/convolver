@@ -1023,6 +1023,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PERF-48 — Size gain-analysis storage to the contributing paths.**
+  29 November 2026, from the review of 0.22.17
+  ([load timing](docs/develop/load-timing.md)).
 - [x] **DOC-45 — Record the identity the edges build.** 29 November 2026,
   PR #430, from jrp's request to document the traits of an outside analysis
   ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
@@ -1035,10 +1038,6 @@ finished since the last fold are still there
   29 November 2026; caches Accelerate, PFFFT and Ooura read-only setups up to
   2^20 across engines, cutting macOS Accelerate 65k prep time 2.4× and
   removing ~1.8 MiB/instance of duplicate vDSP setup tables.
-- [x] **PERF-50 — Reclaim retired `HostProcessor` engines promptly after replacement.**
-  29 November 2026, from the memory-usage audit; frees outgoing engines after
-  the 5.3 ms crossfade instead of holding them until state save or the next
-  load.
 - [x] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** 29
   November 2026: one paired run on jrp's M5 Max; PFFFT 10 to 28% cheaper in
   real time, Accelerate kept as the Mac default; PR #418

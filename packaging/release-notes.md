@@ -67,7 +67,9 @@ pre-commit runs it whenever the file changes.
   working buffers are shared between instances and stages. On an Apple M5
   Max, eight stereo room-correction instances need 22% less memory and a
   65,536-tap stereo filter prepares in less than half the time. The audio
-  is the same, bit for bit.
+  is the same, bit for bit. One long impulse response in a filter no longer
+  makes the gain analysis of its unrelated short paths allocate a buffer as
+  long (46 MB in one test, now 2 KB).
 - Bypass explanations now match Status. When a filter could not start and a
   later preset or file is refused, the window and Copy Diagnostics name the
   filter still selected and say the output is silent, even in bypass. The
