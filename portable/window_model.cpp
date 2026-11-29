@@ -127,8 +127,7 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.title = "Convolver";
         c.status_name = "Not available";
         c.problem = "Convolver could not read its report from the plug-in.";
-        // DIAG-15: nothing is known about what bypass plays.
-        c.bypass_help = "Turns the filter off; the host records the change like any other.";
+        c.bypass_help = bypass_help;
         c.fix = "Close this window and open it again. If it keeps happening, the Convolver log "
                 "has the details.";
     } else {

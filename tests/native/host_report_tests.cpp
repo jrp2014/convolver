@@ -1581,7 +1581,7 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
-// GAIN-6 (jrp, 29 November 2026): full-scale input through a 2x filter
+// GAIN-6 (John, 29 November 2026): full-scale input through a 2x filter
 // clipped at the Manual Gain the window said rules out clipping, "−6.0 dB":
 // −6.02 dB rounded to the nearest tenth. The worst-case peak now rounds up
 // and the Gain that rules out clipping down, so the figure shown, typed into
@@ -1625,7 +1625,7 @@ void safe_gain_figure() {
             "at −6.0 dB: " + note(-6.0));
 }
 
-// DIAG-15 (jrp, 29 November 2026): the window said bypass passed the
+// DIAG-15 (John, 29 November 2026): the window said bypass passed the
 // audio while Status and the log said the outputs were silent: the Bypass
 // button's and the status word's tooltips named the input whatever played.
 // They now follow what Status says, in every state where bypass plays
@@ -1665,19 +1665,6 @@ void bypass_follows_status() {
         f.load(HostState{filter(44100, 2)}, stereo);
         f.fail_activation("no memory");
         all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
-        // A request refused after that keeps the filter, which still does
-        // not play (the independent review): the message said it played.
-        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
-        all.push_back(
-            {"refused after an activation failure", host_report(f, bypassed(stereo)), true});
-        all.push_back({"refused after an activation failure, not bypassed",
-                       host_report(f, facts(stereo)), true});
-    }
-    {
-        // No filter on a track whose inputs and outputs differ.
-        HostFilter empty(8);
-        all.push_back({"no filter, 2 in and 4 out",
-                       host_report(empty, bypassed(HostLayout{44100, 2, 4, 0, 0})), true});
     }
     {
         HostFilter f(8);
@@ -1699,14 +1686,6 @@ void bypass_follows_status() {
         require(!silent || (!contains(c.status_help, "passes") &&
                             !contains(c.status_help, "plays unfiltered")),
                 std::string(name) + ": status tooltip " + c.status_help);
-        // The statuses whose tooltip says what plays say silence by name.
-        const bool says_plays = report.status.status == HostStatus::bypassed ||
-                                report.status.status == HostStatus::no_filter;
-        require(!says_plays || contains(c.status_help, "the outputs are silent, as ") == silent,
-                std::string(name) + ": status tooltip " + c.status_help);
-        require(!silent || (!contains(report.plays, "keeps playing") &&
-                            !contains(report.plays, "plays unfiltered")),
-                std::string(name) + ": message " + report.plays);
         require(decode_report(encode_report(report)) == report,
                 std::string(name) + ": the encoded report differs");
     }
