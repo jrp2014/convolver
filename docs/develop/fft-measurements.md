@@ -17,7 +17,11 @@
   ([supported workloads](#supported-workloads)). Stereo room correction
   and the 2-to-6 crossover stay within the everyday budget of 3% of one
   core, checked before each preview
-  ([the everyday budget](#the-everyday-budget)).
+  ([the everyday budget](#the-everyday-budget)). Measured again at 0.22.17
+  (29 November 2026), with PFFFT the full 7.1 matrix at 96 kHz is also
+  within the ceiling on the Linux and Windows runners, and room correction
+  costs about half as much as on 21 November
+  ([again at 0.22.17](#again-at-02217-with-pffft)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
   filter in large blocks, the historical 4.3 and current engines both ran
   at about 1,540 times real time, against 40 times for 2.19 on a 2006
@@ -1894,6 +1898,124 @@ rounds) and 1.95% for the crossover (1.86 to 2.38). The workflow's budget
 run the same day (45656957150, on `4f286bc`) gave 0.79 and 1.65% on the
 Linux runner (AMD EPYC 7763) and 1.02 and 2.19% on the Windows runner;
 the macOS runner's job passed, so both were within the budget there too.
+
+### Again at 0.22.17, with PFFFT
+
+The same measurement repeated on 29 November 2026 after the Linux and
+Windows plug-ins changed from Ooura to PFFFT (FFT-2): the
+[Workload measurements](../../.github/workflows/workloads.yml) run
+46208651129 on `main` at `4656486` (0.22.17), three rounds, each runner
+with the FFT library its plug-ins ship. The runners drew different CPUs
+from 21 November, so the change since then mixes the FFT library, the
+engine changes in between and the machine; the three columns of this run
+are comparable with each other only as far as their CPUs are.
+[Raw data](../benchmarks/2026-11-29-workloads-0.22.17.csv), in the same
+columns as the first run's.
+
+| Machine (`run` in the raw data) | CPU | System | Compiler | FFT, kernels |
+| --- | --- | --- | --- | --- |
+| Linux runner (`linux-runner`) | AMD EPYC 9V74, 4 vCPUs | Ubuntu 26.04 image 20261122.9.1 | GCC 15.2.0 | PFFFT, AVX2+FMA |
+| macOS runner (`macos-runner`) | Apple M1 (Virtual), 3 vCPUs | macOS 26 arm64 image 20261123.0526.1 | AppleClang (Xcode 26.6) | Accelerate, baseline |
+| Windows runner (`windows-runner`) | AMD EPYC 9V45, 4 vCPUs | Windows Server 2025 image 20261123.321.1 | MSVC 19.52 | PFFFT, AVX2+FMA |
+
+Mean processing time as a percentage of one core, Latency 0, 64-frame
+callbacks, with the 21 November figures for the Linux and Windows runners
+(Ooura then) beside them:
+
+| Workload | Linux | macOS | Windows | Linux, 21 Nov | Windows, 21 Nov |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 0.34 | 0.51 | 0.39 | 0.6 | 1.0 |
+| stereo correction, 96 kHz | 0.78 | 1.2 | 0.88 | 1.4 | 2.1 |
+| 2-to-6 crossover, 48 kHz | 0.79 | 1.4 | 0.89 | 1.3 | 2.1 |
+| 2-to-6 crossover, 96 kHz | 1.9 | 2.9 | 2.0 | 3.2 | 4.6 |
+| 5.1 correction, 48 kHz | 1.0 | 1.5 | 1.1 | 1.8 | 2.9 |
+| 5.1 correction, 96 kHz | 2.3 | 3.3 | 2.6 | 4.2 | 6.1 |
+| 7.1 correction, 48 kHz | 1.3 | 2.0 | 1.5 | 2.4 | 3.8 |
+| 7.1 correction, 96 kHz | 3.1 | 5.0 | 3.8 | 5.6 | 8.2 |
+| 7.1 matrix, 48 kHz | 8.2 | 9.9 | 9.6 | 12.2 | 18.6 |
+| 7.1 matrix, 96 kHz | 22.5 | 29.7 | 23.4 | 31.5 | 40.4 |
+| stereo reverb 10 s, 48 kHz | 0.58 | 0.89 | 0.64 | 1.0 | 1.4 |
+| stereo reverb 10 s, 96 kHz | 2.0 | 2.4 | 2.2 | 2.6 | 3.3 |
+| stereo reverb 30 s, 48 kHz | 1.5 | 1.6 | 1.4 | 1.6 | 2.0 |
+| stereo reverb 30 s, 96 kHz | 5.3 | 4.9 | 4.6 | 5.3 | 5.5 |
+| stereo reverb 60 s, 48 kHz | 2.6 | 2.3 | 2.4 | 2.7 | 2.7 |
+| stereo reverb 60 s, 96 kHz | 9.9 | 9.0 | 8.8 | 10.8 | 9.1 |
+| true stereo reverb 10 s, 48 kHz | 1.1 | 1.5 | 1.2 | 1.6 | 2.2 |
+| true stereo reverb 10 s, 96 kHz | 3.9 | 4.3 | 3.5 | 4.7 | 5.3 |
+| true stereo reverb 30 s, 48 kHz | 2.7 | 2.8 | 2.4 | 2.9 | 3.2 |
+| true stereo reverb 30 s, 96 kHz | 10.3 | 9.9 | 8.8 | 10.3 | 10.5 |
+| true stereo reverb 60 s, 48 kHz | 5.1 | 4.9 | 4.4 | 5.2 | 5.2 |
+| true stereo reverb 60 s, 96 kHz | 19.4 | 16.1 | 16.4 | 22.8 | 17.2 |
+| 7.1 reverb 10 s, 48 kHz | 2.9 | 3.1 | 3.0 | 4.0 | 5.9 |
+| 7.1 reverb 10 s, 96 kHz | 9.1 | 9.4 | 8.6 | 11.4 | 15.0 |
+
+The 99th-percentile callback as a percentage of its period, the highest
+over the four settings:
+
+| Workload | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 1 | 1 | 1 |
+| stereo correction, 96 kHz | 2 | 3 | 3 |
+| 2-to-6 crossover, 48 kHz | 1 | 3 | 2 |
+| 2-to-6 crossover, 96 kHz | 3 | 5 | 4 |
+| 5.1 correction, 48 kHz | 2 | 2 | 2 |
+| 5.1 correction, 96 kHz | 4 | 6 | 5 |
+| 7.1 correction, 48 kHz | 2 | 4 | 3 |
+| 7.1 correction, 96 kHz | 5 | 11 | 7 |
+| 7.1 matrix, 48 kHz | 10 | 13 | 13 |
+| 7.1 matrix, 96 kHz | 28 | 57 | 34 |
+| stereo reverb 10 s, 48 kHz | 2 | 3 | 3 |
+| stereo reverb 10 s, 96 kHz | 5 | 6 | 7 |
+| stereo reverb 30 s, 48 kHz | 3 | 4 | 3 |
+| stereo reverb 30 s, 96 kHz | 8 | 15 | 8 |
+| stereo reverb 60 s, 48 kHz | 4 | 8 | 6 |
+| stereo reverb 60 s, 96 kHz | 13 | 20 | 14 |
+| true stereo reverb 10 s, 48 kHz | 3 | 6 | 3 |
+| true stereo reverb 10 s, 96 kHz | 7 | 10 | 7 |
+| true stereo reverb 30 s, 48 kHz | 4 | 9 | 4 |
+| true stereo reverb 30 s, 96 kHz | 13 | 19 | 13 |
+| true stereo reverb 60 s, 48 kHz | 7 | 9 | 11 |
+| true stereo reverb 60 s, 96 kHz | 23 | 36 | 22 |
+| 7.1 reverb 10 s, 48 kHz | 4 | 5 | 5 |
+| 7.1 reverb 10 s, 96 kHz | 12 | 14 | 19 |
+
+Preparation in ms (startup, Latency 0, 512-frame callbacks):
+
+| Workload | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 1 | 2 | 1 |
+| stereo correction, 96 kHz | 3 | 4 | 2 |
+| 2-to-6 crossover, 48 kHz | 3 | 4 | 2 |
+| 7.1 correction, 96 kHz | 10 | 13 | 6 |
+| 7.1 matrix, 96 kHz | 52 | 80 | 41 |
+| stereo reverb 10 s, 48 kHz | 9 | 15 | 6 |
+| stereo reverb 30 s, 48 kHz | 26 | 23 | 16 |
+| stereo reverb 60 s, 96 kHz | 104 | 81 | 59 |
+| true stereo reverb 30 s, 48 kHz | 44 | 85 | 29 |
+| true stereo reverb 60 s, 96 kHz | 168 | 137 | 109 |
+| 7.1 reverb 10 s, 96 kHz | 70 | 48 | 44 |
+
+What changed:
+
+- **Every workload that fits the saved-state limit is now within the
+  ceiling on the Linux and Windows runners, the full 7.1 matrix at 96 kHz
+  included** (18.6 to 23.6% of a core over the four settings, p99 at most
+  34% of the period). On the virtual M1, with Accelerate, the matrix at
+  96 kHz is still over: 29.7% of a core at Latency 0 in 64-frame callbacks
+  and a p99 of 57% of the period.
+- **On the Linux and Windows runners room correction and crossovers cost
+  39 to 61% less than on 21 November** (the 7.1 matrix 29 to 48% less),
+  where the transforms take much of the time; the 10 s reverbs 17 to 54%
+  less, and the 30 and 60 s reverbs, where the multiply-accumulate takes
+  most of it, 0 to 30% less. The everyday budget's two workloads used 0.34
+  to 0.51% (stereo correction) and 0.79 to 1.36% (crossover) of a core on
+  the three runners, against 0.6 to 1.0% and 1.3 to 2.1% on 21 November.
+- **Memory did not change** beyond a few MiB: it does not depend on the FFT
+  library. The 30 s true-stereo filter at 48 kHz used about 74 MiB beyond
+  the empty process playing and 163 MiB during a replacement.
+- **Preparation is faster on the x86 runners:** a 30 s stereo filter at
+  48 kHz prepared in 26 ms on Linux and 16 ms on Windows, against 38 and
+  41 ms, and every filter that fits in at most 104 ms on every runner.
 
 ## Performance then and now
 

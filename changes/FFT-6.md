@@ -1,6 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # FFT-6
 
+## Changed
+
+- Documentation: the limits guide's processor-load table was measured again
+  at 0.22.17 on GitHub's Linux and Windows runners (PFFFT) and Apple M1
+  runner (Accelerate), with jrp's Apple M5 Max beside them: one table of each
+  workload's share of a core, slowest buffers, preparation and memory.
+  Room correction now costs about half what it did on 21 November on the
+  Linux and Windows runners, and a full 8 × 8 matrix at 96 kHz fits there.
+  See [processor load](../docs/use/limits.md#filter-length-channels-and-processor-load).
+
 ## For contributors
 
 - Measurements (FFT-6): jrp's paired run of PFFFT, Accelerate and Ooura on
@@ -10,7 +20,11 @@
   Accelerate was about 9% faster only in the noise estimate for 10 to 30 s
   reverbs. The record also gives each workload's p99 callback and memory on
   that Mac, Latency 0 against 256, idle after the tail and subnormal
-  immunity there. Mac builds keep Accelerate. See
+  immunity there. Mac builds keep Accelerate. The Workload measurements
+  ran again at 0.22.17, the first full run with PFFFT on the Linux and
+  Windows runners
+  ([again at 0.22.17](../docs/develop/fft-measurements.md#again-at-02217-with-pffft)).
+  See
   [PFFFT, Accelerate and Ooura on Apple silicon](../docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon).
 
 ## Done
