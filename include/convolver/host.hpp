@@ -1122,6 +1122,9 @@ class HostProcessor {
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
     void collect() noexcept; // Retire old FFT plans off-thread.
+    // PERF-50: whether the audio thread has retired a replaced engine that
+    // collect() has not yet freed. Lock-free and safe to read on any thread.
+    bool has_retired() const noexcept;
     void reset() noexcept;
     void set_bypass(bool) noexcept;
     // PLUG-10, audio thread, like set_bypass: the gain in decibels (clamped
