@@ -25,22 +25,3 @@
   (mismatched I/O) and unknown-host bypass. Updated `native.host_report`,
   `native.window_model`, `au.editor`, `vst3.editor` and the Windows editor
   tests for the watch + refusal + recovery and bypass cases.
-
-## Done
-
-- [x] **PLUG-76 — A tighter window layout.** 29 November 2026
-  ([Convolver's window](../docs/use/plugins.md#convolvers-window)).
-
-## Decisions: Plug-in behaviour
-
-- **29 November 2026.** Reverse PLUG-52's reserved and sticky message slot in
-  Convolver's window: put Choose Filter directly below the labelled filter
-  facts aligned with the filter name, put the single-line watch note beside
-  Choose Filter (full filename on hover and to assistive technology), show
-  refusal notes and diagnostic messages immediately below Choose Filter only
-  when `host_report` has something to say (collapsing on recovery and capping
-  scrolling at 200 points), and omit the message box for ordinary dry-path
-  bypass while keeping visible explanations for silent crossover bypass and
-  unknown-host bypass. Keep full width for the filter name and status, the
-  four labelled filter-fact columns, and the Audio section's host values. See
-  [Convolver's window](../docs/use/plugins.md#convolvers-window).

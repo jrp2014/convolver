@@ -8,8 +8,3 @@
   12-point form spacing used between Gain and Mix (and tightening to 4 points
   only when the Mix note is shown). See
   [Convolver's window](../docs/use/plugins.md#convolvers-window).
-
-## Done
-
-- [x] **PLUG-77 — The gap under Mix in the macOS window.** 29 November 2026
-  ([Convolver's window](../docs/use/plugins.md#convolvers-window)).
