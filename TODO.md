@@ -380,10 +380,6 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
-- [ ] **FFT-8 — Share the planning checks for Accelerate, Ooura and PFFFT.**
-  Done when the three backends use one implementation for the planning
-  options and wisdom calls they support, and each backend passes its tests.
-
 - [ ] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** Mac
   builds keep Accelerate. The only Mac evidence is indirect: on 8 November
   PFFFT with NEON took 12–36% less time than Ooura, and Ooura was level with

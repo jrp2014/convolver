@@ -13,7 +13,6 @@
 #include <memory>
 #include <new>
 #include <optional>
-#include <stdexcept>
 
 namespace convolver {
 const char* fft_backend_name() noexcept {
@@ -28,15 +27,6 @@ const char* fft_backend_version() noexcept {
         return buffer;
     }();
     return text.data();
-}
-bool fft_supports_wisdom() noexcept {
-    return false;
-}
-void import_fft_wisdom(std::string_view) {
-    throw std::invalid_argument("wisdom requires the FFTW backend");
-}
-std::string export_fft_wisdom() {
-    throw std::invalid_argument("wisdom requires the FFTW backend");
 }
 namespace detail {
 namespace {
@@ -64,11 +54,6 @@ bool pffft_takes(std::size_t n) noexcept {
            pffft_is_valid_size(static_cast<int>(n), PFFFT_REAL) != 0;
 }
 } // namespace
-void check_fft_options(const FftOptions& options) {
-    if (options.planning != FftPlanning::estimate || options.wisdom_only ||
-        options.time_limit_seconds != 0)
-        throw std::invalid_argument("measured planning and wisdom require the FFTW backend");
-}
 std::size_t fft_storage(std::size_t n) noexcept {
     // time, frequency, sum and work, then PFFFT's setup (n floats of
     // twiddles and a small header) or, for short transforms, Ooura's buffers.
