@@ -722,15 +722,17 @@ public statement of the traits Convolver has is the README's
 
 ### Traits Convolver has
 
+The [edges Convolver already has](#edges-convolver-already-has) are traits
+of this identity: output checked against an independent double-precision
+reference (and a host's render against the command-line tool's with
+`convolver --compare`), failing safe, explaining itself, and free source
+with no copy protection. Four more:
+
 | Trait | What is true on `main` | Where |
 | --- | --- | --- |
-| Checked against an independent reference | The engine's tests compare its output with a direct double-precision convolution, and `convolver --compare` checks a host's render against the command-line tool's | [Edges Convolver already has](#edges-convolver-already-has), [check a stereo filter in a host](../../use/check-a-stereo-filter.md) |
-| Fails silent, not open | A first filter that cannot load plays silence, not unfiltered audio, and a crossover's own bypass fades to silence, so full-range audio does not reach a tweeter through Convolver (a host's own bypass may still route around it) | [Adapter contract](../../develop/plugin-contract.md), [bypass](../../use/plugins.md#bypass) |
-| Explains itself in plain words | The Status, the Convolver log and Copy Diagnostics say why a filter is silent and what to do | [Status and log](../../use/plugins.md#status-and-the-convolver-log) |
-| No copy protection | GPL source, no account and no licence manager | [README](../../../README.md#what-sets-it-apart) |
 | Native windows without a GUI framework | AppKit on macOS (VST3 and the Audio Unit) and Windows' own controls (VST3); the controls carry names for VoiceOver and UI Automation, which CI checks on Windows, but nobody has tried a screen reader with either window yet, and on Linux the host shows its own controls | [Convolver's window](../../use/plugins.md#convolvers-window) |
-| Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample; only the Estimated gain figure is found on a thread of its own, and the settings say when a render waits for it | [Latency and tail](../../use/plugins.md#latency-and-tail), [settings](../../use/plugins.md#settings) |
-| One filter in every format | The three plug-in formats save the same bytes for a filter, so it sounds the same in each; the plug-ins and the command-line tool read the same `.cfg` and IR files; Equalizer APO gets an export made from a `.cfg`, not a shared format | [Plug-in presets](../../use/presets.md), [Equalizer APO export](../../use/equalizer-apo.md) |
+| Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample. Apart from the convolution, the Estimated gain figure is found on a thread of its own (the settings say when a render waits for it), and the Audio Unit prepares a new Latency on one | [Latency and tail](../../use/plugins.md#latency-and-tail), [settings](../../use/plugins.md#settings) |
+| One filter in every format | The three plug-in formats save the same bytes for a filter, so it sounds the same in each; the plug-ins and the command-line tool read the same `.cfg` and IR files; Equalizer APO gets an export made from the same files, not a shared format | [Plug-in presets](../../use/presets.md), [Equalizer APO export](../../use/equalizer-apo.md) |
 | Live work on a filter | While the window is open, Reload When the File Changes plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugins.md#convolvers-window) |
 
 The analysis also calls the window instant to open and the plug-ins tiny.
@@ -741,13 +743,16 @@ Neither has been measured, so neither is claimed.
 1. **Audibly exact, sound-aware efficiency.** This is jrp's direction of
    6 November 2026 ([decisions](../decisions.md#direction), EDGE-10). The
    analysis would first take the savings that keep the output
-   bit-identical, from the same reviewer's audit of resource use, which TODO
-   tracks as they are triaged: callback peaks at 64-frame callbacks no higher
-   than the average, one copy of a filter's spectra for instances that play
-   the same filter (PERF-29), saving and restoring without a second copy of
-   the state, and trimming silence at a filter's end. Then, as an option or
+   bit-identical or within the kernels' rounding bound, from an audit of
+   resource use that a separate pull request is recording in TODO: one copy
+   of a filter's spectra for instances that play the same filter (PERF-29),
+   saving and restoring without a second copy of the state, trimming
+   silence at a filter's end, and callback peaks at 64-frame callbacks
+   close to the average (rounding only, within `native.kernel_divergence`'s
+   bound, as the [catalogue](#sound-aware-and-platform-aware-optimisation)
+   classes it). Then, as an option or
    where it cannot be heard, the bounded approximations already in
-   EDGE-10's [catalogue](#sound-aware-and-platform-aware-optimisation):
+   EDGE-10's catalogue:
    each late block kept only to its audible bandwidth, and late spectra in
    16-bit floating point, each tested against a stated error floor. Two
    things are new: the window would say which mode plays and what it saves
@@ -763,11 +768,11 @@ Neither has been measured, so neither is claimed.
 
    | Failure | Convolver now | Open work |
    | --- | --- | --- |
-   | A peak-normalised reverb loads far louder than its input | It does here too: the default Gain mode is Manual at 0 dB, and such a reverb at 100% Mix played up to 34 dB louder than its input in this plan's [test](#automatic-gain); Estimated and Clip-safe are chosen by the user | EDGE-14 (a Match loudness option, off by default) and the loud-filter warning, still open |
+   | A peak-normalised reverb loads far louder than its input | It does here too: the default Gain mode is Manual at 0 dB, and in this plan's [test](#automatic-gain) of 20 synthetic peak-normalised reverbs at 100% Mix, the loudest measured 34 dB above its input; Estimated and Clip-safe are chosen by the user | EDGE-14 (a Match loudness option, off by default) and the loud-filter warning, still open |
    | A rate change alters a reverb's level or silences it | Nothing is resampled, so the level never changes with the rate; a rate with no filter plays silence and the Status says why | EDGE-1, then IO-2 |
    | A long linear-phase correction breaks lip sync | Only the engine's latency is reported | EDGE-13 |
-   | A crossover fails open and sends full range to a tweeter | Prevented, as the table above says | None |
-   | A faster-than-real-time bounce drops out | Prevented, as the table above says | None |
+   | A crossover fails open and sends full range to a tweeter | Prevented, as the traits above say | None |
+   | A faster-than-real-time bounce drops out | Prevented, as the traits above say | None |
 
    That no other plug-in handles all five is the analysis's claim and has
    not been checked.
@@ -794,8 +799,9 @@ for them.
 4. One bounded EDGE-10 experiment: audible bandwidth per late block and
    16-bit late spectra, against a stated floor such as −120 dB.
 
-This differs from the [ranked order](#ranked-edges-to-build), mainly by
-putting EDGE-14 and EDGE-5 ahead of EDGE-13, EDGE-12 and EDGE-9. It is
+This differs from the [ranked order](#ranked-edges-to-build): it puts
+EDGE-14, EDGE-5, EDGE-2 and EDGE-4 ahead of EDGE-13, EDGE-12 and EDGE-9,
+which it does not name, and puts the EDGE-10 experiment last. It is
 recorded, not adopted: the ranked order stands until jrp decides, and
 which users lead ([decision 8](#decisions-for-jrp)) sets most of it.
 

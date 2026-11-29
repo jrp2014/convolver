@@ -229,9 +229,7 @@ routing behaviour ([other programs](../use/other-programs.md)).
    and checked, in the ranked order of the
    [edges plan](plans/2026-11-06-edges-over-other-convolvers.md): the
    limitations users cite first, after the walkthroughs. Precision beyond
-   what can be heard is not a goal. The plan also records the
-   [identity these edges build](plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build),
-   a reference convolver, and leaves open which users it leads with.
+   what can be heard is not a goal.
 
 The plug-in direction is in the [decisions log](decisions.md#direction):
 VST3, LV2 and AU in parallel, CLAP on request. The dependency choices behind
