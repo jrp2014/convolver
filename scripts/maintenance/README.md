@@ -130,9 +130,13 @@ two keep a backup, the last does not.
   there, which `tidy` prunes once the folder has moved. So `retire-dir`
   saves the worktree's HEAD instead, the branch it has checked out or its
   detached commit, in the same bundle, proves that it restores, and moves
-  nothing if it does not. A folder with a `.git` that Git cannot read, such
-  as a worktree whose main checkout is gone, is refused: its commits cannot
-  be saved. The folder must be found
+  nothing if it does not. It refuses a worktree with staged changes, which
+  only its index records (commit, stash or unstage them first). Afterwards
+  `git worktree prune` in the main checkout, which `tidy` runs for its own
+  checkout's worktrees, removes the stale registration; a locked one needs
+  `git worktree unlock` first. A folder with a `.git` that Git cannot read,
+  such as a worktree whose main checkout is gone, is refused: its commits
+  cannot be saved. The folder must be found
   on its own: it refuses anything that is, holds or is inside the checkout
   it works on or that checkout's Git data, a folder holding another Git
   checkout below its top (retire that one first), a clone with linked

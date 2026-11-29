@@ -49,7 +49,16 @@ NL='
 '
 
 TMPLIST=$(mktemp "${TMPDIR:-/tmp}/convolver-workspace.XXXXXX")
-trap 'rm -rf "$TMPLIST.restore"; rm -f "$TMPLIST" "$TMPLIST".*' EXIT
+# The checkout in which bundle_refs has made temporary refs, listed in
+# $TMPLIST.made, until it removes them; a run stopped in between removes
+# them on exit, so a later backup does not record them as refs of its own.
+MADE_IN=""
+remove_made_refs() {
+  [ -n "$MADE_IN" ] && [ -f "$TMPLIST.made" ] || return 0
+  while IFS= read -r r; do git -C "$MADE_IN" update-ref -d "$r" 2>/dev/null || true; done <"$TMPLIST.made"
+  MADE_IN=""
+}
+trap 'remove_made_refs; rm -rf "$TMPLIST.restore"; rm -f "$TMPLIST" "$TMPLIST".*' EXIT
 
 die() { printf 'Stopped: %s\n' "$*" >&2; exit 1; }
 
@@ -235,6 +244,7 @@ bundle_unrestored() {
 bundle_refs() {
   _tips="$2.tips"
   : >"$TMPLIST.made" || die "could not write a temporary file; nothing removed"
+  MADE_IN=$1
   if [ "${3:-}" = head ]; then
     : >"$_tips" || die "could not write $_tips; nothing removed"
     if _b=$(git -C "$1" symbolic-ref -q HEAD 2>/dev/null); then
@@ -280,7 +290,7 @@ bundle_refs() {
     git -C "$1" bundle create "$2" --branches --tags --glob='refs/retired-stash/*' --glob='refs/retired-head/*' >/dev/null 2>&1 || _made=no
   fi
   # Remove only the temporary refs made above.
-  while IFS= read -r r; do git -C "$1" update-ref -d "$r"; done <"$TMPLIST.made"
+  remove_made_refs
   [ "$_made" = yes ] || die "could not create the bundle $2; nothing removed"
   git -C "$1" bundle verify "$2" >/dev/null 2>&1 || die "the bundle $2 does not verify; nothing removed"
   _missing=$(bundle_unrestored "$2" "$_tips")
@@ -291,7 +301,10 @@ bundle_refs() {
   case "$_hash" in
     "" | *[!0-9a-f]*) rm -f "$2.hash"; die "could not record the content hash of $2; nothing removed" ;;
   esac
-  printf '%s\n' "$_hash" >"$2.hash" || { rm -f "$2.hash"; die "could not write $2.hash; nothing removed"; }
+  # Read it back: an older bash may not report a failed write (a full disk).
+  if ! printf '%s\n' "$_hash" >"$2.hash" || [ "$(cat "$2.hash" 2>/dev/null)" != "$_hash" ]; then
+    rm -f "$2.hash"; die "could not write $2.hash; nothing removed"
+  fi
   BUNDLED_STASHES=$_i
   BUNDLED_REFS=$(wc -l <"$_tips" | tr -d ' ')
 }
@@ -362,15 +375,27 @@ cmd_retire_dir() {
   fi
   # A clone keeps its Git data in $d/.git; a linked worktree has a .git file
   # naming its main checkout's, which keeps its branches, tags and stashes
-  # but holds its HEAD only in the worktree's registration there. Moving the
-  # worktree leaves that registration stale, and tidy (git worktree prune)
-  # then drops it, so a commit only its detached HEAD names would be lost:
-  # its HEAD is bundled first, and nothing moves unless that bundle restores.
+  # but holds its HEAD and index only in the worktree's registration there.
+  # Moving the worktree leaves that registration stale, and git worktree
+  # prune (which tidy runs) then drops it, so a commit only its detached
+  # HEAD names would be lost: its HEAD is bundled first, and nothing moves
+  # unless that bundle restores. A .git file can also name a clone's own
+  # Git data kept elsewhere (git clone --separate-git-dir), which stays put.
   kind=folder
   if [ -e "$d/.git" ]; then
     own_checkout "$d" ||
       die "$d has a .git but Git cannot read it (git -C $d status; for a worktree, is its main checkout gone?), so its commits cannot be saved; look through it and move it yourself"
     if [ -d "$d/.git" ]; then kind=clone; else kind=worktree; fi
+  fi
+  if [ "$kind" = worktree ]; then
+    main_git=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+    linked=yes
+    [ "$(cd "$d" && cd "$(git rev-parse --git-dir)" && pwd -P)" != "$main_git" ] || linked=no
+    # Staged content is already in the shared object store, so it is not
+    # "a file Git has never seen", and the index that names it goes with
+    # the registration: it would be copied nowhere.
+    git -C "$d" diff --cached --quiet 2>/dev/null ||
+      die "$d has staged changes, which only its index (in $main_git) records; commit, stash or unstage them first"
   fi
   header
   fetch
@@ -387,9 +412,12 @@ cmd_retire_dir() {
     stashes=$(git -C "$d" stash list | wc -l | tr -d ' ')
     say "Its branches, tags and $stashes stash(es) are saved in $keep/refs.bundle first."
   elif [ "$kind" = worktree ]; then
-    main_git=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     head_name=$(git -C "$d" symbolic-ref -q --short HEAD 2>/dev/null || echo "a detached HEAD")
-    say "It is a linked worktree of $main_git, on $head_name; its HEAD is saved in $keep/refs.bundle first, and it moves only if that bundle restores it."
+    if [ "$linked" = yes ]; then
+      say "It is a linked worktree of $main_git, on $head_name; its HEAD is saved in $keep/refs.bundle first, and it moves only if that bundle restores it."
+    else
+      say "Its Git data is in $main_git, which stays where it is; it is on $head_name, and its HEAD is saved in $keep/refs.bundle first."
+    fi
     local_refs=$(git -C "$d" log --oneline HEAD --not --remotes 2>/dev/null | head -20)
   fi
   [ -z "$local_refs" ] || { say "Commits in it that are on none of its remotes:"; printf '%s\n' "$local_refs" | sed 's/^/  /'; }
@@ -407,13 +435,15 @@ cmd_retire_dir() {
     bundle_refs "$d" "$keep/refs.bundle" || say "(it has no branches, tags or stashes)"
   elif [ "$kind" = worktree ]; then
     mkdir -p "$keep"
-    bundle_refs "$d" "$keep/refs.bundle" head || say "(its HEAD names no commit yet)"
+    saved=yes
+    bundle_refs "$d" "$keep/refs.bundle" head || { saved=no; say "(its HEAD names no commit yet)"; }
   fi
   n=$(keep_copies "$d" "$keep") || die "could not copy the files out of $d; it was not moved"
   mv "$d" "$target"
   say "Moved to $target; $n file(s) copied to $keep."
-  if [ "$kind" = worktree ]; then
-    say "Its registration in $main_git is now stale; tidy removes it (its HEAD is in $keep/refs.bundle, which verify-backup checks)."
+  if [ "$kind" = worktree ] && [ "$linked" = yes ]; then
+    say "Its registration in $main_git is now stale: git -C $main_git worktree prune removes it (tidy does this for its own checkout's worktrees; a locked one needs git worktree unlock first)."
+    [ "$saved" = no ] || say "Its HEAD is in $keep/refs.bundle, which verify-backup checks."
   fi
   say "empty-retired deletes $RETIRE once it is a week old and verify-backup finds everything in it."
 }

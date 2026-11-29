@@ -762,6 +762,35 @@ class Workspace(Repositories):
         self.assertNotEqual(result.returncode, 0, 'commits Git cannot read cannot be saved')
         self.assertIn('Git cannot read it', result.stderr)
         self.assertTrue(orphan.exists())
+        # A clone whose .git folder Git refuses is not moved as a plain folder either.
+        (orphan / '.git').unlink()
+        (orphan / '.git').mkdir()
+        result = self.workspace('retire-dir', str(orphan), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Git cannot read it', result.stderr)
+        self.assertTrue(orphan.exists())
+
+    def test_retire_dir_refuses_a_worktree_with_staged_changes(self):
+        linked = self.worktree('wt-staged', 'main', '--detach')
+        (linked / 'start').write_text('staged only', encoding='utf-8')
+        self.git(linked, 'add', 'start')
+        result = self.workspace('retire-dir', str(linked), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0, 'staged content is recorded only in the index that goes with it')
+        self.assertIn('staged changes', result.stderr)
+        self.assertTrue(linked.exists())
+
+    def test_a_stopped_backup_leaves_no_temporary_refs(self):
+        old = self.root / 'home' / 'old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        self.git(old, 'switch', '--quiet', '--detach')
+        (old / 'start').write_text('stashed only here', encoding='utf-8')
+        self.git(old, 'stash', '--quiet')
+        self.git_shim('*"update-ref refs/retired-stash/"*')
+        result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(old.exists())
+        left = self.git(old, 'for-each-ref', 'refs/retired-head', 'refs/retired-stash').stdout
+        self.assertEqual(left, '', 'a stopped run must remove the refs it made')
 
     def test_a_backup_whose_hash_cannot_be_recorded_fails(self):
         self.git_shim('*"hash-object --no-filters -- "*.bundle')
