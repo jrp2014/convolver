@@ -75,7 +75,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the published 0.19.21 files | A tester, whom jrp chooses |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.19.21 | jrp's Mac session on 0.19.21 |
-| **PERF-2**, after its session | The CPU indication beside the Latency menu, and block sizes tuned on Apple silicon (first a largest block above 8,192 frames for filters over 30 s) | Check 9 and the [workload measurements](docs/develop/fft-measurements.md#supported-workloads) run on jrp's Mac |
+| **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
@@ -507,23 +507,26 @@ relevant to a convolver unless the product changes.
 
 ## FFT libraries and performance
 
-- [ ] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** Mac
-  builds keep Accelerate. The only Mac evidence is indirect: on 8 November
-  PFFFT with NEON took 12–36% less time than Ooura, and Ooura was level with
-  Accelerate, in separate sessions
-  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)). Measure
-  both in one paired run on Apple silicon (the workload job on `macos-latest`
-  with `fft: PFFFT` beside Accelerate, or jrp's Mac), with the oracles, and
-  switch the Mac plug-ins only with jrp's agreement if PFFFT is clearly
-  cheaper. A Mac plug-in build with `-DCONVOLVER_FFT_BACKEND=PFFFT` (FFT-7)
-  lets the comparison also run in a host on jrp's Mac. A switch must also
-  pass the backend to the package checks' `au.bundle` calls
-  (`package_smoke.py`, `macos_installer.py`) and list the component's FFT
-  notices in `verify_artifact.py`.
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
-  non-uniform engine shipped in 0.13.2. **Remains:** check 9's session, the
-  CPU indication beside the Latency menu and block sizes tuned on Apple
-  silicon ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine)).
+  non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
+  the CPU indication beside the Latency menu
+  ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine));
+  the block sizes were measured on Apple silicon on 29 November 2026, and
+  PERF-49 tests the one change they suggest.
+- [ ] **PERF-49 — Test a largest real-time block of 16,384 frames.** On
+  jrp's M5 Max a 30 s stereo reverb cost 33% less CPU with a largest block
+  of 16,384 frames than with 8,192 (0.76 → 0.51% of a core at Latency 0),
+  for 0.8 MiB and 1.4 ms more, and a p99.9 callback of 48 µs against 26;
+  filters up to about 1.4 s never reach the cap
+  ([sweep](docs/develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
+  **First** measure 8,192 against 16,384 on the Linux and Windows x86-64 runners (the
+  [workload measurements](docs/develop/fft-measurements.md#supported-workloads))
+  at 96 kHz in 64-frame callbacks (667 µs), where one 32,768-point
+  transform has the least room. **Done when** the change is made with every
+  supported workload's p99 callback well under the 50% ceiling on every
+  runner and the oracle tests passing, or the measurements rule it out. It
+  changes a default (processor load, and output by float rounding), so ask
+  jrp before changing it.
 - [ ] **PERF-29 — A quicker start for long filters in Audacity.** Audacity 4
   makes a fresh plug-in pair at every Play, so the filter is prepared from
   scratch each time: a 120 s filter adds 0.40 s from Play to first sound on
