@@ -95,15 +95,20 @@ def sources():
     return sorted({name for name in out.split('\0') if name})
 
 
-def is_formatted(binary, name):
-    result = subprocess.run([binary, '--dry-run', '--Werror', name], cwd=ROOT, capture_output=True, check=False)
+def all_formatted(binary, names, *, quiet):
+    """Whether clang-format would leave every one of the files unchanged, in
+    one run (its findings shown unless quiet)."""
+    output = subprocess.DEVNULL if quiet else None
+    result = subprocess.run(
+        [binary, '--dry-run', '--Werror', *names], cwd=ROOT, stdout=output, stderr=output, check=False
+    )
     return result.returncode == 0
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--fix', action='store_true', help='reformat files in place (exits 1 if anything changed)')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     binary = find_clang_format()
     subprocess.run([binary, '--version'], check=True)
@@ -112,10 +117,16 @@ def main():
         sys.exit('No C++ sources found')
 
     if args.fix:
-        changed = [name for name in files if not is_formatted(binary, name)]
-        if not changed:
+        # One run for the usual case, a clean tree; only when it finds
+        # something is each file checked, to name the ones that change.
+        if all_formatted(binary, files, quiet=True):
             print(f'clang-format: {len(files)} files already formatted')
             return 0
+        changed = [name for name in files if not all_formatted(binary, [name], quiet=True)]
+        if not changed:
+            # The batch failed but no single file did: let clang-format say why.
+            all_formatted(binary, files, quiet=False)
+            return 1
         subprocess.run([binary, '-i', *changed], cwd=ROOT, check=True)
         print(f'clang-format: reformatted {len(changed)} of {len(files)} files:')
         for name in changed:
@@ -123,7 +134,7 @@ def main():
         print('Review the changes, then stage and commit them.')
         return 1
 
-    if subprocess.run([binary, '--dry-run', '--Werror', *files], cwd=ROOT, check=False).returncode != 0:
+    if not all_formatted(binary, files, quiet=False):
         print(
             'clang-format: the files above are not formatted. Run '
             "'python3 scripts/check_format.py --fix'\n"
