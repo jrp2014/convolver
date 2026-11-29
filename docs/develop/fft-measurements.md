@@ -35,6 +35,11 @@
   real-time workload and prepared every filter faster, with the same oracle
   accuracy; jrp kept Accelerate as the Mac default
   ([on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon)).
+- Partition layout (29 November 2026, jrp's M5 Max): on a 30 s reverb a
+  largest block of 16,384 frames cost 33% less CPU than the shipped 8,192
+  with peaks still small there, larger ones little more for much larger
+  peaks, and 1.4 s filters never reach the cap; no user setting
+  ([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
@@ -1222,8 +1227,10 @@ in ms at 64 / 256 frames; the full rows are in the raw data):
 | 32768 | 1.5–1.6%; 0.86 / 0.98 | 1.2–1.4%; 0.65 / 1.01 |
 
 Larger final blocks cost less on average but make larger single transforms,
-which no schedule can split; 8192 with growth 4 balances the two here, and
-the right value may differ on Apple silicon.
+which no schedule can split; 8192 with growth 4 balances the two here.
+jrp's sweep on Apple silicon (29 November 2026) found the same balance and
+one step worth testing, 16,384
+([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
 
 ## The non-uniform engine
 
@@ -1371,6 +1378,94 @@ spreading cases and 200 trials, worst error 5.07e-7 of the peak) and
 `--soak 3600` (one hour of audio at Latency 0 and at 256, processed
 offline, four paths of 480,000 taps; worst error 1.39e-6 and 3.76e-6 of the
 callback peak, limit 1e-5; finite output and exact silence held).
+
+### Largest block and Latency on Apple silicon
+
+jrp's sweep of the engine's partition layout (29 November 2026), recorded
+so that the question is not reopened: the
+[layout tuning](#long-reverbs-and-zero-latency) above chose a largest block
+of 8,192 frames and growth 4 on the Linux VM and left open whether Apple
+silicon wants another value. Machine and build as in
+[FFT-6](#pffft-accelerate-and-ooura-on-apple-silicon): Apple M5 Max,
+`main` at 0.22.17, Release `-O3`, PFFFT 1.3.1 with NEON. Workloads: a 30 s
+stereo reverb (1,440,000 taps of decaying noise at 48 kHz, two paths) and a
+1.4 s stereo room correction (65,536 taps), through `HostProcessor` in
+64-frame callbacks (period 1,333 µs), each layout forced with
+`detail::force_partition_layout()`. jrp's sweep program and raw output stay
+on his Mac; the figures are his summary.
+
+**Uniform partitions, for comparison.** One block size `P` for the whole
+30 s filter, so the latency is at least `P` and every `P / 64`th callback
+does a whole block's transforms and multiply-adds at once:
+
+| Block `P` | Latency at least | Partitions | CPU, % of one core | p99 callback, µs | p99.9 / longest, µs |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 256 | 5.3 ms | 5,625 | 11.00 | 614 | 636 / 690 |
+| 1,024 | 21.3 ms | 1,407 | 3.22 | 693 | 749 / 1,079 |
+| 4,096 | 85.3 ms | 352 | 0.89 | 691 | 792 / 1,013 |
+| 8,192 | 170.7 ms | 176 | 0.53 | 2.7 | 875 / 2,629 |
+| 16,384 | 341.3 ms | 88 | 0.31 | 1.0 | 899 / 1,388 |
+| 65,536 | 1,365.3 ms | 22 | 0.15 | 1.0 | 18 / 1,496 |
+
+From 8,192 frames up, the callback that carries the block takes longer than
+the period: a dropout, as well as 171 ms or more of delay.
+
+**The engine's layout.** Non-uniform blocks from 64 frames growing by 4 to a
+largest block, the first 64 taps summed directly at Latency 0, every larger
+block's work spread over the callbacks of its slack (the shipped layout is
+the 8,192 row). CPU at five Latency settings; the 99th, 99.9th percentile
+and longest callback at Latency 0; preparation; the engine's buffers; and
+the number of partitions at Latency 0:
+
+| Largest block | Latency 0 | 64 | 256 | 1,024 | 4,096 | p99 / p99.9 / longest at Latency 0, µs | Preparation, ms | Buffers, MiB | Partitions |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 256 | 12.37 | 12.31 | 11.15 | — | — | 206 / 296 / 349 | 5.0 | 44.1 | 5,630 |
+| 1,024 | 3.42 | 3.44 | 3.25 | 3.26 | — | 62 / 116 / 162 | 5.5 | 44.1 | 1,418 |
+| 4,096 | 1.14 | 1.06 | 1.02 | 0.97 | 0.90 | 24 / 55 / 129 | 6.8 | 44.5 | 369 |
+| 8,192 (shipped) | 0.76 | 0.69 | 0.61 | 0.63 | 0.60 | 20.5 / 26.2 / 43.0 | 7.5 | 45.0 | 195 |
+| 16,384 | 0.51 | 0.47 | 0.42 | 0.39 | 0.36 | 42.8 / 47.6 / 69.4 | 8.9 | 45.8 | 111 |
+| 32,768 | 0.44 | 0.39 | 0.35 | 0.33 | 0.29 | 51.5 / 118.5 / 140.9 | 9.1 | 48.0 | 69 |
+| 65,536 | 0.39 | 0.36 | 0.32 | 0.29 | 0.25 | 38.7 / 191.5 / 230.2 | 9.9 | 51.0 | 51 |
+
+At a largest block of 4,096 and Latency 4,096 every partition fell into one
+whole-block stage (p99 700 µs); at 8,192 and Latency 4,096 the tail stayed
+spread (p99 28.6 µs).
+
+What the sweep shows:
+
+- **A larger largest block lowers the mean and raises the peak.** One
+  transform of twice the largest block cannot be split across callbacks, so
+  the p99.9 callback rose from 26 µs at 8,192 to 48, 119 and 192 µs at
+  16,384, 32,768 and 65,536. From 4,096 to 8,192 both improved (34% less
+  CPU, p99.9 55 → 26 µs).
+- **16,384 is the one step worth testing.** From 8,192 it cost 33% less CPU
+  on the 30 s reverb (0.76 → 0.51% at Latency 0, 0.61 → 0.42% at 256) for
+  0.8 MiB more and 1.4 ms more preparation, with a p99.9 of 48 µs, 3.6% of
+  the period on this Mac. The next steps saved only 14 and 10% while the
+  p99.9 rose 2.5 and 1.6 times. A slower x86-64 machine at 96 kHz in
+  64-frame callbacks (667 µs) has a much smaller margin for one large
+  transform, so PERF-49 measures there before any change.
+- **Shorter filters do not reach the cap.** For the 1.4 s room correction
+  the planner chose the same stages (direct 64, then blocks of 64, 256,
+  1,024 and 4,096 frames) for every largest block from 4,096 to 32,768:
+  0.26% of a core at Latency 0, 0.18% at 256, 0.15% at 1,024.
+- **Growth 4 stays.** It beat growth 2 in CPU and peaks at every largest
+  block (0.76 against 0.81% at 8,192; 0.51 against 0.58% at 16,384), as on
+  the Linux VM: fewer intermediate stages, fewer transforms.
+- **What Latency saves.** The tail uses the large blocks at every Latency,
+  so raising it removes only the small early stages: 30 to 40% less CPU on
+  the 1.4 s room correction (0.26 → 0.15%) and about 20% on the 30 s
+  reverb (0.76 → 0.61% at 256), with little more beyond 256.
+- **No partition setting and no measurement at load** (jrp's
+  [decision](../project/decisions.md#plug-in-behaviour)): the planner
+  (`Planner::best` in `portable/partitions.cpp`) already chooses the
+  cheapest stages for each filter length and Latency at every load, and the
+  offline engine already uses 65,536-frame blocks, having no callback
+  deadline; the balance between mean cost and the largest callback depends
+  on the host's buffer, rate, processor and other plug-ins, which neither
+  the planner nor the noise estimate knows, and timing at load would vary
+  with the machine's load and between sessions. Latency is the user's
+  setting for this trade-off.
 
 ## Idle after the tail
 
