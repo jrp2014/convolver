@@ -134,28 +134,42 @@ WindowContent window_content(const HostReport* report, bool can_load) {
     } else {
         const auto& r = *report;
         c.available = true;
-        c.status = status_number(r.status.status);
+        const bool refused = !r.refusal_advice.empty();
+        const auto status = refused ? r.playback_status : r.status.status;
+        c.status = status_number(status);
         c.title = r.title;
-        c.status_name = r.status_name;
-        c.status_help = status_help_of(c.status, r.bypass_silence);
+        const bool silent = refused && status == HostStatus::load_failed;
+        c.status_name = silent ? "Silent" : host_status_names.at(static_cast<std::size_t>(status));
+        c.status_help = silent ? r.plays : status_help_of(c.status, r.bypass_silence);
         c.bypass_help = bypass_help_of(r.bypass_silence);
         c.tone = tone_of(c.status);
         c.symbol = symbol_of(c.status);
-        c.problem = r.problem;
+        c.problem = refused ? r.refusal_advice : r.problem;
         // PLUG-52: Waiting with a problem (a kept filter that does not suit
         // the host) plays silence, so it is drawn in the warning colour; the
         // word stays Waiting, and Waiting before the host starts stays plain.
-        if (c.status == status_number(HostStatus::unchecked) && !c.problem.empty())
+        if (c.status == status_number(HostStatus::unchecked) &&
+            (refused ? r.sample_rate > 0 : !c.problem.empty()))
             c.tone = StatusTone::warning;
         c.plays = r.plays;
-        c.cause = r.cause;
-        c.fix = r.fix;
-        c.note = r.note;
+        if (refused) {
+            c.reference.push_back({"Last load", r.explanation});
+        } else {
+            c.cause = r.cause;
+            c.fix = r.fix;
+            c.note = r.note;
+        }
         if (r.action == "choose filter" && can_load)
             c.action = WindowAction::choose_filter;
         else if (r.action == "copy diagnostics")
             c.action = WindowAction::copy_diagnostics;
         c.filter_name = r.filter_name;
+        if (silent && r.filter_rate.empty())
+            c.filter_name = "No filter loaded";
+        if (status == HostStatus::no_filter && can_load) {
+            c.filter_name = "Choose a filter";
+            c.fix.clear();
+        }
         c.filter_note = r.filter_note;
         c.filter_rate = r.filter_rate;
         c.filter_channels = r.filter_channels;

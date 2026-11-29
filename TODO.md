@@ -67,7 +67,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
-| **PLUG-78**, **DIAG-19** | From jrp's review of PR #421 (29 November 2026), in his order: name the refused file beside Choose Filter and what keeps playing; the quickest fix before the routing explanation | After PR #421; PLUG-78 first. None changes the API, saved state or sound |
 
 ### Depends on
 
@@ -248,16 +247,6 @@ Foundation items are parked by owner decision instead.
   `tests/native/compare_cli_tests.py` covers both, and
   [comparing two files](docs/use/command-line.md#comparing-two-files) says
   that a verdict can name two causes.
-- [ ] **DIAG-19 — The quickest fix before the routing explanation.** In a
-  refused stereo-track replacement the refused file's name appears three
-  times above Gain, and a paragraph on channel mapping comes before the
-  remedy (jrp's capture of PR #421, 29 November 2026). jrp: the next
-  visible line gives the quickest way forward, such as "Choose a mono or
-  stereo impulse response for this stereo track.", with the four-channel
-  true-stereo and `.cfg` routing alternatives in expandable details and in
-  Copy Diagnostics. **Done when** the window shows the fix first and names
-  the refused file once, the details and copied diagnostics keep the full
-  explanation, and the host-report tests check the order.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -387,20 +376,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
-- [ ] **PLUG-78 — Say which file a refusal is about.** After a refused
-  replacement the heading reads "Studio stereo.wav ✖ Load failed", which
-  reads as the playing filter failing, when Surround room.wav was refused and
-  Studio stereo.wav kept playing (jrp's capture of PR #421, 29 November
-  2026). jrp: keep the heading's status about the named filter and put the
-  failed action beside Choose Filter, such as "Couldn't load Surround
-  room.wav. Studio stereo.wav keeps playing.", the second sentence from the
-  actual playback state (`kept_words()` in `host_report.cpp`), including a
-  kept filter that is selected but silent. The status beside the name then
-  describes playback while the host Status parameter still reports the refusal.
-  With two plug-in windows open, each window shows its own filter and last choice. **Done when** both windows show it, the host-report
-  and window tests cover a refusal while a filter plays, while it is kept
-  but silent and with no filter kept, and the plug-in guide's
-  [window section](docs/use/plugins.md#convolvers-window) says so.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using

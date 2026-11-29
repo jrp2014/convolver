@@ -954,22 +954,26 @@ void files() {
     const NSRect refusal_frame = in_view(view.filterNoteField);
     const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
     const NSRect name_now = in_view(view.filterNameField);
-    require(report(unit).status_name == "Load failed" && refused_height > active_height + 20 &&
-                std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
-                std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
-                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-                [view.filterNoteField.stringValue isEqualToString:@"three.wav was refused."] &&
-                !view.filterNoteField.superview.hidden &&
-                NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
-                NSMinY(message_frame) > NSMaxY(refusal_frame),
-            "refusal layout: height " + std::to_string(refused_height) + " vs " +
-                std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
-                " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
-                text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
-                text(NSStringFromRect(chooser_then)) + ", refusal " +
-                text(NSStringFromRect(refusal_frame)) + ", message " +
-                text(NSStringFromRect(message_frame)));
+    require(
+        report(unit).status_name == "Load failed" &&
+            [view.statusField.stringValue isEqualToString:@"Active"] &&
+            [view.explanationView.string hasPrefix:@"Choose a mono or stereo impulse response"] &&
+            refused_height > active_height + 20 &&
+            std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
+            std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
+            NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+            [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+            [view.filterNoteField.stringValue isEqualToString:@"three.wav was refused."] &&
+            !view.filterNoteField.superview.hidden &&
+            NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
+            NSMinY(message_frame) > NSMaxY(refusal_frame),
+        "refusal layout: height " + std::to_string(refused_height) + " vs " +
+            std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) + " vs " +
+            text(NSStringFromRect(name_then)) + ", chooser " +
+            text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
+            text(NSStringFromRect(chooser_then)) + ", refusal " +
+            text(NSStringFromRect(refusal_frame)) + ", message " +
+            text(NSStringFromRect(message_frame)));
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");
@@ -1031,8 +1035,39 @@ void files() {
     require(![view finishChoosing:newer URL:url(late)] && loaded_path(unit) == again.string(),
             "a request loaded a second file");
     require(![view finishChoosing:[view startChoosing] URL:nil], "a cancelled dialog loaded");
+    // With both pickers open, refusing one leaves the other instance and its
+    // pending choice alone, even if the first window then closes.
+    Unit other;
+    check(other.configure(44100, 2, 2, 512), "second stereo instance");
+    check(other.initialize(), "second initialization");
+    auto* second = (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:other.get()
+                                                                  withSize:NSZeroSize];
+    NSWindow* other_host = [[NSWindow alloc] initWithContentRect:second.frame
+                                                       styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:NO];
+    other_host.releasedWhenClosed = NO;
+    [other_host.contentView addSubview:second];
+    require([second loadFile:@(stereo.c_str())], "second instance load");
+    render_block(other, 2, 2);
+    const auto first_pick = [view startChoosing], second_pick = [second startChoosing];
+    require(![view finishChoosing:first_pick URL:url(three)],
+            "first instance accepted the incompatible file");
+    [second refresh];
+    require([view.statusField.stringValue isEqualToString:@"Active"] &&
+                [second.statusField.stringValue isEqualToString:@"Active"] &&
+                [view.filterNoteField.stringValue containsString:@"three.wav"] &&
+                second.filterNoteField.stringValue.length == 0 &&
+                loaded_path(unit) == again.string() && loaded_path(other) == stereo.string(),
+            "refusal crossed between windows");
     const auto pending = [view startChoosing];
     [host close]; // The host keeps the closed window and the view in it.
+    require([second finishChoosing:second_pick URL:url(mono)] &&
+                loaded_path(other) == mono.string(),
+            "closing the first window cancelled the second choice");
+    [other_host close];
+    [second removeFromSuperview];
+    other.uninitialize();
     require(view.window == host, "the closed window no longer holds the view");
     require(![view finishChoosing:pending URL:url(late)] && loaded_path(unit) == again.string(),
             "a dialog answered after the window closed loaded its file");

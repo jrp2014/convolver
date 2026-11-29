@@ -678,8 +678,9 @@ void window(const fs::path& picture) {
     std::ofstream(broken) << "not a sound file";
     drop(shown, broken);
     HWND message = item(shown, win::message);
-    require(text(item(shown, win::status)) == L"Load failed" && IsWindowVisible(message) &&
-                text(message).find(L"broken.wav") != std::wstring::npos &&
+    require(text(item(shown, win::status)) == L"Active" && IsWindowVisible(message) &&
+                text(item(shown, win::filter_note)) == L"broken.wav was refused." &&
+                text(message).find(L"room.wav") != std::wstring::npos &&
                 (GetWindowLongPtrW(item(shown, win::choose), GWL_STYLE) & 0xF) == BS_DEFSPLITBUTTON,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " + utf8(text(message)));
     if (!picture.empty()) {
@@ -697,9 +698,15 @@ void window(const fs::path& picture) {
         HDC dc = GetDC(message);
         SendMessageW(shown, WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(dc),
                      reinterpret_cast<LPARAM>(message));
-        const bool differs = GetBkColor(dc) != GetSysColor(COLOR_WINDOW);
+        const auto background = GetSysColor(COLOR_WINDOW), colour = GetBkColor(dc);
+        const auto tint = [](int red_component, int background_component) {
+            return std::lround(0.08 * red_component + 0.92 * background_component);
+        };
+        const bool refusal_tint =
+            colour == RGB(tint(196, GetRValue(background)), tint(43, GetGValue(background)),
+                          tint(28, GetBValue(background)));
         ReleaseDC(message, dc);
-        return differs;
+        return refusal_tint;
     };
     HIGHCONTRASTW contrast{};
     contrast.cbSize = sizeof contrast;
@@ -733,7 +740,7 @@ void window(const fs::path& picture) {
     require(!checked(item(shown, win::reference_toggle)) &&
                 !IsWindowVisible(item(shown, win::reference)),
             "the file lines show while their box is unticked");
-    require(text(item(shown, win::status)) == L"Load failed" &&
+    require(text(item(shown, win::status)) == L"Active" &&
                 IsWindowVisible(item(shown, win::message)),
             "the problem is not shown when attached again");
     require(text(item(shown, win::filter_note)) == L"broken.wav was refused." &&
@@ -793,7 +800,7 @@ void window(const fs::path& picture) {
     // fixed while it was closed, opens as tall as a new window showing what
     // plays now, without the refusal's height as a blank gap.
     drop(shown, broken);
-    require(text(item(shown, win::status)) == L"Load failed", "the refusal again");
+    require(text(item(shown, win::status)) == L"Active", "the refusal again");
     const RECT refused_window = own_rect(shown);
     require(view->removed() == kResultOk, "remove while refused");
     require(c.load_file(file.string()), "the filter fixed while the window was closed");

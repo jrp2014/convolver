@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "host_common.hpp"
 #include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -84,6 +85,28 @@ std::string heading_name(const HostRequest& accepted, const char* fallback) {
         return file_name(accepted.path);
     return accepted.name.empty() ? std::string(fallback) : accepted.name;
 }
+// Show the shortest way to a working choice at the host's current settings.
+std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
+                         const std::string& original_fix) {
+    if (host && (refusal.kind == HostFailureKind::sample_rate ||
+                 refusal.kind == HostFailureKind::channels)) {
+        if (host->fractional_rate != 0)
+            return "Set the project or audio device to a whole-number sample rate.";
+        const bool rate_known = refusal.sample_rate > 0;
+        if (rate_known ? refusal.sample_rate != host->sample_rate
+                       : refusal.kind == HostFailureKind::sample_rate)
+            return "Choose a filter made for " + host_rate_text(*host) + ".";
+        const bool channels_known = refusal.inputs > 0 && refusal.outputs > 0;
+        if (channels_known ? !detail::channels_fit(refusal.inputs, refusal.outputs, *host)
+                           : refusal.kind == HostFailureKind::channels) {
+            if (host->inputs == 2 && host->outputs == 2)
+                return "Choose a mono or stereo impulse response for this stereo track.";
+            return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
+        }
+        return "The host settings have changed. Try the filter again.";
+    }
+    return original_fix.empty() ? "See File, software and log for details." : original_fix;
+}
 // PLUG-44 (jrp's review of 735b0af): what becomes of the filter Convolver
 // keeps after a request was refused, naming it, so the refused file and the
 // kept one each have an owner: "room.cfg keeps playing." only while the host
@@ -99,7 +122,10 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                (filter.failure()->kind == HostFailureKind::sample_rate
                     ? "at " + std::to_string(c.sample_rate) + " Hz."
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
-               (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
+               (host && facts.bypassed  ? " " + bypass_sentence(true, dry)
+                : host && facts.running ? " " + failure_consequence(*filter.failure(), &*host,
+                                                                    facts.settings, dry, false)
+                                        : std::string());
     }
     // A retained filter that failed to start has no processor to pass even dry audio.
     if (filter.failure()->silent)
@@ -700,13 +726,15 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // only in the log (jrp, 21 November 2026, PLUG-44).
     const auto& refusal = filter.rejection();
     const bool refused_request = refusal && refusal->request.number != accepted.number;
-    if (refused_request)
-        // PLUG-44: the message says what becomes of the filter named in
-        // the heading (kept_words()), so the note names only the refusal.
-        r.filter_note =
-            refusal->request.source == HostFilterSource::file && !refusal->request.path.empty()
-                ? file_name(refusal->request.path) + " was refused."
-                : std::string("The last filter loaded was refused.");
+    if (refused_request) {
+        const auto& request = refusal->request;
+        const auto attempted = request.source == HostFilterSource::file && !request.path.empty()
+                                   ? file_name(request.path)
+                                   : heading_name(request, "The requested filter");
+        r.filter_note = attempted + " was refused.";
+        r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
+        r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
+    }
 
     r.audio = audio_facts(filter, facts);
     const auto& host = facts.host;
@@ -804,7 +832,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 4; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 5; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -962,7 +990,8 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.settings) && io.rate(r.sample_rate) && io.flag(r.latency_waits) &&
            io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.bypass_silence) &&
            io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
-           io.pairs(r.reference) && io.text(r.log_path) && io.flag(r.log_written);
+           io.pairs(r.reference) && io.text(r.log_path) && io.flag(r.log_written) &&
+           io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

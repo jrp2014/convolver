@@ -114,6 +114,9 @@ struct WindowContent {
         return !problem.empty() || !plays.empty() || !cause.empty() || !fix.empty() ||
                !note.empty();
     }
+    StatusTone message_tone() const {
+        return filter_note.empty() ? tone : StatusTone::failure;
+    }
     bool boxed() const {
         return !problem.empty();
     }
