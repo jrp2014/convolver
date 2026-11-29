@@ -53,7 +53,7 @@ struct ConfigurationAnalysis {
     // Prepared float buffers the engine accounts against its storage limit: block
     // and delay lines, routes, filter/input spectra, overlap and backend transform
     // buffers. Excludes FFT plan internals, allocator overhead and file decoding.
-    // Paths sharing an input mix share history, so this is an upper bound.
+    // The budget includes declared zero padding and counts shared histories per path.
     std::size_t accounted_buffer_bytes = 0;
     // Each path's partitions, summed over the stages it reaches.
     std::vector<std::size_t> partitions_per_path;

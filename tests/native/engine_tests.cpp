@@ -1209,36 +1209,70 @@ void kernels_agree() {
     require(difference <= 1e-6f * peak, "engine output differs between kernel sets by more "
                                         "than float rounding");
 }
-// PERF-52: trailing exact zeros (+0 or -0) in a path's impulse are trimmed
-// internally without changing tail_frames() or the rendered output.
+// PERF-52: padding does not extend the active plan. A different partition
+// geometry or addition order can change rendered samples by float rounding.
 void trailing_zero_trimming() {
+    oracle_group = "trailing_zero_trimming";
     std::mt19937 rng(0x52a1);
-    std::uniform_real_distribution<float> dist(-0.5f, 0.5f);
-    // 1. Padded filter matches unpadded filter bit-for-bit, while keeping its
-    // declared tail_frames().
+    std::uniform_real_distribution<float> dist(-0.25f, 0.25f);
     Configuration unpadded{48000, 2, 2, 0, {}, {}, {}};
-    Configuration padded{48000, 2, 2, 0, {}, {}, {}};
+    // Different path lengths, with two mixes feeding the same output.
     for (std::size_t ch = 0; ch < 2; ++ch) {
         std::vector<float> ir(ch == 0 ? 1000 : 250);
         for (auto& x : ir)
             x = dist(rng);
-        unpadded.paths.push_back({ir, {{ch, 1.f}}, {{ch, 1.f}}});
-        ir.resize(65536, ch == 0 ? 0.f : -0.f);
-        padded.paths.push_back({std::move(ir), {{ch, 1.f}}, {{ch, 1.f}}});
+        unpadded.paths.push_back({ir, {{ch, 1.f}}, {{0, .5f}, {1, -.25f}}});
     }
+    auto padded = unpadded;
+    padded.paths[0].impulse.resize(65536, 0.f);
+    padded.paths[1].impulse.resize(65536, -0.f);
+    auto untrimmed = padded;
+    // Keep every old partition live by placing a tap far beyond the samples
+    // we compare. Its contribution cannot reach the comparison interval.
+    for (auto& p : untrimmed.paths)
+        p.impulse.back() = 1.f;
     std::vector<float> in(2 * 3000);
     for (auto& x : in)
         x = dist(rng);
     for (std::size_t latency : {std::size_t(0), std::size_t(256)}) {
-        Engine e_unpadded(unpadded, latency);
-        Engine e_padded(padded, latency);
-        require(e_padded.tail_frames() == 65535, "padded filter lost its declared tail_frames()");
-        const std::size_t total_frames = 3000 + latency + 1200;
-        const auto a = run(e_unpadded, in, total_frames, {128, 77, 512});
-        const auto b = run(e_padded, in, total_frames, {128, 77, 512});
-        require(same_bits(a, b), "trailing zero trimming changed rendered bits");
+        Engine active(unpadded, latency), trimmed(padded, latency), full(untrimmed, latency);
+        require(trimmed.tail_frames() == 65535, "padded filter lost its declared tail_frames()");
+        const auto expected = oracle(unpadded, in, latency);
+        const auto frames = expected.size() / padded.output_channels;
+        const auto a = run(trimmed, in, frames, {128, 77, 512});
+        const auto b = run(full, in, frames, {128, 77, 512});
+        close(a, expected, latency);
+        close(b, expected, latency);
+        require(same_bits(a, run(active, in, frames, {128, 77, 512})),
+                "padding changed the active plan");
+        double worst = 0, peak = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            worst = std::max(worst, std::abs(static_cast<double>(a[i]) - b[i]));
+            peak = std::max(peak, std::abs(static_cast<double>(b[i])));
+        }
+        // Same peak-relative and full-scale bounds as native.kernel_divergence.
+        require(worst <= 1e-6 * std::min(1.0, peak),
+                "padded and full plans exceed float rounding budget");
+        if (worst > 0)
+            std::cout << "Warning: padded versus full plan at latency " << latency
+                      << ", maximum difference " << worst << " (" << worst / peak
+                      << " of peak), expected to be inaudible at normal playback levels.\n";
     }
-    // 2. All-zero filter (including -0.f) produces exact +0.f with no stage work,
+    // A subnormal in the last slot requires a stage even when preparation
+    // runs with subnormal arithmetic flushed. Inspect the work, not its sound.
+    for (float sign : {-1.f, 1.f}) {
+        auto tiny = mono(std::vector<float>(2048, 0.f));
+        tiny.paths.front().impulse.back() =
+            std::copysign(std::numeric_limits<float>::denorm_min(), sign);
+        static std::size_t stage_calls;
+        stage_calls = 0;
+        detail::probe_stage_work([](const detail::StageWork&) noexcept { ++stage_calls; });
+        Engine engine(tiny, 0);
+        detail::probe_stage_work(nullptr);
+        run(engine, in, 2048, {128});
+        require(stage_calls > 0, "a trailing subnormal was trimmed as zero");
+    }
+    // An all-zero filter (including -0.f) produces exact +0.f with no stage work,
     // while keeping its declared tail_frames() and latency_frames().
     Configuration silent{48000, 2, 2, 0, {}, {}, {}};
     silent.paths.push_back({std::vector<float>(16384, -0.f), {{0, 1.f}}, {{0, 1.f}}});

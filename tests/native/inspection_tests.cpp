@@ -101,7 +101,7 @@ void run(const fs::path& dir) {
         // PERF-2: the partitions of every stage each filter reaches.
         const auto layout = detail::partition(1000, block);
         std::vector<std::size_t> partitions;
-        for (const std::size_t taps : {std::size_t(1000), std::size_t(2)}) {
+        for (const std::size_t taps : {std::size_t(1000), std::size_t(1)}) {
             std::size_t count = 0;
             for (std::size_t s = 0; s < layout.stages.size(); ++s)
                 count += layout.partitions(s, taps);

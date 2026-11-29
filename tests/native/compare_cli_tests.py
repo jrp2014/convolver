@@ -71,7 +71,18 @@ def main():
         render += ['--output', str(d / 'crossover.wav'), '--output-format', 'wav-pcm16']
         subprocess.run([EXE, *render], check=True, capture_output=True)
         compare(d / 'crossover.wav', crossover / 'expected.wav', 0)
-        assert 'Largest difference: 0\n' in compare(expected, expected, 0)
+        exact = compare(expected, expected, 0)
+        assert 'Largest difference: 0\n' in exact and 'Warning' not in exact
+        reference = write(d / 'reference.wav', rate, 1, [0.5])
+        tiny = write(d / 'tiny.wav', rate, 1, [0.5 + 2**-24])
+        text = compare(tiny, reference, 0)
+        assert '5.96e-08' in text and 'Warning' in text and 'expected to be inaudible' in text, text
+        dither = write(d / 'dither.wav', rate, 1, [0.5 + 2**-16])
+        text = compare(dither, reference, 0)
+        assert 'Warning' in text and 'inaudible' not in text, text
+        silence = write(d / 'silence.wav', rate, 1, [0.0])
+        quiet = write(d / 'quiet.wav', rate, 1, [2**-24])
+        assert 'inaudible' not in compare(quiet, silence, 0)
         # A render with silence after the tail (a host's longer tail) matches.
         longer = write(d / 'longer.wav', rate, channels, samples + [0.0] * channels * 1000)
         compare(longer, expected, 0)

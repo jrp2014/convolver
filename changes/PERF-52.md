@@ -3,26 +3,30 @@
 
 ## Changed
 
-- Core & plug-ins (PERF-52): trailing exact zeros (`+0` / `-0`) in an impulse
-  response are trimmed when sizing internal convolution partitions, filter
-  spectra, and input history rings. Zero-padded IR files (for example, filters
-  padded to a power of two or a fixed duration, or silent paths) now use
-  proportionally less memory and CPU while keeping `tail_frames()` and rendered
-  output bit-identical.
+- Core and plug-ins (PERF-52): trailing zero taps of either sign in a filter
+  can now use fewer FFT partitions, filter spectra and input-history buffers.
+  Silent paths need no filter spectra. Tail length and storage-limit checks
+  still cover the full declared filter. Shortening the FFT layout can change
+  sample rounding within the existing numerical tolerances.
+- `--inspect` reports the active FFT size and partition counts.
+  `--compare` warns when a nonzero sample difference passes its tolerance.
+  At least 120 dB below both full scale and the expected peak, the difference
+  is expected to be inaudible at normal playback levels.
 
 ## For contributors
 
-- Added `active_taps()` in `portable/engine.cpp` to find each path's last
-  non-zero float tap and size `Engine::Impl`'s partition layout, `path.head`,
-  `PathStage::filters`, and `MixStage::history` to the active length.
-  `validate()` still checks and accounts the full declared `impulse.size()`, so
-  `tail_frames()` and storage-limit checks are unchanged.
-- Added `trailing_zero_trimming` in `tests/native/engine_tests.cpp` verifying
-  bit-identical output against unpadded filters, preserved `tail_frames()`, and
-  zero FFT stage work on all-zero filters.
+- Planning uses each tap's magnitude bits, so even a trailing subnormal keeps
+  its partition while arithmetic runs with subnormals flushed. Tests cover
+  both signs, all-zero filters, and padded paths sharing an output against
+  direct double convolution and a full-length FFT plan.
 
 ## Done
 
 - [x] **PERF-52 — Trim trailing exact-zero partitions in `Engine`.**
-  29 November 2026, from the memory-usage audit; eliminates wasted spectrum,
-  history, and multiply-add work on zero-padded IRs with bit-identical output.
+  29 November 2026, from the memory-usage audit.
+
+## Decisions: Configuration and sound
+
+- **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
+  FFT rounding within the existing numerical bounds. Keep comparison failures
+  outside those bounds and warn about small differences within them.

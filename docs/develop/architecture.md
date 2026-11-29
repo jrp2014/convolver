@@ -97,7 +97,10 @@ workflow.
    `--block-size`, the plug-ins' Latency) may be 0. The first taps, up to
    the first block's output time, are summed directly (the `direct` kernel);
    the rest is covered by stages of uniform blocks that grow from 64 to 8192
-   frames, chosen per filter by an operation-count model. Each stage is a
+   frames, chosen by an operation-count model for the longest active path.
+   Trailing exact zeros of either sign contribute to the declared tail and
+   storage limit. The engine sizes each path to its last nonzero tap, including
+   subnormals. A shorter FFT layout can round differently. Each stage is a
    uniformly partitioned overlap-add convolution whose output starts at a
    fixed offset after its input block.
 3. `Engine::process` accepts interleaved float frames, applies input delays,
