@@ -70,6 +70,9 @@ cannot be used ([when a filter does not fit](plugins.md#when-a-filter-does-not-f
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ | Switch bypass off |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter whose counts differ, such as a crossover at the wrong rate | Fix the load as above. Bypass passes nothing here on purpose: Convolver cannot tell that the failed filter was not a crossover ([bypass](plugins.md#bypass)) |
+| The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugins.md#when-a-filter-does-not-fit)) |
+| Status ends "The filter plays as silence" | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
+| Status ends "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter is so loud that no gain can be worked out for it. Choose **Manual**, and check how the filter was scaled ([settings](plugins.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
 
 To see why, read the message in [Convolver's window](plugins.md#convolvers-window)

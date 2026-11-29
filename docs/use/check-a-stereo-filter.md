@@ -143,9 +143,11 @@ named after its folder instead):
    filter keeps playing, and Status reads `Load failed, previous filter
    kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.` Some hosts also report the failure themselves.
-2. `presets/echo-48000-mono/filter.cfg`, made for one channel. The stereo
-   filter keeps playing, and Status says the filter has `1 in, 1 out`, the
-   host `2 in, 2 out`.
+2. `examples/first-use/crossover/filter.cfg`, a crossover with two inputs
+   and six outputs (its preset is `first-use-crossover.vstpreset`). The
+   stereo filter keeps playing, and Status says the filter has `2 in, 6 out`,
+   the host `2 in, 2 out`. (A mono filter would not show this: it plays on
+   each channel of a stereo track.)
 3. Render again and compare: still `Match`. To recover, choose the stereo
    filter from step 4 again, or a filter made for your host's rate and the
    track's channels.

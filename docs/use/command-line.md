@@ -76,7 +76,7 @@ nearest-rate substitution.
 plug-ins) to 1048576. It is not the historical partition count, and since
 0.13.0 it does not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 8192 frames whatever
-the latency, so any value works with all three backends. A larger latency can
+the latency, so any value works with every FFT backend. A larger latency can
 use somewhat less processor time; above 16384 frames it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
 FIR/routing tail. `--keep-latency` retains
@@ -224,8 +224,10 @@ FLAC output needs a libsndfile built with FLAC; see [FLAC and Ogg](#flac-and-ogg
 The [preview packages](install.md#what-a-preview-package-contains) contain a libsndfile built
 without its optional codec libraries (libFLAC, libogg, libvorbis and libopus),
 and will stay that way, to keep the packages free of extra dependencies. So
-the plug-ins and the tools in a package, `convolver` included, cannot read
-FLAC or Ogg files (as input or as IRs). `convolver --version` says whether the libsndfile in use has FLAC
+the tools in a package, `convolver` included, and the Linux and Windows
+plug-ins cannot read FLAC or Ogg files (as input or as IRs). The Mac
+plug-ins read the files chosen in their window with macOS's own
+AudioToolbox, which reads FLAC IR files. `convolver --version` says whether the libsndfile in use has FLAC
 (it ends with `(no FLAC output: built without FLAC)` otherwise), and without it a `flac-` output format, an output named `.flac`, or a FLAC
 input or IR, is refused with a message before any file is created.
 
@@ -252,7 +254,8 @@ To work with FLAC anyway, do one of these:
   ```
 
   FIR filters in FLAC are converted once with `flac --decode`, and the `.cfg`
-  then names the `.wav` instead of the `.flac`; the plug-ins need this too.
+  then names the `.wav` instead of the `.flac`; the Linux and Windows
+  plug-ins need this too.
 - **Build Convolver against a libsndfile that has FLAC.** The libsndfile
   packages of Linux distributions (`libsndfile1-dev` on Debian and Ubuntu),
   Homebrew (`libsndfile`) and vcpkg (`libsndfile` with its default features)
@@ -702,9 +705,12 @@ distributed Mac plug-in, which uses Accelerate. A custom FFTW plug-in build
 does not automatically read wisdom files made by this tool.
 
 This applies only to builds that use FFTW (`convolver --version` says which).
-Builds for Linux and Windows use FFTW by default. On macOS the default is
-Apple's Accelerate, which has no tuned plans; to use them there, build with
-`-DCONVOLVER_FFT_BACKEND=FFTW`
+A build of only the command-line tools for Linux or Windows uses FFTW by
+default. The tools in the Linux and Windows preview packages use PFFFT, as
+the plug-ins built beside them do, and refuse `--tune-fft` and
+`--fft-wisdom`; so does a source build that includes a plug-in. On macOS
+the default is Apple's Accelerate, which has no tuned plans; to use them
+there, build with `-DCONVOLVER_FFT_BACKEND=FFTW`
 ([which libraries each build uses](../develop/build.md#which-libraries-each-build-uses)).
 An optimized FFTW build supplies SIMD routines; measured planning selects among
 them for the transform size actually used. Run this once on the target machine

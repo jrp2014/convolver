@@ -158,7 +158,7 @@ ignores them there.
   **Choose File…**, or drop it on the window, from any folder; no preset folder,
   import or administrator is needed, and the Audio Unit reads it too
   ([a preset in the window](plugins.md#a-preset-in-the-window)). Its Gain,
-  Mix and Latency load with the filter, as from the host's preset menu.
+  Gain mode, Mix and Latency load with the filter, as from the host's preset menu.
   In Audacity 4 this avoids the preset folder, but it is not yet checked
   in Audacity, so export a few seconds and compare as
   [in Audacity](first-sound-in-a-host.md#in-audacity) says.

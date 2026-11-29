@@ -127,9 +127,12 @@ as in any host ([loading a filter](plugins.md#loading-a-filter)). A rate no
 entry has plays silence.
 
 The [Settings](plugins.md#settings) can be set in the node's `control`
-section beside `config`, named by their port symbols: `gain` in dB, `mix` in
-percent and `latency_frames` in frames, for example
-`control = { gain = -6.0 }`.
+section beside `config`, named by their port symbols: `gain` in dB,
+`gain_mode` (0 Manual, 1 Estimated, 2 Clip-safe), `mix` in percent and
+`latency_frames` in frames, for example `control = { gain = -6.0 }`. For
+system-wide playback through room correction, `control = { gain_mode = 2 }`
+plays the filter at the gain at which no input within full scale can clip
+([which Gain mode to choose](plugins.md#settings)).
 
 ## Compared with PipeWire's own convolver
 
