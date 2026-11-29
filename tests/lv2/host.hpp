@@ -7,7 +7,6 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "plugin.hpp"
-#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -214,7 +213,6 @@ class Plugin {
     // test hook; wait_until_paused() returns once it has, resume() lets it go.
     void pause_at(lv2::WorkerPoint point);
     void wait_until_paused();
-    bool wait_until_paused_for(std::chrono::milliseconds timeout);
     void resume();
     // PLUG-21: returns once deactivate() has found work() holding the
     // plug-in's lock and is waiting for it (WorkerPoint::deactivate_waits).
