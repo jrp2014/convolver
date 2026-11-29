@@ -754,6 +754,7 @@ RELEASE_REFERENCES = {
     'tests/vst3/package_probe.cpp': 'a comment',
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
+    'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
 }
 
 
