@@ -1578,8 +1578,87 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
+// DIAG-17 (beside DIAG-16, jrp's report of 29 November 2026): the Bypass
+// button's and the status word's tooltips named the input whatever played,
+// so with a crossover, a failed first load or a filter that could not
+// start they said bypass let the audio through while Status and the log
+// said the outputs were silent. They now follow what Status says, and still
+// name the input where it plays.
+void bypass_follows_status() {
+    const HostLayout stereo{44100, 2, 2};
+    struct Case {
+        const char* name;
+        HostReport report;
+        bool silent;
+    };
+    std::vector<Case> all;
+    const auto bypassed = [](const HostLayout& host, HostSettings s = {}) {
+        auto f = facts(host, s);
+        f.bypassed = true;
+        return f;
+    };
+    {
+        // A crossover: no dry signal, so bypass fades to silence.
+        const HostLayout two_to_four{44100, 2, 4, 0, 0};
+        Configuration c{44100, 2, 4, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 4; ++i)
+            c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
+        HostFilter f(8);
+        f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
+        all.push_back({"crossover", host_report(f, bypassed(two_to_four)), true});
+    }
+    {
+        // A failed first load keeps no filter, so nothing plays.
+        HostFilter f(8);
+        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+        all.push_back({"failed first load", host_report(f, bypassed(stereo, {0, .5})), true});
+    }
+    {
+        // A filter the plug-in could not start has no processor.
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo);
+        f.fail_activation("no memory");
+        all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
+    }
+    {
+        // No filter on a track whose inputs and outputs differ.
+        HostFilter empty(8);
+        all.push_back({"no filter, 2 in and 4 out",
+                       host_report(empty, bypassed(HostLayout{44100, 2, 4, 0, 0})), true});
+    }
+    {
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        all.push_back({"equal counts", host_report(f, bypassed(stereo)), false});
+        HostFilter empty(8);
+        all.push_back({"no filter", host_report(empty, bypassed(stereo)), false});
+    }
+    for (const auto& [name, report, silent] : all) {
+        const auto c = view::window_content(&report, true);
+        const auto status = report.status.text;
+        const bool status_silent = contains(status, "ilent") || contains(report.plays, "silence") ||
+                                   contains(report.plays, "silent");
+        require(status_silent == silent,
+                std::string(name) + ": Status " + status + " | " + report.plays);
+        require(contains(c.bypass_help, "the outputs are then silent, as ") == silent &&
+                    contains(c.bypass_help, "Lets the audio through") == !silent,
+                std::string(name) + ": Bypass tooltip " + c.bypass_help);
+        require(!silent || (!contains(c.status_help, "passes") &&
+                            !contains(c.status_help, "plays unfiltered")),
+                std::string(name) + ": status tooltip " + c.status_help);
+        // The statuses whose tooltip says what plays say silence by name.
+        const bool says_plays = report.status.status == HostStatus::bypassed ||
+                                report.status.status == HostStatus::no_filter;
+        require(!says_plays || contains(c.status_help, "the outputs are silent, as ") == silent,
+                std::string(name) + ": status tooltip " + c.status_help);
+        require(decode_report(encode_report(report)) == report,
+                std::string(name) + ": the encoded report differs");
+    }
+}
+
 int main() {
     if (convolver::test::run_cases({
+            {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
             {"cases", cases},
