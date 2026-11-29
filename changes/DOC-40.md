@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# DOC-37
+# DOC-40
 
 ## Fixed
 
-- Documentation (DOC-37): step 6 of
+- Documentation (DOC-40): step 6 of
   [check a stereo filter in a host](../docs/use/check-a-stereo-filter.md)
   now refuses the 2→6 first-use crossover; the mono echo it named plays on
   each channel of a stereo track since 0.18.29, so it replaced the stereo
@@ -25,6 +25,6 @@
 
 ## Done
 
-- [x] **DOC-37 — Wrong and stale statements in the user guides.**
+- [x] **DOC-40 — Wrong and stale statements in the user guides.**
   29 November 2026, PR #413, from john's documentation review of 0.22.16
   ([plug-ins](../docs/use/plugins.md#settings)).
