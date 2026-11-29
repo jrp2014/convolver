@@ -32,6 +32,21 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (DOC-39): the README's front door is shorter and plainer.
+  A table gives each system's download, plug-ins, window, tools,
+  system-wide filtering and the hosts a person has tried. Its processor
+  figure is the one the limits page gives, at most 4% of a core on four
+  measured machines, and its Mac comparisons name the builds measured. The download line links the
+  install guide, Try it starts from a preview package, and the version
+  history and test notes are left to the status page and changelog
+  ([README](README.md)). The README and your first sound in a host
+  show jrp's picture of Convolver's window in REAPER on macOS, playing the
+  stereo example. Your first sound in a host mentions the Gain
+  modes and says that the status symbol, not the word, is green
+  ([first sound](docs/use/first-sound-in-a-host.md#3-play)). Concepts
+  defines tap, full scale, dry and wet, and true stereo, and no longer
+  calls `auto` and `no-clip` attenuation only
+  ([concepts](docs/use/concepts.md#vocabulary)).
 - Documentation (COMPAT-1): before 1.0, nothing promises that presets and
   saved plug-in state keep loading in later versions. Every published
   preview's presets still do, as the upgrade tests check. See
@@ -72,8 +87,102 @@ yet folded in are in [`changes/`](changes/README.md).
   1.3.1, SSE1`. Packages ship its licence as `licenses/PFFFT.txt`. See
   [PFFFT on Linux and Windows](docs/develop/fft-backends.md#pffft-on-linux-and-windows).
 
+### Fixed
+
+- Plug-ins (DIAG-16): when the selected filter could not start and a later
+  preset or file is refused, the window and Copy Diagnostics say which
+  filter is still selected and that the output is silent, even in bypass.
+- Plug-ins (DIAG-17): the window's status word tooltip (VST3 and Audio
+  Unit) and the VST3 window's Bypass checkbox tooltip follow what Status
+  says bypass plays. They said the input passes whatever played, so with a
+  crossover, after a failed first load, or with a filter the plug-in could
+  not start, the window said bypass let the audio through while Status and
+  the log said the outputs were silent. They now say the outputs are
+  silent, and why. See [bypass](docs/use/plugins.md#bypass).
+- Documentation (DOC-40): step 6 of
+  [check a stereo filter in a host](docs/use/check-a-stereo-filter.md)
+  now refuses the 2→6 first-use crossover; the mono echo it named plays on
+  each channel of a stereo track since 0.18.29, so it replaced the stereo
+  filter instead of being refused. The plug-in guide no longer says that a
+  `.vstpreset` opened in the Audio Unit loses its settings (only presets
+  `convolver-preset` converts to another format do), describes the Windows
+  window's orange status ring and gives the eight filters whose gain
+  figures are kept ([plug-ins](docs/use/plugins.md#settings)); it adds a
+  table of which Gain mode suits which filter. The command-line guide says
+  that the Mac plug-ins read FLAC IR files, and that the tools in the
+  Linux and Windows packages use PFFFT and so cannot tune FFTW plans
+  ([FLAC and Ogg](docs/use/command-line.md#flac-and-ogg),
+  [FFTW plan tuning](docs/use/command-line.md#fftw-plan-tuning)). The
+  PipeWire guide lists the `gain_mode` control
+  ([PipeWire](docs/use/pipewire.md#choose-a-filter-for-each-rate)), and
+  troubleshooting adds three causes of silence: a fractional host rate, a
+  filter whose taps are all too small to play, and a filter with no gain
+  figure ([a plug-in plays silence](docs/use/troubleshooting.md#a-plug-in-plays-silence)).
+
 ### For contributors
 
+- Maintenance (ROBUST-13): `workspace.sh retire-dir` on a linked worktree
+  now saves its HEAD, the branch it has checked out or its detached commit,
+  in `NAME-kept/refs.bundle` and moves the folder only once that bundle
+  restores it. Before, it moved such a worktree without a bundle, and the
+  `tidy` it suggested next pruned the registration that was the last
+  reference to a detached commit. It refuses a worktree with staged
+  changes, which only the worktree's index records, and a folder whose
+  `.git` Git cannot read. A backup step that stops part-way removes the
+  temporary refs it made. Every backup step now checks its own result, so `backup`,
+  `tidy --apply` and `retire-dir` stop, with an error, when the bundle's
+  content hash cannot be recorded, instead of leaving an empty
+  `BUNDLE.hash` and reporting success. From jrp's check of a scripts audit
+  ([the local workspace](scripts/maintenance/README.md#the-local-workspace)).
+- Maintenance (HOST-18): `host_doctor.py` counts a macOS plug-in as loaded
+  only when a process maps the executable its `Info.plist` names
+  (`CFBundleExecutable`) in `Contents/MacOS/`. Before, any file one folder
+  below `Contents/` counted, so a process mapping a signed bundle's
+  `Contents/_CodeSignature/CodeResources` was reported as having the
+  plug-in loaded; that is now only "opened". On Linux the executable is the
+  bundle's shared library. The time it prints is now labelled as the
+  executable's modification time, read from the executable rather than
+  the bundle folder, and no longer described as the package's build time.
+  From jrp's check of a scripts audit, before the first signed preview's
+  Mac walkthrough
+  ([installed plug-ins before a host test](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
+- Tests (DIAG-17): `native.host_report`'s `bypass_follows_status` checks
+  both tooltips against Status for a crossover, a failed first load, a
+  filter that could not start, an equal-count filter, and no filter on
+  equal and unequal tracks. The report carries `bypass_silence` (report
+  encoding 4).
+- `TODO.md` records jrp's review of 0.22.17 before the first signed preview
+  as new items and extends existing ones: PLUG-75 (an estimate that stops
+  before it prepares a long filter), DIAG-18 (`--compare` naming a short
+  render beside a level or polarity difference), HOST-17 (five host checks
+  drawn from what reverb users report) and DOC-42 (one wet instance on an
+  aux bus for a shared room), with PLUG-76 (Choose Filter under the filter's
+  facts, messages only when there is something to say) and PLUG-77 (the gap
+  under Mix) asked for the same day. PERF-35 and PERF-29 gain the review's
+  measurements, what to share and keep private, and their benchmarks
+  (PERF-29 also names PERF-43's FFT tables), and EDGE-1 points to HOST-17.
+  None blocks the signed preview.
+- Signing (REL-25): `scripts/maintenance/signing_secrets.py` checks and
+  sets the eight secrets of the `macos-signing` environment from the Mac
+  that holds the exported identities. `check` imports each `.p12` into a
+  throwaway keychain with the typed password and names its Developer ID,
+  Team ID and expiry, then lists the environment's secrets, reviewers,
+  allowed branches and tags, and repository duplicates; `set` sets the
+  secrets with `gh secret set` on standard input, only after every file
+  passes and you type `yes`. Run without options, each asks for what it
+  needs. Tested with fake `security`, `openssl` and `gh` in
+  `tests/signing_secrets_tests.py`. See
+  [the macOS signing secrets](scripts/maintenance/README.md#the-macos-signing-secrets).
+- Documentation (DOC-38): the build guide no longer says that the VST3
+  plug-in needs no sound-file library or that a plug-in build can turn I/O
+  off: it reads the file chosen in its window with AudioToolbox on macOS and
+  libsndfile on Linux and Windows, where `CONVOLVER_BUILD_IO=OFF` stops
+  configuration. It says that the Audio Unit and VST3 plug-in can share a
+  build tree, as the Mac preview recipe builds them; that the command-line
+  tools use PFFFT when a plug-in is built beside them, as in the Linux and
+  Windows packages; that pluginval validates all three formats; and which
+  formats each package holds. The library guide counts four FFT backends
+  ([which libraries each build uses](docs/develop/build.md#which-libraries-each-build-uses)).
 - Releases (REL-1): the release notes call a Mac file Developer ID signed
   and notarized only when its evidence records both, as their words say; a
   record that says signed alone counts as unsigned there. The promotion gate

@@ -57,6 +57,18 @@ pre-commit runs it whenever the file changes.
   project, or Audacity's next Play uses them at once: restoring a
   30-second stereo filter in Estimated took 1.8 s every time on a Linux
   cloud machine and now takes 49 ms after the first. Every figure is the same as before.
+- Bypass explanations now match Status. When a filter could not start and a
+  later preset or file is refused, the window and Copy Diagnostics name the
+  filter still selected and say the output is silent, even in bypass. The
+  status word's tooltip (VST3 and Audio Unit) and the VST3 window's Bypass
+  tooltip no longer say bypass lets the audio through when the outputs are
+  silent: with a crossover, after a failed first load, or with a filter
+  the plug-in could not start.
+- The guides are plainer for a first-time user: the README starts with a
+  table of what each system gets and a picture of Convolver's window in
+  REAPER, the stereo check refuses the crossover it should, the plug-in
+  guide gives which Gain mode suits which filter, and troubleshooting
+  adds three causes of silence.
 - Before 1.0, nothing promises that presets and saved projects keep
   loading in later versions; a preview that drops old ones will say so in
   its notes. So far, those saved with every published preview still open,

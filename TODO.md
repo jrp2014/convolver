@@ -904,6 +904,29 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DIAG-16 — Report silence after a failed start and a refused replacement.**
+  29 November 2026 ([plug-ins](docs/use/plugins.md#status-and-the-convolver-log)).
+- [x] **ROBUST-13 — Retire a worktree only with its HEAD saved.**
+  29 November 2026, PR #422, from jrp's check of a scripts audit
+  ([the local workspace](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **HOST-18 — The host doctor's "loaded" means the bundle executable.**
+  29 November 2026, PR #423, from jrp's check of a scripts audit
+  ([installed plug-ins before a host test](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
+- [x] **DIAG-17 — The window's bypass tooltips follow Status.** 29 November
+  2026, found beside the failed-start bypass message fix.
+- [x] **DOC-41 — Record the review of 0.22.17 as TODO items.** 29 November
+  2026, PR #419, from jrp's review before the first signed preview.
+- [x] **REL-25 — Check and set the signing secrets from the Mac.** 29
+  November 2026, PR #406
+  ([the macOS signing secrets](scripts/maintenance/README.md#the-macos-signing-secrets)).
+- [x] **DOC-39 — A plainer front door for new users.** 29 November 2026,
+  PR #417, from john's documentation review of 0.22.16 ([README](README.md)).
+- [x] **DOC-38 — Wrong statements in the contributor build guide.**
+  29 November 2026, PR #414, from john's documentation review of 0.22.16
+  ([build from source](docs/develop/build.md#which-libraries-each-build-uses)).
+- [x] **DOC-40 — Wrong and stale statements in the user guides.**
+  29 November 2026, PR #413, from john's documentation review of 0.22.16
+  ([plug-ins](docs/use/plugins.md#settings)).
 - [x] **FFT-7 — PFFFT as a Mac build option.** 28 November 2026, at jrp's
   request: Mac plug-ins can be built with PFFFT beside Accelerate, with the
   Audio Unit's notices and CI coverage; Accelerate stays the default

@@ -1203,6 +1203,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Bypassed and No filter, as macOS draws filled and outline symbols (jrp,
   "Yes, match the Mac"). See
   [Convolver's window](../use/plugins.md#convolvers-window).
+- **29 November 2026.** The window puts Choose Filter on its own row
+  directly under the filter's facts, aligned with the filter's name, with
+  the one-line reload (watch) note beside it, and shows a refusal or warning
+  immediately below it, only when the report has something to say; no space
+  is reserved for a message and the slot no longer keeps the height of the
+  tallest message shown. This replaces the steady window height chosen on 26
+  November 2026 (PLUG-52). The filter's name and status keep the full width,
+  the labelled filter facts and the host's values stay (decision of 6
+  November 2026), and ordinary bypass with a dry signal needs little beyond
+  the checked box and Bypassed, while a bypass with silent outputs says so
+  (jrp: "That puts the action next to the filter it replaces and keeps it in
+  the same place when someone needs to try another file"). See PLUG-76 in
+  [TODO](../../TODO.md).
 
 ## Identities and file formats
 
