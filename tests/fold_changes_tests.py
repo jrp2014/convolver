@@ -125,6 +125,23 @@ class FoldChanges(unittest.TestCase):
         for text in (changelog, todo, decisions):
             self.assertTrue(text.endswith('\n') and not text.endswith('\n\n'))
 
+    def test_links_inside_inline_code_are_kept_as_written(self):
+        self.write(
+            'changes/CI-3.md',
+            fragment(
+                'CI-3',
+                '## For contributors\n\n- Write `[guide](../docs/use/guide.md)` in a fragment (CI-3); see '
+                '[guide](../docs/use/guide.md#a), [`guide`](../docs/use/guide.md#b) and ``a `[b](../c.md)` d``.\n',
+            ),
+        )
+        self.commit('CI-3', '2026-11-22T00:00:00Z')
+        self.run_fold()
+        self.assertIn(
+            '- Write `[guide](../docs/use/guide.md)` in a fragment (CI-3); see [guide](docs/use/guide.md#a), '
+            '[`guide`](docs/use/guide.md#b) and ``a `[b](../c.md)` d``.\n',
+            self.read('CHANGELOG.md'),
+        )
+
     def test_uncommitted_fragment_folds_last(self):
         self.write('changes/PLUG-5.md', fragment('PLUG-5', '## Changed\n\n- Uncommitted (PLUG-5).\n'))
         self.write('changes/PLUG-4.md', fragment('PLUG-4', '## Changed\n\n- Committed (PLUG-4).\n'))
