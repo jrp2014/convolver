@@ -45,8 +45,9 @@ int main() {
             ++failed;
         }
     }
-    // Four aligned buffers, then PFFFT's setup and its twiddles.
-    if (failed < 6) {
+    // Only PFFFT's malloc calls are intercepted. The C++ scratch buffers
+    // use aligned operator new. Exercise both the setup and its twiddles.
+    if (failed < 2) {
         std::cerr << "only " << failed << " allocations were failed; expected PFFFT's setup too\n";
         return 1;
     }
