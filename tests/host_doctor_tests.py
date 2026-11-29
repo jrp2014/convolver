@@ -12,6 +12,7 @@ and from "found"; and it changes nothing on disk.
 """
 
 import contextlib
+import datetime as dt
 import importlib.util
 import io
 import json
@@ -376,6 +377,64 @@ class Doctor(unittest.TestCase):
             doctor.loaded_by({'path': bundle.with_name('Convolver')}, opened),
             {'loaded': [], 'opened': [], 'stale': []},
         )
+
+    def test_only_the_named_executable_counts_as_loaded_on_macos(self):
+        # HOST-18: on a signed bundle, a process can map the signature's
+        # CodeResources (or another file under Contents/) without loading the
+        # plug-in; only Info.plist's CFBundleExecutable in Contents/MacOS is code.
+        bundle = self.vst3('0.19.21')
+        executable = bundle / 'Contents' / 'MacOS' / 'Convolver'
+        signature = bundle / 'Contents' / '_CodeSignature' / 'CodeResources'
+        signature.parent.mkdir()
+        signature.write_bytes(b'<plist/>')
+        helper = bundle / 'Contents' / 'MacOS' / 'Helper'
+        helper.write_bytes(b'\0' * 64)
+        inode = executable.stat().st_ino
+
+        def mapped(pid, command, path, file_inode):
+            return f'p{pid}\nc{command}\nftxt\ni{file_inode}\nn{path}\n'
+
+        cases = {
+            'metadata only': (mapped(10, 'amfid', signature, signature.stat().st_ino), 'opened'),
+            'another file in MacOS': (mapped(11, 'scanner', helper, helper.stat().st_ino), 'opened'),
+            'current executable': (mapped(12, 'REAPER', executable, inode), 'loaded'),
+            'replaced executable': (mapped(13, 'Audacity', executable, inode + 1), 'stale'),
+        }
+        for case, (listing, state) in cases.items():
+            with self.subTest(case):
+                use = doctor.loaded_by({'path': bundle}, doctor.parse_lsof(listing))
+                self.assertEqual([state], [key for key, users in use.items() if users], use)
+
+        self.lsof = cases['metadata only'][0]
+        status, text = self.run_doctor('--expect', '0.19.21')
+        self.assertEqual(status, 0, text)
+        self.assertIn('opened by amfid (pid 10): files read, executable not mapped, so not loaded', text)
+        self.assertNotIn('loaded by amfid', text)
+
+    def test_an_info_plist_naming_no_executable_is_never_loaded(self):
+        bundle = self.vst3('0.19.21')
+        plist = bundle / 'Contents' / 'Info.plist'
+        text = plist.read_text(encoding='utf-8')
+        plist.write_text(text.replace('<key>CFBundleExecutable</key><string>Convolver</string>', ''), encoding='utf-8')
+        executable = bundle / 'Contents' / 'MacOS' / 'Convolver'
+        listing = f'p12\ncREAPER\nftxt\ni{executable.stat().st_ino}\nn{executable}\n'
+        use = doctor.loaded_by({'path': bundle}, doctor.parse_lsof(listing))
+        self.assertEqual(use, {'loaded': [], 'opened': [('12', 'REAPER')], 'stale': []})
+
+    def test_the_time_shown_is_the_executables_modification_time(self):
+        bundle = self.vst3('0.19.21')
+        os.utime(bundle / 'Contents' / 'MacOS' / 'Convolver', (0, 1_700_000_000))
+        os.utime(bundle, (0, 1_800_000_000))  # the folder's time is not the package's
+        status, text = self.run_doctor('--expect', '0.19.21')
+        self.assertEqual(status, 0, text)
+        shown = dt.datetime.fromtimestamp(1_700_000_000).astimezone().strftime('%Y-%m-%d %H:%M')
+        self.assertIn(f"its executable's modification time: {shown}", text)
+        self.assertNotIn('dated', text)
+
+        library = self.lv2('0.19.21') / 'convolver.so'
+        os.utime(library, (0, 1_700_000_000))
+        status, text = self.run_doctor('--expect', '0.19.21', platform='linux')
+        self.assertIn(f"its executable's modification time: {shown}", text)
 
     def test_links_name_only_bundles_and_downloads(self):
         # The system bundle is read through the alias folder, the user link

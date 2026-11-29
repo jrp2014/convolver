@@ -4,9 +4,11 @@
 
 Read-only (HOST-14): it never installs, removes, moves or changes anything.
 For each installed Convolver plug-in it prints the format, version, scope
-(your account or all accounts), path and the date of its files (the
-package's build time, which copying keeps), and whether a running program
-has it loaded. It then names what would spoil a host test: no plug-in with
+(your account or all accounts), path, the modification time of its
+executable (an installer or a copy that keeps file times leaves the
+package's time; a plain copy sets the time of the copy, so this is not
+proof of when the package was built), and whether a running program has it
+loaded. It then names what would spoil a host test: no plug-in with
 Convolver's identity, a format installed more than once, formats at
 different versions, an installed version older than the newest Convolver
 download (or than --expect VERSION), or a program still running an earlier
@@ -17,7 +19,10 @@ scan; one that is only named Convolver does not count. "Opened" means a
 running process has some of its files open, as an indexer reading
 Info.plist does. "Loaded" means a running process has the bundle's current
 executable mapped (lsof on macOS, /proc on Linux): only that confirms which
-copy a host is using. A plug-in that is installed but not loaded may still
+copy a host is using. On macOS the executable is the one Info.plist names
+(CFBundleExecutable) in Contents/MacOS; any other file mapped, such as the
+signature's Contents/_CodeSignature/CodeResources, is only opened. A Linux
+bundle's executable is its shared library. A plug-in that is installed but not loaded may still
 be the one the host loads next time; the host's own plug-in list says which
 one it scanned.
 
@@ -140,6 +145,33 @@ def bundle_identity(bundle, suffix, identities):
     return ours, version.group(1) if version else None
 
 
+def bundle_executable(bundle):
+    """The bundle's executable, relative to it: on macOS (a bundle with an
+    Info.plist) Contents/MacOS/ and the CFBundleExecutable it names, or ''
+    when it names none, so that nothing counts as its executable; None for a
+    bundle with no Info.plist (Linux), whose executable is its shared library."""
+    plist = read_plist(bundle / 'Contents' / 'Info.plist')
+    if plist is None:
+        return None
+    name = plist.get('CFBundleExecutable')
+    if not isinstance(name, str) or not name or '/' in name or name in ('.', '..'):
+        return ''
+    return f'Contents/MacOS/{name}'
+
+
+def executable_file(bundle, executable):
+    """The executable file itself, for its modification time: the one
+    bundle_executable names, or else the bundle's first shared library."""
+    if executable:
+        return bundle / executable
+    if executable is None:
+        try:
+            return next(iter(sorted(path for path in bundle.rglob('*') if is_executable(str(path), None))), None)
+        except OSError:
+            return None
+    return None
+
+
 def installed_plugins(folders, identities):
     """One entry per installed bundle; a symbolic link to a bundle already
     listed is shown as a link to it, not as another copy."""
@@ -166,10 +198,18 @@ def installed_plugins(folders, identities):
                 else:
                     entry['links'].append(bundle)
                 continue
+            executable = bundle_executable(real)
+            stamped = executable_file(real, executable)
             try:
-                modified = dt.datetime.fromtimestamp(real.stat().st_mtime).astimezone()
-            except OSError:
-                modified = None
+                modified = dt.datetime.fromtimestamp(stamped.stat().st_mtime).astimezone()
+                modified_what = 'executable'
+            except (AttributeError, OSError):
+                # No executable to read: the folder's time is all there is.
+                try:
+                    modified = dt.datetime.fromtimestamp(real.stat().st_mtime).astimezone()
+                    modified_what = 'bundle folder'
+                except OSError:
+                    modified, modified_what = None, None
             found[real] = {
                 'format': FORMAT_NAMES[suffix],
                 'scope': scope,
@@ -178,7 +218,9 @@ def installed_plugins(folders, identities):
                 'identity': ours,
                 'version': version_tuple(version),
                 'version_text': version or 'unknown',
+                'executable': executable,
                 'modified': modified,
+                'modified_what': modified_what,
             }
     return list(found.values())
 
@@ -254,15 +296,13 @@ def open_files(platform, proc=Path('/proc')):
     return opened, 'lsof, your processes', None
 
 
-def is_executable(relative):
-    """Whether a path inside a bundle is its executable: Contents/MacOS/ on
-    macOS, Contents/<architecture>/ for VST3 elsewhere, a shared library in
-    an LV2 bundle."""
-    parts = relative.split('/')
-    if parts[:2] == ['Contents', 'MacOS']:
-        return True
-    if len(parts) == 3 and parts[0] == 'Contents' and parts[1] != 'Resources':
-        return True
+def is_executable(relative, executable):
+    """Whether a path inside a bundle is its executable: exactly the one
+    bundle_executable names on macOS (EXECUTABLE), or, for a bundle with no
+    Info.plist (EXECUTABLE None), a shared library: VST3's
+    Contents/<architecture>-linux/NAME.so, or an LV2 bundle's .so."""
+    if executable is not None:
+        return relative == executable
     return relative.endswith(('.so', '.dylib', '.dll'))
 
 
@@ -271,6 +311,7 @@ def loaded_by(plugin, opened):
     'opened': processes that read its other files but have not mapped the
     executable, 'stale': processes that still map an earlier executable that
     has since been replaced or deleted}, each a sorted list of (pid, command)."""
+    executable = plugin['executable'] if 'executable' in plugin else bundle_executable(plugin['path'])
     roots = {str(path).rstrip('/') + '/' for path in [plugin['path'], *plugin.get('links', [])]}
     roots.add(str(plugin['path'].resolve()) + '/')
     seen = {'loaded': set(), 'opened': set(), 'stale': set()}
@@ -280,7 +321,7 @@ def loaded_by(plugin, opened):
         root = next((root for root in roots if name.startswith(root)), None)
         if root is None:
             continue
-        if not (mapped and is_executable(name[len(root) :])):
+        if not (mapped and is_executable(name[len(root) :], executable)):
             seen['opened'].add((pid, command))
             continue
         replaced = deleted
@@ -399,7 +440,8 @@ def report(plugins, files, platform, expected, download, out):
             )
         elif plugin['identity'] == 'unknown':
             print('        named Convolver, but its identity cannot be read: not counted as installed', file=out)
-        print(f'        files dated {when}', file=out)
+        what = f"its {plugin['modified_what']}'s" if plugin.get('modified_what') else 'its'
+        print(f'        {what} modification time: {when}', file=out)
         use = loaded_by(plugin, opened)
 
         def names(users):
