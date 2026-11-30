@@ -2,7 +2,7 @@
 # Plug-in adapter contract
 
 [Documentation index](../README.md) · [Implementation map](architecture.md) ·
-[Plug-in identities and layouts](plugin-identities.md) · [Testing](testing.md#plug-in-comparisons-plug-2)
+[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons-plug-2)
 
 For anyone writing, changing or reviewing a plug-in adapter (VST3, Audio Unit,
 LV2), and for host integrators. This page is the reference for what every
@@ -24,7 +24,8 @@ and are maintained here.
 - State is checked in two stages: the state itself at once, and the host's
   sample rate and channels as soon as the host has settled them.
 - Every failure keeps a structured reason on the control side, for the host's
-  log, LV2's status port and, later, a status display in the other formats.
+  log, LV2's status port, and the Status parameter in VST3 and the Audio
+  Unit and their window on macOS and Windows.
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
   Where neither fits, two default routings: a one-input, one-output filter plays on
@@ -36,7 +37,7 @@ and are maintained here.
   counts differ, or with no filter playing, the host's or a kept filter's
   differ, or a load failed and no filter is kept ([bypass](#bypass)).
 - Gain and mix are host parameters whose defaults keep the sound unchanged
-  ([settings](#settings)); the Audio Unit has them first.
+  ([settings](#settings)), in every format.
 - Nothing on the audio thread allocates, locks or does I/O; filters are
   prepared elsewhere and handed over.
 - Each change does only the work it needs: a new gain ramps on the playing
@@ -45,7 +46,7 @@ and are maintained here.
   holding the filter already playing keeps it.
 
 These rules hold for VST3, LV2 and AU alike. Each adapter's tests check them
-through the [PLUG-2 harness](testing.md#plug-in-comparisons-plug-2), and a
+through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons-plug-2), and a
 review of plug-in work checks them ([independent review](workflow.md#independent-review)).
 Changing a rule is an owner's decision and goes in its own pull request.
 Compatibility and numerical correctness take priority over CPU-specific
@@ -368,7 +369,7 @@ processor playing (`native.host` `unrecorded_failures`).
 Each row gives the state after the event, from each starting state. Tests
 are named as CTest runs them: lifecycle operations (`vst3.lifecycle`,
 `au.lifecycle`, `lv2.lifecycle`, `native.host_lifecycle`), PLUG-2 harness
-cases ([testing](testing.md#plug-in-format-tests)) and the adapters' and the
+cases ([testing](plugin-testing.md#plug-in-format-tests)) and the adapters' and the
 host layer's own tests.
 
 | Event | From Empty | From Active | From Kept | From Failed | Tests |
@@ -1226,7 +1227,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   free-wheeling (Ardour; the specification allows either). The wait holds the adapter's control lock,
   which the callback for an earlier search may be waiting for, so it never
   waits for that callback: it waits only for the search running, and runs
-  a search still queued on the waiting thread. The estimator stops at VST3's
+  a search still queued on the waiting thread, which may itself wait for
+  another instance's search of the same filter
+  ([threads and locks](architecture.md#threads-and-locks)). The estimator stops at VST3's
   `terminate()` and destructor (once early, and again after the `Bridge`
   detaches, when no controller call can start a search, and before the
   `Bridge` goes, which its callback marks), in the Audio Unit's destructor

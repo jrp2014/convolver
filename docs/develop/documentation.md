@@ -141,6 +141,7 @@ can act on it without a separate copy of the rules:
 | Building from source, every target and format, CMake presets | [Build from source](build.md) | `CMakeLists.txt`, `CMakePresets.json`, the CI workflows |
 | Installing the plug-ins | [Install](../use/install.md) | Packaging, installers, each format's bundle layout |
 | How the plug-ins behave for users, and what each way of loading a filter reads | [How the plug-ins behave](../use/plugins.md), the inputs in its [loading a filter](../use/plugins.md#loading-a-filter) table | The adapter contract, adapter and harness tests |
+| What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |
 | Plug-in identities and channel layouts | [Plug-in identities](plugin-identities.md) | `plugins/identities.json`, `tests/identities_tests.py`, `vst3.identities` |
 | Plug-in presets, the preset tool and the host preset folders | [Plug-in presets](../use/presets.md), the folders in its [preset folders](../use/presets.md#preset-folders) table; file formats in the [contract](plugin-contract.md#preset-files) | `portable/presets.*`, `portable/preset_main.cpp`, `native.presets`, `plugins.presets`, `vst3.preset_format` |
@@ -151,7 +152,8 @@ can act on it without a separate copy of the rules:
 | jrp's decisions | [Decisions](../project/decisions.md), with the details on the page each row links to; other pages state decisions as plain fact ([rule](workflow.md#while-working)). New ones arrive through [change fragments](workflow.md#change-fragments) | TODO, the guides and pull requests that describe the work |
 | Dependency choices: which FFT and sound-file library each build uses, and how to change it | [Build from source](build.md#which-libraries-each-build-uses); the reasons in the [implementation map](architecture.md#dependency-choices) | `CMakeLists.txt`, the release policy |
 | FFT selection and performance evidence | [FFT guide](fft-backends.md); the dated records on [FFT and engine measurements](fft-measurements.md) | Adapter contract; dated measurement artifacts |
-| Verification | [Testing](testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, workflow matrix, actual run results |
+| Verification | [Testing](testing.md), [plug-in tests](plugin-testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, actual run results |
+| When CI runs what, and what to do when it fails | [CI](ci.md) | The workflow files and their `scope` jobs, `scripts/ci_scope.py`, `scripts/ci_evidence.py` |
 | Open work | [TODO](../../TODO.md) | Current source and linked issues/plans |
 | Claiming, handing over and reviewing work | [Workflow](workflow.md) | Pull request template, repository checks, `.claude/skills/` (pointers only) |
 | How documentation is organised and written | This page | The index, the link and repository checks |
@@ -277,7 +279,7 @@ examples marked `<!-- executable-example -->` or `<!-- refused-example -->`
 (above) run from the staged package in the candidates workflow: on every push
 to `main`, and on a pull request that changes a page with such an example or
 anything else the packages are built from
-([when pull requests build the candidates](testing.md#when-pull-requests-build-the-candidates)). Other examples
+([when pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates)). Other examples
 name files a reader has, so they are not run.
 
 The [repository checks](workflow.md#automated-checks) add the structural rules:

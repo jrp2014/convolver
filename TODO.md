@@ -69,7 +69,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **DOC-42** | A tip for one wet instance on an aux bus in the plug-in guide | Documentation only |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -225,18 +224,6 @@ Foundation items are parked by owner decision instead.
   behaviour. **Done when** each scenario is tested automatically or
   recorded from a host as [every report](docs/develop/host-testing.md#every-report)
   asks, and each defect found has its own item.
-- [ ] **DOC-42 — One wet instance on an aux bus for a shared room.** The
-  plug-in guide does not say how to feed several tracks to one reverb. Add
-  a tip: when several tracks feed exactly the same room and only the summed
-  wet return is needed, send them to one Convolver with Mix at 100% on an
-  auxiliary bus; convolution is linear, so one instance processes the send
-  mix for the cost of one. Separate printed stems, automation for each
-  track, a different correction for each track or further processing of
-  each wet signal still need an instance on each track, each costing its
-  own CPU. From jrp's review of 0.22.17. It waits for PR #413, which
-  is changing `docs/use/plugins.md`, and goes with the next reorganisation
-  of that page. **Done when** the plug-in guide gives the tip with its
-  limits.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -1056,7 +1043,7 @@ finished since the last fold are still there
   ([scripts](scripts/README.md)).
 - [x] **CI-69 — Carry a guide's result only from the commits it was
   tested on.** 29 November 2026, PR #425, from jrp's check of a scripts audit
-  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+  ([CI triggers](docs/develop/ci.md#ci-triggers)).
 - [x] **DOC-44 — Record the resource-usage audit as TODO items.** 29
   November 2026, from an external audit of memory, callback peaks, saving,
   estimates and the window's timer, each claim checked against `main`.
@@ -1109,7 +1096,7 @@ finished since the last fold are still there
   ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
 - [x] **CI-67 — One host setup for both windows' Mix-note tests.**
   28 November 2026, PR #389, from jrp's review of the test suite
-  ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+  ([plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests)).
 - [x] **GAIN-5 — The silent-filter test checks the new gain labels.**
   28 November 2026, from the external audit of 0.22.7.
 - [x] **CI-66 — One 24-bit RIFF layout builder for both readers' tests.**

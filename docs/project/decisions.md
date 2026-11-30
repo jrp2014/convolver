@@ -199,7 +199,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   has a command the candidates run, before or after the change ("Skip unless
   runnable examples"); a page that shows an image builds them too, as only the
   packaging checks where images come from. See [When pull requests build the
-  candidates](../develop/testing.md#when-pull-requests-build-the-candidates).
+  candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
 - **10 November 2026.** The Windows VST3 window (VST3-12) is built next, as
   the native Win32 view decided on 24 October, after the window's behaviour
   moves into shared code (PLUG-34) and the plug-in can read sound files there.
@@ -275,7 +275,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   after asking to "prioritise todos that can be dealt with unattended", jrp
   chose "All five unattended items" on a decision card, CI-34's fuzz triggers
   among them). See [When pull requests run the fuzz
-  targets](../develop/testing.md#when-pull-requests-run-the-fuzz-targets).
+  targets](../develop/ci.md#when-pull-requests-run-the-fuzz-targets).
 - **19 November 2026.** Pull requests that change only `tests/upgrade/`, the
   files kept from published releases and their checks, run the native and VST3
   workflows, whose `upgrade.cli` and `vst3.upgrade` read them, and not the
@@ -284,7 +284,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   (CI-42, from jrp's audit of v0.14.0; told that this run is the only one with
   that Xcode, jrp: "sounds fine"; since CI-43, 19 November 2026, the VST3
   macOS job runs it with the same Xcode). See [Pull requests for one plug-in
-  format](../develop/testing.md#pull-requests-for-one-plug-in-format).
+  format](../develop/ci.md#pull-requests-for-one-plug-in-format).
 - **23 November 2026.** EDGE-1 (a filter for every sample rate in one
   plug-in state) comes first among the edges, with IO-2's documented
   route; IO-2's offline conversion follows. A player that runs the plug-in
@@ -633,7 +633,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   can change its result; plug-in jobs skip what an identical native or Audio
   Unit job runs, and the release candidates no longer run the CMake package
   consumers. See
-  [Testing](../develop/testing.md#which-configurations-run-which-tests).
+  [CI](../develop/ci.md#which-configurations-run-which-tests).
 - **24 October 2026.** REL-4's repository side: a README line for users of the
   old Windows Convolver, issue forms, and a social preview source, with the
   steps after publishing. See [TODO](../../TODO.md) REL-4,
@@ -1447,7 +1447,7 @@ were recorded in the repository; this log is their first written record.
   time libsndfile records in float and double WAV and AIFF files, may differ.
   See
   [Dither](../use/command-line.md#integer-formats-dither-and-noise-shaping),
-  [comparing renders in tests](../develop/testing.md#intermittent-failures).
+  [comparing renders in tests](../develop/ci.md#intermittent-failures).
 - **24 October 2026.** The 64 Mi limit on decoded filter samples counts a
   filter file once for every path that names it, although it is decoded only
   once ("I can't see a use case for different links to the same file in the
@@ -1737,7 +1737,7 @@ were recorded in the repository; this log is their first written record.
   as changed before a pull request carries a result, and that a newer
   failed run hides every older pass until the workflow passes again. See
   [while working](../develop/workflow.md#while-working) and
-  [CI triggers](../develop/testing.md#drafts-and-later-pushes).
+  [CI triggers](../develop/ci.md#drafts-and-later-pushes).
 - **27 November 2026.** Scripts that build, test, check, version or release
   Convolver go in `scripts/`; scripts that look after a copy of the
   repository or the developer's own computer go in `scripts/maintenance/`.

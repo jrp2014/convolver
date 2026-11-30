@@ -23,7 +23,7 @@ opening comment, and has a test under [`tests/`](../tests/).
 
 | Script | What it does | Run by | Test |
 | --- | --- | --- | --- |
-| [`ci_scope.py`](ci_scope.py) | Decides which jobs a pull request needs from the files it changes ([CI triggers](../docs/develop/testing.md#ci-triggers)) | The `scope` job of each workflow that builds on pull requests | `tests/ci_scope_tests.py` |
+| [`ci_scope.py`](ci_scope.py) | Decides which jobs a pull request needs from the files it changes ([CI triggers](../docs/develop/ci.md#ci-triggers)) | The `scope` job of each workflow that builds on pull requests | `tests/ci_scope_tests.py` |
 | [`ci_evidence.py`](ci_evidence.py) | Collects the logs and reports a failed test run leaves, for upload | The VST3, AU, LV2 and regression workflows | `tests/ci_evidence_tests.py` |
 | [`fuzz_campaigns.sh`](fuzz_campaigns.sh) | Runs the fuzz campaigns | The fuzz workflow | `tests/fuzz/scheduler_tests.py` |
 | [`version_source.py`](version_source.py) | Commits and tags the next version after a merge to `main` ([versioning](../docs/develop/versioning.md)) | The version workflow | `tests/versioning_tests.py` |
@@ -40,7 +40,9 @@ not run it to try it out.
 ## Releases
 
 [`release/`](release/) holds the steps that resolve and fetch dependencies,
-build candidates, make installers and prepare a draft release. They are
+build candidates, make installers, sign and notarize the macOS candidate
+(`sign_candidate.py`, `macos_signing.py`, `macos_signatures.py`), check a
+tag's full CI (`tag_ci.py`) and prepare a draft release. They are
 described where they are used: [building from source](../docs/develop/build.md)
 and [releasing](../docs/develop/releasing.md). Their tests are in
 [`tests/release/`](../tests/release/).

@@ -1,0 +1,541 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# CI
+
+[Documentation index](../README.md) · [Tests](testing.md) · [Workflow](workflow.md#full-ci-runs)
+
+For contributors whose CI run failed or ran something unexpected: what to
+collect when a run fails, how intermittent failures are retried, and which
+events and changes start which jobs. What each test establishes is in
+[tests and their boundaries](testing.md) and
+[plug-in tests](plugin-testing.md); the rules for marking a pull request
+ready are in the [workflow guide](workflow.md#full-ci-runs).
+
+**In short:**
+
+- Collect the evidence a failed run leaves before retrying it, and retry a
+  recognised intermittent failure once on the same commit.
+- A draft runs Lint and the Linux jobs; marking it ready runs the rest.
+  Documentation-only and one-format pull requests run less, by the scope
+  rules below.
+
+Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
+[intermittent failures](#intermittent-failures) ·
+[CI triggers](#ci-triggers): [drafts](#drafts-and-later-pushes),
+[documentation-only pull requests](#documentation-only-pull-requests),
+[one plug-in format](#pull-requests-for-one-plug-in-format),
+[candidates](#when-pull-requests-build-the-candidates),
+[fuzz targets](#when-pull-requests-run-the-fuzz-targets),
+[configurations](#which-configurations-run-which-tests),
+[build targets](#build-targets-and-test-order),
+[compiler cache](#compiler-cache)
+
+## Evidence from failed CI runs
+
+When a test job fails, the native, VST3, LV2 and Audio Unit workflows keep an
+artifact named `test-evidence-<job>-<index>-attempt-<n>` for 14 days (DIAG-1, jrp's review
+of 24 October 2026), collected by
+[`ci_evidence.py`](../../scripts/ci_evidence.py) from each build folder the job
+made: CTest's full output (`Testing/Temporary/LastTest.log`, which holds every
+test's output, including sanitizer reports and the failing operation
+sequences of the [lifecycle tests](plugin-testing.md#lifecycle-sequences-plug-7)), the JUnit
+report every `ctest` run writes (`--output-junit junit.xml`), the plug-in
+tests' Convolver logs (`convolver-*tests.log`, with the `.old` file each
+rotates to past 1 MiB), `CMakeCache.txt`, and `identity.txt` (commit, runner
+image, compiler and build type). The candidate workflow keeps its own
+`diagnostics-<platform>` artifact and the
+[debugging symbols](releasing.md#debugging-symbols); the fuzz workflow keeps
+its findings.
+
+Advisory checks warn instead of failing, so their jobs pass. When the newest
+pluginval pre-release reports problems (`vst3.pluginval` or the acceptance
+test) or the LV2 tests fail against the newest upstream lilv, the same
+collector runs with `--advisory` and the job keeps an artifact named
+`advisory-evidence-<job>-…-attempt-<n>` for 14 days (the VST3 jobs keep a
+folder for each pluginval run that reported problems; CI-8, from jrp's
+review of 0.5.2). The job summary lists the
+tests under "Advisory problem on attempt n". Failed downloads and builds in
+those checks leave no test output; their step log is the evidence.
+
+A test's Convolver log should be the file CTest names in the build folder
+(`convolver-*tests.log`), written there from the start and never moved or
+deleted, so a crash, a sanitizer abort or a timeout that kills the test
+leaves it for the collector; a test that copied its log at exit would lose
+it then (CI-27, from jrp's review of `f2dc691`). The Audio Unit adapter and
+window tests and `vst3.adapter` work this way (CI-28), set `CONVOLVER_LOG`
+once, only when run by hand without it, and read what each case added from
+an offset (`LogSince` in `tests/plugins/test_log.hpp`). `au.log_evidence`
+checks the adapter test's log after an abort and a kill, and
+`tests/ci_evidence_tests.py` (in pre-commit) what the collector takes.
+
+## Intermittent failures
+
+A test that fails on one run and passes on the next has a cause, usually a
+race or a time limit that a busy runner exceeds; find and fix it rather than
+re-running until green. CI does not repeat failed tests automatically, as
+that would hide real races like the Audio Unit's lost stop. For a
+recognised flake, a failure signature that an open TODO item or an upstream
+issue already names as unfixed, the failed job may be re-run once, on the
+current commit; if the signature differs or the failure recurs, investigate
+it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). The causes found
+so far, from CI-22's survey of 1 November 2026 onwards, each with its fix, are
+[archived](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026).
+Three still apply to new work:
+
+- A Windows build that fails now and then with "The process cannot access
+  the file because it is being used by another process" (exit 32) in
+  vcpkg's app-local DLL step: an older vcpkg's metrics upload
+  ([microsoft/vcpkg-tool#2163](https://github.com/microsoft/vcpkg-tool/issues/2163)).
+  The Windows jobs set `VCPKG_DISABLE_METRICS=1`; do the same for local
+  parallel builds. If the error comes back with metrics off, it has another
+  cause.
+- A test that changes an environment variable (`setenv`) while a plug-in's
+  worker may read it (`getenv`) races: set such variables once, before any
+  unit exists, as the Audio Unit tests do with `CONVOLVER_LOG`.
+- A check that the reported value has arrived does not mean the plug-in's
+  queued work has finished: the Audio Unit reports a Latency before every
+  queued run is done. Before a step that depends on what runs next (a forced
+  allocation failure, a count of notifications), wait for the queue to
+  finish (`latency_settled()` in `tests/au/adapter_tests.cpp`).
+- A forced allocation failure must land only in the code under test: the
+  Audio Unit tests fail allocations only on the thread running the Latency
+  work's locked part. A failure forced in AudioToolbox, which the work then
+  calls and which allocates now and then, most likely ended `au.adapter`
+  once with an uncaught `std::bad_alloc` (FFT-7).
+
+To check that two renders hold the same audio, compare the sample data
+exactly as stored and check the format, sample rate, channel count and frame count one
+by one (`same_audio` in `tests/native/cli_tests.py`), and on failure report
+the first differing sample and the largest difference. Compare file bytes,
+or any other metadata, only where a requirement says what it must contain.
+
+The package consumer tests each build with `--parallel 2`, so CTest counts
+two CPUs for each (`PROCESSORS 2`) and runs fewer other tests beside them.
+
+Every job but the few-second `scope` jobs has a time limit
+(`timeout-minutes`): 10 to 30 minutes for most; 45 for the Audio Unit job,
+which runs its Release, both sanitizer and PFFFT builds in turn (CI-51), and for
+the fuzz job, whose manual runs, lasting as long as asked, keep GitHub's 360
+(CI-52); 60 for the native Windows job, the VST3 matrix (which has a
+Windows leg), the VST3 sanitizer builds and the release candidates, whose
+build-and-verify steps have 40; and 90 for the manual workload
+measurements. That is a few
+times the longest successful job of the 60 most recent runs (13 minutes, a
+candidate). A process that CTest
+cannot end then fails the job instead of holding a runner for GitHub's
+default of six hours.
+
+When a test job fails, its summary lists the failed tests (or that another
+step failed) with the run attempt, and its evidence artifact's name ends in
+`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). When a job
+passes on a re-run, it says so in its summary and with a "Passed on retry"
+warning linking the earlier attempt (`.github/actions/note-retry`). A pass on
+re-run means the cause is unresolved, not that there was none.
+
+CTest lists a skipped test under "The following tests did not run"; that
+is not a failure. `vst3.pluginval.acceptance` skips itself with pluginval 1
+([pluginval](plugin-testing.md#pluginval)).
+
+## CI triggers
+
+The test workflows run for every pull request, for every push to `main` and
+when started by hand; a pull request that changes only documentation skips
+their builds and tests ([below](#documentation-only-pull-requests)). The
+candidate workflow runs for a pull request only when it changes what the
+packages are built from or hold
+([below](#when-pull-requests-build-the-candidates)), and the fuzz workflow
+only when it changes what the fuzz targets are built from
+([below](#when-pull-requests-run-the-fuzz-targets)). The workload
+measurement workflow runs only when started by hand, as on each preview's
+tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
+([supported workloads](fft-measurements.md#supported-workloads)). A commit pushed to a branch that has a pull request runs
+once, as part of that pull request; a branch without one gets no automatic
+run, so open the draft pull request early ([workflow](workflow.md#before-you-start))
+or use Actions, then "Run workflow" on the branch. A draft pull request runs
+Lint and the Linux jobs only, and a later push runs only what changed since
+the last full run that passed
+([drafts and later pushes](#drafts-and-later-pushes)). A new commit on a pull request
+cancels the runs still going for the commit it replaces. Runs on `main` and
+manual runs are never cancelled this way. Re-run only the latest commit's runs:
+re-running an older commit's run cancels the current one.
+
+This keeps the queue short. On the owner's Free plan GitHub runs at most 20
+jobs at once across the account's repositories, and only 5 on macOS, and one
+commit starts 28 jobs, 6 of them on macOS (27 October 2026). So more macOS
+jobs do not shorten the wait, and the native macOS job's FFT backends stay in
+one job: splitting them (CI-11, not done) would only make the candidates queue
+longer. For the same reason the Audio Unit workflow runs its Release, ASan and
+UBSan, and ThreadSanitizer builds in one job (CI-51), so a pull request that
+changes the core takes three macOS runners, or five with the candidates,
+instead of five or seven.
+When the same commit also ran for the branch push, and older
+commits kept running, jobs on 22 October 2026 waited a median of 10 minutes for
+a macOS runner (up to an hour) while taking about 3 minutes to run.
+
+### Drafts and later pushes
+
+Two rules keep a pull request from rebuilding everything for every push
+(jrp, 21 November 2026; measured on that day's pull requests, where 13 of 60
+follow-up pushes changed only prose or hand-run scripts and 9 merged `main`,
+yet each ran every workflow the pull request needed).
+
+**A draft runs Lint and the Linux jobs** (CI-54). Each gated workflow's
+`scope` job answers `full=false` for a draft: the macOS and Windows jobs are
+gated on `full`, the matrices that mix platforms (the native `unix` job, the
+`vst3` job and the candidates) are listed in the `scope` job and keep only
+their Linux entries, and the complete-candidate `collect` job and the Audio
+Unit workflow are skipped. Marking the pull request ready
+(`ready_for_review`) runs every platform. To see macOS or Windows sooner,
+start the workflows by hand on the branch (Actions, then "Run workflow", or
+`gh workflow run vst3.yml --ref BRANCH`): a manual run tests the branch head
+on every platform.
+
+**A later push carries a passed result forward** (CI-53). Each gated
+workflow looks up its own newest run on the same branch that passed and ran
+in full, which its `scope` job marks with the step "Full run: later pushes
+compare with this commit", and lists the files changed between that run's
+commit and this one ([`ci_scope.py`](../../scripts/ci_scope.py),
+`carried_from()`). On a pull request, when none of those files needs the
+workflow (by the same rules as below), its jobs are skipped, and the
+`scope` job's log and summary name the run whose result stands. A page
+whose first-use commands a test runs counts as code here, whatever changed
+in it. A guide in `docs/use/` changed since then needs the candidates when
+it has a marked command or shows an image now or at the commits whose
+results stand (that run's commit, and on a pull request the `main` commit
+it was merged into), read from GitHub because CI checks out only the last
+two commits; when those texts cannot be read, the candidates run (CI-69).
+Comparing with the commit before this one instead let a result carry past
+a commit that removed an image. On `main`, any change other than
+documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
+post-merge run; a merge of documentation alone (packaged pages included,
+unless the candidates need them) runs Lint. The version bot's `VERSION`
+commit after each merge starts no run, so it is left out of that
+comparison; the runs started by hand on a release's tag test it. Nothing is carried, and the
+workflow runs as before, when no such run exists (a draft's runs do not
+count, nor do runs before CI-53), when a newer run of the workflow on the
+branch failed (jrp, 23 November 2026: CI fetches tools and SDKs as it runs,
+so a failure can be real although no file changed; a cancelled run does not
+count, and the next full pass ends it), when the earlier commit is not an
+ancestor (a rebase), when 300 or more files changed, when the lookup fails,
+for a re-run (attempt 2 or later) and for scheduled and manual runs.
+
+A pull request run tests the branch merged into `main` as it was then (jrp,
+23 November 2026, after a docs-only push carried a result tested against an
+earlier `main`). A full pull request run records the `main` commit it was
+merged into as a notice titled "CI-53 base" on its `scope` job. When `main`
+has moved since, a later run also counts as changed every file that landed
+on `main` between that commit and the first parent of its own merge, except
+the version bot's `VERSION`; so a shared header merged to `main` runs the
+workflows, and a page of documentation does not. When the earlier run
+recorded no `main` commit, or `main`'s changes cannot be listed (rewritten,
+or 300 files or more), nothing is carried. Merging `main` into the branch
+changes its code, so it runs again. Each `scope` job makes few API
+calls with the run's token (a list of runs, the jobs of the passed runs
+among the last ten, the notices of one job, two comparisons, and the
+earlier text of any changed guide). Every release and
+preview also passes every workflow started by hand on its tag
+([publishing](releasing.md#publishing-an-unsigned-preview)).
+
+### Documentation-only pull requests
+
+A pull request that changes only documentation runs Lint, which has every
+documentation check: Markdown, links and anchors, the repository rules and the
+plug-in identity check. The workflows that build or package start with a short
+`scope` job on Linux, which runs [`ci_scope.py`](../../scripts/ci_scope.py) on
+the files the pull request changes; their other jobs then show as skipped.
+Manual and scheduled runs always run everything; pushes to `main` run
+everything unless only documentation changed since the last full run
+([above](#drafts-and-later-pushes)).
+The `scope` jobs add six short Linux jobs to every commit (a full run was 18
+jobs before them); a documentation-only commit starts 7, none on macOS, and one
+that changes a packaged page that builds the candidates starts 13, two of them
+on macOS.
+
+Documentation here means Markdown files anywhere and everything under `docs/`,
+except:
+
+- pages the build's tests read, which run everything: the archived website
+  with its two records in `docs/review-2026-10/` (`documentation`), and the
+  top-level `README.md`, `examples/first-use/README.md` and
+  `docs/use/first-filter.md` when a command marked
+  `<!-- first-use-example -->` changes (`examples.first_use` runs those
+  commands; CI-35). Other edits to those three pages count as the
+  documentation or packaged page each otherwise is;
+- Markdown under `tests/upgrade/`, which `upgrade.cli`, `vst3.upgrade`,
+  `lv2.upgrade` and the Audio Unit state check read: the version folders
+  hash their files, Markdown included (COMPAT-1). It counts with the rest of
+  that folder, which runs the native, VST3, LV2 and Audio Unit workflows
+  ([below](#pull-requests-for-one-plug-in-format));
+- pages copied into the preview packages, which also run the
+  [candidate workflow](testing.md#plug-in-candidate-checks): everything under `docs/use/`,
+  `examples/plugin-presets/README.md` and the Ooura `README.md` (PFFFT's
+  `NOTICE.txt` is shipped too, and any change under `portable/third_party/`
+  builds the candidates). A page in
+  `docs/use/` runs it only when it has a command marked
+  `<!-- executable-example -->` or `<!-- refused-example -->`, or shows an
+  image, before or after the change: the candidates run those commands from a
+  package and check where its images come from. A change to a guide with
+  neither is left to Lint
+  ([below](#when-pull-requests-build-the-candidates)).
+
+When a test starts reading another page, or the packages gain one, add it to
+the lists in `ci_scope.py`. `tests/ci_scope_tests.py` (in pre-commit) checks the
+lists against the test and packaging sources and checks that every workflow
+run for pull requests, other than Lint, either starts with the `scope` job or
+filters its own paths, and that no job in them overrides a skip with
+`always()` or `cancelled()`. A job that needs `scope` runs on exactly its
+gate; only the advisory jobs the test lists, now the upstream lilv check,
+also leave out pull requests, so a required job cannot skip them unnoticed
+(CI-49).
+
+No status check is required on `main` at present. If one is made required,
+require a job that always reports: a skipped matrix job shows under its
+unexpanded name, so a required `ubuntu-latest / clang++ / Debug` would wait
+forever on a documentation-only pull request.
+
+### Pull requests for one plug-in format
+
+A pull request that changes only one format's own files, apart from
+documentation, runs Lint and that format's workflows; the `scope` job of every
+other workflow skips it (CI-13). A change to one workflow file alone runs that
+workflow. Anything else in the same pull request runs every workflow, apart
+from the [candidates](#when-pull-requests-build-the-candidates) and the
+[fuzz targets](#when-pull-requests-run-the-fuzz-targets), which have lists
+of their own.
+
+| Files changed | Workflows that build and test |
+| --- | --- |
+| `plugins/vst3/`, `tests/vst3/` | VST3, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
+| `plugins/au/`, `tests/au/` | Audio Unit, and the candidates for the files listed [below](#when-pull-requests-build-the-candidates) |
+| `plugins/lv2/`, `tests/lv2/` | LV2 |
+| `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
+| `scripts/release/`, `tests/release/`, `packaging/`, apart from the files other workflows use (CI-34) | the [candidates](testing.md#plug-in-candidate-checks) |
+| `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
+| `tests/plugins/ardour_*`, the [headless Ardour test](plugin-testing.md#ardour-headless) (HOST-9) | VST3 and LV2, the only workflows that run it (`ARDOUR_WORKFLOWS`); the fixtures it imports count as shared |
+| `scripts/reaper_check.py` and its tests, the [REAPER check](host-testing.md#reaper-from-one-command) jrp runs by hand (HOST-11) | none: Lint's pre-commit runs `tests/reaper_check_tests.py` (`MANUAL`) |
+| `scripts/maintenance/`, the [maintenance scripts](../../scripts/maintenance/README.md) jrp runs by hand, and `tests/maintenance_tests.py` (CI-56, CI-57) | none: Lint's pre-commit runs `tests/maintenance_tests.py` (`MANUAL`) |
+| `scripts/maintenance/host_doctor.py`, the [host doctor](../../scripts/maintenance/README.md#installed-plug-ins-before-a-host-test) jrp runs before a host test, and `tests/host_doctor_tests.py` (HOST-14) | none: Lint's pre-commit runs `tests/host_doctor_tests.py`, and `tests/maintenance_tests.py` too for a change under `scripts/maintenance/` (`MANUAL`) |
+| `scripts/maintenance/signing_secrets.py`, the [signing secrets](../../scripts/maintenance/README.md#the-macos-signing-secrets) script jrp runs on his Mac, and `tests/signing_secrets_tests.py` (REL-25) | none: Lint's pre-commit runs `tests/signing_secrets_tests.py` (also when `scripts/release/macos_signing.py` changes, whose secret names it shares), and `tests/maintenance_tests.py` (`MANUAL`) |
+| `scripts/check_repository.py`, `scripts/check_doc_links.py`, `scripts/fold_changes.py` and their tests, the record checks and the [change fragment](workflow.md#change-fragments) folder (DOC-20) | none: only Lint runs them (`RECORD_CHECKS`), through pre-commit and its large-file step (CI-58) |
+| `scripts/version_source.py` and `tests/versioning_tests.py`, the [version helper](versioning.md) (DOC-20) | native, whose CTest entry `versioning` runs the tests (`VERSIONING`); pre-commit and the version workflow on `main` run them too |
+| `.github/workflows/NAME.yml` | that workflow |
+
+The shared parts are not a format's files: the PLUG-2 harness in
+`tests/plugins/`, `plugins/identities.json` (Lint checks the identities on
+every pull request) and `tests/vst3/fft_symbols.py`, which the LV2 tests run
+too. `tests/ci_scope_tests.py` keeps the map honest: outside a format's
+folders and its workflow, only the files it lists, each with its reason, may
+name that format's files or its `CONVOLVER_BUILD_` option, and CI may use no
+CMake preset but `core-only`. When another build starts using a format's file,
+add the file to `SHARED` in `ci_scope.py` or the workflow to
+`FORMAT_WORKFLOWS`.
+
+The candidates build and package the VST3 plug-in and the Audio Unit, but a
+pull request that changes only their code does not build them unless one of
+the files [below](#when-pull-requests-build-the-candidates) changes too.
+Release files that other workflows use count as code: `resolve.py`,
+`sources.py`, `upstream.py` and `contract.py` in `scripts/release/`, with
+which the format workflows fetch their SDKs and tools, `release-policy.json`
+and the VST trademark wording that the VST3 build reads. Only the files
+`tests/ci_scope_tests.py` lists, each with its reason, may name another
+release file, so a new use outside the candidates fails pre-commit; add that
+file to `RELEASE_SHARED` in `ci_scope.py`.
+
+The files kept from releases are read only by `upgrade.cli`, registered
+wherever the CLI is built, `vst3.upgrade`, registered by the VST3 build,
+`lv2.upgrade`, registered by the LV2 build with tests, which the LV2
+workflow's sanitizer job runs, and the Audio Unit workflow's Release job,
+whose suite includes `upgrade.cli` and whose
+[AVAudioEngine step](plugin-testing.md#avaudioengine-render) restores the Audio Unit state.
+`tests/ci_scope_tests.py` lists, each with its reason, the only files
+outside `tests/upgrade/` that may name them, and checks that those three
+are the only CTest entries that run the checker; when another build starts
+reading them, add its workflow to `UPGRADE_WORKFLOWS`
+in `ci_scope.py`.
+
+### When pull requests build the candidates
+
+The candidate workflow is the longest: the 13 pull-request runs that built it
+on 8 November 2026 took 8 to 24 minutes (median 13; the tag run 42437291088
+took 24), with 12 more cancelled by a newer commit, and its two macOS builds hold two of the account's five
+macOS runners. So a pull request builds the candidates only when it changes
+what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
+
+- release files: `scripts/release/`, `tests/release/`, `packaging/` and the
+  candidate workflow itself;
+- packaged pages ([above](#documentation-only-pull-requests); a guide in
+  `docs/use/` only when it has a marked command or shows an image, before or
+  after the change, as jrp chose on 8 November 2026) and the rest of the
+  package: `examples/`, `COPYING`, the bundles' `Info.plist.in` and
+  notices, `plugins/identities.json`, `tests/plugins/fixtures.py` (it writes
+  the packaged examples' audio) and `.gitattributes` (the source archive is
+  written with `git archive`);
+- files only the candidates' checks run or compile: `scripts/trademarks.py`,
+  `tests/au/bundle_tests.py` and `tests/vst3/package_probe.cpp`;
+- the macOS window, `plugins/editor/`;
+- the build configuration: the top-level `CMakeLists.txt`, `cmake/`, the
+  VST3, Audio Unit and LV2 `CMakeLists.txt`, the LV2 bundle's
+  `generate_ttl.py` and `VERSION`;
+- shipped dependencies: `portable/third_party/`, and `release-policy.json`,
+  which names every other one.
+
+Markdown in these folders is still documentation and builds nothing, apart
+from the packaged pages. The list is `CANDIDATES` and `RELEASE` in
+`ci_scope.py`, and the scope job prints which kind each changed file is.
+`tests/ci_scope_tests.py` checks that it covers every source file that only a
+`CONVOLVER_PACKAGE_PLUGINS` build reads and every repository file the release
+scripts name.
+
+The scope job reads both sides of the merge for a guide: the page as merged
+and as it was on the base branch (`git show HEAD^1:PAGE`), so removing a
+page's last marked command, or deleting a marked page, still builds the
+candidates. A page that exists but cannot be read as UTF-8 on either side
+counts as marked. Only `docs/use/*.md` are guides; Markdown in a subfolder
+builds the candidates whatever it holds.
+
+Any other change, ordinary code included, can still break a package, so the
+candidates keep building for every push to `main` that changes anything but
+documentation ([later pushes](#drafts-and-later-pushes)), each Monday and when
+started by hand. When a pull request needs them anyway (before jrp tests it
+in a host, or when a change might affect what is packaged in a way the list
+misses), start "Plug-in distribution candidates" by hand on its branch:
+Actions, then "Run workflow", or
+`gh workflow run release.yml --ref BRANCH`. That run is not shown among the
+pull request's checks; link it in the pull request. A pull request whose
+changed files cannot be listed still builds everything.
+
+### When pull requests run the fuzz targets
+
+The fuzz workflow builds four libFuzzer targets and runs each for 60
+seconds, about 3 minutes on one Linux runner. Many code pull requests change
+nothing the targets read (about a third of the runs measured below), so a
+pull request runs them only when it changes what they are built from (CI-34,
+chosen by jrp on 18 November 2026):
+
+- the harnesses, seeds and regression inputs in `tests/fuzz/`, and the
+  files the workflow runs: `fuzz_campaigns.sh`, `ci_scope.py` and the
+  `use-every-cpu` action;
+- the sources compiled into the targets: the configuration and list parsers
+  (`config.cpp`, `config_parse.cpp`), the audio reader (`sound_files.cpp`,
+  `io.cpp`), the state decoder (`state.cpp`) and the headers they include,
+  among them `convolver/host.hpp`, and the engine, kernels and FFTW backend,
+  which the state decoder's call to `validate_configuration()` brings in;
+- the build configuration: the top-level `CMakeLists.txt` and `cmake/`;
+- the fuzz workflow itself.
+
+The list is `FUZZED` in `ci_scope.py`. Every run of the workflow checks it
+against the targets themselves: `llvm-dwarfdump --show-sources` lists every
+file compiled into them, and `ci_scope.py --fuzz-sources` fails if a
+repository file among them is missing from `FUZZED`, if a file the build
+wrote (a generated header, made from files `FUZZED` may not name) is among
+them without its name in `FUZZED_GENERATED`, or if any of the four harnesses
+is missing from the list. A new dependency has to be added in a file already
+compiled in, so the pull request that adds it runs the workflow and fails
+there. `tests/ci_scope_tests.py` (in pre-commit)
+checks that every entry exists and that the listed sources include no
+unlisted header.
+
+| Event | Fuzz targets | Seconds per target |
+| --- | --- | --- |
+| Pull request that changes a file in `FUZZED` or `fuzz.yml` | Run | 60 |
+| Other pull request | Skipped; the `scope` job says why | — |
+| Pull request whose changed files cannot be listed, or that changes nothing | Run | 60 |
+| Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
+| Push to `main` that changes anything but documentation since the last full run | Run | 60 |
+| Each Monday at 06:23 UTC | Run | 600 |
+| Started by hand ("Run workflow" on any branch) | Run | the `seconds` input, 600 by default |
+
+The committed seeds and regression inputs still replay through each harness,
+without libFuzzer, in every native build (`fuzz.replay.*`,
+[below](#which-configurations-run-which-tests)), so every code pull request
+still checks the inputs fuzzing has found. Before this change the
+pull-request runs of 10 to 18 November 2026 included 37 complete fuzz runs
+(median 180 seconds); counting each branch's files as merged, 11 of them, 35
+of their 118 runner-minutes, would have been skipped. The job was never the
+last to finish, so the saving is in Linux runners and jobs, not in the time
+to a result.
+
+### Which configurations run which tests
+
+A local build runs every CTest entry. CI runs each kind of test only where
+something that can change its result differs from every other job: the
+compiler or its version, build type and flags, architecture, FFT backend,
+sanitizer, CMake generator, linked libraries or the package's shape. Plug-in builds compile the core exactly
+as native builds do, so a plug-in job whose compiler, flags and backend match
+another job runs only its own format's tests. The CTest labels select them.
+
+| Tests | Run in | Not run in |
+| --- | --- | --- |
+| `repository` label: `versioning`, `identities`, `examples.fixtures`, `documentation` (no build option changes them) | Native full builds with Clang on Linux and macOS and with MSVC on Windows; the release candidates | Native g++, PFFFT, Ooura and Accelerate builds; VST3; Audio Unit |
+| `backend-independent` label: `native.load_timing_harness` (the load-timing harness's self-test on made-up records and a mock adapter; no FFT backend, file library or core-only shape changes it, and it takes 20 to 24 s on the macOS runner) | The full build of each native job, and the core-only (Release) build of the Clang jobs on Linux and macOS, whose full build is Debug with sanitizers; Audio Unit; VST3 on macOS and Windows; the candidates | The Accelerate, PFFFT and Ooura builds, and the core-only builds of native g++ and MSVC, whose full build is already Release with the same compiler (CI-41) |
+| `consumer` label: `packaging.consumer.*` (the CMake development package) | Every native build | VST3, Audio Unit and the release candidates (none of them ships that package; the candidates' ZIP has its own relocation and smoke tests) |
+| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above), Audio Unit (Release Accelerate, the newest Xcode on `macos-26`), VST3 on macOS (the same on `macos-latest`, which GitHub moves to a newer macOS first; it also covers pull requests that run only the VST3 workflow), VST3 on Windows (Release MSVC with PFFFT and I/O), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug) |
+| Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
+
+CTest still runs a fixture's setup when a selected test needs it, so
+`ctest -L vst3` runs `examples.first_use` before `vst3.harness`. A new CI
+configuration starts from this table: add it where it changes a result, and
+give a new build-independent check the `repository` label. Give the
+`backend-independent` label only to a test that neither the FFT backend, the
+file library nor the core-only shape can change; each job still runs it once
+for each build type it has.
+
+### Build targets and test order
+
+Some jobs build only what their tests run. These three targets cover a
+format's whole test label, with the CLI for the `examples.first_use` fixture:
+
+| Target | Built by | Tests |
+| --- | --- | --- |
+| `convolver_vst3_suite` | VST3 on Linux (Release, and Debug with ASan and UBSan) | `ctest -L vst3` (with `CONVOLVER_PACKAGE_PLUGINS`, also what `release.stage` installs) |
+| `convolver_au_suite` | Audio Unit with sanitizers | `ctest -L au` |
+| `convolver_lv2_tests` | LV2 with ASan and UBSan, and the upstream lilv check | `examples.first_use` and `lv2.*` |
+
+The LV2 and VST3 ThreadSanitizer jobs, the Audio Unit job's ThreadSanitizer build, the lv2lint bundle and the fuzz
+workflow name their few targets directly in the workflow; the other jobs build everything.
+A test whose program the target does not build fails (CTest reports "Could
+not find executable", a Python-driven test its own error), so a new plug-in
+test's target goes into its format's target (`au_test_targets` for the Audio
+Unit).
+
+Every build and test job uses all the runner's CPUs: the local
+[`use-every-cpu`](../../.github/actions/use-every-cpu/action.yml) action sets
+`CMAKE_BUILD_PARALLEL_LEVEL` and `CTEST_PARALLEL_LEVEL` to the CPU count
+(4 on GitHub's Linux and Windows runners for public repositories, 3 on
+`macos-latest`), so the workflows call `cmake --build` and `ctest` without a
+count. The LV2 jobs build with Ninja and a bare `--parallel`, which uses
+Ninja's own default, also every CPU. The release scripts (`candidate.py`, `build_dependencies.py`,
+`source_build.py`) pass the machine's CPU count themselves, unless their
+`--jobs` option sets a lower limit for a local build (CI-16,
+[preview recipe](build.md#preview-recipe)); `tests/release/jobs_tests.py`
+checks the option. The CMake presets
+keep `jobs: 2` for local builds; CI passes the count to the core-only preset.
+
+Under `ctest --parallel`, CTest starts the tests that others need first (a
+fixture's setup), then the ready tests in decreasing `COST`. The long tests
+carry a `COST` of about their longest CI time in seconds, so they start at
+once instead of last. Plug-in tests set it where they are defined; the core's
+are one list in the top-level `CMakeLists.txt`, before the `check` target,
+which skips a name no longer defined, so rename a test there too. Static
+analysis runs LLVM's `run-clang-tidy.py` on every portable source the build
+compiles, one file per CPU, and fails if any file did
+([lint checks](../../CONTRIBUTING.md#formatting-and-analysis)).
+
+### Compiler cache
+
+The Linux and macOS jobs of the native, VST3, Audio Unit and fuzz workflows,
+and the LV2 sanitizer jobs, compile through [ccache](https://ccache.dev/), set up by
+[ccache-action](https://github.com/hendrikmuhs/ccache-action) and passed to
+CMake as the compiler launcher. ccache's own hash covers the compiler, every
+flag and every included header, so a cached object is reused only for an
+identical compilation; the cache key (workflow, job and matrix entry) only
+chooses which earlier cache to start from. Pull requests restore the cache that
+`main` saved and never save one, so the repository's 10 GB cache stays bounded
+and a pull request cannot change what `main` builds from; pushes to `main`,
+scheduled and manual runs save theirs. Each job's log ends with ccache's hit statistics.
+
+The Windows jobs use the Visual Studio generator, which takes no compiler
+launcher, and the release candidates are built without a cache, from the
+corresponding source alone. Setting `CL=/MP` for their build commands, so
+the compiler also builds a project's files side by side, was tried on 16
+November 2026 and dropped: the native Windows build was about 25 s faster and
+the VST3 one slower, within the runners' variation (CI-38).

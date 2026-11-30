@@ -36,7 +36,7 @@ Fuzz into a scratch corpus directory, not `seeds/`, so libFuzzer's new inputs do
 not end up in the repository. CI (`.github/workflows/fuzz.yml`) runs each target
 with these options, side by side through `scripts/fuzz_campaigns.sh`: for 60
 seconds on `main` and on the pull requests that change what the targets are
-built from ([when](../../docs/develop/testing.md#when-pull-requests-run-the-fuzz-targets)),
+built from ([when](../../docs/develop/ci.md#when-pull-requests-run-the-fuzz-targets)),
 for 600 seconds each Monday, and for a chosen duration when started by hand.
 `--seconds 600` runs the same campaigns locally, into the ignored
 `fuzz-out/`; `scheduler_tests.py` tests the script. Failing inputs are kept

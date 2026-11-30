@@ -269,7 +269,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 If a parallel build fails now and then with "being used by another process"
 in vcpkg's app-local DLL step, set `VCPKG_DISABLE_METRICS=1` (an older vcpkg
-bug; see [intermittent failures](testing.md#intermittent-failures)).
+bug; see [intermittent failures](ci.md#intermittent-failures)).
 
 With a Visual Studio generator, executables are in `Release/` below the build
 folder. Plug-in builds on Windows use static libraries with the dynamic MSVC
@@ -579,7 +579,7 @@ exception below).
   the exception: it needs pluginval 2's `test` command, which no full release
   has yet, so it runs with the pre-release and must pass (a skip counts as a
   failure there)
-  ([pluginval](testing.md#pluginval)). The advisory pluginval runs, in the
+  ([pluginval](plugin-testing.md#pluginval)). The advisory pluginval runs, in the
   VST3, Audio Unit and LV2 workflows, happen on pushes to `main`, the weekly
   and manual runs; a pull request runs only the required acceptance test
   (CI-38), so it neither tries the pre-release with the Audio Unit or LV2
@@ -597,7 +597,7 @@ exception below).
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;
-[evidence from CI runs](testing.md#evidence-from-failed-ci-runs)).
+[evidence from CI runs](ci.md#evidence-from-failed-ci-runs)).
 
 ### When a new release breaks the build
 
