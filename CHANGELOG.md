@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.33] - 2026-11-30
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) includes signed and notarized Mac installers and ZIPs for Apple silicon and Intel.
+
 ### Changed
 
 - Plug-ins (PLUG-79): the Latency menu shows “0 frames”. The window explains
@@ -5770,7 +5774,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.27...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.33...HEAD
+[0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
 [0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
 [0.18.12]: https://github.com/jrp2014/convolver/releases/tag/v0.18.12
