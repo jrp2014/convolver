@@ -530,6 +530,11 @@ def prepare(
     if not qualification.strip():
         raise ValueError('the release notes need the responsiveness qualification result (REL-6)')
     policy = load_policy(tagged / 'packaging/release-policy.json')
+    # REL-28: a tag made before a platform joined (windows-x86) built no
+    # package for it, so its release has none; every platform the tag's own
+    # policy lists must still be in the candidate (check below).
+    built = {p['id'] for p in policy['platforms']}
+    platforms = [name for name in platforms if name in built]
     version = TAG.fullmatch(tag).group(1)
     if policy['version'] != version:
         raise ValueError(f'{tag} holds VERSION {policy["version"]}, not {version}')

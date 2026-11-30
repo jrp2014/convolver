@@ -178,6 +178,10 @@ class TagCiTests(unittest.TestCase):
 class Fixture(unittest.TestCase):
     """A passed candidate run on the current version's tag."""
 
+    # Platforms the tag's policy did not have yet (REL-28: a tag made before
+    # the 32-bit Windows package).
+    OLDER_TAG_LACKS = ()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -192,6 +196,7 @@ class Fixture(unittest.TestCase):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
+        policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
         (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
         git(self.tagged, 'init', '-q')
         git(self.tagged, 'add', '.')
@@ -1085,6 +1090,43 @@ class VerificationFactsTests(unittest.TestCase):
         self.assertNotIn('Tested by hand', sentence)
         # Every Windows file this release has lacks one: Windows is named.
         self.assertEqual(hostless, ('VST3 on Windows', True))
+
+
+class OlderTagTests(Fixture):
+    """REL-28: a tag made before a platform was added has no package for it."""
+
+    OLDER_TAG_LACKS = ('windows-x86',)
+
+    def test_publishes_the_platforms_the_tag_built(self):
+        names, problems = prepare_release.prepare(
+            run=self.run_record,
+            root=self.root,
+            tagged=self.tagged,
+            tag=self.tag,
+            repository='owner/convolver',
+            qualification='Qualified on a named Mac.',
+            output=self.output,
+        )
+        self.assertEqual(problems, [])
+        self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
+        self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
+        self.assertNotIn('windows-x86.zip', (self.output / 'notes.md').read_text())
+
+    def test_a_platform_the_tag_lists_must_be_there(self):
+        # The tag's own platforms stay required: the candidate lacks Linux.
+        candidate = json.loads((self.root / 'candidate.json').read_text())
+        candidate['platforms'] = [p for p in candidate['platforms'] if p['id'] != 'linux-x86_64']
+        (self.root / 'candidate.json').write_text(json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, 'missing/duplicate/unexpected platform'):
+            prepare_release.prepare(
+                run=self.run_record,
+                root=self.root,
+                tagged=self.tagged,
+                tag=self.tag,
+                repository='owner/convolver',
+                qualification='Qualified on a named Mac.',
+                output=self.output,
+            )
 
 
 if __name__ == '__main__':
