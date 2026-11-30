@@ -103,7 +103,7 @@ ease of use.
 | Waves IR-1, IR-L, IR-360 (2005 news item) | Convolution reverbs | IR-360 then Pro Tools HD only | IR-360: mono or stereo to 5.0, 5.1 to 5.1 | | IR-1: start, early-reflection build-up, wet and dry gain; IR-L: reverb time, start, length, low-CPU mode, up to 96 kHz | Commercial |
 | Hang Loose Convolver (Accurate Sound) | Room-correction convolver | Windows, macOS; standalone, VST3, AU | Stereo and 7.1 reviewed | Block 256 by default, up to 8192 | A `.cfg` listing rate, channels and per-path WAV files with level and delay; several filter sets switched in real time, with level matching; filters fitted to the playback rate | US$129 |
 | CamillaDSP | Audio-device DSP engine, not a plug-in | Linux, macOS, Windows | Any, through mixers | Set by its chunk size (segmented convolution) | WAV, raw and text filters; `$samplerate$` in a filter's path picks a file per rate; resamples the signal, not the filter | Free, GPL-3.0 |
-| KlangFalter (HiFi-LoFi; checked 7 November 2026) | Open-source convolution reverb, dormant since 2019 | macOS AU, VST2, VST3; Linux via DISTRHO Ports | Mono, stereo, true stereo | Zero (two-stage partitions, tail on a thread that the audio thread waits for) | Pre-delay, start, end, attack and decay envelope, reverse, stretch, two-band EQ, energy auto gain (on by default) | Free, GPL-3.0 |
+| KlangFalter (HiFi-LoFi; checked 7 November 2026) | Open-source convolution reverb, last updated in 2019 | macOS AU, VST2, VST3; Linux via DISTRHO Ports | Mono, stereo, true stereo | Zero (two-stage partitions, tail on a thread that the audio thread waits for) | Pre-delay, start, end, attack and decay envelope, reverse, stretch, two-band EQ, energy auto gain (on by default) | Free, GPL-3.0 |
 | REEV-R (tiagolr; checked 7 November 2026) | Open-source convolution reverb with rhythmic modulation | Windows, Linux, macOS; VST3, LV2, AU | Stereo, true stereo | Zero (KlangFalter's engine) | Stretch, trim, reverse, attack, decay, EQ and per-frequency decay; energy normalisation always on, never boosting; replacement warmed with recent input | Free, GPL-3.0 |
 | X-MCFX (fork of mcfx_convolver) | Multichannel matrix convolver for ambisonics and arrays | Windows, macOS; VST2, VST3 | Up to 128 × 128 | | Whole matrix from one multichannel WAV | Free (GPL-3.0, per its repository) |
 
@@ -142,17 +142,19 @@ experience. The last two columns relate each report to Convolver and the
 
 | What users cite | Where (when) | Convolver today | Candidate edge |
 | --- | --- | --- | --- |
-| CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions are "not really suited" to responses over a second (April 2018), and tiny host buffers force frequent transforms (August 2018); Vienna Suite users: "Two instances MAX" (undated); HISE forum dropouts (2021–22) | Long filters use non-uniform partitions, and processing idles after the tail. The [workload measurements](../../develop/fft-measurements.md#supported-workloads) give callback time by filter, host block size and machine; [host check 9](../status.md#checks-left-before-publication) covers live playback and replacement | Ranks 2 and 3 |
+| CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions cost more as responses grow beyond a second (April 2018), and tiny host buffers mean frequent transforms (August 2018); Vienna Suite users report running one or two instances (undated); HISE forum dropouts (2021–22) | Long filters use non-uniform partitions, and processing idles after the tail. The [workload measurements](../../develop/fft-measurements.md#supported-workloads) give callback time by filter, host block size and machine; [host check 9](../status.md#checks-left-before-publication) covers live playback and replacement | Ranks 2 and 3 |
 | Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | The default adds zero engine frames. A larger Latency setting trades monitoring delay for CPU. Delay in the IR itself still plays ([latency and tail](../../use/plugins.md#latency-and-tail)) | Rank 3 |
 | Bounces drop out with convolvers that use a background thread, which a faster-than-real-time render outruns | HISE forum: Cubase Direct Offline Processing and Pro Tools (2021–22) | The convolution runs on the audio thread. [Gain mode](../../use/plugins.md#settings) describes when an offline render waits for Estimated gain; [host checks](../../develop/host-testing.md) compare exported samples | Rank 3's [scheduling rule](#3-long-reverbs-at-low-cpu-and-latency) for any worker thread |
 | Roon recommends a filter for every sample rate, and users lack some rates; resampled responses changed level (up to +9.6 dB at 192 kHz in JUCE's convolution), and one user's upsampled filters clipped; pops when the rate changes | Roon's guidance and users (October 2021); JUCE forum (March 2021 to June 2022); Audirvana with the Audiolense and Acourate convolvers (undated) | A configuration list plays the entry for the host's rate, but a plug-in keeps only that entry; a missing rate plays silence with a clear Status; nothing is resampled | Rank 1 |
 | Memory per instance: hundreds of megabytes each for Steinberg's REVerence | Steinberg forum (February–March 2011) | Each path holds its own filter spectra, even when two paths hold the same response; a filter over the 64 MiB saved-state limit is refused | Rank 2 (identical responses held once) |
-| True-stereo files must be two stereo files of equal length named Left and Right; users are unsure how to give separate left and right filters | Ableton's Hybrid Reverb FAQ; Roon forum, where the guide is "woefully inadequate" for newcomers (April 2024) | True stereo needed a hand-written `.cfg` until EDGE-3 (25 November 2026); two stereo files still need one | Rank 4 |
+| True-stereo files must be two stereo files of equal length named Left and Right; users are unsure how to give separate left and right filters | Ableton's Hybrid Reverb FAQ; Roon forum, where newcomers asked for more guidance (April 2024) | True stereo needed a hand-written `.cfg` until EDGE-3 (25 November 2026); two stereo files still need one | Rank 4 |
 | Long linear-phase room-correction filters delay the sound far beyond lip sync: about 0.7 s for 65,536 symmetric taps at 48 kHz | WiiM forum (5 April 2024) and miniDSP forum (undated), both about players and streamers | Reports the engine's latency only, not the filter's own delay | Rank 5, in part: it helps hosts that compensate plug-in latency, not players |
 | A convolver says nothing about what went wrong, and `.cfg` variations need editing by hand | AV NIRVANA, a user of Hang Loose Convolver (1 November 2023; another user said it does log errors) | Status and the log explain refusals. The [compatibility table](../../use/other-programs.md#what-convolver-accepts) distinguishes supported syntax from checks in the other programs | Already an [edge](#edges-convolver-already-has) |
 | The tap count shown is not the filter's | Roon forum (May 2023 to September 2024) | `--inspect` and the window report the rate, lengths, delay and peak of what is loaded | Already an edge; EDGE-2 adds the response |
 
-Three checks follow directly from user reports:
+Three checks follow directly from user reports. They are part of
+[HOST-17](../../../TODO.md#user-experience-and-distribution), and the
+reports behind them are cited in pull request #410.
 
 - **Hear the right filter after a rate change.** Roon users asked how to
   identify the active response, and an Audirvana user heard pops when the
@@ -160,23 +162,17 @@ Three checks follow directly from user reports:
   echoes. Compare the rendered echoes and the displayed entry at selection,
   after a rate change and after reopening. A project currently embeds the
   selected entry. EDGE-1 covers saving several rates.
-  [Roon question](https://community.roonlabs.com/t/dsp-convolution-how-can-i-tell-which-filter-is-being-used/24050)
-  · [Audirvana report](https://community.audirvana.com/t/pops-after-samplerate-change-using-audiolense-convolver/29952)
 - **Know how much gain to use.** Users report both clipping and filters so
   quiet they seem silent. For a boosting impulse, compare the full-scale
   output against the gain the window recommends. For a long reverb, check
   the displayed gain while Estimated is being calculated and after it is
   applied. The [gain guide](../../use/plugins.md#settings) gives the
   assumptions behind Clip-safe.
-  [Headroom question](https://community.roonlabs.com/t/convolution-filters-and-headroom-correlation/243506)
-  · [Quiet playback report](https://community.roonlabs.com/t/no-sound-with-roon-convolution-filter-activated/281426?page=4)
 - **Reopen a session after its IR library moves.** Ableton and Cubase users
   describe changed or missing reverb after moving files. Convolver embeds
   the accepted filter. Save a project, quit, move the source folder and
   reopen. Compare the export with the original, including channel routing
   and the tail. See the [saved-filter limits](../../use/plugins.md#when-a-filter-does-not-fit).
-  [Ableton report](https://forum.ableton.com/viewtopic.php?t=252501)
-  · [Cubase report](https://forums.steinberg.net/t/reverence-impulses-response-files-lost/916048)
 
 This search found nobody citing the lack of delays finer than a sample, a
 response display or level-matched comparison, nor the saved-state limit,
@@ -630,15 +626,14 @@ from source at the commit given.
   FFTW 3, which [Convolver can also use](../../develop/fft-backends.md#selection-and-contract).
   To compare engine performance, use the same FFTW build, machine, filter,
   routing, sample rate, callback size and latency. Report CPU use and worst
-  callback time. [BruteFIR manual](https://torger.se/anders/brutefir.html) ·
-  [BruteFIR build file](https://github.com/atorger/brutefir/blob/master/Makefile)
-- **The experiment's design is the established one, not KlangFalter's.** A
+  callback time.
+- **The experiment combines designs from maintained engines.** A
   direct head for zero latency (WDL, LSP, OpenAL Soft), stages that grow
   (zita-convolver, WDL, PipeWire) and the large blocks' work spread over
   callbacks on the calling thread (LSP's tail, SuperCollider,
   libHybridConv) each appear in a maintained engine; the prototype combines
-  them. KlangFalter's two stages and waiting tail thread are what it
-  avoids.
+  them, in place of the two stages and tail thread that KlangFalter
+  uses.
 - **Threads.** zita-convolver depends on Linux real-time priorities and
   plays a gap when a thread is late; PipeWire switched its thread off; JUCE
   and WDL use none. Battenberg and Avizienis (DAFx 2011) found a

@@ -81,6 +81,11 @@ pages help only if each sentence can be understood on its own.
    after it, such as "truncated host state", may name the state), and a **CMake preset** or
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
+8. Describe other programs neutrally: say what they do, or what their users
+   reported, with the source and date, and never disparage them. Pages in
+   `docs/use/` name another program only where Convolver works with it,
+   such as the programs that read `.cfg` files, and do not link to
+   competing plug-ins.
 
 On pages in `docs/use/`:
 

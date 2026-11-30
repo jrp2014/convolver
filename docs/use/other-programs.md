@@ -18,8 +18,7 @@ Contents: [check a configuration](#check-a-configuration) ·
 [check that it will travel](#check-that-a-configuration-will-travel) ·
 [what Convolver accepts](#what-convolver-accepts) ·
 [what other programs read](#what-other-programs-read) ·
-[configurations from the old Windows Convolver](#configurations-from-the-old-windows-convolver) ·
-[similar convolution plug-ins](#similar-convolution-plug-ins)
+[configurations from the old Windows Convolver](#configurations-from-the-old-windows-convolver)
 
 ## Check a configuration
 
@@ -126,15 +125,3 @@ To bring one of your own across:
    `C:\filters\room.wav` with relative ones such as `room.wav`.
 3. Run `convolver --validate room.cfg --profile portable-paths` and fix what it
    reports.
-
-## Similar convolution plug-ins
-
-- [LSP Impulse Responses Stereo](https://lsp-plug.in/?page=manuals&section=impulse_responses_stereo)
-  loads impulse responses for speaker cabinet emulation or stereo reverb.
-- [Audio Ease Altiverb](https://www.audioease.com/altiverb/) includes a library
-  of measured spaces, from recording studios to concert halls.
-- [LiquidSonics Reverberate 3](https://www.liquidsonics.com/software/reverberate-3/)
-  supports true-stereo reverb and modulated impulse responses.
-
-For multichannel loudspeaker correction and active crossovers,
-[BruteFIR](https://torger.se/anders/brutefir.html) is a standalone FIR engine.
