@@ -4,7 +4,9 @@
 For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
 who wants to know what each part of Convolver's own window shows and does.
 How the plug-ins load filters, report problems and use their settings, in
-every format, is in [how the plug-ins behave](plugins.md).
+every format, is in [how the plug-ins behave](plugins.md). What has been
+tried by a person in a host, and what only by automated tests, is on the
+[status page](../project/status.md#what-the-tests-do-not-establish).
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -109,8 +111,7 @@ From the top, the window has:
   own process) and takes typing at once. Closing
   Convolver's window while the file dialog is open closes
   the dialog too, and nothing is loaded. GarageBand runs plug-ins in a
-  sandbox; in jrp's test (October 2026) it let a `.cfg` read the WAV files
-  beside it. Where a sandbox refuses, the explanation says permission was
+  sandbox, which lets a `.cfg` read the WAV files beside it. Where a sandbox refuses, the explanation says permission was
   denied. A preset carries the filter inside it, so it does not depend on
   the sandbox letting Convolver read the original files; its rate and
   channels must still fit.
@@ -227,7 +228,7 @@ From the top, the window has:
   the host's undo and automation, from mouse down to mouse up, and every
   other change (a typed value, a menu choice, Option-click) is one change
   of its own: the Audio Unit sends the parameter's begin and end gestures,
-  as the VST3 window sends its edits. Not yet tried in GarageBand or Logic.
+  as the VST3 window sends its edits.
 - **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
   a choice adds at the host's rate beside it ("adds 21.3 ms", or "No added
   delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
@@ -279,8 +280,7 @@ From the top, the window has:
     copy inside the host's container).
 
 The text can be selected and copied. The controls are standard macOS ones
-with names for VoiceOver, which has not been tried with the window yet, and
-they follow the system's light or dark appearance. The
+with names for VoiceOver, and they follow the system's light or dark appearance. The
 window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
 filter is ready.
@@ -322,7 +322,7 @@ as the VST3 window above, except:
   travel a step: 1% wet for Mix) and Page Up and Page Down (10%). A drag
   is one change for the host's undo; each key press is one change.
   Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet), as
-  Option-click does on macOS; nobody has tried it in a Windows host yet.
+  Option-click does on macOS.
 - Choose Filter is a split button: its main part is Choose File…, and its
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.
@@ -337,19 +337,16 @@ as the VST3 window above, except:
   selected and copied; other labels cannot.
 - The file, software and log lines fold away under a checkbox rather than
   a disclosure triangle.
-- Tab and Shift+Tab move between the window's controls; some hosts take
-  keys for themselves first, which has not been tried yet.
+- Tab and Shift+Tab move between the window's controls, unless the host
+  takes those keys for itself first.
 - Screen readers (Narrator, NVDA) read each control's name through UI
-  Automation, which CI checks; nobody has tried a screen reader with the
-  window yet. The window follows the screen's scaling, and uses only the
+  Automation. The window follows the screen's scaling, and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - Show Log selects the log in File Explorer. The software line names
   libsndfile as the reader of filter files: WAV, RF64, W64, AIFF, CAF and
   headerless files named in a `.cfg`; the packages' reader does not
   read FLAC.
-- Not yet tried in any host: CI opens it in a test host and keeps a picture
-  of it.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

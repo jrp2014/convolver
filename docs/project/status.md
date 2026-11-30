@@ -242,6 +242,24 @@ backend is established as fastest for every workload. Adoption of the `.cfg`
 format by another program does not establish identical selection, path or
 routing behaviour ([other programs](../use/other-programs.md)).
 
+**Not yet tried by a person in a host**, although the plug-in guides
+describe it (moved from those guides on 30 November 2026, DOC-51):
+
+- A configuration list loading by itself once the host plays, with the
+  window open: automated tests check it, including Audacity 4.0.2's way
+  of starting playback.
+- In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
+  with Ardour 8.4 by automated tests, not in Ardour's window); Convolver's
+  window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.
+- On macOS: VoiceOver with the window; a Gain or Mix drag recorded as one
+  change for undo and automation in GarageBand or Logic. GarageBand's
+  sandbox letting a `.cfg` read the WAV files beside it was seen in jrp's
+  test (October 2026).
+- On Windows, the window in any host: CI opens it in a test host and keeps
+  a picture of it. Not tried: Ctrl-click to reset a trackbar, Tab between
+  controls in a host that takes keys, and a screen reader (CI checks the
+  controls' names through UI Automation).
+
 ## Direction
 
 1. Finish a dependable product: someone unfamiliar with the repository can

@@ -46,8 +46,9 @@ Contents: [formats](#formats) · [channels](#channels) ·
 [status and the Convolver log](#status-and-the-convolver-log) ·
 [settings](#settings) · [latency and tail](#latency-and-tail) · [bypass](#bypass) ·
 [replacing a filter](#replacing-a-filter) · [audio](#audio) ·
-[Ardour](#ardour) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
+[host notes](#host-notes) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
 [LV2 filter files](#lv2-filter-files) ·
+[projects from earlier previews](#projects-from-earlier-previews) ·
 [identities](#identities) · [Audio Unit licence](#audio-unit-licence)
 
 ## Formats
@@ -131,11 +132,6 @@ someone else does not carry your folder names. A filter loaded from a named
 preset keeps the preset's own name instead, in every format, and choosing a
 filter file directly drops it.
 
-A project or preset that holds a preset's own name opens only in this
-version of Convolver or later: the previews up to 0.18.29 refuse it as
-saved by a newer version. Projects and presets without one still open in
-those previews, and everything earlier versions saved opens in this one.
-
 A preset, loaded from the host's preset menu, is the other way in. This is
 the one list of what each way reads:
 
@@ -217,8 +213,7 @@ before any audio plays starts at once; one loaded during playback fades in
   loads the list itself, choosing its entry for the host's rate and
   channels, tells the host the project has changed and adds the list to
   Recent, as for a chosen file, even if you closed and reopened the window
-  meanwhile. Automated tests check this, including Audacity 4.0.2's way of
-  starting playback, but it is not yet checked in a host. If the window was
+  meanwhile. If the window was
   closed while the host played, choose the list again, or play again with
   the window open. Once Convolver has seen the host play (for example when
   the host reads the Audio Unit's Status while it plays; the VST3
@@ -260,14 +255,9 @@ the Convolver log says so in a sentence.
 Convolver can save at most 64 MiB in it, of which 4 KiB is kept for its
 settings and a preset name: just under 16,776,192 samples counting every
 impulse response in the filter together: a stereo filter with one impulse
-response per channel can be about 2.9 minutes long at 48 kHz. Earlier
-versions (up to 0.19) kept less room, so a project or preset they saved with a
-filter within 960 samples, counted over all its impulse responses (20 ms of a
-mono filter at 48 kHz, 10 ms of each channel's in stereo), of their own limit
-no longer opens: it is refused, as a filter too large to save, rather than
-shortened. Shorten its impulse responses and load it again, or keep the
-earlier version for that project: saving the project after the refusal keeps
-no filter. A larger filter is refused when it is loaded,
+response per channel can be about 2.9 minutes long at 48 kHz (for a
+project saved by a preview up to 0.19 near its own limit, see
+[projects from earlier previews](#projects-from-earlier-previews)). A larger filter is refused when it is loaded,
 with the reason in Status and the log, so a project never plays a filter it
 could not save. Shorten the impulse responses (the end of a long one is
 usually near silence), or use the [command-line renderer](command-line.md),
@@ -583,20 +573,8 @@ Which Gain mode to choose:
   time the plug-in starts, and again when it restores saved settings (some
   hosts, GarageBand among them, start the plug-in before restoring the
   project).
-- **Projects from earlier versions.** Earlier versions had no 0 in the
-  Latency menu and used 256 frames by default. A project or preset saved
-  with one of them opens at the Latency it was saved with, except
-  sometimes at 256, the old default:
-  - **VST3:** a project saved with Gain, Mix and Latency all at their
-    defaults saved no settings, so it opens at the new default, 0 frames.
-    One where Gain or Mix had been changed saved its Latency too, and opens
-    at 256.
-  - **Audio Unit:** 256 always opens at 0 frames, even if you chose it on
-    purpose, because the Audio Unit's saved state cannot tell the two
-    apart.
-
-  Choose 256 again if you want its delay back, then save. With delay
-  compensation on, the host lines the audio up either way.
+- **Projects from earlier versions** can open at another Latency than
+  they were saved with ([projects from earlier previews](#projects-from-earlier-previews)).
 - **Settings and other formats.** Each format saves its settings its own
   way. A `.vstpreset` opened in the Audio Unit's window applies its
   settings, as in the VST3 plug-in ([a preset in the window](#a-preset-in-the-window)).
@@ -607,8 +585,7 @@ Which Gain mode to choose:
   sound different in another format until you set its Gain, Gain mode, Mix
   and Latency to match.
 - **LV2 hosts** save the four controls in the session themselves, as they
-  save `enabled`. A session saved before the controls existed opens at the
-  defaults. A new Latency plays a moment after you choose it, once the
+  save `enabled`. A new Latency plays a moment after you choose it, once the
   host's worker thread has prepared it, and the latency output reports it
   from then on. Without that thread, it plays only from the next time the
   host starts the plug-in.
@@ -616,16 +593,7 @@ Which Gain mode to choose:
   one. A new Latency plays at once, and Convolver tells the host the new
   delay. A
   project saves its settings even at the defaults, so it reopens with them
-  whatever later versions choose as their defaults. Every published
-  Convolver preview from 0.13 on reads them. The first preview, 0.12.12,
-  had no Latency 0, so it refuses a project saved at Latency 0 (the
-  default) as damaged, plays silence and says so in the log; a build from
-  before the settings existed refuses any such project as a newer state.
-  A project saved with Gain mode Estimated or Clip-safe needs a build with
-  the Gain mode: earlier builds refuse it as a newer state. The Audio Unit
-  and LV2 plug-ins of earlier builds have no Gain mode either, but they
-  play such a project at its Gain setting instead of refusing it, which can
-  be louder.
+  whatever later versions choose as their defaults.
 
 ## Latency and tail
 
@@ -753,7 +721,57 @@ afresh.
   silent, so hosts can skip work after it. A filter's tail is never cut short:
   silent input does not mark the output while the tail is still sounding.
 
-## Ardour
+## Host notes
+
+What sets particular hosts apart, gathered here from the rest of this
+guide, which explains each point where it applies. The hosts the project
+has tried, and with which version, are on the
+[status page](../project/status.md).
+
+### Audacity
+
+- Audacity sets up the plug-in at 44.1 kHz until it first plays, and
+  starts it briefly at 44.1 kHz after a parameter edit, whatever the
+  project's rate. A filter chosen before playback waits until the host
+  plays; a configuration list needs one playback first
+  ([loading a filter](#loading-a-filter)).
+- Audacity 4 plays real-time effects at its *Audio setup › Audio settings ›
+  Default sample rate* (44100 Hz unless changed), which can differ from the
+  rate it exports at: set it to the filter's rate
+  ([status and the Convolver log](#status-and-the-convolver-log)).
+- Its real-time effects window shows a separate copy of the plug-in, which
+  can read Waiting or Silent while the copy that plays is fine. Trust the
+  log: the copy that plays logs `Started at` with its rate.
+- Audacity 4.0.2 cannot be told that the project has changed, so Convolver
+  shows it a change of Latency that keeps its value, and Audacity stores
+  the new filter ([Convolver's window](plugin-window.md)).
+- Step by step: [in Audacity](first-sound-in-a-host.md#in-audacity).
+
+### GarageBand
+
+- GarageBand runs an effect on a mono track with one channel: put a stereo
+  filter on a stereo track; the window's refusal note says so
+  ([Convolver's window](plugin-window.md)).
+- It runs plug-ins in Apple's separate plug-in process and in a sandbox,
+  so the log file is inside its own container; the system log has the same
+  lines ([status and the Convolver log](#status-and-the-convolver-log)).
+- It starts the plug-in before restoring the project, so the log lists the
+  settings when the plug-in starts and again when they are restored
+  ([settings](#settings)).
+- Its plug-in button opens Convolver's window, which replaces the generic
+  controls.
+
+### REAPER
+
+- REAPER gives the VST3 plug-in as many inputs as the track has channels:
+  a 2→6 crossover on a six-channel track reads inputs 1 and 2 and ignores
+  the rest ([channels](#channels)).
+- It starts the plug-in on stereo buses before giving it the track's
+  channels, and offers every instance 64 channels each way first; the log
+  lists that offer as declined, not as a problem
+  ([status and the Convolver log](#status-and-the-convolver-log)).
+
+### Ardour
 
 Tried with Ardour 8.4 and 9.0. What Convolver gets in Ardour depends on the
 track's **Pin Mode**. A track added in Ardour's window is **Strict-I/O**
@@ -782,8 +800,7 @@ names the channels Ardour gave it
 - **Flexible-I/O track, VST3 plug-in.** Ardour gives the VST3 plug-in 2
   inputs and 2 outputs whatever the track has, feeding a mono track's
   channel to both inputs. A mono filter plays on each of the two channels,
-  so it filters a mono track's audio too (checked with Ardour 8.4 by
-  automated tests, not yet in Ardour's window). On a mono track,
+  so it filters a mono track's audio too. On a mono track,
   Ardour 9 first asks for one channel, but the request reaches Convolver as
   a layout with no channels and the log says `The host offered 0 input
   and 0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
@@ -792,16 +809,14 @@ names the channels Ardour gave it
   outputs: use the LV2 plug-in for it.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
-  there. On macOS and Windows, Convolver's window has all four (not yet
-  tried in Ardour). On Linux the VST3 plug-in has no window, so Ardour's
+  there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
   controls cannot change those two: they keep what the plug-in's saved
   state or preset gives them, or their defaults. Ardour shows all four of
   the LV2 plug-in's settings by name.
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour; on
-  macOS, Ardour also hosts Audio Units, but Convolver's has not yet been
-  tried there.
+  macOS, Ardour also hosts Audio Units.
 
 ## LV2 channel layouts
 
@@ -886,6 +901,54 @@ only if the saved filter cannot be used does it load the file again.
 **PipeWire.** PipeWire's `filter-chain` (1.6.2 or later) starts the plug-in
 with a file path alone, which is how to filter everything a Linux computer
 plays ([system-wide filtering with PipeWire](pipewire.md)).
+
+## Projects from earlier previews
+
+Before 1.0, nothing promises that a project or preset saved by one preview
+opens in another ([old and new versions](presets.md#old-and-new-versions)).
+So far every published preview's projects open in this one, with these
+differences:
+
+- **Latency.** Earlier versions had no 0 in the Latency menu and used 256
+  frames by default. A project or preset saved with one of them opens at
+  the Latency it was saved with, except sometimes at 256, the old default:
+  - **VST3:** a project saved with Gain, Mix and Latency all at their
+    defaults saved no settings, so it opens at the new default, 0 frames.
+    One where Gain or Mix had been changed saved its Latency too, and opens
+    at 256.
+  - **Audio Unit:** 256 always opens at 0 frames, even if you chose it on
+    purpose, because the Audio Unit's saved state cannot tell the two
+    apart.
+
+  Choose 256 again if you want its delay back, then save. With delay
+  compensation on, the host lines the audio up either way.
+- **A filter near the size limit.** Earlier versions (up to 0.19) kept
+  less room, so a project or preset they saved with a filter within 960
+  samples, counted over all its impulse responses (20 ms of a mono filter
+  at 48 kHz, 10 ms of each channel's in stereo), of their own limit no
+  longer opens: it is refused, as a filter too large to save, rather than
+  shortened ([size limit](#when-a-filter-does-not-fit)). Shorten its
+  impulse responses and load it again, or keep the earlier version for
+  that project: saving the project after the refusal keeps no filter.
+- **LV2 sessions** saved before the controls existed open at the default
+  settings.
+
+A project saved by this version may not open in an earlier one:
+
+- A project or preset that holds a preset's own name opens only in this
+  version of Convolver or later: the previews up to 0.18.29 refuse it as
+  saved by a newer version. Projects and presets without one still open in
+  those previews.
+- In VST3, every published preview from 0.13 on reads the saved settings.
+  The first preview, 0.12.12, had no Latency 0, so it refuses a project
+  saved at Latency 0 (the default) as damaged, plays silence and says so in
+  the log; a build from before the settings existed refuses any such
+  project as a newer state.
+- A project saved with Gain mode Estimated or Clip-safe needs a build with
+  the Gain mode: earlier VST3 builds refuse it as a newer state. The Audio
+  Unit and LV2 plug-ins of earlier builds have no Gain mode either, but
+  they play such a project at its Gain setting instead of refusing it,
+  which can be louder.
 
 ## Identities
 
