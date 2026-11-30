@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from contract import load_policy  # noqa: E402
+from contract import load_policy, sha256  # noqa: E402
 
 
 class ArtifactTests(unittest.TestCase):
@@ -30,6 +30,22 @@ class ArtifactTests(unittest.TestCase):
                 self.verifier.check_build_flags({**build, key: '-O3 -march=native'})
         with self.assertRaisesRegex(ValueError, 'nonportable'):
             self.verifier.check_build_flags({**build, 'configuration': 'Debug'})
+
+    def test_pffft_build_and_notice_must_match_the_recorded_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            notice = root / 'licenses/PFFFT.txt'
+            notice.parent.mkdir()
+            notice.write_text('terms')
+            deps = {'pffft': {'revision': 'a' * 40, 'version': '1.3.2'}}
+            build = {'pffft_revision': 'a' * 40, 'pffft_version': '1.3.2', 'pffft_notice_sha256': sha256(notice)}
+            self.verifier.check_pffft_build(root, deps, build)
+            for key in build:
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'PFFFT'):
+                    self.verifier.check_pffft_build(root, deps, {**build, key: 'different'})
+            notice.write_text('different terms')
+            with self.assertRaisesRegex(ValueError, 'PFFFT'):
+                self.verifier.check_pffft_build(root, deps, build)
 
     def test_macos_build_tree_dependency(self):
         with self.assertRaisesRegex(ValueError, 'dependency'):

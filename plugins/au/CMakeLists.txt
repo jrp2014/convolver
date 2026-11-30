@@ -136,7 +136,7 @@ if(fft_backend STREQUAL "PFFFT" OR fft_backend STREQUAL "OOURA")
 endif()
 if(fft_backend STREQUAL "PFFFT")
     list(APPEND au_fft_notices COMMAND "${CMAKE_COMMAND}" -E copy
-        "${PROJECT_SOURCE_DIR}/portable/third_party/pffft/NOTICE.txt" "${au_licenses}/PFFFT.txt")
+        "${pffft_dir}/PFFFT.txt" "${au_licenses}/PFFFT.txt")
 endif()
 add_custom_command(TARGET convolver_au POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>/Resources/licenses"

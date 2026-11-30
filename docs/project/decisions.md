@@ -301,9 +301,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `Testing/Temporary/` are copied and checked but do not hold a folder, so
   that the flag does not become routine (CI-60). See
   [maintenance scripts](../../scripts/maintenance/README.md).
+- **29 November 2026.** Which users the reference-convolver identity leads
+  with (mixing and reverb, room correction, or both) is not chosen: the
+  edges' ranked order stays as it is "in the absence of better evidence"
+  (jrp: "leave the current ranked order in the absence of better
+  evidence"). See [edges plan](plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build).
 
 ## Releases
 
+- **29 November 2026.** Ship one signed installer for each Mac architecture,
+  offering both Apple's per-user and all-users destinations. Select VST3 and
+  Audio Unit by default and show which installed versions an update affects.
 - **28 November 2026.** The published 0.19.21 replaces 0.18.29 as the
   baseline for the checks left, REL-3's independent walkthrough and
   COMPAT-1's REAPER project: they run on its exact files, which hold the fix
@@ -1203,6 +1211,30 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Bypassed and No filter, as macOS draws filled and outline symbols (jrp,
   "Yes, match the Mac"). See
   [Convolver's window](../use/plugins.md#convolvers-window).
+- **29 November 2026.** The window puts Choose Filter on its own row
+  directly under the filter's facts, aligned with the filter's name, with
+  the one-line reload (watch) note beside it, and shows a refusal or warning
+  immediately below it, only when the report has something to say; no space
+  is reserved for a message and the slot no longer keeps the height of the
+  tallest message shown. This replaces the steady window height chosen on 26
+  November 2026 (PLUG-52). The filter's name and status keep the full width,
+  the labelled filter facts and the host's values stay (decision of 6
+  November 2026), and ordinary bypass with a dry signal needs little beyond
+  the checked box and Bypassed, while a bypass with silent outputs says so
+  (jrp: "That puts the action next to the filter it replaces and keeps it in
+  the same place when someone needs to try another file"). See PLUG-76 in
+  [TODO](../../TODO.md).
+- **29 November 2026.** No partition or block-size setting for users, and
+  no timing of partition layouts when a filter is loaded or its gain
+  estimated. The planner already chooses the cheapest stages for each
+  filter and Latency; the balance between mean cost and the largest
+  callback depends on the host's buffer, rate, processor and other
+  plug-ins, which the plug-in cannot know, and timing at load would vary
+  between sessions; Latency is the user's setting for the trade-off (john:
+  findings "to document, so that we don't revisit"). See
+  [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- **29 November 2026.** The badge beside the filter name describes playback.
+  A refused choice belongs beside Choose Filter in the instance that received it.
 
 ## Identities and file formats
 
@@ -1336,6 +1368,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
   [output formats](../use/command-line.md#output-formats).
+- **28 November 2026.** No backward compatibility for presets and saved
+  plug-in state is promised before 1.0. jrp: "I don't yet need backward
+  compatibility for presets but you could mention the point." The upgrade
+  tests still check every kept preview's files, so a break is seen and
+  stated in the release notes. See
+  [old and new versions](../use/presets.md#old-and-new-versions).
 
 ## Configuration and sound
 
@@ -1435,6 +1473,9 @@ were recorded in the repository; this log is their first written record.
   "Keep it, allow a last-bit change" for PERF-31's quicker sums over making
   the figures identical on every platform or dropping it. See
   [load timing](../develop/load-timing.md#a-hosts-playback-start-perf-22).
+- **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
+  FFT rounding within the existing numerical bounds. Keep comparison failures
+  outside those bounds and warn about small differences within them.
 
 ## Diagnostics
 
@@ -1598,6 +1639,26 @@ were recorded in the repository; this log is their first written record.
   packages with Visual Studio 2022, as the card jrp chose said, so that they
   do not need the 2026 Microsoft C++ runtime (CI-43). See [Compilers and CI
   machines](../develop/build.md#compilers-and-ci-machines).
+- **28 November 2026.** PFFFT (the maintained fork, v1.3.1, BSD-style
+  FFTPACK licence, with one local fix so that a failed allocation in its
+  setup returns `NULL` instead of crashing) is a shipped dependency: the Linux and Windows plug-ins'
+  FFT in place of Ooura, compiled with SSE and without FMA on x86-64 (NEON,
+  where it is built, fuses multiply-adds as upstream ships it), using
+  its ordered transforms and not its convolution routine. Ooura, FFTW and
+  Accelerate stay buildable and tested; macOS keeps Accelerate unless a
+  paired comparison says otherwise (john: "Add PFFFT as the default. Keep
+  other options and variants buildable and documented. Make sure that the
+  packaging works"). See
+  [PFFFT on Linux and Windows](../develop/fft-backends.md#pffft-on-linux-and-windows).
+- **29 November 2026.** The Mac plug-ins and tools keep Accelerate as their
+  FFT, although PFFFT with NEON cost 10 to 28% less CPU in FFT-6's paired
+  run (john: "Don't change Accelerate as the default FFT library for the
+  Mac"). This settles the paired comparison the PFFFT decision of 28
+  November 2026 left open. PFFFT stays a Mac build option (FFT-7). See
+  [Accelerate by default on macOS](../develop/fft-backends.md#accelerate-by-default-on-macos).
+- **29 November 2026.** Resolve PFFFT's newest stable release when configuring
+  a fresh build, so new builds can pick up an upstream release without a
+  Convolver commit (FFT-9).
 
 ## Documentation
 

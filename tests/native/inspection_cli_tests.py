@@ -174,6 +174,18 @@ def main():
         (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n')
         (d / 'absent.cfg').write_text('// header\n48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n')
         (d / 'list.txt').write_text('ir44.wav\nabsent.cfg\nroom.cfg\n')
+        wav(d / 'silent.wav', [-0.0] * 16384)
+        silent = report(['--inspect', str(d / 'silent.wav'), '--block-size', '128'])['configurations'][0]
+        assert silent['resources']['fft_frames'] == 0 and silent['paths'][0]['partitions'] == 0
+        assert silent['timing'] == {'latency_frames': 128, 'tail_frames': 16383}
+        wav(d / 'padded.wav', [0.0] * 64 + [0.5] + [-0.0] * (16384 - 65))
+        padded = report(['--inspect', str(d / 'padded.wav'), '--block-size', '0'])['configurations'][0]
+        assert padded['resources']['fft_frames'] == 128 and padded['paths'][0]['partitions'] == 1
+        assert padded['paths'][0]['ir']['frames'] == 16384
+        # Declared length still counts against the storage limit.
+        wav(d / 'dense.wav', [0.5] * 16384)
+        dense = report(['--inspect', str(d / 'dense.wav'), '--block-size', '128'])['configurations'][0]
+        assert dense['resources']['accounted_buffer_bytes'] == silent['resources']['accounted_buffer_bytes']
         before = sorted(d.rglob('*'))
 
         r = report(['--inspect', str(d / 'room.cfg')])

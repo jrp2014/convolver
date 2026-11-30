@@ -24,6 +24,503 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.33] - 2026-11-30
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) includes signed and notarized Mac installers and ZIPs for Apple silicon and Intel.
+
+### Changed
+
+- Plug-ins (PLUG-79): the Latency menu shows “0 frames”. The window explains
+  it once with “No added delay”.
+- Plug-ins (PLUG-78): A refused file or preset is identified at Choose Filter. Each window keeps the status of its own filter. The host Status parameter still reports the failed load.
+- Plug-ins (DIAG-19): The editor puts the quickest fix before the explanation of what plays. The full reason and alternatives remain in the file details and Copy Diagnostics.
+- Plug-ins (PLUG-76): tightened the macOS (VST3 and Audio Unit) and Windows
+  (VST3) plug-in window layout. **Choose Filter** now sits directly below the
+  filter facts, aligned with the filter name, with the single-line watch note
+  (`Reloads when … changes.`, full filename in its tooltip and for screen
+  readers) beside it. Refusal notes and diagnostic messages appear immediately
+  below **Choose Filter** only when there is something to say, collapse again
+  on recovery instead of keeping the tallest previous height, and still scroll
+  past 200 points. Ordinary dry-path bypass no longer opens a message box
+  (Status and Copy Diagnostics still say the input plays unfiltered), while
+  crossover bypass and unknown-host bypass keep their visible explanation. See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+- Each Mac installer offers a one-account or all-users installation. It
+  shows existing copies and their versions, selects both plug-ins by
+  default and removes shipped files from the chosen Library when uninstalled.
+- Command line (PERF-57): the filter's samples are freed once the engine is
+  prepared, so a render holds one copy of the filter fewer while it runs: 11
+  MiB less for a 30-second stereo IR at 48 kHz (65 to 54 MB resident on
+  Linux). The peak, reached while the engine is prepared, is unchanged, and
+  so is the output.
+- Plug-ins (PERF-56): an instance's working buffers no longer grow with the
+  largest block the host says it may send. A callback longer than 1,024
+  frames is processed in chunks of up to 1,024, so a stereo instance in a
+  host that declares the largest possible block (2^20 frames) holds about
+  50 KiB of scratch instead of 48 MiB. A filter with fewer inputs than the
+  host's bus (a 2-in, 6-out crossover on a six-channel REAPER track) is no
+  longer copied whole to widen it while it loads. The sound is unchanged:
+  long callbacks play exactly what shorter ones do.
+- Core and plug-ins (PERF-52): trailing zero taps of either sign in a filter
+  can now use fewer FFT partitions, filter spectra and input-history buffers.
+  Silent paths need no filter spectra. Tail length and storage-limit checks
+  still cover the full declared filter. Shortening the FFT layout can change
+  sample rounding within the existing numerical tolerances.
+- `--inspect` reports the active FFT size and partition counts.
+  `--compare` warns when a nonzero sample difference passes its tolerance.
+  At least 120 dB below both full scale and the expected peak, the difference
+  is expected to be inaudible at normal playback levels.
+
+### Fixed
+
+- Plug-ins (PLUG-77): fixed the cramped 4-point gap between Mix and Latency in
+  the macOS window when Mix's explanatory note is hidden, restoring the
+  12-point form spacing used between Gain and Mix (and tightening to 4 points
+  only when the Mix note is shown). See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+
+### For contributors
+
+- Window model and editors (PLUG-76): replaced `message_slot()`,
+  `layout::least_message`, `tallest_` and `filter_note_line()` with
+  `message_height()` and separate watch (`watchNoteField` / `win::watch_note`)
+  and refusal (`filterNoteField` / `win::filter_note`) controls; `host_report`
+  omits `plays` for ordinary dry-path bypass while keeping it for silent
+  (mismatched I/O) and unknown-host bypass. Updated `native.host_report`,
+  `native.window_model`, `au.editor`, `vst3.editor` and the Windows editor
+  tests for the watch + refusal + recovery and bypass cases.
+- `HostProcessor` (`portable/host_processor.cpp`) sizes `input`, `wet`,
+  `old_wet` and the share vectors to `min(maximum, 1024)` frames and loops
+  over chunks inside `process()`; ramps, the crossfade and the dry delay
+  carry across chunks, and a replaced filter retires at the end of the chunk
+  in which its crossfade ends rather than of the callback. An output that
+  overflows still resets the processor once, at the end of the callback, as
+  before. Each prepared
+  engine keeps its filter's input count; when the host has more inputs,
+  `process()` packs the first ones into a `narrow` scratch for it (PLUG-23),
+  replacing `fitted_engine()`.
+- Tests (PERF-56): `long_callbacks_chunked` in `tests/native/host_tests.cpp`
+  checks, bit for bit, that one long callback and 1,500-frame callbacks play
+  what 256-frame ones do through a replacement, Mix and Gain changes and a
+  256-frame dry delay, that one long callback at 192 kHz, where the warm-up
+  and crossfade cross a chunk's end, plays what 64-frame ones do, and that a 2-in crossover with input delays on six
+  inputs, replaced by a 6-in filter, plays the same in one callback as in
+  64-frame ones, with its expected outputs; no callback allocates.
+- Planning uses each tap's magnitude bits, so even a trailing subnormal keeps
+  its partition while arithmetic runs with subnormals flushed. Tests cover
+  both signs, all-zero filters, and padded paths sharing an output against
+  direct double convolution and a full-length FFT plan.
+- Documentation (DOC-46): the edges plan records jrp's answer to its
+  decision 8, which users the reference-convolver identity leads with: the
+  ranked order stays as it is in the absence of better evidence
+  ([decisions for jrp](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
+
+## [0.22.27] - 2026-11-29
+
+The twelfth [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) includes signed and notarized Mac
+installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsigned.
+
+### Added
+
+- Release candidates (REL-1) can request Developer ID signing and notarization
+  for the Apple silicon and Intel downloads. The release notes identify signed
+  Mac packages. See [signing a candidate](docs/develop/releasing.md#sign-a-macos-candidate).
+
+### Changed
+
+- Filter loading (PERF-48) sizes the temporary gain-analysis kernel from
+  the paths that share an input and output. An unrelated long IR no longer
+  makes short shared paths allocate a long buffer.
+- Plug-in window and Copy Diagnostics (DIAG-15): Worst-case peak rounds
+  the peak up and the recommended Manual gain down, each to a tenth of a
+  decibel: for a filter that doubles the input it shows "up to +6.1 dB" and
+  "set Manual gain to −6.1 dB or lower". At the old recommendation of
+  −6.0 dB, full-scale input peaked at 1.00237. When Manual cannot go low
+  enough, the message offers Clip-safe if the filter has that figure.
+- Core & plug-ins (PERF-51): each convolution engine now shares one
+  64-byte-aligned FFT scratch workspace across all of its partition stages and
+  reuses a single spectrum buffer for forward output and inverse input (which
+  never overlap). This reduces per-instance scratch memory (~150–470 KiB per
+  instance depending on filter length and backend) with bit-identical output
+  and better L1/L2 cache locality.
+- Core & plug-ins (PERF-43): read-only FFT setup tables (Accelerate's
+  `FFTSetup`, PFFFT's `PFFFT_Setup`, and Ooura's twiddle and bit-reversal
+  tables) are now cached once per power-of-two size (up to 2^20) across all
+  engines in the process. On macOS (Apple M5 Max, Accelerate), preparing a
+  65,536-tap stereo filter dropped from 0.85 ms to 0.36 ms (2.4× faster), and
+  8 stereo room-correction instances dropped from 32.73 MiB to 25.40 MiB
+  (−22%) when combined with PERF-51. Output is bit-identical and
+  `Engine::process` still allocates nothing.
+- Documentation (FFT-6): the limits guide's processor-load table was measured again
+  at 0.22.17 on GitHub's Linux and Windows runners (PFFFT) and Apple M1
+  runner (Accelerate), with jrp's Apple M5 Max beside them: one table of each
+  workload's share of a core, slowest buffers, preparation and memory.
+  Room correction now costs about half what it did on 21 November on the
+  Linux and Windows runners (which also drew other CPUs), and a full 8 × 8
+  matrix at 96 kHz fits there. Memory figures now come from the Windows
+  runner: on Linux the peak a run reports includes the starting script's
+  own memory, which understated what a large filter adds.
+  The README gains a table of measured load and states the design aims
+  with current figures (accuracy about −130 dB, Latency's trade-off, idle
+  after the tail, subnormals, the background gain estimate), and the
+  plug-in guide's Latency figures agree with the limits guide. See
+  [processor load](docs/use/limits.md#filter-length-channels-and-processor-load).
+- Documentation (DOC-39): the README's front door is shorter and plainer.
+  A table gives each system's download, plug-ins, window, tools,
+  system-wide filtering and the hosts a person has tried. Its processor
+  figure is the one the limits page gives, at most 4% of a core on four
+  measured machines, and its Mac comparisons name the builds measured. The download line links the
+  install guide, Try it starts from a preview package, and the version
+  history and test notes are left to the status page and changelog
+  ([README](README.md)). The README and your first sound in a host
+  show jrp's picture of Convolver's window in REAPER on macOS, playing the
+  stereo example. Your first sound in a host mentions the Gain
+  modes and says that the status symbol, not the word, is green
+  ([first sound](docs/use/first-sound-in-a-host.md#3-play)). Concepts
+  defines tap, full scale, dry and wet, and true stereo, and no longer
+  calls `auto` and `no-clip` attenuation only
+  ([concepts](docs/use/concepts.md#vocabulary)).
+- Documentation (COMPAT-1): before 1.0, nothing promises that presets and
+  saved plug-in state keep loading in later versions. Every published
+  preview's presets still do, as the upgrade tests check. See
+  [old and new versions](docs/use/presets.md#old-and-new-versions).
+- Plug-ins (PLUG-74): in Gain mode Estimated, the filter's noise estimate (seconds
+  for a long reverb) is found on a thread of the plug-in's own. Choosing
+  Estimated in the VST3 window no longer freezes the host (a 30 s reverb
+  held it 1.5 s, a 120 s one 15 s), and a restore returns at once, so
+  instances of different filters find their estimates at the same time
+  when a project opens (four 30 s instances: 5.8 s → 1.7 s on a 4-core
+  machine), and instances of the same filter share one search. Until the
+  estimate is ready, Estimated plays the Clip-safe figure, never louder,
+  then fades to its own. The plug-in waits for it before it starts
+  processing, so an export always plays Estimated's own figure from its
+  first sample. While the host renders offline, the VST3 plug-in also
+  waits when it restores a project, and LV2 finds the estimate in the
+  host's worker, which hosts such as Ardour run inside an offline render,
+  so Estimated chosen there plays the same audio whether or not the
+  estimate was found before. The Audio Unit's
+  Latency changes no longer wait for an estimate either.
+- Plug-ins (PERF-47): a filter's gain figures, the noise estimate behind
+  Gain mode Estimated among them, are kept for the last eight filters
+  loaded while the host runs, so a filter among them is not measured
+  again. Another instance of the same filter, a project reopened, or
+  Audacity's next Play (a fresh plug-in at every Play) uses them at once:
+  restoring a 30-second stereo filter in Estimated took 1.8 s every time
+  on a Linux cloud machine, and now 49 ms after the first; a 120-second one
+  took 20 s, now 0.3 s. Every figure is the same as before, bit for bit.
+  See [settings](docs/use/plugins.md#settings).
+- Plug-ins on Linux and Windows (FFT-2): the FFT is now PFFFT, built in,
+  instead of Ooura. Each instance needs 19–38% less CPU on a Linux x86-64
+  machine (a stereo room-correction filter at 48 kHz falls from about 0.85%
+  to 0.54% of a core), the worst callbacks are about half as long, and
+  filters load faster (30 s stereo, about 40% less preparation). Output
+  changes by float rounding only, under 7e-7. macOS keeps Accelerate, and
+  the command-line tools keep FFTW where they used it. `convolver --version`
+  and the plug-ins' log name it, with the instructions it uses: `PFFFT /
+  1.3.1, SSE1`. Packages ship its licence as `licenses/PFFFT.txt`. See
+  [PFFFT on Linux and Windows](docs/develop/fft-backends.md#pffft-on-linux-and-windows).
+
+### Fixed
+
+- Plug-ins (DIAG-16): when the selected filter could not start and a later
+  preset or file is refused, the window and Copy Diagnostics say which
+  filter is still selected and that the output is silent, even in bypass.
+- Plug-ins (DIAG-17): the window's status word tooltip (VST3 and Audio
+  Unit) and the VST3 window's Bypass checkbox tooltip follow what Status
+  says bypass plays. They said the input passes whatever played, so with a
+  crossover, after a failed first load, or with a filter the plug-in could
+  not start, the window said bypass let the audio through while Status and
+  the log said the outputs were silent. They now say the outputs are
+  silent, and why. See [bypass](docs/use/plugins.md#bypass).
+- Documentation (DOC-40): step 6 of
+  [check a stereo filter in a host](docs/use/check-a-stereo-filter.md)
+  now refuses the 2→6 first-use crossover; the mono echo it named plays on
+  each channel of a stereo track since 0.18.29, so it replaced the stereo
+  filter instead of being refused. The plug-in guide no longer says that a
+  `.vstpreset` opened in the Audio Unit loses its settings (only presets
+  `convolver-preset` converts to another format do), describes the Windows
+  window's orange status ring and gives the eight filters whose gain
+  figures are kept ([plug-ins](docs/use/plugins.md#settings)); it adds a
+  table of which Gain mode suits which filter. The command-line guide says
+  that the Mac plug-ins read FLAC IR files, and that the tools in the
+  Linux and Windows packages use PFFFT and so cannot tune FFTW plans
+  ([FLAC and Ogg](docs/use/command-line.md#flac-and-ogg),
+  [FFTW plan tuning](docs/use/command-line.md#fftw-plan-tuning)). The
+  PipeWire guide lists the `gain_mode` control
+  ([PipeWire](docs/use/pipewire.md#choose-a-filter-for-each-rate)), and
+  troubleshooting adds three causes of silence: a fractional host rate, a
+  filter whose taps are all too small to play, and a filter with no gain
+  figure ([a plug-in plays silence](docs/use/troubleshooting.md#a-plug-in-plays-silence)).
+
+### For contributors
+
+- DOC-37 updates the reverb comparison with published previews and measured
+  engine behavior. User reports point to checks for rate changes, clipping
+  advice and projects reopened after their impulse responses move.
+- FFT (FFT-9): fresh PFFFT builds select the maintained fork's newest stable
+  release at configure time. Candidates build the exact source in their
+  archive. PFFFT 1.3.2 includes the setup allocation fix previously carried
+  locally. The allocation-failure test runs against the selected upstream
+  sources.
+- Documentation (DOC-45): the edges plan records the identity its edges
+  build, a reference convolver that is verifiable, transparent, light on
+  the system and hard to surprise, from an outside analysis jrp asked to
+  have documented. It lists the traits Convolver has, each checked against
+  `main`, the three pillars with the EDGE and PERF items behind them, what
+  the analysis would not prioritise and the order it proposes, which is
+  recorded but not adopted. Which users the identity leads with is a new
+  open question for jrp
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
+- Added `detail::AlignedFloats` and `detail::FftScratch` in `portable/fft.hpp`,
+  implemented across all four backends (`portable/fft_accelerate.cpp`,
+  `portable/fft_pffft.cpp`, `portable/fft_ooura.cpp`, `portable/fft_fftw.cpp`).
+- `RealFft::frequency()` and `RealFft::sum()` now alias one spectrum buffer,
+  and `Engine::Impl` owns a single `FftScratch` (declared before `stages` so it
+  outlives all FFTW plans) passed to every stage's `RealFft`.
+- Updated `validate()`'s `accounted_buffer_bytes` in `portable/engine.cpp` and
+  added shared-scratch round-trip tests in `tests/native/fft_tests.cpp`.
+- Added thread-safe function-local table caches (for powers of two up to 2^20,
+  backed by `std::shared_ptr`) in `portable/fft_accelerate.cpp`,
+  `portable/fft_pffft.cpp`, and `portable/fft_ooura_transform.hpp`.
+- Added concurrent multi-threaded table-cache coverage in
+  `tests/native/fft_tests.cpp`.
+- Measurements (PERF-2): jrp's sweep of the partition layout on an Apple M5
+  Max at 0.22.17. Uniform partitions drop out from 8,192-frame blocks up;
+  in the shipped non-uniform layout a largest block of 16,384 frames cost
+  33% less CPU than 8,192 on a 30 s reverb, with the p99.9 callback 48
+  against 26 µs, while larger blocks saved little more for much longer
+  callbacks; growth 4 beat growth 2; 1.4 s filters never reach the cap.
+  PERF-49 tests 16,384 on the x86-64 runners. See
+  [largest block and Latency on Apple silicon](docs/develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- Measurements (FFT-6): jrp's paired run of PFFFT, Accelerate and Ooura on
+  an Apple M5 Max at 0.22.17. PFFFT cost 10 to 28% less CPU than
+  Accelerate on every real-time workload measured and prepared every filter
+  faster, with the same oracle accuracy (3.1e-7 and 3.6e-7 of the peak);
+  Accelerate was about 9% faster only in the noise estimate for 10 to 30 s
+  reverbs. The record also gives each workload's p99 callback and memory on
+  that Mac, Latency 0 against 256, idle after the tail and subnormal
+  immunity there. Mac builds keep Accelerate. The Workload measurements
+  ran again at 0.22.17, the first full run with PFFFT on the Linux and
+  Windows runners
+  ([again at 0.22.17](docs/develop/fft-measurements.md#again-at-02217-with-pffft)).
+  See
+  [PFFFT, Accelerate and Ooura on Apple silicon](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon).
+- Scripts (CI-70): `scripts/release/tag_ci.py` takes its tag, commit and
+  candidate run through argparse, so `--help` explains them instead of
+  failing with a traceback, and a missing argument or `GITHUB_REPOSITORY`
+  is a usage error. `scripts/fold_changes.py` leaves a link written inside
+  inline code as written instead of rewriting it for the page it lands in.
+  `scripts/check_format.py --fix`, which the pre-commit hook runs, checks a
+  clean tree in one clang-format run instead of one per file, and checks
+  file by file only when something needs formatting; what it prints and
+  its exit status are unchanged. From jrp's check of a scripts audit
+  ([scripts](scripts/README.md)).
+- CI (CI-69): when a later push carries a passed result forward, a changed
+  guide in `docs/use/` is compared with its text at the commits whose
+  results stand (the earlier run's commit, and on a pull request the `main`
+  commit it was merged into), read from GitHub, instead of with the commit
+  before the current one. A guide whose image was removed in one commit
+  and reworded in the next no longer carries the candidates' result past
+  the removal; when the earlier text cannot be read, the candidates run.
+  From jrp's check of a scripts audit
+  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+- `TODO.md` records the verified parts of an external resource-usage audit
+  of 29 November 2026: PERF-53 (saving and restoring a long filter's state
+  with one copy of it), PERF-54 (estimates for many different filters at
+  once, measured first) and PERF-55 (smoother callbacks at small buffers,
+  a design sketch for jrp first). PERF-7 gains the host's silence flags, a
+  fixed-size scratch and output silence noted while mixing; PERF-33 a timer
+  tolerance; PERF-34 the finding that spread blocks do not call
+  `accumulate()`; EDGE-12 a smaller sample encoding for saved state.
+- Documentation (DOC-43): the link checker now reads the READMEs of
+  `examples/`, `scripts/`, the bundled third-party libraries and each
+  `tests/` area, leaving out the files kept
+  from published releases under `tests/upgrade/`; it found the first-use
+  examples' link to a README section that no longer exists, which now
+  points to the [everyday build](docs/develop/build.md#everyday-build).
+  The testing guide gives the command that runs every release script test
+  module, as CI does, since CTest runs seven of them
+  ([plug-in candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+  From jrp's check of a scripts audit.
+- Maintenance (ROBUST-13): `workspace.sh retire-dir` on a linked worktree
+  now saves its HEAD, the branch it has checked out or its detached commit,
+  in `NAME-kept/refs.bundle` and moves the folder only once that bundle
+  restores it. Before, it moved such a worktree without a bundle, and the
+  `tidy` it suggested next pruned the registration that was the last
+  reference to a detached commit. It refuses a worktree with staged
+  changes, which only the worktree's index records, and a folder whose
+  `.git` Git cannot read. A backup step that stops part-way removes the
+  temporary refs it made. Every backup step now checks its own result, so `backup`,
+  `tidy --apply` and `retire-dir` stop, with an error, when the bundle's
+  content hash cannot be recorded, instead of leaving an empty
+  `BUNDLE.hash` and reporting success. From jrp's check of a scripts audit
+  ([the local workspace](scripts/maintenance/README.md#the-local-workspace)).
+- Maintenance (HOST-18): `host_doctor.py` counts a macOS plug-in as loaded
+  only when a process maps the executable its `Info.plist` names
+  (`CFBundleExecutable`) in `Contents/MacOS/`. Before, any file one folder
+  below `Contents/` counted, so a process mapping a signed bundle's
+  `Contents/_CodeSignature/CodeResources` was reported as having the
+  plug-in loaded; that is now only "opened". On Linux the executable is the
+  bundle's shared library. The time it prints is now labelled as the
+  executable's modification time, read from the executable rather than
+  the bundle folder, and no longer described as the package's build time.
+  From jrp's check of a scripts audit, before the first signed preview's
+  Mac walkthrough
+  ([installed plug-ins before a host test](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
+- Tests (DIAG-17): `native.host_report`'s `bypass_follows_status` checks
+  both tooltips against Status for a crossover, a failed first load, a
+  filter that could not start, an equal-count filter, and no filter on
+  equal and unequal tracks. The report carries `bypass_silence` (report
+  encoding 4).
+- `TODO.md` records jrp's review of 0.22.17 before the first signed preview
+  as new items and extends existing ones: PLUG-75 (an estimate that stops
+  before it prepares a long filter), DIAG-18 (`--compare` naming a short
+  render beside a level or polarity difference), HOST-17 (five host checks
+  drawn from what reverb users report) and DOC-42 (one wet instance on an
+  aux bus for a shared room), with PLUG-76 (Choose Filter under the filter's
+  facts, messages only when there is something to say) and PLUG-77 (the gap
+  under Mix) asked for the same day. PERF-35 and PERF-29 gain the review's
+  measurements, what to share and keep private, and their benchmarks
+  (PERF-29 also names PERF-43's FFT tables), and EDGE-1 points to HOST-17.
+  None blocks the signed preview.
+- Signing (REL-25): `scripts/maintenance/signing_secrets.py` checks and
+  sets the eight secrets of the `macos-signing` environment from the Mac
+  that holds the exported identities. `check` imports each `.p12` into a
+  throwaway keychain with the typed password and names its Developer ID,
+  Team ID and expiry, then lists the environment's secrets, reviewers,
+  allowed branches and tags, and repository duplicates; `set` sets the
+  secrets with `gh secret set` on standard input, only after every file
+  passes and you type `yes`. Run without options, each asks for what it
+  needs. Tested with fake `security`, `openssl` and `gh` in
+  `tests/signing_secrets_tests.py`. See
+  [the macOS signing secrets](scripts/maintenance/README.md#the-macos-signing-secrets).
+- Documentation (DOC-38): the build guide no longer says that the VST3
+  plug-in needs no sound-file library or that a plug-in build can turn I/O
+  off: it reads the file chosen in its window with AudioToolbox on macOS and
+  libsndfile on Linux and Windows, where `CONVOLVER_BUILD_IO=OFF` stops
+  configuration. It says that the Audio Unit and VST3 plug-in can share a
+  build tree, as the Mac preview recipe builds them; that the command-line
+  tools use PFFFT when a plug-in is built beside them, as in the Linux and
+  Windows packages; that pluginval validates all three formats; and which
+  formats each package holds. The library guide counts four FFT backends
+  ([which libraries each build uses](docs/develop/build.md#which-libraries-each-build-uses)).
+- Releases (REL-1): the release notes call a Mac file Developer ID signed
+  and notarized only when its evidence records both, as their words say; a
+  record that says signed alone counts as unsigned there. The promotion gate
+  already refused such a record, so no notes change. From jrp's review of the
+  signing pipeline. See
+  [signing a candidate](docs/develop/releasing.md#sign-a-macos-candidate).
+- FFT (FFT-7): PFFFT is a supported Mac build option beside Accelerate,
+  which stays the default and what the Mac packages ship:
+  `-DCONVOLVER_FFT_BACKEND=PFFFT` builds it into the CLI and every plug-in
+  (NEON on Apple silicon, SSE on Intel). The Audio Unit then carries PFFFT's
+  and Ooura's notices inside the component, as it does its own (an Ooura
+  build carries Ooura's), and `au.bundle` checks them. The Audio Unit
+  workflow builds and tests the component with PFFFT too. Its first run
+  ended `au.adapter` once with an uncaught `std::bad_alloc` in its
+  out-of-memory loop (the re-run passed), most likely a forced failure
+  landing in AudioToolbox after the Latency work logged; failures are now
+  forced only while the work holds the unit's lock. See
+  [PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows).
+- Upgrade tests (COMPAT-1): the published 0.19.21's and 0.22.10's files are
+  kept in `tests/upgrade/0.19.21/` and `tests/upgrade/0.22.10/`: each
+  release's example presets and first-use examples, the audio its own CLI
+  and VST3 plug-in rendered from them, the state its LV2 plug-in saved, and
+  the `ClassInfo` its Audio Unit saved (captured on a macOS 26 runner), so
+  `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and the Audio Unit
+  workflow's state check test every later build against them. Their renders
+  and LV2 state match 0.18.29's byte for byte; their `.vstpreset` files and
+  Audio Unit state differ, since from 0.19.21 a preset carries its own name. See
+  [files from released builds](tests/upgrade/README.md).
+- CI (CI-68): the regression workflow's clang-tidy comment names both
+  vendored FFTs in `portable/third_party/` (PFFFT, since FFT-2, and
+  Ooura's), which the analysis leaves out. A check of every workflow found
+  the other comments in step with what they run: action tags (ccache's
+  pinned commit is the v1.2.26 its comment names), runner images and FFT
+  backends.
+- `HostEstimator`, `search_estimate()`, `finish_estimate()` and
+  `estimate_ready()` (`portable/host_estimator.hpp`), with
+  `HostFilter::find_estimates_later()`, `estimate_wanted()` and
+  `estimate_found()`; `detail::estimate_attenuation()` takes a stop flag,
+  read between blocks of noise, which changes nothing when unset. Every
+  adapter keeps one estimator per instance and stops it before teardown.
+  `detail::claim_estimate()` lets one search at a time find each filter's
+  estimate. A search hands what it found (`HostEstimateFound`) straight to
+  the instance that asked, through the estimator's callback and
+  `finish_estimate()`, so other filters pushing it out of the cache
+  cannot lose it; LV2's `work()` finds the estimate in place
+  (`EstimatesInPlace`). `native.host`'s `estimate_searched` case checks the search,
+  its answer for the right filter only, `finish_estimate()` (also under a
+  lock the earlier search's callback waits for, with a watchdog), an
+  estimator destroyed mid-search, one search for two instances of a filter
+  and the stop flag; `vst3.adapter`'s `estimate_waits` case checks that an
+  activation and a `kOffline` restore play the estimate from the first
+  block with an empty figure cache; `estimate_searched` also delivers an
+  estimate pushed out of the cache, and `lv2.adapter`'s `estimate_offline`
+  renders Estimated chosen offline cold and warm and compares them (both
+  reproductions from john's audits); the VST3 tests wait for the
+  "estimate is ready" log line (`test_log::wait_for()`). Timings in
+  [load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22).
+- Releases (REL-24): drafting a release requires the latest manual run of
+  each full CI workflow on the candidate tag and commit to pass. A failed,
+  cancelled or unfinished run now blocks the draft even if an earlier run passed.
+- `portable/figure_cache.hpp` keeps `HostFilter`'s figures (peak, noise
+  gain, tail, silence, and the estimate once found) for the last
+  `figure_cache_size` (8) filters accepted in the process, keyed by
+  `configuration_identity()` and a second hash keyed at random once per
+  process, both found in one pass (`detail::filter_key()`), which makes a
+  file made to take another's figures impractical (FNV-1a alone can be
+  made to collide). Unlike the same-filter test (PLUG-38), it keeps no copy
+  of the filter to compare. In
+  Manual a cached estimate stays out of `gains()`, as before, and choosing
+  Estimated takes it from the cache. `native.host`'s `figures_cached` case
+  checks the figures against `filter_gains()`, sharing between instances,
+  the Manual-then-Estimated order, how many estimates are found, eviction
+  and parallel loads; `allocation_failures` runs its limits with the cache
+  cold and warm. Timings in
+  [load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22).
+- FFT (FFT-2): `-DCONVOLVER_FFT_BACKEND=PFFFT` builds PFFFT v1.3.1,
+  vendored in `portable/third_party/pffft/` with its notices (`NOTICE.txt`,
+  installed as `licenses/PFFFT.txt` in packages and in
+  `share/doc/Convolver/licenses/` by `cmake --install`) and one local
+  change: `pffft_new_setup` returns `NULL` when an allocation fails, where
+  upstream writes through it, so running out of memory while a filter is
+  prepared throws `std::bad_alloc` instead of crashing. Behind `RealFft` in
+  `portable/fft_pffft.cpp`: ordered real transforms, SSE without FMA on
+  x86-64, NEON on 64-bit ARM (which fuses multiply-adds, as upstream ships
+  it), hidden symbols, transforms under 32 points through
+  Ooura. `AUTO` chooses it for plug-in builds on Linux and Windows, and the
+  release policy for the Linux and Windows candidates. `FFTW`, `ACCELERATE`
+  and `OOURA` stay selectable; Ooura's transform moved into
+  `portable/fft_ooura_transform.hpp`, shared by both built-in backends, with
+  bit-identical output. A PFFFT build enables C and takes the C compiler
+  beside the C++ one unless one is named. New `pffft` CMake presets. See
+  [FFT backend](docs/develop/build.md#fft-backend).
+- Tests and CI (FFT-2): every native Linux and macOS job builds and tests
+  PFFFT and compares its CLI output with FFTW's, and clang-tidy checks the
+  built-in backends' adapters; `native.fft` checks 32 points, PFFFT's
+  smallest, and 131,072; `vst3.fft_symbols` and `lv2.fft_symbols` refuse an
+  exported PFFFT symbol; `package_smoke.py` and `verify_artifact.py` require
+  `licenses/PFFFT.txt` and `licenses/Ooura.txt` in a PFFFT package, and
+  the consumer install test the same files in an installation;
+  `native.pffft_allocation` fails each of PFFFT's allocations in turn;
+  release candidates keep debugging symbols for PFFFT's C code, record its
+  C flags and refuse nonportable ones there too; both sanitizer jobs
+  instrument it; the workload job measures PFFFT on Linux and Windows. Measurements:
+  [PFFFT, Ooura and FFTW on Linux](docs/develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux).
+- Tests (CI-67): the macOS and Windows window tests' Mix-note case take
+  their shared host setup (a six-channel track, a saved 2→6 crossover
+  restored, processing set up and activated, and the teardown) from
+  `SurroundCrossover` in `tests/vst3/view_host.hpp`, beside the shared test
+  host, instead of repeating it. Each test still attaches its own native
+  view, refreshes it and checks its own Mix controls, note and Host
+  channels row ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+- Tests (GAIN-5): `native.cli`'s check that a silent filter prints no gain
+  figure looks for the labels GAIN-4 introduced, `no-clip gain` and
+  `optimum gain`; it looked for "attenuation", which GAIN-4 removed, so it
+  passed whatever was printed. From John's second external audit of
+  28 November 2026.
+
 ## [0.22.10] - 2026-11-28
 
 The eleventh published preview, for macOS, Windows and Linux, unsigned,
@@ -5277,7 +5774,9 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.18.29...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.33...HEAD
+[0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
+[0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
 [0.18.12]: https://github.com/jrp2014/convolver/releases/tag/v0.18.12
 [0.18.10]: https://github.com/jrp2014/convolver/releases/tag/v0.18.10

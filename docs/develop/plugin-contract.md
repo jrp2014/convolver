@@ -516,7 +516,7 @@ format.
   ("Bypass is on: the input plays unfiltered. Loaded: …"), a refused
   replacement (the log's "The previous filter is kept. Bypass is on: the
   input plays unfiltered."; the window's report names the kept filter
-  instead, "room.cfg is still selected. Bypass is on: …", from
+  instead, "The filter “room.cfg” is still selected. Bypass is on: …", from
   `kept_words()` in `host_report.cpp`, which says "keeps playing" only
   while the host runs the plug-in and, for a kept filter that does not
   suit the host, what it will play at, explaining the refused request
@@ -1303,7 +1303,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
   (1002, an index of `GainMode` with value names Manual, Estimated and
   Clip-safe, flagged `kAudioUnitParameterFlag_NonRealTime`), Mix (1003,
   percent) and Latency (1004, an index into `host_latencies` with value names
-  such as "256 frames" and "0 frames (none)", from `latency_value_text()`;
+  such as "256 frames" and "0 frames", from `latency_value_text()`;
   once initialized, `kAudioUnitProperty_ParameterStringFromValue` adds the
   time at the output rate, "256 frames (5.3 ms)", PLUG-44; also
   non-real-time), listed before Status. Render
@@ -1353,7 +1353,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
 - **VST3 (VST3-4).** Parameters Gain (0, a `RangeParameter` in dB, normalized
   linearly over −100 to +24), Mix (1003, 0 to 100 %, tagged `kDryWetMix`
   through `IParameterFunctionName`), Latency (1004, a `StringListParameter`
-  "0 frames (none)" to "4096 frames", not automatable; once the processor
+  "0 frames" to "4096 frames", not automatable; once the processor
   has reported the host's rate, `getParamStringByValue` adds the time,
   "256 frames (5.3 ms)", and `getParamValueByString` takes text starting
   with one of the listed frame counts and refuses any other, PLUG-44) and, after Gain, Gain mode
@@ -1452,9 +1452,10 @@ inputs, or other outputs, are refused as before. Some hosts give a plug-in as
 many inputs as outputs (REAPER does for VST3, found in HOST-1), so a 2→6
 crossover would otherwise never load there. The filter reads the first
 inputs and the rest are ignored: `HostProcessor` takes the host's input count
-and widens each prepared engine to it, the extra inputs routed nowhere, so
-every filter in one processor shares the input stride while keeping its own
-dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
+and keeps each prepared engine at its filter's inputs, giving it the host's
+first inputs for each chunk (PERF-56: no widened copy of the filter), so
+filters with different input counts can crossfade in one processor, each
+keeping its own dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
 the loaded, playing and started log lines add "Inputs 3–6 are ignored: the
 filter reads inputs 1–2.", and the window report's Channels fact says the
 same (`ignored_inputs()`). Outputs stay exact: a filter is never cut to

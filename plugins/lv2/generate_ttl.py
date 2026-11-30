@@ -156,10 +156,7 @@ def plugin(base, layout, vendor, version):
     ]
     first_setting = first_atom + 2
     # PLUG-44: the same names as the other formats' Latency values.
-    latency_points = ' ,\n'.join(
-        f'\t\t\t[ rdfs:label "{frames} frames{" (none)" if frames == 0 else ""}" ; rdf:value {frames} ]'
-        for frames in LATENCIES
-    )
+    latency_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{frames} frames" ; rdf:value {frames} ]' for frames in LATENCIES)
     mode_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{name}" ; rdf:value {value} ]' for value, name in GAIN_MODES)
     settings = [
         f"""\t[

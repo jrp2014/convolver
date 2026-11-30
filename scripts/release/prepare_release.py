@@ -203,10 +203,11 @@ def lacking(facts, kind):
 
 
 def macos_signing(candidate, names):
-    """Signing status of each attached macOS ZIP's contents and each product installer."""
+    """Signer of each attached macOS ZIP's contents and each product installer,
+    or None unless its evidence says both signed and notarized, as the notes do."""
     assets = {asset['name']: asset for asset in candidate['assets']}
     return {
-        name: evidence.get('team_id') if evidence.get('signed') is True else None
+        name: evidence.get('team_id') if evidence.get('signed') is True and evidence.get('notarized') is True else None
         for record in candidate['platforms']
         if record['id'].startswith('macos-')
         for name, evidence, _ in platform_files(record, assets)

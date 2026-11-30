@@ -73,8 +73,7 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
     // PLUG-23: more inputs than the filter's are fine (it reads the first
     // ones); fewer are not, and the outputs must match. EDGE-3: a filter with
     // one input and one output plays on each channel.
-    if ((c.input_channels > host.inputs || c.output_channels != host.outputs) &&
-        !plays_on_each_channel(c, host)) {
+    if (!detail::channels_fit(c.input_channels, c.output_channels, host)) {
         const auto made = counts(c.input_channels, c.output_channels),
                    given = counts(host.inputs, host.outputs);
         Advice a{filter + " has " + made + ", and the host gives the plug-in " + given,
@@ -487,8 +486,7 @@ std::uint64_t configuration_identity(const Configuration& c) noexcept {
 }
 
 bool plays_on_each_channel(const Configuration& c, const HostLayout& host) noexcept {
-    return c.input_channels == 1 && c.output_channels == 1 && host.inputs >= 2 &&
-           host.inputs == host.outputs;
+    return detail::mono_on_each_channel(c.input_channels, c.output_channels, host);
 }
 
 bool true_stereo_routing(const Configuration& c) noexcept {
@@ -1347,10 +1345,8 @@ const char* no_dry_reason(HostDrySignal rule) noexcept {
     return "";
 }
 
-HostStatus host_status_value(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
-    host_known = host_known && !filter.waiting(); // PLUG-27: awaiting validation.
-    if (filter.shown_failure())
-        return filter.waits_for_settings() ? HostStatus::unchecked : HostStatus::load_failed;
+namespace {
+HostStatus accepted_status(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
     if (filter.faults().any() && !filter.failed())
         return HostStatus::fault;
     if (bypassed && filter.filter())
@@ -1360,6 +1356,23 @@ HostStatus host_status_value(const HostFilter& filter, bool host_known, bool byp
     if (filter.failed())
         return HostStatus::load_failed;
     return HostStatus::no_filter;
+}
+
+} // namespace
+
+HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
+                                   bool bypassed) noexcept {
+    if (filter.kept_unsuited())
+        return HostStatus::unchecked;
+    if (filter.filter() && !filter.plays_suiting())
+        return HostStatus::load_failed;
+    return accepted_status(filter, host_known && !filter.waiting(), bypassed);
+}
+
+HostStatus host_status_value(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
+    if (filter.shown_failure())
+        return filter.waits_for_settings() ? HostStatus::unchecked : HostStatus::load_failed;
+    return accepted_status(filter, host_known && !filter.waiting(), bypassed);
 }
 
 HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLayout>& known,

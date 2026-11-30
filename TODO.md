@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published eleven unsigned developer previews, the latest
-[0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10)
-(28 November 2026). Significant features come before corner and edge cases
+**In short:** jrp has published thirteen developer previews. The latest,
+[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33)
+(30 November 2026), has signed and notarized Mac downloads. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -66,7 +66,6 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
-| **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 
 ### Depends on
@@ -86,13 +85,14 @@ Check the open pull requests for an ID before starting anything.
 | **HOST-17** | Five host checks drawn from what reverb users report: long filters at small buffers, the filter after a rate change, the gain either side of an estimate, a moved IR library, and routing | jrp's Mac session, after the checks left; the parts the command line, the REAPER script or the adapter tests reach can start now |
 | **DOC-42** | A tip for one wet instance on an aux bus in the plug-in guide | PR #413, which is changing `docs/use/plugins.md`, to merge |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
+| **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 
 ### Needs a decision
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | Signing and notarization, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp’s approval for the [first signed candidate](docs/develop/releasing.md#sign-a-macos-candidate) and the remaining [production gates](docs/develop/releasing.md#production-gates) |
+| **REL-1**, **PLUG-20** | Signing and notarization, verified minimum versions and the final licence review; the VST logo in the window (optional) | The first signed preview, built from its tag ([signing trial passed](docs/project/status.md), 28 November 2026), and the remaining [production gates](docs/develop/releasing.md#production-gates) |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
@@ -360,48 +360,22 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   and another after it, the comment names the stages, and the host and
   attenuation tests pass with unchanged figures.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
-  there is something to say.** Both windows leave about 95 pt empty between
-  the filter's facts and Choose Filter in normal playback (jrp's REAPER
-  screenshot of 0.19.21 on PR #417; still so on 0.22.17): a line reserved
-  for a file note, the message slot's two reserved lines (`least_message`)
-  and their padding, and since PLUG-52 the slot keeps the height of the
-  tallest message shown until the window closes (`tallest_` in
-  `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
-  `window_model.hpp`). The layout jrp chose on 29 November 2026
-  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter
-  on its own row directly under the filter's facts, aligned with the
-  filter's name, so the name and status keep the full width for a long name
-  beside Load failed; the one-line reload (watch) note beside the button,
-  so turning the reload setting on or off moves nothing; any refusal or
-  warning immediately below the button, so the button stays put when
-  someone tries another file; no
-  reserved message space and no `tallest_` ratchet, keeping `most_text` so
-  long messages still scroll; whether there is something to say comes from
-  the report (`host_report.cpp`), not a list of statuses, including when a
-  refused replacement leaves the previous filter playing. Ordinary bypass
-  with a dry signal needs little beyond the checked box and Bypassed (jrp),
-  while a bypass with no dry signal, such as a 2-in/6-out crossover, still
-  says the outputs are silent. The labelled filter facts and the Audio
-  section's host values stay ([decision of 6 November
-  2026](docs/project/decisions.md#plug-in-behaviour)). The 110 to 130 pt
-  saving is an estimate until the revised window is measured. **Done when**
-  both editors, the window-model and host-report tests, the Audio Unit's
-  PLUG-52 window test ([testing](docs/develop/testing.md)) and the plug-in
-  guide's [window section](docs/use/plugins.md#convolvers-window) follow
-  this layout, and on jrp's checks in REAPER (VST3), GarageBand (the Audio
-  Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
+  there is something to say.** Built in PR #421 as jrp chose on 29 November
+  2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
+  [Convolver's window](docs/use/plugins.md#convolvers-window)). **Remains:**
+  jrp's checks, with the window near the bottom of a laptop display and the
+  recovery done from the keyboard. **Done when** in REAPER (VST3),
+  GarageBand (the Audio Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
   replacement, load a valid filter again) keeps the name and Choose Filter
   in place, says what is actually audible after the refusal and leaves no
-  empty space on recovery, and ordinary stereo bypass and a crossover's
-  bypass each behave as above.
-- [ ] **PLUG-77 — The gap under Mix in the macOS window.**
-  `diagnostic_view.mm` sets 4 pt after the Mix row for the note that can
-  follow it, but the note is hidden whenever Mix applies, so in normal
-  playback Mix's Dry and Wet labels nearly touch the Latency row, where
-  Gain to Mix has 12 pt (jrp's screenshot of 0.19.21 on PR #417).
-  **Done when** the gap after Mix is 12 pt with the note hidden and 4 pt
-  above the note when shown, and a screenshot of each on jrp's Mac shows
-  it.
+  empty space on recovery; ordinary stereo bypass shows no message; and a
+  2-in/6-out crossover's bypass says the outputs are silent; and the host
+  makes room for the taller window after a refusal, Choose Filter keeps
+  usable focus and the controls below it stay reachable.
+- [ ] **PLUG-77 — The gap under Mix in the macOS window.** Built in PR #421:
+  12 pt after Mix while its note is hidden, 4 pt above the note when shown.
+  **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
+  shows it.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
@@ -577,15 +551,13 @@ relevant to a convolver unless the product changes.
   `HostProcessor::process` still runs its per-sample ramp loop, widens
   samples to double to check them and stores the dry signal interleaved,
   and the engine scans the input again for finite and zero samples. The
-  resource audit of 29 November 2026 adds three: when every input pointer
-  is null (the Audio Unit's `Render` turns the host's
+  resource audit of 29 November 2026 adds two (a third, the fixed-size
+  scratch, became PERF-56): when every input pointer is null (the Audio
+  Unit's `Render` turns the host's
   `kAudioUnitRenderAction_OutputIsSilence` into null inputs), give the
   engine an empty input span, which it already takes as silence, so neither
   scan runs (VST3 keeps reading input the host flags silent, by VST3-8's
-  design); size the scratch (`input`, `wet`, `old_wet` and the three share
-  vectors) to a fixed chunk of a few hundred frames, processing a longer
-  callback in chunks, instead of the host's largest block, which may be up
-  to 2^20 frames; and note while mixing whether each output is silent, so
+  design); and note while mixing whether each output is silent, so
   the VST3 adapter's scan of every output sample on every callback
   (`mark_silence` in `plugins/vst3/processor.cpp`) can go. After 1.0.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
@@ -1023,6 +995,114 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-79 — One Latency phrase at 0 frames.** The AU and VST3 windows
+  use the same zero-delay wording. Nonzero choices still show the duration
+  at the host rate. PR #438.
+- [x] **PLUG-78 — Show the retained filter’s playback status.** PR #438.
+- [x] **DIAG-19 — Give the first remedy at Choose Filter.** PR #438.
+- [x] **REL-27 — Choose a Mac installation destination and see existing
+  versions before updating.** 29 November 2026, PR #439
+  ([installers](docs/use/install.md#installers)).
+- [x] **PERF-57 — Free the CLI's filter samples before rendering.** 29
+  November 2026, from jrp's own draft: `portable/main.cpp` clears the
+  loaded `Configuration` once the `Engine` and the speaker mask are taken
+  from it; nothing after that point reads it.
+- [x] **PERF-56 — Plug-in scratch of a fixed size.** 29 November 2026, from
+  the resource audit of 29 November 2026 (part of PERF-7's notes) and jrp's
+  own draft: `HostProcessor` processes a long callback in 1,024-frame chunks
+  instead of sizing its scratch to the host's largest block, and no longer
+  copies a filter to widen it to a wider host bus.
+- [x] **PERF-52 — Trim trailing exact-zero partitions in `Engine`.**
+  29 November 2026, from the memory-usage audit.
+- [x] **DOC-46 — Record which users the identity leads with.** 29 November
+  2026, PR #435, from jrp's answer to the edges plan's decision 8
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
+- [x] **DOC-37 — Compare recurring reverb complaints with current behavior.**
+  29 November 2026, in the [comparison plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite).
+- [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build
+  pristine upstream C, report the resolved release, and retain offline
+  candidate builds, notices and allocation-failure coverage. See the
+  [build guide](docs/develop/build.md#fft-backend).
+- [x] **PERF-48 — Size gain-analysis storage to the contributing paths.**
+  29 November 2026, from the review of 0.22.17
+  ([load timing](docs/develop/load-timing.md)).
+- [x] **DOC-45 — Record the identity the edges build.** 29 November 2026,
+  PR #430, from jrp's request to document the traits of an outside analysis
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build)).
+- [x] **DIAG-15 — A usable Manual Gain in the clipping advice.** 29 November
+  2026, from the review of 0.22.17 ([plug-in window](docs/use/plugins.md#convolvers-window)).
+- [x] **PERF-51 — Share transient FFT scratch across stages and merge `frequency`/`sum`.**
+  29 November 2026, from the memory-usage audit; removes duplicate per-stage
+  FFT buffers across all four FFT backends.
+- [x] **PERF-43 — Share FFT tables between engines.**
+  29 November 2026; caches Accelerate, PFFFT and Ooura read-only setups up to
+  2^20 across engines, cutting macOS Accelerate 65k prep time 2.4× and
+  removing ~1.8 MiB/instance of duplicate vDSP setup tables.
+- [x] **FFT-6 — Compare PFFFT with Accelerate on Apple silicon.** 29
+  November 2026: one paired run on jrp's M5 Max; PFFFT 10 to 28% cheaper in
+  real time, Accelerate kept as the Mac default; PR #418
+  ([measurements](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+- [x] **CI-70 — Small fixes to three scripts from the scripts audit.**
+  29 November 2026, PR #427, from jrp's check of a scripts audit
+  ([scripts](scripts/README.md)).
+- [x] **CI-69 — Carry a guide's result only from the commits it was
+  tested on.** 29 November 2026, PR #425, from jrp's check of a scripts audit
+  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+- [x] **DOC-44 — Record the resource-usage audit as TODO items.** 29
+  November 2026, from an external audit of memory, callback peaks, saving,
+  estimates and the window's timer, each claim checked against `main`.
+- [x] **DOC-43 — Check the example and script READMEs' links.**
+  29 November 2026, PR #426, from jrp's check of a scripts audit
+  ([plug-in candidate checks](docs/develop/testing.md#plug-in-candidate-checks)).
+- [x] **DIAG-16 — Report silence after a failed start and a refused replacement.**
+  29 November 2026 ([plug-ins](docs/use/plugins.md#status-and-the-convolver-log)).
+- [x] **ROBUST-13 — Retire a worktree only with its HEAD saved.**
+  29 November 2026, PR #422, from jrp's check of a scripts audit
+  ([the local workspace](scripts/maintenance/README.md#the-local-workspace)).
+- [x] **HOST-18 — The host doctor's "loaded" means the bundle executable.**
+  29 November 2026, PR #423, from jrp's check of a scripts audit
+  ([installed plug-ins before a host test](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
+- [x] **DIAG-17 — The window's bypass tooltips follow Status.** 29 November
+  2026, found beside the failed-start bypass message fix.
+- [x] **DOC-41 — Record the review of 0.22.17 as TODO items.** 29 November
+  2026, PR #419, from jrp's review before the first signed preview.
+- [x] **REL-25 — Check and set the signing secrets from the Mac.** 29
+  November 2026, PR #406
+  ([the macOS signing secrets](scripts/maintenance/README.md#the-macos-signing-secrets)).
+- [x] **DOC-39 — A plainer front door for new users.** 29 November 2026,
+  PR #417, from john's documentation review of 0.22.16 ([README](README.md)).
+- [x] **DOC-38 — Wrong statements in the contributor build guide.**
+  29 November 2026, PR #414, from john's documentation review of 0.22.16
+  ([build from source](docs/develop/build.md#which-libraries-each-build-uses)).
+- [x] **DOC-40 — Wrong and stale statements in the user guides.**
+  29 November 2026, PR #413, from john's documentation review of 0.22.16
+  ([plug-ins](docs/use/plugins.md#settings)).
+- [x] **FFT-7 — PFFFT as a Mac build option.** 28 November 2026, at jrp's
+  request: Mac plug-ins can be built with PFFFT beside Accelerate, with the
+  Audio Unit's notices and CI coverage; Accelerate stays the default
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-68 — Workflow comments in step with what they run after FFT-2.**
+  28 November 2026, from jrp's request to align the workflows' tags and
+  comments.
+- [x] **PLUG-74 — Find Estimated's estimate off the host's thread.**
+  28 November 2026, PR #395, from the investigation of user-visible
+  performance wins ([contract](docs/develop/plugin-contract.md#settings)).
+- [x] **REL-24 — Require the newest manual tag CI runs to pass before drafting
+  a release.** 28 November 2026, PR #399
+  ([releasing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **PERF-47 — Keep the gain figures of the last eight filters loaded in a host session.**
+  28 November 2026, PR #394, from the investigation of user-visible
+  performance wins ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+- [x] **FFT-2 — PFFFT as the Linux and Windows plug-ins' FFT.** 28 November
+  2026, after measurements on Linux x86-64: 19–38% less CPU per instance
+  than Ooura, with the same oracle accuracy; Ooura, FFTW and Accelerate stay
+  selectable, and FFT-6 compares PFFFT with Accelerate on the Mac
+  ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
+- [x] **CI-67 — One host setup for both windows' Mix-note tests.**
+  28 November 2026, PR #389, from jrp's review of the test suite
+  ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+- [x] **GAIN-5 — The silent-filter test checks the new gain labels.**
+  28 November 2026, from the external audit of 0.22.7.
 - [x] **CI-66 — One 24-bit RIFF layout builder for both readers' tests.**
   28 November 2026, PR #387, from jrp's review of the test suite
   ([native tests](docs/develop/testing.md#native-production-tests)).
