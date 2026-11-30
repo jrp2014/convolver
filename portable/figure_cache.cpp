@@ -205,6 +205,16 @@ FigureCacheCounts figure_cache_counts() noexcept {
     }
 }
 
+bool estimate_claimed(const FilterKey& key) noexcept {
+    auto& c = cache();
+    try {
+        const std::lock_guard lock(c.mutex);
+        return std::find(c.claimed.begin(), c.claimed.end(), key) != c.claimed.end();
+    } catch (...) {
+        return false;
+    }
+}
+
 void clear_figure_cache() noexcept {
     auto& c = cache();
     try {

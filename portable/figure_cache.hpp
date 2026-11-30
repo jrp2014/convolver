@@ -83,4 +83,6 @@ struct FigureCacheCounts {
 };
 FigureCacheCounts figure_cache_counts() noexcept;
 void clear_figure_cache() noexcept;
+// Tests only (PLUG-75): whether a search holds the claim on `key`'s estimate.
+bool estimate_claimed(const FilterKey& key) noexcept;
 } // namespace convolver::detail
