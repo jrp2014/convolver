@@ -112,7 +112,7 @@ reading:
   as `convolver: the four-channel IR file plays as true stereo: left to
   left, left to right, right to left, right to right`, `--inspect` reports
   it as the entry's `layout`, and the plug-ins' Status and Routing line say
-  so ([Convolver's window](plugins.md#convolvers-window)).
+  so ([Convolver's window](plugin-window.md)).
 
 **Not every four-channel file is true stereo.** Check the reverb's own
 documentation:

@@ -20,7 +20,7 @@ Contents: [reading Convolver's messages](#reading-convolvers-messages) ·
 ## Reading Convolver's messages
 
 Every message names the problem first, then its cause and the fix, each on
-its own line (the [plug-in window](plugins.md#convolvers-window) shows the
+its own line (the [plug-in window](plugin-window.md) shows the
 same parts, and the [Convolver log](plugins.md#status-and-the-convolver-log)
 keeps them on one line):
 
@@ -75,7 +75,7 @@ cannot be used ([when a filter does not fit](plugins.md#when-a-filter-does-not-f
 | Status says "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it. Check how the IR files were exported or scaled, and export them again at a sensible level ([settings](plugins.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
 
-To see why, read the message in [Convolver's window](plugins.md#convolvers-window)
+To see why, read the message in [Convolver's window](plugin-window.md)
 (macOS, and the VST3 plug-in on Windows) or the plug-in's **Status**
 parameter in the host's generic plug-in window or parameter list (VST3 and
 Audio Unit), then the
