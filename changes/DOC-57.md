@@ -20,7 +20,7 @@
 ## Done
 
 - [x] **DOC-57 — Describe other programs neutrally and drop links to
-  competing plug-ins.** 30 November 2026, PR #TBD, at john's request after
+  competing plug-ins.** 30 November 2026, PR #453, at john's request after
   DOC-37 ([writing rules](../docs/develop/documentation.md#writing-rules)).
 
 ## Decisions: Documentation
