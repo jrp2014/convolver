@@ -13,5 +13,5 @@
 ## Done
 
 - [x] **DOC-50 — The limits page lists every known hard limit.** 30 November
-  2026, phase 2 step 2 of the documentation review of 0.22.16
+  2026, PR #446, phase 2 step 2 of the documentation review of 0.22.16
   ([limits](../docs/use/limits.md)).
