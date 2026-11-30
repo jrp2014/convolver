@@ -115,7 +115,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   newest release, with the release in a comment, and Dependabot keeps them on
   the newest release; GitHub's own actions keep their major tags (CI-21, from
   a Skylos scan). See [GitHub Actions
-  versions](../../CONTRIBUTING.md#lint-checks).
+  versions](../develop/ci.md#action-versions-and-dependency-caches).
 - **6 November 2026.** A goal of the project: be better than the most popular
   reverb plug-ins ("Make it a goal of this project to be superior to the
   existing most popular reverb plug-ins. Identify those edges and move towards
