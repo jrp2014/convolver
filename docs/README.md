@@ -25,7 +25,8 @@ Convolver applies that response continuously to every input sample.
 | Build Convolver from source, or a plug-in | [Build from source](develop/build.md) |
 | Use the C++ libraries in another application | [Library guide](develop/library.md) |
 | Find the implementation or change it safely | [Implementation map](develop/architecture.md), then [contributing](../CONTRIBUTING.md) |
-| Understand what the tests establish | [Testing](develop/testing.md) |
+| Understand what the tests establish | [Testing](develop/testing.md), [plug-in tests](develop/plugin-testing.md) |
+| Find out why CI ran a job, or why it failed | [CI](develop/ci.md) |
 | See what is ready to use, what is still unproven and what blocks the next release | [Status](project/status.md) |
 | Check what jrp has already decided | [Decisions](project/decisions.md) |
 | Find open work or suggest an improvement | [TODO](../TODO.md) |
@@ -62,6 +63,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Command-line reference](use/command-line.md) | Reference | Every `convolver` option, output formats, streams, inspection, FFTW tuning |
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
 | [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: channels, loading, failures, latency, bypass, LV2 ports, licence |
+| [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
 
 ### For people building, embedding or changing Convolver (people and agents)
@@ -71,11 +73,15 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Build from source](develop/build.md) | How-to | Every build: dependencies, presets, FFT backend, Windows, options, VST3, AU and LV2 SDKs, supporting libraries and the preview recipe |
 | [Library guide](develop/library.md) | How-to | Using the libraries from another CMake project; the engine API and resource limits |
 | [Implementation map](develop/architecture.md) | Background | Source responsibilities, invariants, change-to-test map |
-| [Plug-in adapter contract](develop/plugin-contract.md) | Reference | What every plug-in adapter must do: failed loads, restoration, replacement, bypass, threads, host state, preset files |
+| [Plug-in adapter contract](develop/plugin-contract.md) | Reference | What every plug-in adapter must do: failed loads, restoration, replacement, bypass, settings, threads, format notes |
+| [Plug-in diagnostics](develop/plugin-diagnostics.md) | Reference | The failure reasons every adapter keeps, and what the Status, the window's report and the Convolver log say |
+| [Plug-in state and preset files](develop/plugin-state-format.md) | Reference | What a plug-in saves in a project, and what each format's preset file holds |
 | [Plug-in identities and channel layouts](develop/plugin-identities.md) | Reference | Permanent IDs for every format, what forks must change, discrete and named layouts, old presets |
 | [FFT guide](develop/fft-backends.md) | Background | Backend choice, numerical contract, what the benchmarks concluded |
 | [FFT and engine measurements](develop/fft-measurements.md) | Background | Dated benchmarks: FFT libraries, FFTW builds, spectrum layout, compiler flags, AVX2 kernels, startup and reset, how to reproduce them |
-| [Testing](develop/testing.md) | Reference | What each test establishes and its limits, including each plug-in format and the Equalizer APO export |
+| [Testing](develop/testing.md) | Reference | What each native, historical, fuzz and release test establishes and its limits, and the Equalizer APO export's tests |
+| [Plug-in tests](develop/plugin-testing.md) | Reference | The plug-in comparisons, lifecycle sequences and each format's tests, validators and headless hosts |
+| [CI](develop/ci.md) | Reference | Evidence from failed runs, intermittent failures, and which events and changes run which jobs |
 | [Load timing](develop/load-timing.md) | Reference | How the load-timing tests measure loading, their limits, verdicts and records (PERF-9) |
 | [Host testing](develop/host-testing.md) | How-to | Testing in real hosts: the preview smoke test, production qualification, Equalizer APO on a device |
 | [Taking on and reviewing work](develop/workflow.md) | How-to | Claiming a TODO item, handoff notes, definition of done, independent review, merge, repository checks |

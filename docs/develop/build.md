@@ -269,7 +269,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 If a parallel build fails now and then with "being used by another process"
 in vcpkg's app-local DLL step, set `VCPKG_DISABLE_METRICS=1` (an older vcpkg
-bug; see [intermittent failures](testing.md#intermittent-failures)).
+bug; see [intermittent failures](ci.md#intermittent-failures)).
 
 A 32-bit (x86) build takes `-A Win32` and a 32-bit triplet instead, such as
 `x86-windows`, or `x86-windows-static-md` for a plug-in. CI builds and tests
@@ -588,7 +588,7 @@ exception below).
   the exception: it needs pluginval 2's `test` command, which no full release
   has yet, so it runs with the pre-release and must pass (a skip counts as a
   failure there)
-  ([pluginval](testing.md#pluginval)). The advisory pluginval runs, in the
+  ([pluginval](plugin-testing.md#pluginval)). The advisory pluginval runs, in the
   VST3, Audio Unit and LV2 workflows, happen on pushes to `main`, the weekly
   and manual runs; a pull request runs only the required acceptance test
   (CI-38), so it neither tries the pre-release with the Audio Unit or LV2
@@ -606,7 +606,7 @@ exception below).
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;
-[evidence from CI runs](testing.md#evidence-from-failed-ci-runs)).
+[evidence from CI runs](ci.md#evidence-from-failed-ci-runs)).
 
 ### When a new release breaks the build
 
@@ -635,7 +635,7 @@ Everything Convolver is built or tested with is kept on its newest formal
 release, not only the libraries above: compilers, the GitHub runner images
 CI uses, Python, the formatting and analysis tools
 ([contributor guide](../../CONTRIBUTING.md#formatting-and-analysis)) and the
-GitHub actions ([lint checks](../../CONTRIBUTING.md#lint-checks)).
+GitHub actions ([action versions](ci.md#action-versions-and-dependency-caches)).
 A beta, release candidate or public-preview image is never the gate; it may
 run only as advice, as for the libraries
 ([pre-releases](#pre-releases-and-newer-upstream-versions)). Output may change

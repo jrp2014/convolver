@@ -350,7 +350,7 @@ full releases only. Its merge makes the tag.
 
    Manual tag runs use full platform coverage, whereas pushes can
    carry an earlier result forward
-   ([drafts and later pushes](testing.md#drafts-and-later-pushes)). The
+   ([drafts and later pushes](ci.md#drafts-and-later-pushes)). The
    version bot's tag push does not start them, because pushes made with the
    workflow token do not trigger other workflows. Wait for every run to pass
    (the candidates take about 25 minutes, most of it waiting for macOS
@@ -380,8 +380,7 @@ full releases only. Its merge makes the tag.
    Latency 0, which costs more by itself. Record what was found in
    the release evidence, and tell jrp, who decides whether a real
    regression holds the preview.
-2. For the first preview, the independent walkthrough (REL-3 in
-   [TODO](../../TODO.md)) uses that run's files before anything is uploaded:
+2. For the host smoke test, take the files from the candidate run:
    the `candidate-macos-arm64` or `candidate-macos-x86_64` artifact, or
    `complete-preview-candidate` (made by the `collect` job), whose
    `SHA256SUMS` lists every file.
@@ -520,6 +519,9 @@ results from step 4, then review and publish as in step 5.
 Mac downloads carry Developer ID signatures. Windows previews remain unsigned.
 
 ## After publishing: make it findable
+
+For the [independent walkthrough (REL-3)](../project/status.md#next-milestone-an-independent-user-runs-a-preview),
+send the tester to the newest published package on GitHub Releases.
 
 People who already use the `.cfg` format find Convolver through search, the
 old SourceForge site and the forums where room correction is discussed. After

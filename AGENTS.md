@@ -21,7 +21,8 @@ work and priorities) and `docs/project/status.md` (what is ready);
 `docs/project/decisions.md` lists what jrp has already decided. The pages written
 for contributors and agents are in `docs/develop/`: build commands in
 `docs/develop/build.md`, the implementation map in
-`docs/develop/architecture.md`, tests in `docs/develop/testing.md`, the
+`docs/develop/architecture.md`, tests in `docs/develop/testing.md`,
+`docs/develop/plugin-testing.md` and `docs/develop/ci.md`, the
 plug-in rules in `docs/develop/plugin-contract.md` and the procedures in
 `docs/develop/workflow.md`. User behaviour is described in `docs/use/`: the
 command line in `docs/use/command-line.md`, configurations in
@@ -43,14 +44,12 @@ Follow `docs/develop/workflow.md`. In short:
   request titled with the ID** as soon as you start; that is the claim. Check
   open pull requests for the ID first.
 - Keep the **handoff note** in the pull request description current, and push
-  at every stopping point: cloud sessions are discarded without warning. A
-  draft runs only Lint and the Linux jobs, so pushing to it is cheap; on a
-  ready pull request, answer a review round in one push, never push only to
-  record the pull request number, and merge `main` only on a conflict or when
-  jrp asks ([while working](docs/develop/workflow.md#while-working)).
-  Push the final commit while still a draft, then mark it ready once, keeping
-  to two pull requests in full CI at a time for now
-  ([full CI runs](docs/develop/workflow.md#full-ci-runs)).
+  at every stopping point: cloud sessions are discarded without warning.
+  Push the final commit while still a draft and mark it ready once, and
+  answer each review round on a ready pull request in one push; what to
+  push when, and the limit on pull requests in full CI, are in
+  [while working](docs/develop/workflow.md#while-working) and
+  [full CI runs](docs/develop/workflow.md#full-ci-runs).
 - Ask jrp before deciding anything permanent or user-facing (identities,
   state/preset formats, `.cfg` syntax, licences, sound-changing defaults,
   shipped dependencies, publishing).
@@ -80,7 +79,7 @@ Claude Code sessions reach the same sections through two repository skills,
 
 ## Read only what the task needs
 
-`TODO.md`, `docs/develop/testing.md` and the plug-in contract are long
+`TODO.md`, the testing pages and the plug-in contract are long
 reference pages: go to the section your task needs instead of reading them
 whole.
 
@@ -91,10 +90,10 @@ whole.
 | Decide what to run before pushing | [Verification](docs/develop/workflow.md#verification-for-each-kind-of-change) |
 | Build | [Sanitizer build](docs/develop/build.md#sanitizer-build-for-changes); plug-in SDKs under [plug-ins](docs/develop/build.md#plug-ins) |
 | Understand a native test | [Native production tests](docs/develop/testing.md#native-production-tests) |
-| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/testing.md#plug-in-format-tests) |
+| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
 | A load-timing test failed or skipped | [Load timing](docs/develop/load-timing.md) |
-| A CI run failed | [Evidence from failed CI runs](docs/develop/testing.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/testing.md#intermittent-failures) |
-| Why CI ran or skipped a job | [CI triggers](docs/develop/testing.md#ci-triggers) |
+| A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
+| Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
 | Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |
 | Candidates and preview packages | [Releasing](docs/develop/releasing.md#candidates) |
@@ -116,15 +115,11 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure --parallel 4
 ```
 
-The default build needs CMake 3.20+, Python 3.8+ and libsndfile, plus FFTW3
-(single precision) on Linux and Windows. On macOS the default FFT is Apple's
-Accelerate (FFTW is an option); plug-in builds use built-in PFFFT on Linux and
-Windows. See [which libraries each build uses](docs/develop/build.md#which-libraries-each-build-uses). On Ubuntu:
-`apt-get install cmake libfftw3-dev libsndfile1-dev libclang-rt-18-dev`.
-Install the latest stable packaged Clang tools as in `CONTRIBUTING.md`.
-Claude Code cloud sessions install these via `.claude/hooks/session-start.sh`.
-CI runs Linux (Clang + GCC), macOS (FFTW and Accelerate) and Windows (MSVC, vcpkg),
-plus PFFFT and Ooura configurations described in [testing](docs/develop/testing.md).
+What to install is in [dependencies](docs/develop/build.md#dependencies) and
+[which libraries each build uses](docs/develop/build.md#which-libraries-each-build-uses);
+Claude Code cloud sessions install it, and the latest stable Clang tools,
+through `.claude/hooks/session-start.sh`. The configurations CI runs are in
+[CI](docs/develop/ci.md#which-configurations-run-which-tests).
 
 - Every DSP change must pass the direct double-precision oracle tests in
   `tests/native/engine_tests.cpp`; report the worst error you observed
@@ -133,41 +128,31 @@ plus PFFFT and Ooura configurations described in [testing](docs/develop/testing.
   `historical/` source on text markers. If you edit those files, update the
   matching `tests/regression/*.py` in the same change.
 - Run `pre-commit run --all-files` before **every** push, draft commits
-  included. It formats the portable C++ with the latest stable clang-format (also
-  `python3 scripts/check_format.py --fix`), formats and lints the Python
-  with ruff (`ruff.toml`) and runs the other lint checks;
-  lint CI fails on any difference. Cloud sessions install it as a Git hook.
-  Changed portable C++ sources must also pass the `.clang-tidy` checks
-  (commands in `CONTRIBUTING.md`).
-- `python3 scripts/check_repository.py` must pass (pre-commit runs it; the
-  list of checks is in the [workflow guide](docs/develop/workflow.md#automated-checks)).
+  included. It formats the C++ and Python, and lint CI fails on any
+  difference; it also runs the [lint checks](CONTRIBUTING.md#lint-checks), the
+  [repository rules](docs/develop/workflow.md#automated-checks) included.
+  Changed portable C++ sources must also pass clang-tidy
+  ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
 - Do not claim something builds or passes unless you ran it.
 
 ## Versioning
 
 Full rules: [source versioning](docs/develop/versioning.md).
 
-- `VERSION` is the one `MAJOR.MINOR.PATCH` source for the CMake package, CLI and
-  plug-ins; never copy it elsewhere. Leave `VERSION` and tags alone in ordinary
-  changes: after a push to `main`, **Version source changes** bumps PATCH and
-  tags `vX.Y.Z`. For a deliberate minor or major step (an incompatible API
-  change before 1.0 needs a minor step), label the pull request
-  `version:minor` or `version:major` instead of editing `VERSION`; the bot
-  applies the step on merge. Never move a published tag.
+- `VERSION` is the one version source; never copy it elsewhere. Leave it
+  and tags alone: a bot bumps PATCH and tags after each push
+  to `main`. For a minor or major step, label the pull request
+  `version:minor` or `version:major`. Never move a published tag.
 - Do not change plug-in IDs or state-format versions to match a package
-  version. The version helper creates commits and tags even without `--push`,
-  so it is **not a dry run**; test versioning with
-  `python3 tests/versioning_tests.py`.
+  version. The version helper commits and tags even without `--push`, so it
+  is **not a dry run**; test with `python3 tests/versioning_tests.py`.
 
 ## Rules
 
 - Shared records: add new entries to `CHANGELOG.md`, TODO's done list and
-  `docs/project/decisions.md` only through the pull request's own fragment,
-  `changes/<ID>.md`, which `scripts/fold_changes.py` folds into those pages
-  ([change fragments](docs/develop/workflow.md#change-fragments), which
-  also lists the direct edits that remain, such as a fold or a release
-  heading). Every finished TODO item still gets a changelog entry, in its
-  fragment.
+  `docs/project/decisions.md` only through the pull request's fragment,
+  `changes/<ID>.md`; every finished TODO item gets a changelog entry there
+  ([change fragments](docs/develop/workflow.md#change-fragments)).
 - Clear what has been processed: once something is consolidated into its
   lasting home, delete the original (folded fragments, scratch files) or move
   dated evidence and finished plans to `docs/archive/`, in the same change
@@ -180,12 +165,10 @@ Full rules: [source versioning](docs/develop/versioning.md).
   limitations in [TODO.md](TODO.md). Distinguish tests you ran from configured
   CI coverage, and preserve dated evidence and historical originals.
 
-- External dependencies: keep every one on its newest formal release (SDKs,
-  libraries, compilers, CI runner images, Python, tools and GitHub actions),
-  as [supporting libraries](docs/develop/build.md#supporting-libraries) and
-  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines)
-  describe. Betas, release candidates and preview images run only as advice;
-  anything older needs its reason recorded beside it.
+- External dependencies: keep every one on its newest formal release, and
+  record the reason beside anything older
+  ([supporting libraries](docs/develop/build.md#supporting-libraries),
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines)).
 - Platform optimisation: use each platform's built-in optimisation methods
   behind a portable interface with a portable fallback, adopting each only
   for a measured gain and keeping output the same or within its stated

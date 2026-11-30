@@ -12,7 +12,7 @@ window or for a host's preset library. You will make a preset from an IR or
 
 - You do not need a preset to use a filter. The ordinary way is to choose
   the IR file, `.cfg` or configuration list itself, from any folder, with
-  **Choose Filter** in [Convolver's window](plugins.md#convolvers-window) (the
+  **Choose Filter** in [Convolver's window](plugin-window.md) (the
   Audio Unit and the VST® 3 plug-in on macOS and Windows) or the host's file chooser
   (LV2, in hosts that show it), then save the project
   ([your first sound in a host](first-sound-in-a-host.md)).
@@ -257,7 +257,7 @@ give the same explanations as `convolver`; see
   keep the filter's name.
 
 What a preset file contains is described for developers in the
-[plug-in adapter contract](../develop/plugin-contract.md#preset-files).
+[plug-in state format](../develop/plugin-state-format.md#preset-files).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 
