@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.27 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.27).
+**Download:** [Convolver 0.22.33 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.33).
 On Mac, choose the signed and notarized installer for Apple silicon or Intel.
 Windows downloads are unsigned. See the [installation guide](docs/use/install.md).
 
@@ -32,6 +32,8 @@ a configuration list naming several of them.
 | Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
 
 <img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
+
+The screenshot shows a source build in REAPER.
 
 ## What sets it apart
 
@@ -219,7 +221,7 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Preview status
 
-[0.22.27](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) is the latest developer preview.
+[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) is the latest developer preview.
 The signed VST3 passed playback, render and project-reopen checks in REAPER on
 Apple silicon. Earlier previews have also been tried in Audacity and GarageBand.
 Nobody has yet
@@ -235,7 +237,7 @@ lists what Convolver does not do.
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
-| Download the preview (macOS, Windows, Linux) | [0.22.27 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) |
+| Download the preview (macOS, Windows, Linux) | [0.22.33 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Find any page | [Documentation index](docs/README.md) |

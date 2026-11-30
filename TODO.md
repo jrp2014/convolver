@@ -9,8 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** the [release list](https://github.com/jrp2014/convolver/releases)
-has the published preview packages. Significant features come before corner and edge cases
+**In short:** jrp has published thirteen developer previews. The latest,
+[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33)
+(30 November 2026), has signed and notarized Mac downloads. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -66,7 +67,6 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
-| **PLUG-77**, **PLUG-76** | The cramped gap under Mix in the macOS window; then Choose Filter under the filter's facts with messages only when there is something to say, in both windows | jrp chose the layout on 29 November 2026; the Windows window is built only by CI, so its check waits for a Windows computer |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 
 ### Depends on
@@ -86,6 +86,7 @@ Check the open pull requests for an ID before starting anything.
 | **HOST-17** | Five host checks drawn from what reverb users report: long filters at small buffers, the filter after a rate change, the gain either side of an estimate, a moved IR library, and routing | jrp's Mac session, after the checks left; the parts the command line, the REAPER script or the adapter tests reach can start now |
 | **DOC-42** | A tip for one wet instance on an aux bus in the plug-in guide | PR #413, which is changing `docs/use/plugins.md`, to merge |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
+| **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 
 ### Needs a decision
@@ -361,48 +362,22 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   and another after it, the comment names the stages, and the host and
   attenuation tests pass with unchanged figures.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
-  there is something to say.** Both windows leave about 95 pt empty between
-  the filter's facts and Choose Filter in normal playback (jrp's REAPER
-  screenshot of 0.19.21 on PR #417; still so on 0.22.17): a line reserved
-  for a file note, the message slot's two reserved lines (`least_message`)
-  and their padding, and since PLUG-52 the slot keeps the height of the
-  tallest message shown until the window closes (`tallest_` in
-  `diagnostic_view.mm` and `editor_win.cpp`, `message_slot()` in
-  `window_model.hpp`). The layout jrp chose on 29 November 2026
-  ([decision](docs/project/decisions.md#plug-in-behaviour)): Choose Filter
-  on its own row directly under the filter's facts, aligned with the
-  filter's name, so the name and status keep the full width for a long name
-  beside Load failed; the one-line reload (watch) note beside the button,
-  so turning the reload setting on or off moves nothing; any refusal or
-  warning immediately below the button, so the button stays put when
-  someone tries another file; no
-  reserved message space and no `tallest_` ratchet, keeping `most_text` so
-  long messages still scroll; whether there is something to say comes from
-  the report (`host_report.cpp`), not a list of statuses, including when a
-  refused replacement leaves the previous filter playing. Ordinary bypass
-  with a dry signal needs little beyond the checked box and Bypassed (jrp),
-  while a bypass with no dry signal, such as a 2-in/6-out crossover, still
-  says the outputs are silent. The labelled filter facts and the Audio
-  section's host values stay ([decision of 6 November
-  2026](docs/project/decisions.md#plug-in-behaviour)). The 110 to 130 pt
-  saving is an estimate until the revised window is measured. **Done when**
-  both editors, the window-model and host-report tests, the Audio Unit's
-  PLUG-52 window test ([testing](docs/develop/testing.md)) and the plug-in
-  guide's [window section](docs/use/plugins.md#convolvers-window) follow
-  this layout, and on jrp's checks in REAPER (VST3), GarageBand (the Audio
-  Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
+  there is something to say.** Built in PR #421 as jrp chose on 29 November
+  2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
+  [Convolver's window](docs/use/plugins.md#convolvers-window)). **Remains:**
+  jrp's checks, with the window near the bottom of a laptop display and the
+  recovery done from the keyboard. **Done when** in REAPER (VST3),
+  GarageBand (the Audio Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
   replacement, load a valid filter again) keeps the name and Choose Filter
   in place, says what is actually audible after the refusal and leaves no
-  empty space on recovery, and ordinary stereo bypass and a crossover's
-  bypass each behave as above.
-- [ ] **PLUG-77 — The gap under Mix in the macOS window.**
-  `diagnostic_view.mm` sets 4 pt after the Mix row for the note that can
-  follow it, but the note is hidden whenever Mix applies, so in normal
-  playback Mix's Dry and Wet labels nearly touch the Latency row, where
-  Gain to Mix has 12 pt (jrp's screenshot of 0.19.21 on PR #417).
-  **Done when** the gap after Mix is 12 pt with the note hidden and 4 pt
-  above the note when shown, and a screenshot of each on jrp's Mac shows
-  it.
+  empty space on recovery; ordinary stereo bypass shows no message; and a
+  2-in/6-out crossover's bypass says the outputs are silent; and the host
+  makes room for the taller window after a refusal, Choose Filter keeps
+  usable focus and the controls below it stay reachable.
+- [ ] **PLUG-77 — The gap under Mix in the macOS window.** Built in PR #421:
+  12 pt after Mix while its note is hidden, 4 pt above the note when shown.
+  **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
+  shows it.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
@@ -1022,6 +997,28 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-79 — One Latency phrase at 0 frames.** The AU and VST3 windows
+  use the same zero-delay wording. Nonzero choices still show the duration
+  at the host rate. PR #438.
+- [x] **PLUG-78 — Show the retained filter’s playback status.** PR #438.
+- [x] **DIAG-19 — Give the first remedy at Choose Filter.** PR #438.
+- [x] **REL-27 — Choose a Mac installation destination and see existing
+  versions before updating.** 29 November 2026, PR #439
+  ([installers](docs/use/install.md#installers)).
+- [x] **PERF-57 — Free the CLI's filter samples before rendering.** 29
+  November 2026, from jrp's own draft: `portable/main.cpp` clears the
+  loaded `Configuration` once the `Engine` and the speaker mask are taken
+  from it; nothing after that point reads it.
+- [x] **PERF-56 — Plug-in scratch of a fixed size.** 29 November 2026, from
+  the resource audit of 29 November 2026 (part of PERF-7's notes) and jrp's
+  own draft: `HostProcessor` processes a long callback in 1,024-frame chunks
+  instead of sizing its scratch to the host's largest block, and no longer
+  copies a filter to widen it to a wider host bus.
+- [x] **PERF-52 — Trim trailing exact-zero partitions in `Engine`.**
+  29 November 2026, from the memory-usage audit.
+- [x] **DOC-46 — Record which users the identity leads with.** 29 November
+  2026, PR #435, from jrp's answer to the edges plan's decision 8
+  ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
 - [x] **DOC-37 — Compare recurring reverb complaints with current behavior.**
   29 November 2026, in the [comparison plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite).
 - [x] **FFT-9 — Resolve the newest stable PFFFT in fresh builds.** Build

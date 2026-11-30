@@ -24,69 +24,33 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.10
+0.22.27
 
 ## What changed
 
-- On a Mac, download the signed and notarized `.pkg` for your processor:
-  `macos-arm64` for Apple silicon or `macos-x86_64` for Intel, and open it
-  normally in Installer. macOS no longer asks you to allow it in Privacy &
-  Security, and the plug-ins and tools in the Mac ZIP archives are signed
-  and notarized too. Windows downloads remain unsigned.
-- On Linux and Windows the plug-ins now use PFFFT for their FFT instead of
-  Ooura: each instance needs 19–38% less CPU on a Linux x86-64 machine (a
-  stereo room-correction filter at 48 kHz falls from about 0.85% to 0.54%
-  of a core), the slowest audio callbacks take about half as long, and
-  filters load faster (about 40% less preparation for a 30-second stereo
-  filter). The output changes only by float rounding, under 7e-7. The
-  command-line tools in the Linux and Windows downloads use PFFFT too; the
-  Mac downloads keep Apple's Accelerate. `convolver --version` names it
-  (`PFFFT / 1.3.2, SSE1`), as does the plug-ins' log, and the packages hold
-  its licence as `licenses/PFFFT.txt`.
-- In Gain mode Estimated, the plug-ins find the filter's noise estimate
-  (seconds for a long reverb) in the background. Choosing Estimated in the
-  VST3 window no longer freezes the host (a 30-second reverb held it for
-  1.5 s), a project opens without waiting for each estimate in turn (four
-  30-second instances: 5.8 s down to 1.7 s on a 4-core machine), and
-  instances of the same filter share one search. Until the estimate is
-  ready, Estimated plays at the Clip-safe level, never louder, then fades
-  to its own. An export plays Estimated's own level from its first
-  sample.
-- The plug-ins keep the gain figures of the last eight filters loaded while
-  the host runs, so another instance of the same filter, a reopened
-  project, or Audacity's next Play uses them at once: restoring a
-  30-second stereo filter in Estimated took 1.8 s every time on a Linux
-  cloud machine and now takes 49 ms after the first. Every figure is the same as before.
-- The window's clipping advice is now safe to follow. Worst-case peak
-  rounds the peak up and the recommended Manual gain down, each to a tenth
-  of a decibel: a filter that doubles the input shows "up to +6.1 dB" and
-  "set Manual gain to −6.1 dB or lower", where −6.0 dB still let
-  full-scale input clip. When Manual cannot go low enough, the window
-  offers Clip-safe instead.
-- The plug-ins use less memory and prepare filters sooner: FFT tables and
-  working buffers are shared between instances and stages. On an Apple M5
-  Max, eight stereo room-correction instances need 22% less memory and a
-  65,536-tap stereo filter prepares in less than half the time. The audio
-  is the same, bit for bit. One long impulse response in a filter no longer
-  makes the gain analysis of its unrelated short paths allocate a buffer as
-  long (46 MB in one test, now 2 KB).
-- Bypass explanations now match Status. When a filter could not start and a
-  later preset or file is refused, the window and Copy Diagnostics name the
-  filter still selected and say the output is silent, even in bypass. The
-  status word's tooltip (VST3 and Audio Unit) and the VST3 window's Bypass
-  tooltip no longer say bypass lets the audio through when the outputs are
-  silent: with a crossover, after a failed first load, or with a filter
-  the plug-in could not start.
-- The guides are plainer for a first-time user: the README starts with a
-  table of what each system gets and a picture of Convolver's window in
-  REAPER, the stereo check refuses the crossover it should, the plug-in
-  guide gives which Gain mode suits which filter, and troubleshooting
-  adds three causes of silence.
-- Before 1.0, nothing promises that presets and saved projects keep
-  loading in later versions; a preview that drops old ones will say so in
-  its notes. So far, those saved with every published preview still open,
-  apart from a filter within 960 samples of the largest an earlier preview
-  accepted, as 0.22.10's notes say.
+- The Mac installer lets you choose this account or all users. Before you
+  install, it lists the versions already present in each location. Both
+  AU and VST3 are selected by default, so you can update them together.
+  The uninstaller removes the shipped files from the location you chose.
+- In the Mac and Windows plug-in windows, Choose Filter sits directly
+  below the filter name and facts. If a new filter is refused, the badge
+  still shows what that instance is playing. The refused choice and the
+  first step to fix it appear beside Choose Filter. The details and Copy
+  Diagnostics give the full explanation. The message closes when the
+  problem clears. In the Latency menu, “0 frames” means “No added delay”.
+- Filters padded with silence at the end can use less memory and fewer
+  FFT partitions. The host still gets the full declared tail length.
+  `convolver --inspect` shows the active FFT size and partition counts.
+  The shorter transforms can change the last few bits of a sample;
+  `convolver --compare` now warns when a difference is within tolerance.
+- Plug-ins use smaller working buffers in hosts that allow large audio
+  blocks. For a stereo instance in a host allowing blocks of 1,048,576
+  frames, those buffers take about 50 KiB, down from 48 MiB. Long and
+  short blocks produce the same audio.
+- Command-line renders release the filter samples once the engine is
+  ready. A 30-second stereo impulse response at 48 kHz used 11 MiB less
+  memory during rendering on Linux. Peak memory during setup and the
+  rendered audio were unchanged.
 
 ## Known limitations
 
@@ -146,9 +110,10 @@ pre-commit runs it whenever the file changes.
   saved with 0.14.0 rendering the same in VST3 and the Audio Unit; in
   Audacity 4.0.2, a filter chosen with Choose… before playing; in GarageBand
   10.4.15, exports aligned exactly at Latency 0 and within 1.2e-7 at 1024.
-  To retest on this preview, with what 0.18.10 showed where it was tried: in
-  REAPER, a refused preset while playing (0.18.10 refused it correctly but
-  showed the wrong settings, fixed in 0.18.12) and the wrong host rate; in
+  On the signed 0.22.27 Apple silicon VST3, REAPER 7.86 rendered the
+  identity, echo and repeat presets in agreement with the packaged CLI,
+  reopened a saved project, and kept playing the previous filter after
+  refusing a 44.1 kHz preset at 48 kHz. To retest on this preview: in
   GarageBand, presets, bypass, settings, a Latency change stopped and while
   playing, and the recent files and Reload in the Choose Filter menu; in
   Audacity, a configuration list chosen before playing (failed on 0.18.10,
@@ -178,14 +143,18 @@ pre-commit runs it whenever the file changes.
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
-- Checked only by automated tests: new since 0.22.10, everything under What
-  changed, apart from the Mac signing, which was also checked by hand on a
-  Mac for a candidate built from `main` at 0.22.15; new in
+- Checks of the changes since 0.22.27 include automated tests for the
+  window, installer, memory use and audio. On an Apple silicon Mac running
+  REAPER 7.86, a source build played the stereo example at 48 kHz. When
+  the window refused a 44.1 kHz preset, the playing filter stayed Active
+  and the preset's name appeared below Choose Filter. Choosing the stereo
+  preset again cleared the message. For 0.22.27, see [its release notes]({base}/releases/tag/v0.22.27)
+  and the later REAPER check above. Earlier automated checks covered: new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
   in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;
   new in 0.18.29, the changes [its
   notes]({base}/releases/tag/v0.18.29) list, including the new way the VST3
-  plug-in's two halves keep in step, which every VST3 check above predates;
+  plug-in's two halves keep in step;
   new in 0.18.12, the changes [its notes]({base}/releases/tag/v0.18.12)
   list; new in 0.18.10, the changes
   [its notes]({base}/releases/tag/v0.18.10) list, apart from those checked

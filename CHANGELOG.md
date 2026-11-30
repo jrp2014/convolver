@@ -24,6 +24,97 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.33] - 2026-11-30
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) includes signed and notarized Mac installers and ZIPs for Apple silicon and Intel.
+
+### Changed
+
+- Plug-ins (PLUG-79): the Latency menu shows “0 frames”. The window explains
+  it once with “No added delay”.
+- Plug-ins (PLUG-78): A refused file or preset is identified at Choose Filter. Each window keeps the status of its own filter. The host Status parameter still reports the failed load.
+- Plug-ins (DIAG-19): The editor puts the quickest fix before the explanation of what plays. The full reason and alternatives remain in the file details and Copy Diagnostics.
+- Plug-ins (PLUG-76): tightened the macOS (VST3 and Audio Unit) and Windows
+  (VST3) plug-in window layout. **Choose Filter** now sits directly below the
+  filter facts, aligned with the filter name, with the single-line watch note
+  (`Reloads when … changes.`, full filename in its tooltip and for screen
+  readers) beside it. Refusal notes and diagnostic messages appear immediately
+  below **Choose Filter** only when there is something to say, collapse again
+  on recovery instead of keeping the tallest previous height, and still scroll
+  past 200 points. Ordinary dry-path bypass no longer opens a message box
+  (Status and Copy Diagnostics still say the input plays unfiltered), while
+  crossover bypass and unknown-host bypass keep their visible explanation. See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+- Each Mac installer offers a one-account or all-users installation. It
+  shows existing copies and their versions, selects both plug-ins by
+  default and removes shipped files from the chosen Library when uninstalled.
+- Command line (PERF-57): the filter's samples are freed once the engine is
+  prepared, so a render holds one copy of the filter fewer while it runs: 11
+  MiB less for a 30-second stereo IR at 48 kHz (65 to 54 MB resident on
+  Linux). The peak, reached while the engine is prepared, is unchanged, and
+  so is the output.
+- Plug-ins (PERF-56): an instance's working buffers no longer grow with the
+  largest block the host says it may send. A callback longer than 1,024
+  frames is processed in chunks of up to 1,024, so a stereo instance in a
+  host that declares the largest possible block (2^20 frames) holds about
+  50 KiB of scratch instead of 48 MiB. A filter with fewer inputs than the
+  host's bus (a 2-in, 6-out crossover on a six-channel REAPER track) is no
+  longer copied whole to widen it while it loads. The sound is unchanged:
+  long callbacks play exactly what shorter ones do.
+- Core and plug-ins (PERF-52): trailing zero taps of either sign in a filter
+  can now use fewer FFT partitions, filter spectra and input-history buffers.
+  Silent paths need no filter spectra. Tail length and storage-limit checks
+  still cover the full declared filter. Shortening the FFT layout can change
+  sample rounding within the existing numerical tolerances.
+- `--inspect` reports the active FFT size and partition counts.
+  `--compare` warns when a nonzero sample difference passes its tolerance.
+  At least 120 dB below both full scale and the expected peak, the difference
+  is expected to be inaudible at normal playback levels.
+
+### Fixed
+
+- Plug-ins (PLUG-77): fixed the cramped 4-point gap between Mix and Latency in
+  the macOS window when Mix's explanatory note is hidden, restoring the
+  12-point form spacing used between Gain and Mix (and tightening to 4 points
+  only when the Mix note is shown). See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+
+### For contributors
+
+- Window model and editors (PLUG-76): replaced `message_slot()`,
+  `layout::least_message`, `tallest_` and `filter_note_line()` with
+  `message_height()` and separate watch (`watchNoteField` / `win::watch_note`)
+  and refusal (`filterNoteField` / `win::filter_note`) controls; `host_report`
+  omits `plays` for ordinary dry-path bypass while keeping it for silent
+  (mismatched I/O) and unknown-host bypass. Updated `native.host_report`,
+  `native.window_model`, `au.editor`, `vst3.editor` and the Windows editor
+  tests for the watch + refusal + recovery and bypass cases.
+- `HostProcessor` (`portable/host_processor.cpp`) sizes `input`, `wet`,
+  `old_wet` and the share vectors to `min(maximum, 1024)` frames and loops
+  over chunks inside `process()`; ramps, the crossfade and the dry delay
+  carry across chunks, and a replaced filter retires at the end of the chunk
+  in which its crossfade ends rather than of the callback. An output that
+  overflows still resets the processor once, at the end of the callback, as
+  before. Each prepared
+  engine keeps its filter's input count; when the host has more inputs,
+  `process()` packs the first ones into a `narrow` scratch for it (PLUG-23),
+  replacing `fitted_engine()`.
+- Tests (PERF-56): `long_callbacks_chunked` in `tests/native/host_tests.cpp`
+  checks, bit for bit, that one long callback and 1,500-frame callbacks play
+  what 256-frame ones do through a replacement, Mix and Gain changes and a
+  256-frame dry delay, that one long callback at 192 kHz, where the warm-up
+  and crossfade cross a chunk's end, plays what 64-frame ones do, and that a 2-in crossover with input delays on six
+  inputs, replaced by a 6-in filter, plays the same in one callback as in
+  64-frame ones, with its expected outputs; no callback allocates.
+- Planning uses each tap's magnitude bits, so even a trailing subnormal keeps
+  its partition while arithmetic runs with subnormals flushed. Tests cover
+  both signs, all-zero filters, and padded paths sharing an output against
+  direct double convolution and a full-length FFT plan.
+- Documentation (DOC-46): the edges plan records jrp's answer to its
+  decision 8, which users the reference-convolver identity leads with: the
+  ranked order stays as it is in the absence of better evidence
+  ([decisions for jrp](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#decisions-for-jrp)).
+
 ## [0.22.27] - 2026-11-29
 
 The twelfth [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.27) includes signed and notarized Mac
@@ -5683,7 +5774,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.27...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.33...HEAD
+[0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
 [0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
 [0.18.12]: https://github.com/jrp2014/convolver/releases/tag/v0.18.12

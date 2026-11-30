@@ -541,72 +541,33 @@ From the top, the window has:
   by an earlier Convolver, or a preset that holds no name (such as a VST3
   preset made by an earlier `convolver-preset`), shows the filter file's
   name saved with it, or "Restored filter" without one, unless it holds
-  the same filter that already plays, which keeps its name. With no filter
-  it reads "None". Under the name, the filter's own facts as labelled columns:
+  the same filter that already plays, which keeps its name. An empty instance
+  invites you to choose a filter. Under the name, the filter's own facts as labelled columns:
   **Sample rate**, **Channels** (`2 in → 2 out`), **Length** and, when the
   filter names them, **Speakers** (cut short with "…" if they do not fit;
   hold the pointer over them for all of them). The Audio section further
   down gives the host's values, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. Under the facts, in
-  small text, a note when the newest file was refused (`broken.wav was
-  refused.`, also while a kept filter waits for settings that suit it),
-  and, while **Reload When the File Changes** is ticked, the file it
-  watches (`Reloads when room.cfg changes.`). The facts and this line keep
-  their place while they are empty, so nothing under them moves. Hold the
-  pointer over a heading: these are the filter's values, not the host's.
-- **The status** beside the name (Active, Bypassed, No filter, Load failed,
-  Waiting or Fault), the same as the Status parameter, as a symbol
-  and a word. The symbol is coloured for Active (green), Load failed (red)
+  for 2 inputs on a host track with 6, say. The facts keep their place while
+  they are empty, so Choose Filter stays put. Hold the pointer over a
+  heading: these are the filter's values, not the host's.
+- **The status beside the filter name** describes this instance. If a new
+  choice fails while the previous filter still works, its badge stays **Active**.
+  A bypassed filter shows **Bypassed**, a filter awaiting suitable audio settings
+  shows **Waiting**, and a refusal with no usable processor shows **Silent**.
+  The host's Status parameter still records the failed load. The symbol is coloured for Active (green), Load failed or Silent (red)
   and Fault (orange); the word is in the ordinary text colour, so it reads
   at any tone. Waiting is plain before the host starts the plug-in, and
-  orange, with its message in an orange box, while a kept filter that does
+  orange while a kept filter that does
   not suit the host plays silence. Hold the pointer over the word for what
   it means and when it clears.
-- **The message**, under the heading. A problem sits in a box tinted with
-  the status colour; Bypassed's line ("The input plays unfiltered. Turn
-  bypass off to hear the filter.", or that the outputs are silent when
-  there is no dry signal, as with a crossover; see [bypass](#bypass)) and
-  a note are plain text in the same place. Its space is kept, empty when
-  there is nothing to say, and keeps the height of the longest message
-  shown since the window opened, so the controls under it do not move when
-  a message comes, goes or changes; a message longer than about a dozen
-  lines scrolls. It explains as the log does, in parts:
-
-  | Part | What it says |
-  | --- | --- |
-  | Problem, in bold | What went wrong, naming the file or the values that differ |
-  | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
-  | Cause | Why, in the host's terms, naming files by name (the full path is under File, software and log) |
-  | **Fix** | What to do, the most likely fix first |
-  | Note | In smaller text: the host or design limit behind it, and when the status clears |
-
-  When a button in the window carries out the fix, it is highlighted in the
-  accent colour: **Choose Filter** when a different filter puts it right, **Copy
-  Diagnostics** for a fault in Convolver itself.
-
-  A refused file is explained first, as the latest thing you did, and
-  "What plays" then names the filter in the heading once: `room.cfg keeps
-  playing.` while the host plays it, `room.cfg is still selected.` after
-  Stop or while bypassed, and `room.cfg is still selected and will play
-  at 48000 Hz.` when that filter is kept but does not suit the host. So a
-  broken file chosen while a 48 kHz filter waits in a 44.1 kHz project
-  reads "**broken.wav could not be read …**", then that sentence, not a fix
-  for the rate.
-
-  For example, a stereo preset on a GarageBand mono track reads "**The saved
-  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
-  and 2 outputs in the host's track or routing settings, or load a filter
-  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
-  "Hosts run an effect with one channel on a mono track (GarageBand does):
-  put Convolver on a stereo track instead." While a filter simply plays,
-  there is no message: the heading and the Audio section say what plays.
-  With no filter, Fix says what to load, and that a file can be dropped on
-  the window, and Choose Filter is highlighted.
-- **Choose Filter**, under the message: one menu with every file action,
+- **Choose Filter**, directly under the filter facts and aligned with the
+  filter's name: one menu with every file action,
   so the window has one button for them. (On Windows it is a split button:
-  its main part is Choose File…, and its arrow opens the menu.)
+  its main part is Choose File…, and its arrow opens the menu.) While
+  **Reload When the File Changes** is ticked for a loaded file, a single-line
+  note beside the button names the file it watches
+  (`Reloads when room.cfg changes.`, with the full filename on hover and for
+  screen readers).
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
   ([a preset in the window](#a-preset-in-the-window)); dropping the file anywhere on the
@@ -681,6 +642,50 @@ From the top, the window has:
   Reload once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
   host the project has changed, as choosing the file does.
+- **Refusal note and message**, immediately under Choose Filter, shown only
+  when there is something to say and collapsing again once resolved so
+  Choose Filter stays in place and normal playback leaves no empty gap. When
+  the newest file was refused, a small note names it (`Could not load “broken.wav”.`, also while a kept filter waits for settings that suit it),
+  distinct from the watched file named beside Choose Filter. A refusal has its own red box, even if the badge is green; another problem
+  uses the colour of its status; a plain notice sits in the same
+  place (for example, Bypassed's explanation when there is no dry signal, as
+  with a crossover, or before the host sends its audio settings; ordinary
+  dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
+  Status and Copy Diagnostics still say that the input plays unfiltered; see
+  [bypass](#bypass)). A message longer than about a dozen lines scrolls. It
+  explains as the log does, in parts:
+
+  | Part | What it says |
+  | --- | --- |
+  | Problem, in bold | What went wrong, naming the file or the values that differ |
+  | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
+  | Cause | Why, in the host's terms, naming files by name (the full path is under File, software and log) |
+  | **Fix** | What to do, the most likely fix first |
+  | Note | In smaller text: the host or design limit behind it, and when the status clears |
+
+  When a button in the window carries out the fix, it is highlighted in the
+  accent colour: **Choose Filter** when a different filter puts it right, **Copy
+  Diagnostics** for a fault in Convolver itself.
+
+  After a refused choice, the note names the attempted file or preset when
+  known. Read the next line for the quickest fix. For example, on a stereo
+  track it may say “Choose a mono or stereo impulse response for this stereo
+  track.” The following sentence says what the retained filter does. Open
+  **File, software and log** for the full reason and routing alternatives, or
+  use **Copy Diagnostics**. Accepting another filter clears the refusal in
+  that window. Other instances keep their own selection and messages.
+
+  For example, a stereo preset on a GarageBand mono track reads "**The saved
+  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
+  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
+  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
+  and 2 outputs in the host's track or routing settings, or load a filter
+  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
+  "Hosts run an effect with one channel on a mono track (GarageBand does):
+  put Convolver on a stereo track instead." While a filter simply plays,
+  there is no message: the heading and the Audio section say what plays.
+  With no filter loaded, Choose Filter is highlighted and the message says
+  what plays at the current settings.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
@@ -713,10 +718,9 @@ From the top, the window has:
   other change (a typed value, a menu choice, Option-click) is one change
   of its own: the Audio Unit sends the parameter's begin and end gestures,
   as the VST3 window sends its edits. Not yet tried in GarageBand or Logic.
-- **Latency**: a menu of delays in frames, from `0 frames (none)` up, with the delay
-  a choice adds at the host's rate beside it ("adds 21.3 ms", or "adds no
-  delay" for none). A new choice
-  plays at once; if it cannot (the computer is out of memory, say), the old
+- **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
+  a choice adds at the host's rate beside it ("adds 21.3 ms", or "No added
+  delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
   one keeps playing, the row says the choice is "not in use yet" (the
   message does not repeat it) and the Convolver log says why
   ([settings](#settings)). While the host has the plug-in stopped, the row
@@ -857,7 +861,7 @@ Which Gain mode to choose:
 | A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
 
 - In a host's own controls (its generic window or parameter list), a
-  Latency value reads as its frames, with `0 frames (none)` for 0, and in
+  Latency value reads as its frames, with `0 frames` for 0, and in
   VST3 and the Audio Unit, once the host has started the plug-in, the time
   it adds at the host's rate: `256 frames (5.3 ms)`. Where a VST3 host lets you type a value, type one of
   the menu's frame counts (`256`); another number is refused. VST3 hosts with narrow controls show

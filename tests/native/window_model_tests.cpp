@@ -40,7 +40,7 @@ HostReport sample_report() {
     r.note = "A note.";
     r.action = "choose filter";
     r.filter_name = "room.cfg";
-    r.filter_note = "room-48k.wav was refused.";
+    r.filter_note = "Could not load “room-48k.wav”.";
     r.filter_rate = "44100 Hz";
     r.filter_channels = "2 in → 2 out";
     r.filter_length = "1.37 s";
@@ -104,7 +104,7 @@ void content_tests() {
     require(c.action == WindowAction::choose_filter, "Choose is the fix's action");
     require(c.filter_name == "room.cfg", "filter name");
     // PLUG-40: after a refusal the Fix says what to do; no drop hint.
-    require(c.filter_note == "room-48k.wav was refused.",
+    require(c.filter_note == "Could not load “room-48k.wav”.",
             "filter note after a refusal: " + c.filter_note);
     require(c.facts_shown && c.filter_rate == "44100 Hz" && c.filter_channels == "2 in → 2 out" &&
                 c.filter_length == "1.37 s" && c.filter_taps == "65536 taps" &&
@@ -130,7 +130,8 @@ void content_tests() {
 
     // A window that cannot load files gives no Choose action.
     const auto fixed = window_content(&fields, false);
-    require(fixed.filter_note == "room-48k.wav was refused." && fixed.action == WindowAction::none,
+    require(fixed.filter_note == "Could not load “room-48k.wav”." &&
+                fixed.action == WindowAction::none,
             "a window without loading");
 
     // Copy Diagnostics stays as an action either way.
@@ -223,9 +224,9 @@ void latency_tests() {
     require(latency_note(256, 0, true, false) == "Not in use yet", "waiting without a rate");
     require(latency_note(256, 0, false, false).empty(), "nothing to say");
     // PLUG-52: none is said too, beside the host's block size.
-    require(latency_note(0, 48000, false, false) == "adds no delay" &&
-                latency_note(0, 0, false, false) == "adds no delay" &&
-                latency_note(0, 0, true, false) == "adds no delay, not in use yet",
+    require(latency_note(0, 48000, false, false) == "No added delay" &&
+                latency_note(0, 0, false, false) == "No added delay" &&
+                latency_note(0, 0, true, false) == "No added delay, not in use yet",
             latency_note(0, 0, true, false));
     // AU-19 (jrp's review, 22 November 2026): with the plug-in stopped, the
     // choice is selected for the next start.
@@ -271,29 +272,32 @@ void taper_tests() {
             "taper positions beyond the ends");
 }
 
-// PLUG-52: the message keeps its height once taller text has shown, up to
-// the most it shows before scrolling, and never goes below the minimum.
+// PLUG-76: a shown message takes its own height up to the scroll cap, and 0
+// when empty (reverses PLUG-52's fixed slot).
 void slot_tests() {
-    require(message_slot(0, 0, 34, 200) == 34 && message_slot(17, 0, 34, 200) == 34,
-            "a short message keeps the minimum");
-    require(message_slot(120, 34, 34, 200) == 120 && message_slot(0, 120, 34, 200) == 120,
-            "the tallest message so far stays");
-    require(message_slot(500, 0, 34, 200) == 200 && message_slot(0, 500, 34, 200) == 200,
-            "the most before scrolling");
+    require(message_height(0, 200) == 0 && message_height(-10, 200) == 0,
+            "an empty message collapses");
+    require(message_height(17, 200) == 17 && message_height(120, 200) == 120,
+            "a message keeps its own height");
+    require(message_height(500, 200) == 200, "the most before scrolling");
 }
 
-// PLUG-52: the note that says a changed file reloads.
+// PLUG-52, PLUG-76: the note beside Choose Filter saying a changed file reloads.
 void watch_note_tests() {
     require(watch_note((fs::path("filters") / "room.cfg").string(), true) ==
                 "Reloads when room.cfg changes.",
             "watch note");
+    const auto long_file =
+        (fs::path("filters") / "very-long-room-correction-filter-name-48000.cfg").string();
+    require(watch_note(long_file, true) ==
+                "Reloads when very-long-room-correction-filter-name-48000.cfg changes.",
+            "long watch note");
     require(watch_note("/filters/room.cfg", false).empty() && watch_note("", true).empty(),
             "no watch note");
 }
 
 // PLUG-73: what both windows take from the model rather than writing
-// twice: the buttons' tooltips, Reload's title, the line under the name and
-// the Gain mode rule.
+// twice: the buttons' tooltips, Reload's title and the Gain mode rule.
 void shared_text_tests() {
     require(choose_help(false).find(", reloads it, or loads a recent one; you can also drop") !=
                     std::string::npos &&
@@ -311,12 +315,6 @@ void shared_text_tests() {
     const auto room = (fs::path("filters") / "room.cfg").string();
     require(reload_title(room) == "Reload room.cfg" && reload_title("") == "Reload",
             "Reload's title: " + reload_title(room));
-    require(filter_note_line("left.wav was refused.", room, true) ==
-                    "left.wav was refused.  \xC2\xB7  Reloads when room.cfg changes." &&
-                filter_note_line("", room, true) == "Reloads when room.cfg changes." &&
-                filter_note_line("left.wav was refused.", room, false) == "left.wav was refused." &&
-                filter_note_line("", "", true).empty(),
-            "the line under the name: " + filter_note_line("left.wav was refused.", room, true));
     require(!gain_moded(0, "-7.3", "") && !gain_moded(NAN, "-7.3", "") && !gain_moded(1, "", "") &&
                 gain_moded(1, "-7.3", "") && gain_moded(2, "", "No figure for this filter.") &&
                 gain_moded(1.4, "-7.3", ""),
