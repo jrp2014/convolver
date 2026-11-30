@@ -91,10 +91,10 @@ whole.
 | Decide what to run before pushing | [Verification](docs/develop/workflow.md#verification-for-each-kind-of-change) |
 | Build | [Sanitizer build](docs/develop/build.md#sanitizer-build-for-changes); plug-in SDKs under [plug-ins](docs/develop/build.md#plug-ins) |
 | Understand a native test | [Native production tests](docs/develop/testing.md#native-production-tests) |
-| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/testing.md#plug-in-format-tests) |
+| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
 | A load-timing test failed or skipped | [Load timing](docs/develop/load-timing.md) |
-| A CI run failed | [Evidence from failed CI runs](docs/develop/testing.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/testing.md#intermittent-failures) |
-| Why CI ran or skipped a job | [CI triggers](docs/develop/testing.md#ci-triggers) |
+| A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
+| Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
 | Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |
 | Candidates and preview packages | [Releasing](docs/develop/releasing.md#candidates) |

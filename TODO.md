@@ -1056,7 +1056,7 @@ finished since the last fold are still there
   ([scripts](scripts/README.md)).
 - [x] **CI-69 — Carry a guide's result only from the commits it was
   tested on.** 29 November 2026, PR #425, from jrp's check of a scripts audit
-  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+  ([CI triggers](docs/develop/ci.md#ci-triggers)).
 - [x] **DOC-44 — Record the resource-usage audit as TODO items.** 29
   November 2026, from an external audit of memory, callback peaks, saving,
   estimates and the window's timer, each claim checked against `main`.
@@ -1109,7 +1109,7 @@ finished since the last fold are still there
   ([PFFFT](docs/develop/fft-backends.md#pffft-on-linux-and-windows)).
 - [x] **CI-67 — One host setup for both windows' Mix-note tests.**
   28 November 2026, PR #389, from jrp's review of the test suite
-  ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+  ([plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests)).
 - [x] **GAIN-5 — The silent-filter test checks the new gain labels.**
   28 November 2026, from the external audit of 0.22.7.
 - [x] **CI-66 — One 24-bit RIFF layout builder for both readers' tests.**

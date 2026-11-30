@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Load timing (PERF-9)
 
-[Documentation index](../README.md) · [Testing](testing.md#load-timing-perf-9)
+[Documentation index](../README.md) · [Testing](plugin-testing.md#load-timing-perf-9)
 
 **In short:**
 

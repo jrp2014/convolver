@@ -197,13 +197,13 @@ guidance, licence lines and the top-level layout), and run both checkers'
 regression tests on every invocation. A further hook checks the
 [permanent plug-in identities](docs/develop/plugin-identities.md#changing-the-registry),
 another the [VST trademark wording](packaging/trademarks/README.md), another tests which files let a pull request
-[skip the builds](docs/develop/testing.md#documentation-only-pull-requests),
+[skip the builds](docs/develop/ci.md#documentation-only-pull-requests),
 and another, whenever
 `scripts/fuzz_campaigns.sh` or its test changes, the
 [fuzz scheduler](docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)'s
 failure paths (it needs bash 4.3 or later and is skipped on macOS's bash 3.2),
 and another, whenever the Ardour test changes, the one Ardour failure it
-[accepts](docs/develop/testing.md#ardour-headless).
+[accepts](docs/develop/plugin-testing.md#ardour-headless).
 They use only Python's standard library and can be run independently:
 
 ```sh
@@ -277,5 +277,5 @@ Do not change their audible or numerical behavior in a build-system or formattin
 patch; keep optional processing explicit and test exact samples as well as statistics.
 
 For host changes, run the optional SDK build and its validator/adapter/preset
-tests, and pluginval if you can, as described in [testing](docs/develop/testing.md#pluginval). Report actual DAW tests
+tests, and pluginval if you can, as described in [testing](docs/develop/plugin-testing.md#pluginval). Report actual DAW tests
 separately from SDK validation.
