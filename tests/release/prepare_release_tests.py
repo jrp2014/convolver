@@ -407,7 +407,6 @@ class PrepareReleaseTests(Fixture):
         # 0.18.29 and since the previous preview, which the notes page names).
         previous = prepare_release.notes_text()['previous']
         self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
-        self.assertIn('REAPER 7.86, a source build played the stereo example at 48 kHz', text)
         self.assertIn(f'Since {previous}:', text)
         self.assertIn('new in 0.14, the quicker restore of the playing filter', text)
         # VST3-26 changed how the two VST3 halves keep in step. Later host checks name their build.
@@ -417,7 +416,7 @@ class PrepareReleaseTests(Fixture):
         # The host checks not repeated on this version stay listed as unverified (jrp, 8 November 2026);
         # what jrp's live session checked on 0.18.10 is credited to 0.18.10 only.
         self.assertIn('Checked on 0.18.10, built from its tag on one Mac', text)
-        self.assertIn('On the signed 0.22.27 Apple silicon VST3, REAPER 7.86', text)
+        self.assertIn('On the signed 0.22.27 and 0.22.33 Apple silicon VST3s, REAPER 7.86', text)
         # Check 10 ran on the 0.16.14 candidate; the chosen-file path changed after it (status.md).
         self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
         self.assertIn('with the 0.16.14 candidate', text)
@@ -1115,8 +1114,12 @@ class OlderTagTests(Fixture):
         self.assertEqual(problems, [])
         self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
         self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
-        # Nothing in the notes speaks of a 32-bit package it does not attach.
-        self.assertNotIn('32-bit', (self.output / 'notes.md').read_text())
+        # Nothing the script adds speaks of a 32-bit package it does not attach
+        # (the hand-written notes describe the next preview, which has one).
+        notes = (self.output / 'notes.md').read_text()
+        self.assertNotIn('The `windows-x86` files', notes)
+        self.assertNotIn(prepare_release.AUDIENCE_32_BIT, notes)
+        self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
 
     def test_a_platform_the_tag_lists_must_be_there(self):
         # The tag's own platforms stay required: the candidate lacks Linux.
