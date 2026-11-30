@@ -82,10 +82,7 @@ pages help only if each sentence can be understood on its own.
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
 8. Describe other programs neutrally: say what they do, or what their users
-   reported, with the source and date, and never disparage them. Pages in
-   `docs/use/` name another program only where Convolver works with it,
-   such as the programs that read `.cfg` files, and do not link to
-   competing plug-ins.
+   reported, with the source and date, and never disparage them.
 
 On pages in `docs/use/`:
 
@@ -100,6 +97,8 @@ On pages in `docs/use/`:
   it links its evidence ([current claims](#current-claims-and-dated-evidence)).
 - End each how-to with how to tell it worked and where to look if it did not.
 - Aim for fewer than about 150 lines; a longer page is usually two tasks.
+- Name another program only where Convolver works with it, such as the
+  programs that read `.cfg` files, and do not link to competing plug-ins.
 
 On pages in `docs/develop/`, TODO IDs, source paths and test names are welcome,
 because this reader acts on them. Contracts (what must stay true) live in
