@@ -562,6 +562,13 @@ int main() {
             std::cout << "PERF-53: a " << filter_bytes << "-byte filter's state (" << bytes.size()
                       << " bytes): streamed encoding allocated at most " << encode_peak
                       << " bytes, streamed decoding " << decode_peak << '\n';
+            // A declared size over the limit is refused before anything is read.
+            bool asked = false;
+            rejects([&] {
+                static_cast<void>(decode_host_state(max_host_state_bytes + 1,
+                                                    [&](std::span<std::byte>) { asked = true; }));
+            });
+            require(!asked, "a streamed state over the limit was read");
         }
         // PERF-53: decoding through a callback refuses exactly what decoding
         // bytes in memory refuses, for every truncation and every flipped bit

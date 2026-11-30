@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +33,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -39,6 +41,47 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+// PERF-53: the bytes a thread allocated through operator new while it
+// measures, and the most at once; each allocation carries in front of it the
+// size it was counted at (0 when not measured). Other threads' allocations and
+// the SDK's MemoryStream (malloc) are not counted.
+namespace {
+thread_local bool measuring = false;
+thread_local std::size_t measured_now = 0, measured_peak = 0;
+constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
+} // namespace
+void* operator new(std::size_t n) {
+    if (n > static_cast<std::size_t>(-1) - size_room)
+        throw std::bad_alloc();
+    auto* p = static_cast<unsigned char*>(std::malloc(n + size_room));
+    if (!p)
+        throw std::bad_alloc();
+    const std::size_t counted = measuring ? n : 0;
+    std::memcpy(p, &counted, sizeof counted);
+    measured_now += counted;
+    measured_peak = std::max(measured_peak, measured_now);
+    return p + size_room;
+}
+// GCC warns that free() here mismatches the operator new above once this
+// delete is inlined; both use malloc's heap, so the pair matches.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+void operator delete(void* q) noexcept {
+    if (!q)
+        return;
+    auto* p = static_cast<unsigned char*>(q) - size_room;
+    std::size_t n = 0;
+    std::memcpy(&n, p, sizeof n);
+    if (measuring)
+        measured_now -= std::min(n, measured_now);
+    std::free(p);
+}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include "../native/replaced_allocation.hpp"
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
@@ -185,6 +228,25 @@ void streamed_state() {
     stream.seek(0, IBStream::kIBSeekSet, nullptr);
     require(convolver::encode_host_state(read_state(&stream)) == bytes,
             "the streamed state did not decode to the same state");
+    // The adapter adds no copy of the state: saving allocates little beside
+    // the host's stream, and restoring allocates the filter and little more.
+    const auto peak_of = [](const auto& step) {
+        measured_now = measured_peak = 0;
+        measuring = true;
+        step();
+        measuring = false;
+        return measured_peak;
+    };
+    const std::size_t filter_bytes = 100000 * sizeof(float);
+    MemoryStream saved_again;
+    const auto save_peak =
+        peak_of([&] { require(write_state(&saved_again, saved), "state not written again"); });
+    saved_again.seek(0, IBStream::kIBSeekSet, nullptr);
+    std::optional<convolver::HostState> restored;
+    const auto restore_peak = peak_of([&] { restored = read_state(&saved_again); });
+    require(save_peak < bytes.size() / 64, "saving the state made a copy of it");
+    require(restore_peak < filter_bytes + bytes.size() / 4,
+            "restoring the state made a copy of it");
     const auto refused = [](const std::vector<std::byte>& data) {
         MemoryStream from;
         from.write(const_cast<std::byte*>(data.data()), static_cast<int32>(data.size()), nullptr);

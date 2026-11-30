@@ -20,10 +20,15 @@
   same bytes, and that streamed decoding refuses every truncation and
   flipped bit that decoding in memory refuses; for a 4 MiB filter, streamed
   encoding allocated about 1 KiB and streamed decoding the filter once.
-  `vst3.adapter` checks the VST3 stream's length word and refusals.
+  What the codec adds is fixed (a 4 KiB buffer on the stack and the
+  callback), so the same holds up to the 64 MiB limit. `vst3.adapter`
+  checks the VST3 stream's length word and refusals, and that saving
+  allocates almost nothing and restoring holds the filter once (both fail
+  with the earlier buffered adapter). The host-state fuzz target also
+  decodes through a callback and requires the same verdict.
 
 ## Done
 
 - [x] **PERF-53 — Save and restore state with one copy of the filter.**
-  30 November 2026
+  30 November 2026, PR #462
   ([host state](../docs/develop/plugin-state-format.md#host-state)).
