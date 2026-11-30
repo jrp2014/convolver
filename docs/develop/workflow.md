@@ -534,6 +534,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   fragment's **Done** section or listed as done in
   [`docs/archive/todo/`](../archive/todo/README.md), and no ID is defined
   twice;
+- every open TODO item is named in a table under TODO's
+  [execution priorities](../../TODO.md#execution-priorities), by its ID, a
+  range such as "**PERF-39** to **PERF-42**" or "the other **EDGE** items"
+  (DOC-48);
 - every maintained page under `docs/` is listed in the [index](../README.md)
   and sits in a reader folder (`use/`, `develop/` or `project/`);
 - every open plan in [`project/plans/`](../project/plans/) has a dated file name, and every
