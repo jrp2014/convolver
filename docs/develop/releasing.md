@@ -91,7 +91,7 @@ the same job prints Apple’s issue paths and messages when the log is available
 Use the recorded submission ID to retrieve it later if needed.
 
 Use the eight environment secrets in the
-[signing plan](../project/plans/2026-11-09-macos-signing.md#pipeline-changes).
+[macOS signing guide](macos-signing.md#environment-secrets).
 When setting up or renewing credentials, verify that the environment requires
 jrp’s approval, allows only the branch `main` and tags matching `v*`, and holds
 all eight secrets. Remove any repository-level duplicates after confirming the

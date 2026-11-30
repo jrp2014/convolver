@@ -88,6 +88,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Documentation guide](develop/documentation.md) | Reference | Readers and kinds of page, writing rules, pages agents follow, which page owns each topic, link checks |
 | [Source versioning](develop/versioning.md) | Reference | `VERSION`, automatic tags, recovery |
 | [Releasing](develop/releasing.md) | How-to | Candidate packages, optional macOS signing, publishing a preview, production gates and licences |
+| [macOS signing](develop/macos-signing.md) | How-to | Setting up and renewing Apple's signing credentials: the account and its cost, the Developer ID certificates, the notary key and the protected environment's secrets |
 
 ### Status, direction and history
 
@@ -146,9 +147,6 @@ first-preview acceptance plan, the load and restore consolidation
 (PLUG-39) and the host-test automation (HOST-9, AU-18, HOST-11; its rest is HOST-13), whose open work is now in the maintained
 guides and TODO.
 
-- [Sign and notarize the macOS packages](project/plans/2026-11-09-macos-signing.md)
-  (REL-1, Reference): the Apple account, certificates, notary key and cost,
-  the protected environment secrets and the first approved signing run.
 - [Plug-in windows on Windows and Linux](project/plans/2026-11-10-windows-linux-plugin-windows.md)
   (PLUG-34, VST3-12, VST3-13, Reference): what any route needs first (a sound-file
   reader and the window's behaviour in shared code), the routes compared, and

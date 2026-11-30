@@ -1,17 +1,18 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# Sign and notarize the macOS packages
+# Set up and renew macOS signing
 
-For jrp when setting up or renewing Apple's signing credentials for REL-1. The
-[release guide](../../develop/releasing.md#sign-a-macos-candidate) explains how
+For jrp when setting up or renewing Apple's signing credentials (REL-1). The
+[release guide](releasing.md#sign-a-macos-candidate) explains how
 to request a signed candidate and check the downloads.
 
 **In short:** the workflow uses two Developer ID identities and an App Store
-Connect team API key in the protected `macos-signing` environment. The first
-approved run still needs to qualify both Mac architectures.
+Connect team API key in the protected `macos-signing` environment. The
+published previews 0.22.27 and 0.22.33 were signed and notarized this way on
+both Mac architectures.
 
 Contents: [what users get](#what-users-get), [what is signed](#what-is-signed),
 [account and cost](#account-and-cost), [account setup](#steps-only-jrp-can-take),
-[environment secrets](#pipeline-changes).
+[environment secrets](#environment-secrets).
 
 Sources, read on 9 November 2026: Apple's
 [notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution),
@@ -27,7 +28,7 @@ and GitHub's
 
 ## What users get
 
-For an unsigned Mac download, follow the [install guide](../../use/install.md#unsigned-previews).
+For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-previews).
 The release notes identify the signing status of each download.
 
 After signing and notarization:
@@ -42,7 +43,7 @@ After signing and notarization:
   plug-ins from another developer unless the host has the
   `com.apple.security.cs.disable-library-validation` entitlement. Signing
   with Convolver's own Team ID does not change that, so the REAPER note in
-  [host testing](../../develop/host-testing.md) still applies. Apple also says
+  [host testing](host-testing.md) still applies. Apple also says
   plug-ins "inherit the entitlements of the host process"; Convolver needs none.
 
 ## What is signed
@@ -64,7 +65,7 @@ How the workflow signs the packages:
   `com.apple.security.get-task-allow`, which is only added by debug signing.
 - Sign the inner executable, then the bundle, without `--deep`. The VST3 SDK writes `moduleinfo.json`
   into the bundle after building; it must exist before the final signature
-  (the 18 October [preview record](../../archive/releases/2026-10-18-developer-preview.md)
+  (the 18 October [preview record](../archive/releases/2026-10-18-developer-preview.md)
   found that ordering defect once).
 - Re-signing with `codesign --force` replaces the ad-hoc signature that
   `cmake/ConvolverDebugSymbols.cmake` and the SDK apply at build time. Signing
@@ -102,7 +103,7 @@ How the workflow signs the packages:
   code keeps working after the certificate expires, but Apple says
   "Installer packages signed with a Developer ID Installer certificate that
   has expired must be re-signed". Published files are never replaced
-  ([releasing](../../develop/releasing.md)), so from then on an old release's
+  ([releasing](releasing.md)), so from then on an old release's
   `.pkg` stops opening and its users need a newer release or that release's
   ZIP, which is unaffected.
 - **Notary credentials:** `notarytool` accepts an App Store Connect **team**
@@ -113,7 +114,7 @@ How the workflow signs the packages:
   access to the App Store Connect API. A key with the Developer role is reported to work for
   notarization (Apple forum, not documented); use App Manager if it does not.
 - **Not covered here:** Windows Authenticode is a separate certificate and
-  cost. The 1.0 [release policy](../../develop/releasing.md#production-gates)
+  cost. The 1.0 [release policy](releasing.md#production-gates)
   permits unsigned Windows packages.
 
 ## Steps only jrp can take
@@ -145,7 +146,7 @@ order:
 6. In the repository, Settings > Environments, create `macos-signing` with
    jrp as a required reviewer and deployments limited to the `main` branch
    and `v*` tags, and add the secrets listed in
-   [pipeline changes](#pipeline-changes). The reviewer matters because tags
+   [environment secrets](#environment-secrets). The reviewer matters because tags
    are not protected: anyone who can push could tag a commit carrying a
    modified workflow and start a run on it.
 7. After the first signed candidate run passes, delete the loose copies of
@@ -157,9 +158,9 @@ order:
    lost or compromised, remember to revoke it immediately."
 8. Put the membership renewal and certificate expiry dates in a calendar.
 
-## Pipeline changes
+## Environment secrets
 
-The [release guide](../../develop/releasing.md#sign-a-macos-candidate) describes
+The [release guide](releasing.md#sign-a-macos-candidate) describes
 how to request signing and verify the resulting downloads. Ordinary candidates
 use ad-hoc Mac signatures.
 
@@ -176,10 +177,10 @@ Configure these eight secrets in the protected `macos-signing` environment:
 | `NOTARY_KEY_ID` | Key ID from the Team Keys page |
 | `NOTARY_ISSUER_ID` | Issuer ID from the same page |
 
-[`signing_secrets.py set`](../../../scripts/maintenance/README.md#the-macos-signing-secrets)
+[`signing_secrets.py set`](../../scripts/maintenance/README.md#the-macos-signing-secrets)
 checks each exported file and sets these from it; `check` reports what the
 environment holds (REL-25).
 
-To qualify the setup, follow [Sign a macOS candidate](../../develop/releasing.md#sign-a-macos-candidate)
+To qualify the setup, follow [Sign a macOS candidate](releasing.md#sign-a-macos-candidate)
 on `main`. Keep the run link, both notarization submission IDs per architecture,
 and the SHA-256 values of the final ZIPs and installers.

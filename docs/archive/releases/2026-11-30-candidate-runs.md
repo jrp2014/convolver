@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Candidate runs for earlier previews
+
+> **Archived 30 November 2026.** Check 6 of the
+> [checks left](../../project/status.md#checks-left-before-publication) on the
+> status page, "the exact candidate", listed every preview's candidate runs.
+> When the checks left moved to the signed 0.22.33, the status page kept only
+> the newest preview's runs; the earlier ones moved here unchanged, newest
+> first. Each passed: the candidates workflow on the preview's tag, then the
+> draft release's clean-machine checks.
+
+| Preview | Runs |
+| --- | --- |
+| 0.22.27 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46306652260), [clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46311992035) |
+| 0.22.10 | [run 46181559508](https://github.com/jrp2014/convolver/actions/runs/46181559508), then [run 46184383873](https://github.com/jrp2014/convolver/actions/runs/46184383873), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag |
+| 0.19.21 | [run 46072020640](https://github.com/jrp2014/convolver/actions/runs/46072020640), then [run 46075411986](https://github.com/jrp2014/convolver/actions/runs/46075411986), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag |
+| 0.18.29 | [run 45795263785](https://github.com/jrp2014/convolver/actions/runs/45795263785), then [run 45799318398](https://github.com/jrp2014/convolver/actions/runs/45799318398) (one clean machine re-run after an Ubuntu mirror fault), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag |
+| 0.18.12 | [run 45030498591](https://github.com/jrp2014/convolver/actions/runs/45030498591), then [run 45033419474](https://github.com/jrp2014/convolver/actions/runs/45033419474), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows run by hand on its tag |
+| 0.18.10 | Runs [44971449967](https://github.com/jrp2014/convolver/actions/runs/44971449967) and [44973857366](https://github.com/jrp2014/convolver/actions/runs/44973857366) |
+| 0.14.0 | Runs [44611563339](https://github.com/jrp2014/convolver/actions/runs/44611563339) and [44616436091](https://github.com/jrp2014/convolver/actions/runs/44616436091) |
