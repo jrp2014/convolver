@@ -132,6 +132,6 @@ The tool prints how it routes the filter, such as `the filter has one input
 and one output, so it filters each of the 2 input channels on its own`.
 Listen to `wet.wav`: you should hear the space around the sound. In a
 plug-in, choose the file or `.cfg` and read the Status and Routing line
-([Convolver's window](plugins.md#convolvers-window)). If the filter is
+([Convolver's window](plugin-window.md)). If the filter is
 refused, the message gives the reason; the usual one is a different sample
 rate ([troubleshooting](troubleshooting.md)).

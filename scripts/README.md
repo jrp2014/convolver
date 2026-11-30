@@ -40,7 +40,9 @@ not run it to try it out.
 ## Releases
 
 [`release/`](release/) holds the steps that resolve and fetch dependencies,
-build candidates, make installers and prepare a draft release. They are
+build candidates, make installers, sign and notarize the macOS candidate
+(`sign_candidate.py`, `macos_signing.py`, `macos_signatures.py`), check a
+tag's full CI (`tag_ci.py`) and prepare a draft release. They are
 described where they are used: [building from source](../docs/develop/build.md)
 and [releasing](../docs/develop/releasing.md). Their tests are in
 [`tests/release/`](../tests/release/).

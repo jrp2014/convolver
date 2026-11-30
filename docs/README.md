@@ -63,6 +63,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Command-line reference](use/command-line.md) | Reference | Every `convolver` option, output formats, streams, inspection, FFTW tuning |
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
 | [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: channels, loading, failures, latency, bypass, LV2 ports, licence |
+| [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
 
 ### For people building, embedding or changing Convolver (people and agents)

@@ -55,6 +55,7 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 | [Command-line reference](command-line.md) | Reference | Every option of `convolver` |
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
 | [How the plug-ins behave](plugins.md) | Reference | Channels, latency, bypass, loading and failures, for VST® 3, Audio Unit and LV2 |
+| [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 
 To build Convolver yourself, see [build from source](../develop/build.md).
