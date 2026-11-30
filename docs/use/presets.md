@@ -257,7 +257,7 @@ give the same explanations as `convolver`; see
   keep the filter's name.
 
 What a preset file contains is described for developers in the
-[plug-in adapter contract](../develop/plugin-contract.md#preset-files).
+[plug-in state format](../develop/plugin-state-format.md#preset-files).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

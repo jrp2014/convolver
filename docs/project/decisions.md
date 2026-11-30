@@ -61,8 +61,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **23 October 2026.** The host-facing part of DIAG-1 comes before the
   named-host smoke tests. VST3 and AU show why they are silent in a read-only
   Status parameter and write the full explanation to a Convolver log file (and
-  the macOS unified log), detailed enough to send with a report. See [Adapter
-  contract](../develop/plugin-contract.md#status-and-log),
+  the macOS unified log), detailed enough to send with a report. See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **24 October 2026.** jrp asked for a plug-in editor window ("helpful, not
   least for debugging"), the request the 21 October direction waited for. Its
@@ -818,8 +818,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   gain a fifth value, Fault, shown when the audio thread silenced output that
   overflowed, rejected invalid input or caught a processing failure while a
   filter was loaded, rather than still saying the filter is loaded. Each fault
-  is explained in the Convolver log (DIAG-1). See [Adapter
-  contract](../develop/plugin-contract.md#status-and-log).
+  is explained in the Convolver log (DIAG-1). See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log).
 - **25 October 2026.** The first preview waits for the editor's settings
   (gain, mix, latency) and windows: VST3 on macOS, Windows and Linux (PLUG-9,
   PLUG-10, VST3-3, VST3-4, VST3-11 to VST3-13). It also holds the Audio Unit,
@@ -988,7 +988,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   by `convolver-preset` carry the filter file's name for VST3, and PLUG-31
   goes in before the first preview (jrp: "Merge before preview"). See
   [Window](../use/plugins.md#convolvers-window), [preset
-  files](../develop/plugin-contract.md#preset-files).
+  files](../develop/plugin-state-format.md#preset-files).
 - **8 November 2026.** In Audacity the first preview supports loading a filter
   from Audacity's own preset menu only (the packaged presets, or one made from
   the user's filter with `convolver-preset`, in the all-users preset folder).
@@ -1057,7 +1057,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   chose this over dropping PLUG-35 and keeping the limitation (decision card
   in the PLUG-35 thread: "Accept and document it"). See
   [Settings](../use/plugins.md#settings), [host
-  state](../develop/plugin-contract.md#host-state).
+  state](../develop/plugin-state-format.md#host-state).
 - **12 November 2026.** Each kind of change does only the work it needs, so
   that changing one number never replaces the filter; where the table leaves a
   case open, "the main rule is not to surprise the user", comparing with the
@@ -1254,8 +1254,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   identities](../develop/plugin-identities.md).
 - **22 October 2026.** AU presets keep Apple's standard keys and hold the
   state under `convolver-state`; LV2 presets hold it as an `atom:Chunk` under
-  the base URI plus `state`. See [Adapter
-  contract](../develop/plugin-contract.md#preset-files).
+  the base URI plus `state`. See [Plug-in state
+  format](../develop/plugin-state-format.md#preset-files).
 - **23 October 2026.** The LV2 filter parameter and the saved file path share
   one URI, the base URI plus `filter`, which PipeWire `filter-chain` `config`
   entries also use. See [Plug-in identities](../develop/plugin-identities.md).
@@ -1290,8 +1290,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   are in use, so a filter that loads still saves after any setting changes,
   including settings added later (PLUG-13). Restored states are checked the
   same way; one saved by an earlier build within 256 bytes of 64 MiB is
-  refused (none was published). See [Adapter
-  contract](../develop/plugin-contract.md#host-state).
+  refused (none was published). See [Plug-in state
+  format](../develop/plugin-state-format.md#host-state).
 - **6 November 2026.** `--speaker-map` keeps refusing CAF and AIFF output;
   support comes only when the intended speaker positions are preserved and the
   files are verified with independent readers (jrp's answer on PR #118, IO-5).
@@ -1340,7 +1340,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   where the noise estimate overflows, and a filter with neither figure plays
   silence in those modes, which the log and the window say. See
   [Settings](../develop/plugin-contract.md#settings), [host
-  state](../develop/plugin-contract.md#host-state), [how the plug-ins
+  state](../develop/plugin-state-format.md#host-state), [how the plug-ins
   behave](../use/plugins.md#settings).
 - **26 November 2026.** A named preset heads the window with its own name,
   and the filter file's name moves to the file details, with three checks:
@@ -1353,14 +1353,14 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the same. jrp accepted that previews up to 0.18.29 cannot open projects
   and presets saved with a name, to be said plainly in the release notes,
   and dropped reopening new projects in an older preview as a check. See
-  [host state](../develop/plugin-contract.md#host-state).
+  [host state](../develop/plugin-state-format.md#host-state).
 - **27 November 2026.** Before 1.0, the room saved state keeps for metadata
   grows from 256 to 4096 bytes (3,840 bytes more, 960 samples), with one
   rule: never accept a filter that cannot later be saved. jrp: "If that
   excludes a narrow band of preview sessions, say so explicitly; don't
   silently truncate them." The release notes say which saved states 1.0
   can still open. See the
-  [plug-in contract](../develop/plugin-contract.md#host-state).
+  [plug-in state format](../develop/plugin-state-format.md#host-state).
 - **28 November 2026.** The command line's output type follows the output's
   extension when `--output-format` is not given ("Yes" to "should a `.flac`
   (or other) extension pick the format instead?"). As implemented, each
@@ -1522,8 +1522,8 @@ were recorded in the repository; this log is their first written record.
   filter. Bypass is on: audio passes unchanged." with no filter. A wording
   correction only: the audio rules stay, including silence after a failed load
   with no filter kept (jrp chose "Load failed, dry signal plays", with this
-  wording; PLUG-36). See [Contract: status and
-  log](../develop/plugin-contract.md#status-and-log),
+  wording; PLUG-36). See [Plug-in diagnostics: status and
+  log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **21 November 2026.** DIAG-10: LV2's `status` port keeps its five values
   and labels (0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Fault).
@@ -1533,8 +1533,8 @@ were recorded in the repository; this log is their first written record.
   "Keep its five values", asking for a test that each pending operation
   leaves the port at Active and logs its detail). The VST3 and Audio Unit
   Status text names a Latency not in use yet and a missing estimate, with
-  the values unchanged. See [Contract: status and
-  log](../develop/plugin-contract.md#status-and-log),
+  the values unchanged. See [Plug-in diagnostics: status and
+  log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **27 November 2026.** A filter that plays as silence (every tap zero or
   below the smallest normal float) is loaded with a clear warning, not

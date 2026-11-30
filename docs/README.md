@@ -73,7 +73,9 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Build from source](develop/build.md) | How-to | Every build: dependencies, presets, FFT backend, Windows, options, VST3, AU and LV2 SDKs, supporting libraries and the preview recipe |
 | [Library guide](develop/library.md) | How-to | Using the libraries from another CMake project; the engine API and resource limits |
 | [Implementation map](develop/architecture.md) | Background | Source responsibilities, invariants, change-to-test map |
-| [Plug-in adapter contract](develop/plugin-contract.md) | Reference | What every plug-in adapter must do: failed loads, restoration, replacement, bypass, threads, host state, preset files |
+| [Plug-in adapter contract](develop/plugin-contract.md) | Reference | What every plug-in adapter must do: failed loads, restoration, replacement, bypass, settings, threads, format notes |
+| [Plug-in diagnostics](develop/plugin-diagnostics.md) | Reference | The failure reasons every adapter keeps, and what the Status, the window's report and the Convolver log say |
+| [Plug-in state and preset files](develop/plugin-state-format.md) | Reference | What a plug-in saves in a project, and what each format's preset file holds |
 | [Plug-in identities and channel layouts](develop/plugin-identities.md) | Reference | Permanent IDs for every format, what forks must change, discrete and named layouts, old presets |
 | [FFT guide](develop/fft-backends.md) | Background | Backend choice, numerical contract, what the benchmarks concluded |
 | [FFT and engine measurements](develop/fft-measurements.md) | Background | Dated benchmarks: FFT libraries, FFTW builds, spectrum layout, compiler flags, AVX2 kernels, startup and reset, how to reproduce them |
