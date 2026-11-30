@@ -27,7 +27,8 @@ Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [fuzz targets](#when-pull-requests-run-the-fuzz-targets),
 [configurations](#which-configurations-run-which-tests),
 [build targets](#build-targets-and-test-order),
-[compiler cache](#compiler-cache)
+[compiler cache](#compiler-cache),
+[actions and other caches](#actions-and-other-caches)
 
 ## Evidence from failed CI runs
 
@@ -539,3 +540,33 @@ corresponding source alone. Setting `CL=/MP` for their build commands, so
 the compiler also builds a project's files side by side, was tried on 16
 November 2026 and dropped: the native Windows build was about 25 s faster and
 the VST3 one slower, within the runners' variation (CI-38).
+
+### Actions and other caches
+
+Workflows use the latest major release of each GitHub-owned action
+(`actions/*`). Third-party actions are pinned to the full commit SHA of their
+newest release, with the release in a comment, as in
+`hendrikmuhs/ccache-action@<sha> # v1.2.24`, because a tag can be moved to
+other code and a SHA cannot (jrp, 1 November 2026). Dependabot
+(`.github/dependabot.yml`) checks weekly and opens one grouped pull request when
+an action has a new release, moving major tags, SHAs and their comments; review
+its release notes for changed inputs before merging. Pin a third-party action to
+a release for the runner's current Node.js: `ccache-action`'s `v1` tag pointed
+at the Node 20 release 1.2.20 on 24 October 2026. Do not keep an action that has no release for the runner's current Node.js:
+the release workflow sets up the MSVC developer environment with `vswhere` and
+`vcvarsall.bat` in an inline step, because `ilammy/msvc-dev-cmd` has none.
+
+CI caches pre-commit environments by operating system, architecture, exact Python
+and Node versions, and `.pre-commit-config.yaml`. Windows jobs cache vcpkg binary
+archives separately for dynamic and static triplets. Their keys include the runner
+image, vcpkg revision and workflow dependency recipe; fallback archives are still
+checked by vcpkg's ABI matching before reuse. Only dependency archives are cached,
+not installed trees, Convolver builds or test results. Dependency installation,
+lint and every build/test step run even on a cache hit.
+
+To verify caching, compare two successful runs of the same workflow revision:
+the first should save a cache and the next should restore it. For vcpkg, also check
+the install log for restored packages rather than relying only on the Actions
+cache hit. Branch caches are scoped by GitHub, so the first run on `main` may be
+cold after testing a feature branch. Bump a cache key prefix to discard a cache
+generation if needed; an unavailable cache must only affect build time.

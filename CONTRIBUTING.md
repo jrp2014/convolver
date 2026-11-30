@@ -7,21 +7,15 @@ points, invariants and tests. Coding agents must also follow [AGENTS.md](AGENTS.
 item, leave a handoff note and get a pull request reviewed and merged.
 For prose changes, use [the documentation maintenance guide](docs/develop/documentation.md).
 
-Build with the commands in [build from source](docs/develop/build.md), using the real
-FFT and library dependencies; the [library guide](docs/develop/library.md) covers presets and package use.
-Keep host APIs and file access outside the DSP core. Preserve the historical
-source/documents and their provenance; do not mechanically modernize them when
-editing the portable implementation.
+Build with the commands in [build from source](docs/develop/build.md); the
+[library guide](docs/develop/library.md) covers presets and package use. What
+to run for each kind of change is in the
+[verification table](docs/develop/workflow.md#verification-for-each-kind-of-change),
+and the component boundaries are in the implementation map. Preserve latency,
+tail, routing and file-protection behaviour unless the change explicitly
+revises them.
 
-For a change to code, build and run the complete CTest configuration; a
-prose or tooling change needs less, as the
-[verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
-says. Use a
-separate sanitizer build for correctness and Release for measurements. The
-core-only preset checks dependency isolation; the package-consumer test checks
-installed and source-tree use. Keep independent time-domain/DFT oracles and
-meaningful error tolerances when changing DSP code. Preserve latency, tail,
-routing and file-protection behavior unless the change explicitly revises them.
+This page owns formatting, static analysis and the lint checks.
 
 ## Formatting and analysis
 
@@ -229,53 +223,14 @@ pages; links into them must still resolve. It checks local destinations and
 supported heading/HTML anchors, not external websites or agreement with code.
 See [documentation maintenance](docs/develop/documentation.md#automated-checks) for scope.
 
-Workflows use the latest major release of each GitHub-owned action
-(`actions/*`). Third-party actions are pinned to the full commit SHA of their
-newest release, with the release in a comment, as in
-`hendrikmuhs/ccache-action@<sha> # v1.2.24`, because a tag can be moved to
-other code and a SHA cannot (jrp, 1 November 2026). Dependabot
-(`.github/dependabot.yml`) checks weekly and opens one grouped pull request when
-an action has a new release, moving major tags, SHAs and their comments; review
-its release notes for changed inputs before merging. Pin a third-party action to
-a release for the runner's current Node.js: `ccache-action`'s `v1` tag pointed
-at the Node 20 release 1.2.20 on 24 October 2026. Do not keep an action that has no release for the runner's current Node.js:
-the release workflow sets up the MSVC developer environment with `vswhere` and
-`vcvarsall.bat` in an inline step, because `ilammy/msvc-dev-cmd` has none.
+## Compatibility and output formats
 
-CI caches pre-commit environments by operating system, architecture, exact Python
-and Node versions, and `.pre-commit-config.yaml`. Windows jobs cache vcpkg binary
-archives separately for dynamic and static triplets. Their keys include the runner
-image, vcpkg revision and workflow dependency recipe; fallback archives are still
-checked by vcpkg's ABI matching before reuse. Only dependency archives are cached,
-not installed trees, Convolver builds or test results. Dependency installation,
-lint and every build/test step run even on a cache hit.
-
-To verify caching, compare two successful runs of the same workflow revision:
-the first should save a cache and the next should restore it. For vcpkg, also check
-the install log for restored packages rather than relying only on the Actions
-cache hit. Branch caches are scoped by GitHub, so the first run on `main` may be
-cold after testing a feature branch. Bump a cache key prefix to discard a cache
-generation if needed; an unavailable cache must only affect build time.
-
-## Scope and versions
-
-The portable CMake package, the tools and the plug-ins share `VERSION`. Source changes
-on `main` receive automatic patch versions and annotated Git tags; see
-[source versioning](docs/develop/versioning.md) for scope, deliberate minor/major bumps
-and recovery. The pre-1.0 API can evolve between minor versions; no stable binary
-ABI is promised. Archived releases retain their separate history.
-A source build uses the dependency versions installed on the system. The
-preview packages build theirs from the latest stable releases, link them
-statically and record each release in the source bundle
-([preview recipe](docs/develop/build.md#preview-recipe),
-[candidates](docs/develop/releasing.md#candidates)).
+Versions are in [source versioning](docs/develop/versioning.md), and which
+dependency releases each build uses in
+[build from source](docs/develop/build.md#which-libraries-each-build-uses).
 
 Compatibility changes need fixtures for the affected config/path or file
 semantics. PCM8/16/24/32 quantization, optional dither, noise shaping and valid bits follow
 [the portable guide](docs/use/command-line.md#integer-formats-dither-and-noise-shaping).
 Do not change their audible or numerical behavior in a build-system or formatting
 patch; keep optional processing explicit and test exact samples as well as statistics.
-
-For host changes, run the optional SDK build and its validator/adapter/preset
-tests, and pluginval if you can, as described in [plug-in tests](docs/develop/plugin-testing.md#pluginval). Report actual DAW tests
-separately from SDK validation.
