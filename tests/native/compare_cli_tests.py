@@ -72,14 +72,17 @@ def main():
         subprocess.run([EXE, *render], check=True, capture_output=True)
         compare(d / 'crossover.wav', crossover / 'expected.wav', 0)
         exact = compare(expected, expected, 0)
-        assert 'Largest difference: 0\n' in exact and 'Warning' not in exact
+        assert 'Largest difference: 0\n' in exact and 'within the limit' not in exact
         reference = write(d / 'reference.wav', rate, 1, [0.5])
         tiny = write(d / 'tiny.wav', rate, 1, [0.5 + 2**-24])
         text = compare(tiny, reference, 0)
-        assert '5.96e-08' in text and 'Warning' in text and 'expected to be inaudible' in text, text
+        # DIAG-20: a difference that still matches is said to be within the
+        # limit, before the verdict, with no warning to contradict it.
+        assert '5.96e-08' in text and 'within the limit. This difference is expected to be inaudible' in text, text
+        assert 'Warning' not in text and text.rstrip().splitlines()[-1].startswith('Match:'), text
         dither = write(d / 'dither.wav', rate, 1, [0.5 + 2**-16])
         text = compare(dither, reference, 0)
-        assert 'Warning' in text and 'inaudible' not in text, text
+        assert 'within the limit\n' in text and 'inaudible' not in text and 'Warning' not in text, text
         silence = write(d / 'silence.wav', rate, 1, [0.0])
         quiet = write(d / 'quiet.wav', rate, 1, [2**-24])
         assert 'inaudible' not in compare(quiet, silence, 0)
@@ -114,7 +117,19 @@ def main():
         # Another level: explained with the gain.
         quieter = write(d / 'quieter.wav', rate, channels, [s * 0.5 for s in samples])
         text = compare(quieter, expected, 1)
-        assert '-6.02 dB relative to the expected file' in text, text
+        assert '-6.02 dB relative to the expected file' in text and 'too soon' not in text, text
+        # DIAG-18: quieter, or inverted, and cut short: both causes are said,
+        # since changing only the level would still fail.
+        cut = channels * 4096
+        text = compare(write(d / 'quieter_short.wav', rate, channels, [s * 0.5 for s in samples[:cut]]), expected, 1)
+        assert '-6.02 dB relative to the expected file' in text and 'also ends 3048 frames' in text, text
+        text = compare(write(d / 'inverted_short.wav', rate, channels, [-s for s in samples[:cut]]), expected, 1)
+        assert 'polarity is reversed' in text and 'also ends 3048 frames' in text, text
+        # A short render whose omitted samples are all within the limit names
+        # only the level.
+        faint = write(d / 'faint_tail.wav', rate, channels, samples + [1e-9] * channels * 100)
+        text = compare(quieter, faint, 1)
+        assert '-6.02 dB relative to the expected file' in text and 'too soon' not in text, text
         # Swapped channels: nothing simpler explains it.
         swapped = [samples[i + 1 - 2 * (i % 2)] for i in range(len(samples))]
         text = compare(write(d / 'swapped.wav', rate, channels, swapped), expected, 1)

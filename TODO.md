@@ -65,7 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
-| **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
+| **PLUG-75** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter | It changes neither the API, saved state nor sound |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -228,22 +228,6 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-18 — `--compare` names a short render beside a level or
-  polarity difference.** The diagnosis in `portable/compare_cli.cpp`
-  reports a missing tail with a timing shift, or when the output matches as
-  far as it goes, but its level and polarity branches compare only the
-  frames both files hold. A 240-frame export 6.02 dB quieter than the first
-  240 frames of a 480-frame reference failed correctly, yet said only that
-  it would match at a different level, so a user who changed the gain would
-  still fail (jrp's review of 0.22.17, 29 November 2026). Add the
-  timing branch's short-render sentence to the level and polarity verdicts
-  when the expected file's omitted samples exceed the limit; PERF-39's
-  block-by-block rework keeps whatever these diagnoses say. **Done when**
-  that case names both the level and the short render, a short render whose
-  omitted samples are all within the limit still names only the level,
-  `tests/native/compare_cli_tests.py` covers both, and
-  [comparing two files](docs/use/command-line.md#comparing-two-files) says
-  that a verdict can name two causes.
 
 ## Plug-ins: VST3, LV2 and AU
 

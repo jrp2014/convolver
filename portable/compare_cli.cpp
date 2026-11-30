@@ -167,8 +167,6 @@ int run_comparison(int argc, char** argv) {
         const double limit = compare_limit(expected_peak);
         const auto found = difference(output.samples, expected.samples, channels);
         const bool within_tolerance = found.largest <= limit;
-        if (within_tolerance && found.largest > 0)
-            std::cout << "Warning: ";
         std::cout << "Largest difference: " << number("%.3g", found.largest);
         if (found.largest > 0 && expected_peak > 0)
             std::cout << " (" << decibels(found.largest / expected_peak)
@@ -177,6 +175,10 @@ int run_comparison(int argc, char** argv) {
         if (found.largest > 0)
             std::cout << ", channel " << found.channel + 1 << ", frame " << found.frame << " ("
                       << milliseconds(found.frame, rate) << ")";
+        // DIAG-20: a difference that still matches is measured and said to be
+        // within the limit, so nothing before the verdict contradicts it.
+        if (within_tolerance && found.largest > 0)
+            std::cout << ", within the limit";
         // Use the kernel-divergence tests' -120 dB bounds relative to both full
         // scale and the reference peak for this narrower playback judgment.
         if (within_tolerance && found.largest > 0 &&
@@ -216,6 +218,15 @@ int run_comparison(int argc, char** argv) {
                                       milliseconds(missing, rate) +
                                       ") too soon: render a longer tail after the input ends.";
         };
+        // DIAG-18: whether the expected file goes on audibly where the output
+        // has ended: the level and polarity verdicts compare only the frames
+        // both hold, so they add short_words() when it does.
+        const auto audible_after = [&](std::ptrdiff_t shift) {
+            for (std::size_t i = covered(shift) * channels; i < expected.samples.size(); ++i)
+                if (std::fabs(expected.samples[i]) > limit)
+                    return true;
+            return false;
+        };
         const auto out_start = onset(output.samples, channels, 1e-3 * output_peak);
         const auto expected_start = onset(expected.samples, channels, 1e-3 * expected_peak);
         if (out_start && expected_start && *out_start != *expected_start) {
@@ -252,17 +263,20 @@ int run_comparison(int argc, char** argv) {
         }
         if (energy > 0 && cross != 0 && matches(0, cross / energy)) {
             const double gain = cross / energy;
+            const auto also_short = audible_after(0) ? short_words(0) : std::string();
             if (gain < 0)
                 std::cout << "The output would match if inverted: its polarity is reversed"
                           << (std::fabs(std::fabs(gain) - 1) > 1e-3
                                   ? " and it is " + decibels(-gain) +
                                         " relative to the expected file"
                                   : std::string())
-                          << ". Check the track's and the host's polarity (phase) settings.\n";
+                          << ". Check the track's and the host's polarity (phase) settings."
+                          << also_short << '\n';
             else
                 std::cout << "The output would match at a different level: it is " << decibels(gain)
                           << " relative to the expected file. Check the track's volume, pan and "
-                             "gain settings.\n";
+                             "gain settings."
+                          << also_short << '\n';
             return 1;
         }
         std::cout << "Check that the output was rendered from the example's input.wav with its "
