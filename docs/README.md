@@ -25,7 +25,8 @@ Convolver applies that response continuously to every input sample.
 | Build Convolver from source, or a plug-in | [Build from source](develop/build.md) |
 | Use the C++ libraries in another application | [Library guide](develop/library.md) |
 | Find the implementation or change it safely | [Implementation map](develop/architecture.md), then [contributing](../CONTRIBUTING.md) |
-| Understand what the tests establish | [Testing](develop/testing.md) |
+| Understand what the tests establish | [Testing](develop/testing.md), [plug-in tests](develop/plugin-testing.md) |
+| Find out why CI ran a job, or why it failed | [CI](develop/ci.md) |
 | See what is ready to use, what is still unproven and what blocks the next release | [Status](project/status.md) |
 | Check what jrp has already decided | [Decisions](project/decisions.md) |
 | Find open work or suggest an improvement | [TODO](../TODO.md) |

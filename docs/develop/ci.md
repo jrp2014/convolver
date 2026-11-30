@@ -3,11 +3,20 @@
 
 [Documentation index](../README.md) · [Tests](testing.md) · [Workflow](workflow.md#full-ci-runs)
 
-How CI runs the tests: what to collect when a run fails, how intermittent
-failures are retried, and which events and changes start which jobs. What
-each test establishes is in [tests and their boundaries](testing.md) and
+For contributors whose CI run failed or ran something unexpected: what to
+collect when a run fails, how intermittent failures are retried, and which
+events and changes start which jobs. What each test establishes is in
+[tests and their boundaries](testing.md) and
 [plug-in tests](plugin-testing.md); the rules for marking a pull request
 ready are in the [workflow guide](workflow.md#full-ci-runs).
+
+**In short:**
+
+- Collect the evidence a failed run leaves before retrying it, and retry a
+  recognised intermittent failure once on the same commit.
+- A draft runs Lint and the Linux jobs; marking it ready runs the rest.
+  Documentation-only and one-format pull requests run less, by the scope
+  rules below.
 
 Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [intermittent failures](#intermittent-failures) ·

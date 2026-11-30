@@ -3,11 +3,19 @@
 
 [Documentation index](../README.md) · [Tests](testing.md) · [Plug-in adapter contract](plugin-contract.md)
 
-What the plug-in tests establish: the comparison of every format with the
-command-line tool, the lifecycle sequences, and each format's own tests,
-validators and host runs. The native tests, the historical tests, fuzzing
-and the release checks are in [tests and their boundaries](testing.md);
+For contributors changing a plug-in adapter: what the plug-in tests
+establish and their limits. The native tests, the historical tests,
+fuzzing and the release checks are in [tests and their boundaries](testing.md);
 when CI runs which of them is in [CI](ci.md).
+
+**In short:**
+
+- The PLUG-2 harness runs every format on the same filters and compares
+  each with the command-line tool; the lifecycle sequences drive each
+  adapter through the host calls that restore, replace and stop it.
+- Each format also has its own tests, validators (pluginval, `auval`,
+  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour). None of them proves
+  a named commercial host works; that is [host testing](host-testing.md).
 
 Contents: [plug-in comparisons](#plug-in-comparisons-plug-2) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·

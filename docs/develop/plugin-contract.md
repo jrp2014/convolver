@@ -2,7 +2,7 @@
 # Plug-in adapter contract
 
 [Documentation index](../README.md) · [Implementation map](architecture.md) ·
-[Plug-in identities and layouts](plugin-identities.md) · [Testing](plugin-testing.md#plug-in-comparisons-plug-2)
+[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons-plug-2)
 
 For anyone writing, changing or reviewing a plug-in adapter (VST3, Audio Unit,
 LV2), and for host integrators. This page is the reference for what every

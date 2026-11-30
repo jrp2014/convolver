@@ -277,5 +277,5 @@ Do not change their audible or numerical behavior in a build-system or formattin
 patch; keep optional processing explicit and test exact samples as well as statistics.
 
 For host changes, run the optional SDK build and its validator/adapter/preset
-tests, and pluginval if you can, as described in [testing](docs/develop/plugin-testing.md#pluginval). Report actual DAW tests
+tests, and pluginval if you can, as described in [plug-in tests](docs/develop/plugin-testing.md#pluginval). Report actual DAW tests
 separately from SDK validation.

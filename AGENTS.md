@@ -21,7 +21,8 @@ work and priorities) and `docs/project/status.md` (what is ready);
 `docs/project/decisions.md` lists what jrp has already decided. The pages written
 for contributors and agents are in `docs/develop/`: build commands in
 `docs/develop/build.md`, the implementation map in
-`docs/develop/architecture.md`, tests in `docs/develop/testing.md`, the
+`docs/develop/architecture.md`, tests in `docs/develop/testing.md`,
+`docs/develop/plugin-testing.md` and `docs/develop/ci.md`, the
 plug-in rules in `docs/develop/plugin-contract.md` and the procedures in
 `docs/develop/workflow.md`. User behaviour is described in `docs/use/`: the
 command line in `docs/use/command-line.md`, configurations in
@@ -80,7 +81,7 @@ Claude Code sessions reach the same sections through two repository skills,
 
 ## Read only what the task needs
 
-`TODO.md`, `docs/develop/testing.md` and the plug-in contract are long
+`TODO.md`, the testing pages and the plug-in contract are long
 reference pages: go to the section your task needs instead of reading them
 whole.
 
@@ -124,7 +125,7 @@ Windows. See [which libraries each build uses](docs/develop/build.md#which-libra
 Install the latest stable packaged Clang tools as in `CONTRIBUTING.md`.
 Claude Code cloud sessions install these via `.claude/hooks/session-start.sh`.
 CI runs Linux (Clang + GCC), macOS (FFTW and Accelerate) and Windows (MSVC, vcpkg),
-plus PFFFT and Ooura configurations described in [testing](docs/develop/testing.md).
+plus PFFFT and Ooura configurations described in [CI](docs/develop/ci.md#which-configurations-run-which-tests).
 
 - Every DSP change must pass the direct double-precision oracle tests in
   `tests/native/engine_tests.cpp`; report the worst error you observed

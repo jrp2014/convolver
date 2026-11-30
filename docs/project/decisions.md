@@ -633,7 +633,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   can change its result; plug-in jobs skip what an identical native or Audio
   Unit job runs, and the release candidates no longer run the CMake package
   consumers. See
-  [Testing](../develop/ci.md#which-configurations-run-which-tests).
+  [CI](../develop/ci.md#which-configurations-run-which-tests).
 - **24 October 2026.** REL-4's repository side: a README line for users of the
   old Windows Convolver, issue forms, and a social preview source, with the
   steps after publishing. See [TODO](../../TODO.md) REL-4,

@@ -119,7 +119,7 @@ stack) renders the Audio Unit, and a headless Ardour session records,
 reopens and exports the LV2 and VST3 plug-ins, a session saved at a larger
 Latency included. Each checks its audio against the
 oracle where it renders
-([testing](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
+([plug-in tests](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
 [Ardour](plugin-testing.md#ardour-headless)). They make the named-host tests below
 less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved

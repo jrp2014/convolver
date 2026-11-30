@@ -13,5 +13,5 @@
 ## Done
 
 - [x] **DOC-53 — The testing guide split by reader.** 30 November 2026,
-  phase 2 step 5 of the documentation review of 0.22.16
-  ([CI](../docs/develop/ci.md)).
+  PR #449, phase 2 step 5 of the documentation review of 0.22.16
+  ([plug-in tests](../docs/develop/plugin-testing.md), [CI](../docs/develop/ci.md)).
