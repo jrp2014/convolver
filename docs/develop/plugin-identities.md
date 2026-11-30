@@ -97,12 +97,13 @@ uninstaller removes every path it owns:
 
 - the VST3 bundle name `Convolver.vst3` (`PACKAGE_NAME` in
   `plugins/vst3/CMakeLists.txt`, repeated in `scripts/release/installers.py`
-  and `scripts/release/verify_artifact.py`), and later `Convolver.component`;
+  and `scripts/release/verify_artifact.py`), and the Audio Unit's
+  `Convolver.component`;
 - the plug-in names hosts list (`plugins/vst3/factory.cpp`);
 - the install folders `$PROGRAMFILES64\Convolver`
   (`packaging/windows/installer.nsi`) and
   `/Library/Application Support/Convolver`, and the package names
-  `Convolver-vst3.pkg` and `Convolver-tools.pkg`
+  `Convolver-vst3.pkg`, `Convolver-au.pkg` and `Convolver-tools.pkg`
   (`scripts/release/candidate.py`, `scripts/release/installers.py`).
 
 Otherwise a host that has both builds installed sees one plug-in, loads the
@@ -154,7 +155,7 @@ against the SDK headers.
   `lv2:designation` (for example `pg:FivePointOneGroup`); discrete ports have no
   designation.
 
-**Channel counts.** VST3 (and AU, when it exists) accepts any input and output
+**Channel counts.** VST3 and the Audio Unit accept any input and output
 count from 1 to 8, and the counts may differ (2 in, 6 out for a crossover).
 LV2 plug-ins have fixed ports, so LV2 publishes one plug-in for each **fixed
 layout** in the registry: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
@@ -217,9 +218,11 @@ buses.
 - `scripts/release/candidate.py` reads the macOS package identifiers from the
   registry; `packaging/macos/Distribution.xml` and
   `packaging/windows/installer.nsi` must match it.
-- LV2 and AU adapters will read the same header: the URI base and fixed layouts,
-  the AU codes (`identity::four_char` packs them as an `OSType`) and the speaker
-  designations.
+- The Audio Unit adapter takes its channel bounds from the same header, and
+  its build writes the AU codes and bundle identifier from the registry into
+  the bundle. The LV2 build generates its `.ttl` files from the registry
+  (`plugins/lv2/generate_ttl.py`): the URI base, the fixed layouts and the
+  speaker designations.
 
 ## Changing the registry
 
