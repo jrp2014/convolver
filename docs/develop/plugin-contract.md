@@ -24,8 +24,8 @@ and are maintained here.
 - State is checked in two stages: the state itself at once, and the host's
   sample rate and channels as soon as the host has settled them.
 - Every failure keeps a structured reason on the control side, for the host's
-  log, LV2's status port, and the Status parameter and window in VST3 and
-  the Audio Unit.
+  log, LV2's status port, and the Status parameter in VST3 and the Audio
+  Unit and their window on macOS and Windows.
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
   Where neither fits, two default routings: a one-input, one-output filter plays on

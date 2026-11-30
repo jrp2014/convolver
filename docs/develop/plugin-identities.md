@@ -131,8 +131,8 @@ the same meaning: bit 4 is WAV `BL`, VST3 `kSpeakerLs` and AU
 bit, so VST3 needs no translation. AU hosts usually describe a layout by a
 layout tag or by channel labels instead, and their channel order need not be bit
 order (`kAudioChannelLayoutTag_MPEG_5_1_C` is L C R Ls Rs LFE); some labels have
-no bit at all. The AU adapter must therefore convert a tag or label list to a
-mask and a channel map (for example with `kAudioFormatProperty_BitmapForLayoutTag`)
+no bit at all. Before the AU adapter accepts named layouts it must therefore
+convert a tag or label list to a mask and a channel map (for example with `kAudioFormatProperty_BitmapForLayoutTag`)
 before comparing. Note too that 5.1 has two masks: `0x3F` with back speakers
 (VST3 `k51`) and `0x60F` with side speakers; a strict check must decide whether
 to treat them as the same layout. LV2 names
@@ -221,8 +221,8 @@ buses.
 - The Audio Unit adapter takes its channel bounds from the same header, and
   its build writes the AU codes and bundle identifier from the registry into
   the bundle. The LV2 build generates its `.ttl` files from the registry
-  (`plugins/lv2/generate_ttl.py`): the URI base, the fixed layouts and the
-  speaker designations.
+  (`plugins/lv2/generate_ttl.py`): the URI base and the fixed layouts, all
+  discrete; named layouts need port groups, which it does not write yet.
 
 ## Changing the registry
 

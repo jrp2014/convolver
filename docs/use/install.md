@@ -27,9 +27,9 @@ examples with presets made from them in `examples/first-use/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. Check the package's
 SHA-256 checksum against the one published with it before going further:
 `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
-`Get-FileHash FILE` in PowerShell on Windows. The 64 characters it prints
-must equal the published checksum (case does not matter); if they do not,
-download it again.
+`Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
+prints must equal the published one (case does not matter); if it does not,
+download the package again.
 
 The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
