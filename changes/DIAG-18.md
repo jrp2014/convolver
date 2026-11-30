@@ -14,5 +14,5 @@
 ## Done
 
 - [x] **DIAG-18 — `--compare` names a short render beside a level or
-  polarity difference.** 30 November 2026
+  polarity difference.** 30 November 2026, PR #461
   ([comparing two files](../docs/use/command-line.md#comparing-two-files)).

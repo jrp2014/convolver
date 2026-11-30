@@ -72,7 +72,7 @@ def main():
         subprocess.run([EXE, *render], check=True, capture_output=True)
         compare(d / 'crossover.wav', crossover / 'expected.wav', 0)
         exact = compare(expected, expected, 0)
-        assert 'Largest difference: 0\n' in exact and 'within the limit' not in exact
+        assert 'Largest difference: 0\n' in exact and 'within the limit' not in exact, exact
         reference = write(d / 'reference.wav', rate, 1, [0.5])
         tiny = write(d / 'tiny.wav', rate, 1, [0.5 + 2**-24])
         text = compare(tiny, reference, 0)
@@ -106,6 +106,11 @@ def main():
         late_short = write(d / 'late_short.wav', rate, channels, [0.0] * channels * 256 + samples[: channels * 6000])
         text = compare(late_short, expected, 1)
         assert 'started 256 frames (5.33 ms) earlier' in text and 'also ends 1144 frames' in text, text
+        # Late against an expected file whose extra frames are silent: only
+        # the timing is said, as for a level or polarity difference.
+        silent_end = write(d / 'silent_end.wav', rate, channels, samples + [0.0] * channels * 500)
+        text = compare(late, silent_end, 1)
+        assert 'started 256 frames (5.33 ms) earlier' in text and 'too soon' not in text, text
         # Empty and silent output.
         assert 'The output is empty' in compare(write(d / 'empty.wav', rate, channels, []), expected, 1)
         silent = write(d / 'silent.wav', rate, channels, [0.0] * len(samples))

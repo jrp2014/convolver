@@ -242,7 +242,7 @@ int run_comparison(int argc, char** argv) {
                                           "(latency) compensation, or render from the start of the "
                                           "input."
                                         : "Check that the render starts where the input does.")
-                          << short_words(shift) << '\n';
+                          << (audible_after(shift) ? short_words(shift) : std::string()) << '\n';
                 return 1;
             }
         }

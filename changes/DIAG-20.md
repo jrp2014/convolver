@@ -5,14 +5,14 @@
 
 - Command line (DIAG-20): `--compare` no longer prints "Warning:" before a
   nonzero difference that is within the limit, right before saying the
-  files match. The line gives the difference and ends "within the limit",
+  files match. The line gives the difference and says "within the limit",
   then `Match:` follows. See
   [comparing two files](../docs/use/command-line.md#comparing-two-files).
 
 ## Done
 
 - [x] **DIAG-20 — Say plainly that a matching difference is within the
-  limit.** 30 November 2026, from the status audit of 30 November 2026
+  limit.** 30 November 2026, PR #461, from the status audit of 30 November 2026
   ([comparing two files](../docs/use/command-line.md#comparing-two-files)).
 
 ## Decisions: Diagnostics

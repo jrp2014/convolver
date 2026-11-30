@@ -688,9 +688,9 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   larger. That allows for single-precision rounding and 16-bit dither; a
   wrong filter, route or level differs by far more. A nonzero difference
   within the limit is printed with the words "within the limit", and the
-  files match. When the
-  difference is at least 120 dB below both full scale and the expected peak,
-  it is expected to be inaudible at normal playback levels.
+  files match. When the difference is at least 120 dB below both full scale
+  and the expected peak, it is expected to be inaudible at normal playback
+  levels.
 - When they differ, a further line names the likely cause: silent or empty
   output (often a filter that did not load), output that would match if it
   started earlier (a host that did not make up for a plug-in's latency),
