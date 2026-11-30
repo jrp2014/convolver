@@ -142,7 +142,8 @@ Accepted on earlier builds and not repeated
 compensation in REAPER; REAPER's window controls and saved settings on
 0.12.5, and its packaged presets with save and reopen after PLUG-31
 (`f11a3dd`); GarageBand's controls, saved settings, refusal and exports on
-0.12.5; and REL-6's loading qualification of the 0.12.5 source. Candidates
+0.12.5, as well as its sandbox letting a `.cfg` read the WAV files beside it
+(jrp, October 2026); and REL-6's loading qualification of the 0.12.5 source. Candidates
 for narrowing, for jrp to decide, required until he does: VoiceOver once,
 in GarageBand, since VST3 and the Audio Unit share the window; and a tail
 longer than an Audacity clip's silent ending, recorded as unverified.
@@ -243,7 +244,7 @@ format by another program does not establish identical selection, path or
 routing behaviour ([other programs](../use/other-programs.md)).
 
 **Not yet tried by a person in a host**, although the plug-in guides
-describe it (moved from those guides on 30 November 2026, DOC-51):
+describe it:
 
 - A configuration list loading by itself once the host plays, with the
   window open: automated tests check it, including Audacity 4.0.2's way
@@ -252,9 +253,7 @@ describe it (moved from those guides on 30 November 2026, DOC-51):
   with Ardour 8.4 by automated tests, not in Ardour's window); Convolver's
   window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.
 - On macOS: VoiceOver with the window; a Gain or Mix drag recorded as one
-  change for undo and automation in GarageBand or Logic. GarageBand's
-  sandbox letting a `.cfg` read the WAV files beside it was seen in jrp's
-  test (October 2026).
+  change for undo and automation in GarageBand or Logic.
 - On Windows, the window in any host: CI opens it in a test host and keeps
   a picture of it. Not tried: Ctrl-click to reset a trackbar, Tab between
   controls in a host that takes keys, and a screen reader (CI checks the

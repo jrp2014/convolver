@@ -744,7 +744,8 @@ has tried, and with which version, are on the
 - Audacity sets up the plug-in at 44.1 kHz until it first plays, and
   starts it briefly at 44.1 kHz after a parameter edit, whatever the
   project's rate. A filter chosen before playback waits until the host
-  plays; a configuration list needs one playback first
+  plays; a configuration list needs one playback first, and loads by
+  itself then if Convolver's window is open
   ([loading a filter](#loading-a-filter)).
 - Audacity 4 plays real-time effects at its *Audio setup › Audio settings ›
   Default sample rate* (44100 Hz unless changed), which can differ from the
@@ -752,10 +753,11 @@ has tried, and with which version, are on the
   ([status and the Convolver log](#status-and-the-convolver-log)).
 - Its real-time effects window shows a separate copy of the plug-in, which
   can read Waiting or Silent while the copy that plays is fine. Trust the
-  log: the copy that plays logs `Started at` with its rate.
+  log: the copy that plays logs `Started at` with its rate
+  ([status and the Convolver log](#status-and-the-convolver-log)).
 - Audacity 4.0.2 cannot be told that the project has changed, so Convolver
   shows it a change of Latency that keeps its value, and Audacity stores
-  the new filter ([Convolver's window](plugin-window.md)).
+  the new filter ([Convolver's window](plugin-window.md#what-the-window-shows)).
 - Step by step: [in Audacity](first-sound-in-a-host.md#in-audacity).
 
 ### GarageBand
@@ -826,8 +828,7 @@ names the channels Ardour gave it
   the LV2 plug-in's settings by name.
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2
-  plug-in, and its VST3 plug-in cannot play a crossover in Ardour; on
-  macOS, Ardour also hosts Audio Units.
+  plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
 
 ## LV2 channel layouts
 
@@ -917,8 +918,8 @@ plays ([system-wide filtering with PipeWire](pipewire.md)).
 
 Before 1.0, nothing promises that a project or preset saved by one preview
 opens in another ([old and new versions](presets.md#old-and-new-versions)).
-So far every published preview's projects open in this one, with these
-differences:
+So far every published preview's projects open in this one, with the
+differences and the one exception below:
 
 - **Latency.** Earlier versions had no 0 in the Latency menu and used 256
   frames by default. A project or preset saved with one of them opens at

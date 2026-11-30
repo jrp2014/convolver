@@ -11,6 +11,6 @@
 ## Done
 
 - [x] **DOC-42 — One wet instance on an aux bus for a shared room.**
-  30 November 2026, with the plug-in guide's reorganisation in phase 2 of
+  30 November 2026, PR #447, with the plug-in guide's reorganisation in phase 2 of
   the documentation review of 0.22.16
   ([settings](../docs/use/plugins.md#settings)).

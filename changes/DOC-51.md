@@ -22,5 +22,5 @@
 ## Done
 
 - [x] **DOC-51 — The plug-in guide split for reading.** 30 November 2026,
-  phase 2 step 3 of the documentation review of 0.22.16
+  PR #447, phase 2 step 3 of the documentation review of 0.22.16
   ([Convolver's window](../docs/use/plugin-window.md)).

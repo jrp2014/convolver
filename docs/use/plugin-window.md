@@ -6,7 +6,9 @@ who wants to know what each part of Convolver's own window shows and does.
 How the plug-ins load filters, report problems and use their settings, in
 every format, is in [how the plug-ins behave](plugins.md). What has been
 tried by a person in a host, and what only by automated tests, is on the
-[status page](../project/status.md#what-the-tests-do-not-establish).
+[status page](../project/status.md#what-the-tests-do-not-establish):
+the Windows window, above all, has so far been opened only by CI's test
+host.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -111,8 +113,8 @@ From the top, the window has:
   own process) and takes typing at once. Closing
   Convolver's window while the file dialog is open closes
   the dialog too, and nothing is loaded. GarageBand runs plug-ins in a
-  sandbox, which lets a `.cfg` read the WAV files beside it. Where a sandbox refuses, the explanation says permission was
-  denied. A preset carries the filter inside it, so it does not depend on
+  sandbox, which may refuse the files a `.cfg` names; where it refuses,
+  the explanation says permission was denied. A preset carries the filter inside it, so it does not depend on
   the sandbox letting Convolver read the original files; its rate and
   channels must still fit.
 
@@ -339,8 +341,8 @@ as the VST3 window above, except:
   a disclosure triangle.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
-- Screen readers (Narrator, NVDA) read each control's name through UI
-  Automation. The window follows the screen's scaling, and uses only the
+- Each control has a name that screen readers (Narrator, NVDA) read
+  through UI Automation. The window follows the screen's scaling, and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - Show Log selects the log in File Explorer. The software line names
