@@ -11,6 +11,9 @@ package or from your own build. Afterwards, follow
   folder your host scans, then ask the host to rescan.
 - Preview packages contain the VST® 3 plug-in on macOS, Windows and Linux,
   the Audio Unit on macOS and the LV2 plug-in on Linux.
+- On Windows, take the x64 package (`windows-x86_64`) unless your host is
+  a 32-bit program; the `windows-x86` package is for
+  [32-bit hosts](#32-bit-windows-hosts).
 - For Mac packages identified as signed and notarized in the release notes,
   open the installer normally or copy the bundles from the ZIP. For unsigned
   Mac previews, allow the installer once in
@@ -35,7 +38,8 @@ The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
 
-Windows needs the Microsoft Visual C++ 2015–2022 x64 runtime. The plug-in has
+Windows needs the Microsoft Visual C++ 2015–2022 x64 runtime, or the x86
+runtime for the [32-bit package](#32-bit-windows-hosts). The plug-in has
 its own FFT code and needs no other library.
 
 ## Where each plug-in goes
@@ -81,6 +85,37 @@ for example by starting the host with
 see; Convolver appears once per channel layout
 ([LV2 layouts](plugins.md#lv2-channel-layouts)). To filter everything the
 computer plays, continue with [PipeWire](pipewire.md).
+
+## 32-bit Windows hosts
+
+From the first preview after 0.22.33, the Windows downloads also include a
+32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
+`Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
+that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit
+host cannot load the x64 package. Task Manager shows "(32 bit)" after the
+name of a 32-bit program.
+
+- It holds the same VST3 plug-in, tools, examples and guides as the x64
+  package, built from the same source. The plug-in has the same identity,
+  so projects and presets made with one open with the other.
+- It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
+  (`vc_redist.x86.exe` from Microsoft), even on a computer that already has
+  the x64 one.
+- Copy `VST3\Convolver.vst3` from the ZIP to
+  `%CommonProgramFiles(x86)%\VST3\` (`C:\Program Files (x86)\Common Files\VST3`),
+  where 32-bit hosts look. The installer puts it there and the tools in
+  `C:\Program Files (x86)\Convolver`. Windows lists it as
+  **Convolver (32-bit)**, apart from the x64 installation, so both can be
+  installed at once; each installer upgrades and removes only its own.
+- It gives the same output as the x64 plug-in within float rounding but
+  uses more processor time, because 32-bit code cannot use the x64 build's
+  faster processing code: in one test on Linux, 8 to 26% more for room
+  correction and crossovers, still under 1% and 2% of one core
+  ([measurements](../develop/fft-backends.md#32-bit-x86)).
+- A 32-bit host has at most 4 GB of memory for itself and all its
+  plug-ins, so very long or many-channel filters may fail to load there
+  when they would load in a 64-bit host.
+- It has been checked only automatically, on Windows CI machines, so far.
 
 ## Unsigned previews
 

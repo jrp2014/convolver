@@ -268,7 +268,8 @@ class PrepareReleaseTests(Fixture):
         return names
 
     def test_attaches_every_platform_and_the_source_but_no_manifest(self):
-        # REL-9: Windows and Linux joined macOS from the second preview.
+        # REL-9: Windows and Linux joined macOS from the second preview, and
+        # REL-28 added the 32-bit Windows package.
         names = self.prepare()
         version = self.version
         self.assertEqual(
@@ -280,6 +281,8 @@ class PrepareReleaseTests(Fixture):
                 f'Convolver-{version}-macos-x86_64-unsigned.pkg',
                 f'Convolver-{version}-windows-x86_64.zip',
                 f'Convolver-{version}-windows-x86_64-unsigned-setup.exe',
+                f'Convolver-{version}-windows-x86.zip',
+                f'Convolver-{version}-windows-x86-unsigned-setup.exe',
                 f'Convolver-{version}-linux-x86_64.zip',
                 'Convolver-source.tar.gz',
             ],
@@ -414,8 +417,11 @@ class PrepareReleaseTests(Fixture):
         # What changed since the previous preview, one line per change.
         words = prepare_release.notes_text()
         self.assertIn(f'Since {words["previous"]}:', text)
+        base = 'https://github.com/owner/convolver'
         for change in words['changes']:
-            self.assertIn(f'- {change}\n', text)
+            # A change may link the tag's guides ({docs}), as limitations do.
+            filled = change.replace('{docs}', f'{base}/blob/{self.tag}/docs/use').replace('{base}', base)
+            self.assertIn(f'- {filled.replace("{tag}", self.tag)}\n', text)
         # A preview says what was not tried in a host (REL-13 keeps it to previews).
         self.assertIn('nobody has used it in a desktop host yet', text)
         self.assertIn('Nobody has tried it in a Windows host or with a screen reader yet', text)
@@ -561,7 +567,7 @@ class ProductionTests(Fixture):
                 self.assertNotIn('host', problem)
         # jrp, 26 November 2026: no file name says preview.
         self.assertFalse([p for p in problems if 'says preview' in p])
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 10)
         self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {version}\n')
         text = (self.output / 'notes.md').read_text()
         self.assertNotIn('preview.**', text)
@@ -905,7 +911,9 @@ class ProductionTests(Fixture):
         # own evidence, so a host test given for the Windows ZIP alone is
         # accepted, and the notes must neither say nobody tested Windows in a
         # host nor claim the test for the installer.
-        evidence = self.host_only(self.full_evidence(), lambda name: 'windows' not in name or name.endswith('.zip'))
+        evidence = self.host_only(
+            self.full_evidence(), lambda name: 'windows-x86_64' not in name or name.endswith('.zip')
+        )
         facts = self.facts(evidence)['windows-x86_64']
         self.assertTrue(facts['zip']['hosts'])
         self.assertEqual(facts['zip']['outstanding'], [])

@@ -271,15 +271,6 @@ If a parallel build fails now and then with "being used by another process"
 in vcpkg's app-local DLL step, set `VCPKG_DISABLE_METRICS=1` (an older vcpkg
 bug; see [intermittent failures](ci.md#intermittent-failures)).
 
-A 32-bit (x86) build takes `-A Win32` and a 32-bit triplet instead, such as
-`x86-windows`, or `x86-windows-static-md` for a plug-in. CI builds and tests
-one with the VST3 plug-in (CI-71); no 32-bit package is published. Visual
-Studio's `cl.exe` compiles 32-bit code for SSE2 by default, which subnormal
-flushing needs ([subnormal numbers](architecture.md#subnormal-numbers));
-clang-cl needs `/arch:SSE2`, and GCC (MinGW) `-msse2 -mfpmath=sse`. Without
-SSE2 float arithmetic processing keeps gradual underflow and
-`native.denormals` fails.
-
 With a Visual Studio generator, executables are in `Release/` below the build
 folder. Plug-in builds on Windows use static libraries with the dynamic MSVC
 runtime ([VST3](#vst3)). Use a fresh build folder when changing triplets.
@@ -287,6 +278,47 @@ runtime ([VST3](#vst3)). Use a fresh build folder when changing triplets.
 Package-manager versions change over time; `--version` records the ones
 linked. The [preview recipe](#preview-recipe) builds its libraries from
 source and records exactly which releases it used.
+
+### 32-bit Windows
+
+A 32-bit (x86) build, for 32-bit hosts, takes `-A Win32` and a 32-bit
+triplet instead, such as `x86-windows`, or `x86-windows-static-md` for a
+plug-in. For the VST3 plug-in, as CI builds it (with the SDK unpacked as
+in [VST3](#vst3)):
+
+```powershell
+vcpkg install 'libsndfile[core]:x86-windows-static-md'
+cmake -S . -B build-x86 -A Win32 -DCONVOLVER_BUILD_VST3=ON `
+  -DCONVOLVER_VST3_SDK=C:/path/to/vst3sdk `
+  "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x86-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+cmake --build build-x86 --config Release
+ctest --test-dir build-x86 -C Release --output-on-failure
+```
+
+A plug-in build chooses PFFFT by default, as on x64.
+
+The plug-in is `build-x86\VST3\Release\Convolver.vst3`, with its library
+in `Contents\x86-win`. CI builds and tests this configuration (CI-71), and
+the [preview recipe](#preview-recipe) builds the `windows-x86` package
+from source with the same generator platform (REL-28). What differs from
+x64:
+
+- **FFT:** PFFFT uses its 4-wide SSE code on 32-bit x86 as on x64; Ooura
+  works too. vcpkg offers FFTW for 32-bit (`fftw3:x86-windows`), but no
+  32-bit build with it has been tried ([FFT limits on 32-bit
+  x86](fft-backends.md#32-bit-x86)).
+- **Kernels:** the AVX2 multiply-add kernels are x86-64 only, so a 32-bit
+  build always uses the baseline ones and costs more processor time.
+- **Instructions:** Visual Studio's `cl.exe` compiles 32-bit code for SSE2
+  by default, which PFFFT's SSE code and subnormal flushing need
+  ([subnormal numbers](architecture.md#subnormal-numbers)); clang-cl needs
+  `/arch:SSE2`, and GCC (MinGW) `-msse2 -mfpmath=sse`. Without SSE2 float
+  arithmetic, processing keeps gradual underflow and `native.denormals`
+  fails.
+- **pluginval:** its Windows release is 64-bit only, so it cannot load the
+  32-bit plug-in; the SDK's validator, built for 32-bit with the plug-in,
+  checks it instead.
 
 ## Build options
 
@@ -727,6 +759,14 @@ cmake --install build/presets/release-vst3 --config Release --prefix stage --com
 On Linux and Windows add
 `-DCONVOLVER_PFFFT_SOURCE_DIR="$PWD/build/deps/sources/pffft"` to the CMake
 command to compile the release in the dependency inventory.
+
+For the 32-bit Windows package (REL-28), run the commands in an x86
+developer terminal ("x86 Native Tools Command Prompt", or `vcvarsall.bat x86`),
+so that the preset's Ninja build uses the 32-bit compiler, and add
+`--architecture x86` to the `build_dependencies.py` command, so that it
+builds the 32-bit libraries (with the Visual Studio generator's `-A Win32`).
+The candidates build both Windows packages with the Visual Studio generator
+instead, `-A x64` or `-A Win32` ([32-bit Windows](#32-bit-windows)).
 
 On macOS the package holds the Audio Unit too (AU-5), and configuring a
 package without it stops with an error. Add `--formats vst3 au` to the

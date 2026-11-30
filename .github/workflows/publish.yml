@@ -248,6 +248,15 @@ jobs:
             install: --install
             python: python
             python_architecture: x64
+          # REL-28: the 32-bit package, with 32-bit Python so that it can load
+          # the 32-bit plug-in, on 64-bit Windows, where 32-bit hosts run.
+          - name: Windows Server 2025 (32-bit package)
+            os: windows-2025
+            container: ''
+            platform: windows-x86
+            install: --install
+            python: python
+            python_architecture: x86
           # The macOS packages are for macOS 14 and later, but GitHub retired
           # its macOS 14 images on 2 November 2026 (CI-19): macOS 15 is the
           # oldest it has. Move to the next oldest when GitHub retires it, and

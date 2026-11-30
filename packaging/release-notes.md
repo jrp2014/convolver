@@ -52,6 +52,12 @@ pre-commit runs it whenever the file changes.
   memory during rendering on Linux. Peak memory during setup and the
   rendered audio were unchanged.
 
+- A 32-bit Windows package, `windows-x86`, for hosts that are 32-bit
+  programs: the same VST3 plug-in, tools and guides as the x64 package. It
+  needs the x86 Visual C++ runtime, installs beside the x64 package, and
+  uses more processor time than it ([32-bit Windows
+  hosts]({docs}/install.md#32-bit-windows-hosts)).
+
 ## Known limitations
 
 - On Linux the VST3 plug-in has no window yet. Load a filter from the host's
@@ -92,7 +98,7 @@ pre-commit runs it whenever the file changes.
   reader yet.
 - <!-- generated -->
 - Windows needs the Microsoft Visual C++ 2015-2022 x64 runtime, which most
-  computers already have.
+  computers already have, or for the 32-bit package the x86 runtime.
 - <!-- previews --> An early preview, published before its last checks. Its
   new audio engine, which adds no delay at Latency 0, has been checked
   automatically, against an exact reference and the command-line tool, on
@@ -123,7 +129,8 @@ pre-commit runs it whenever the file changes.
   library loaded and listed its classes, and the Windows installer installed
   and removed itself, on Windows Server 2025 and on Windows 11 on Arm, where
   the package ran under the x64 emulation built into Windows (GitHub has no
-  Windows 11 machine for x86-64). Nobody has used them in a host yet. The
+  Windows 11 machine for x86-64); the 32-bit package on Windows Server 2025
+  only. Nobody has used them in a host yet. The
   macOS packages were also installed and removed on such machines with macOS
   15, the oldest GitHub has; nothing has run on macOS 14 itself.
   [Status]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)

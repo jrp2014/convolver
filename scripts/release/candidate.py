@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 import resolve
-from build_dependencies import add_jobs_option, parallel
+from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
 from installers import prepare
@@ -125,7 +125,7 @@ def build(archive, identifier, work, cmake, jobs=None):
         bundle / 'dependencies',
         deps,
         cmake,
-        architecture=candidate['architecture'] if platform.system() == 'Darwin' else None,
+        architecture=candidate['architecture'],
         backend=candidate['backend'],
         formats=formats,
         jobs=jobs,
@@ -169,7 +169,8 @@ def build(archive, identifier, work, cmake, jobs=None):
     # building the corresponding source gets; macOS uses Ninja, so the
     # candidates cover both (CI-10).
     if platform.system() == 'Windows':
-        configure += ['-A', 'x64']
+        # REL-28: x64, or Win32 for the 32-bit package.
+        configure += ['-A', windows_platform(candidate['architecture'])]
     elif platform.system() == 'Darwin':
         configure += ['-G', 'Ninja']
     run(configure)
@@ -367,7 +368,7 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        prepare(stage, generated, 'Windows', policy)
+        prepare(stage, generated, 'Windows', policy, candidate['architecture'])
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [

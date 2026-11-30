@@ -150,7 +150,9 @@ def inspect_binary(path, candidate, policy):
         record['cxxabi_versions'] = check_symbol_versions(versions, candidate['max_cxxabi'], 'CXXABI')
     elif system == 'Windows':
         headers = output(['dumpbin', '/headers', str(path)])
-        if arch != 'x86_64' or not re.search(r'8664 machine', headers, re.IGNORECASE):
+        # REL-28: 64-bit packages hold x64 (8664) code and 32-bit ones x86 (14C).
+        machine = {'x86_64': r'8664 machine', 'x86': r'14C machine \(x86\)'}.get(arch)
+        if not machine or not re.search(machine, headers, re.IGNORECASE):
             raise ValueError(f'incorrect PE architecture: {path.name}')
         libraries = re.findall(
             r'^\s+([\w.\-]+\.dll)\s*$', output(['dumpbin', '/dependents', str(path)]), re.MULTILINE | re.IGNORECASE

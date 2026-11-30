@@ -330,8 +330,9 @@ class GateTests(Fixture):
             self.assertIn(f'Convolver-{self.version}-{identifier}.zip: not notarized', problems)
         self.assertFalse([p for p in problems if 'windows' in p and 'not signed' in p])
         missing = [p for p in problems if 'missing, failed or stale' in p]
-        # Each platform's ZIP and each macOS and Windows installer.
-        self.assertEqual(len(missing), 7)
+        # Each platform's ZIP and each macOS and Windows installer: five ZIPs
+        # and four installers.
+        self.assertEqual(len(missing), 9)
         self.assertTrue(all('host' not in p for p in missing if 'windows' in p or 'linux' in p))
 
     def test_platform_without_production_rules(self):

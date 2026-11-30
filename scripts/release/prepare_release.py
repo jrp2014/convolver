@@ -41,9 +41,10 @@ from promotion_gate import (
 
 # Every platform the candidate run builds: the first preview was macOS only,
 # and Windows and Linux joined from the next one (REL-9, jrp's decision of
-# 8 November 2026 in docs/project/decisions.md).
-PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64')
-AUDIENCE = 'macOS 14 or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
+# 8 November 2026 in docs/project/decisions.md), and a 32-bit Windows package
+# for 32-bit hosts (REL-28, john's decision of 30 November 2026).
+PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64')
+AUDIENCE = 'macOS 14 or later, Windows 11 (64-bit, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
 CANDIDATE_WORKFLOW = '.github/workflows/release.yml'
 TAG = re.compile(r'v(\d+\.\d+\.\d+)')
 REQUIREMENTS = Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
@@ -62,6 +63,7 @@ DESCRIPTIONS = {
     'macos-arm64': 'macOS 14 or later, Apple silicon',
     'macos-x86_64': 'macOS 14 or later, Intel',
     'windows-x86_64': 'Windows 11, x86-64',
+    'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
 }
 

@@ -9,8 +9,23 @@ from pathlib import Path, PurePosixPath
 
 from contract import load_policy
 
+# REL-28: where a Windows installer puts the plug-in (Common Files) and the
+# tools (Program Files) for each architecture: a 32-bit installer uses the
+# 32-bit folders (C:\Program Files (x86) on 64-bit Windows) and registry view.
+WINDOWS_FOLDERS = {
+    'x86_64': {'common': '$COMMONFILES64', 'programs': '$PROGRAMFILES64', 'registry': 64, 'runtime': 'x64'},
+    'x86': {'common': '$COMMONFILES32', 'programs': '$PROGRAMFILES32', 'registry': 32, 'runtime': 'x86'},
+}
 
-def destinations(files, system, prefix='/'):
+
+def windows_folders(architecture):
+    try:
+        return WINDOWS_FOLDERS[architecture]
+    except KeyError:
+        raise ValueError(f'no Windows installer for architecture {architecture!r}') from None
+
+
+def destinations(files, system, prefix='/', architecture='x86_64'):
     # macOS targets are POSIX paths on every host, so a Windows runner's tests
     # see the same paths as the Mac that builds the package.
     root = PurePosixPath(Path(prefix).as_posix())
@@ -44,7 +59,7 @@ def destinations(files, system, prefix='/'):
         ):
             raise ValueError('unowned Audio Unit: ' + name)
         if system == 'Windows':
-            base = '$COMMONFILES64' if path.parts[0] == 'VST3' else '$INSTDIR'
+            base = windows_folders(architecture)['common'] if path.parts[0] == 'VST3' else '$INSTDIR'
             target = base + '\\' + name.replace('/', '\\')
         elif system == 'Darwin':
             base = (
@@ -105,13 +120,13 @@ def write_uninstaller(mapping, output):
     output.chmod(0o755)
 
 
-def prepare(stage, output, system, policy):
+def prepare(stage, output, system, policy, architecture='x86_64'):
     if output.exists():
         raise ValueError('installer output directory must be new')
     files = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
     if any(p.is_symlink() for p in stage.rglob('*')):
         raise ValueError('installer stage must not contain symlinks')
-    mapping = destinations(files, system)
+    mapping = destinations(files, system, architecture=architecture)
     output.mkdir(parents=True)
     (output / 'owned-files.json').write_text(json.dumps(mapping, indent=2) + '\n')
     if system == 'Windows':
@@ -128,13 +143,27 @@ def prepare(stage, output, system, policy):
                 'Abort "Close plug-in hosts and retry uninstall."',
                 '${EndIf}',
             ]
-            while parent not in ('$INSTDIR', '$COMMONFILES64\\VST3', '$COMMONFILES64'):
+            common = windows_folders(architecture)['common']
+            while parent not in ('$INSTDIR', common + '\\VST3', common):
                 directories.add(parent)
                 parent = parent.rsplit('\\', 1)[0]
         uninstall += [f'RMDir "{p}"' for p in sorted(directories, key=lambda p: (-p.count('\\'), p))]
         (output / 'install-files.nsh').write_text('\n'.join(install) + '\n', encoding='utf-8')
         (output / 'uninstall-files.nsh').write_text('\n'.join(uninstall) + '\n', encoding='utf-8')
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n')
+        # REL-28: the installer's architecture (packaging/windows/installer.nsi).
+        folders = windows_folders(architecture)
+        (output / 'architecture.nsh').write_text(
+            '\n'.join(
+                [
+                    f'!define CONVOLVER_ARCHITECTURE "{architecture}"',
+                    f'!define CONVOLVER_PROGRAM_FILES "{folders["programs"]}"',
+                    f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
+                    f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
+                ]
+            )
+            + '\n'
+        )
     else:
         # One payload per installer package: VST3/ and Components/ become
         # /Library/Audio/Plug-Ins/VST3 and .../Components, the rest Application Support.
@@ -176,8 +205,9 @@ if __name__ == '__main__':
     parser.add_argument('--stage', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--system', choices=['Windows', 'Darwin'], required=True)
+    parser.add_argument('--architecture', choices=sorted(WINDOWS_FOLDERS), default='x86_64', help='Windows only')
     parser.add_argument(
         '--policy', type=Path, default=Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
     )
     args = parser.parse_args()
-    prepare(args.stage.resolve(), args.output.resolve(), args.system, load_policy(args.policy))
+    prepare(args.stage.resolve(), args.output.resolve(), args.system, load_policy(args.policy), args.architecture)
