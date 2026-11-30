@@ -704,8 +704,14 @@ relevant to a convolver unless the product changes.
   bit-identical output and the native tests pass.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
-  stays allocated until the host saves state or another filter loads (45
-  MiB for a 30 s stereo reverb). #424 freed it after the 5.3 ms crossfade,
+  stays allocated until the host saves state or another filter loads.
+  On 29 November 2026, an Apple M5 Max running the 0.22.17 Release libraries
+  replaced one 30 s stereo filter with another at 48 kHz, with zero latency
+  and 4,096-frame callbacks. After the replacement warmed up,
+  `HostProcessor::collect()` reduced live heap from 102.01 to 56.60 MiB
+  with PFFFT (45.41 MiB reclaimed) and from 105.60 to 58.39 MiB with
+  Accelerate (47.21 MiB reclaimed). The process footprint stayed about
+  the same immediately after collection. #424 freed it after the 5.3 ms crossfade,
   but it was reverted before the first signed preview: LV2's collect
   request, queued from `run()`, was often still queued when a host that
   drops its queue closed the plug-in, so `cleanup()` waited its full
