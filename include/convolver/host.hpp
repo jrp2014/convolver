@@ -164,6 +164,15 @@ inline constexpr std::size_t host_settings_room_bytes = 4096;
 // (encoded_host_state_size()), before allocating it.
 std::vector<std::byte> encode_host_state(const HostState&);
 std::vector<std::byte> encode_host_state(const HostStateView&);
+// PERF-53: the same bytes, written in order through `write` in pieces, so a
+// caller can pass them to a stream without holding the whole state: an
+// impulse's samples come straight from the filter. Nothing is written
+// before the state is checked; `write` may throw to stop.
+using HostStateWrite = std::function<void(std::span<const std::byte>)>;
+void encode_host_state(const HostStateView&, const HostStateWrite& write);
+// PERF-53: the same bytes, into storage of exactly
+// encoded_host_state_size() bytes (std::invalid_argument otherwise).
+void encode_host_state(const HostStateView&, std::span<std::byte> into);
 // PLUG-38: whether two filters are the same in every stored value, each
 // float compared by its bits as configuration_identity() hashes it and the
 // state stores it, so a signed-zero route gain differs from a positive zero.
@@ -188,6 +197,12 @@ Advice host_state_size_error(const HostState&);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
 HostState decode_host_state(std::span<const std::byte>);
+// PERF-53: a state of `size` bytes read through `read`, which fills each
+// span it is given with the next bytes or throws (a truncated stream), so
+// a stream is decoded without first holding all of it. Refuses what the
+// other overload refuses; it may stop reading at the first fault.
+using HostStateRead = std::function<void(std::span<std::byte>)>;
+HostState decode_host_state(std::size_t size, const HostStateRead& read);
 // PLUG-58 (jrp's review of 7bd024f, §2.2): what a saved state says before
 // its filter, for a reader that needs only that (a VST3 controller restored
 // off the UI thread keeps only the settings and bypass). `filter` says

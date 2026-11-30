@@ -4,6 +4,7 @@
 #include "convolver/host.hpp"
 #include "utf8.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -60,29 +61,47 @@ std::uint32_t state_version(const HostStateView& state) noexcept {
         return 3;
     return state.failed ? 2 : 1;
 }
+// PERF-53: writes the state through `write` in pieces: words gathered in a
+// small buffer, and an impulse's samples on a little-endian system straight
+// from the filter, so the encoder holds no copy of the filter itself.
 struct Writer {
-    std::vector<std::byte> data;
-    void word(std::size_t n) {
-        if (n > std::numeric_limits<std::uint32_t>::max() || data.size() > max_host_state_bytes - 4)
+    const HostStateWrite& write;
+    std::array<std::byte, 4096> buffer{};
+    std::size_t buffered = 0;
+    std::size_t written = 0; // Including what is buffered.
+    void reserve(std::size_t bytes) {
+        if (bytes > max_host_state_bytes || written > max_host_state_bytes - bytes)
             throw std::length_error("host state exceeds limit");
-        const auto offset = data.size();
-        data.resize(offset + 4);
-        detail::write_le32(std::span(data).subspan(offset), static_cast<std::uint32_t>(n));
+        written += bytes;
+    }
+    void flush() {
+        if (buffered)
+            write(std::span<const std::byte>(buffer).first(buffered));
+        buffered = 0;
+    }
+    void word(std::size_t n) {
+        if (n > std::numeric_limits<std::uint32_t>::max())
+            throw std::length_error("host state exceeds limit");
+        reserve(4);
+        if (buffered + 4 > buffer.size())
+            flush();
+        detail::write_le32(std::span(buffer).subspan(buffered), static_cast<std::uint32_t>(n));
+        buffered += 4;
     }
     void sample(float v) {
         word(std::bit_cast<std::uint32_t>(v));
     }
-    // PERF-25 (jrp's review of 7bd024f): an impulse's samples in one append.
+    // PERF-25 (jrp's review of 7bd024f): an impulse's samples in one piece.
     // The state is little-endian, so on a little-endian system each float's
-    // bytes are already the bytes sample() writes and are copied as they lie;
-    // other systems write them a word at a time. Same bytes, same limit.
+    // bytes are already the bytes sample() writes and are written as they
+    // lie; other systems write them a word at a time. Same bytes, same limit.
     void samples(std::span<const float> values) {
-        const auto bytes = values.size_bytes();
-        if (bytes > max_host_state_bytes || data.size() > max_host_state_bytes - bytes)
-            throw std::length_error("host state exceeds limit");
         if constexpr (std::endian::native == std::endian::little) {
             const auto raw = std::as_bytes(values);
-            data.insert(data.end(), raw.begin(), raw.end());
+            reserve(raw.size());
+            flush();
+            if (!raw.empty())
+                write(raw);
         } else {
             for (auto v : values)
                 sample(v);
@@ -94,18 +113,34 @@ struct Writer {
         word(static_cast<std::uint32_t>(bits >> 32));
     }
 };
+// Reads a state from bytes in memory (`data`) or, PERF-53, through `read`
+// (`left` bytes), so a stream is decoded in place, a word or an impulse at
+// a time, without first holding all of it.
 struct Reader {
     std::span<const std::byte> data;
-    std::uint32_t word() {
-        if (data.size() < 4)
+    const HostStateRead* read = nullptr;
+    std::size_t left = data.size();
+    void take(std::span<std::byte> into) {
+        if (left < into.size())
             throw std::invalid_argument("truncated host state");
-        const auto n = detail::read_le32(data);
-        data = data.subspan(4);
-        return n;
+        if (read) {
+            if (!into.empty())
+                (*read)(into);
+        } else {
+            if (!into.empty())
+                std::memcpy(into.data(), data.data(), into.size());
+            data = data.subspan(into.size());
+        }
+        left -= into.size();
+    }
+    std::uint32_t word() {
+        std::array<std::byte, 4> bytes{};
+        take(bytes);
+        return detail::read_le32(bytes);
     }
     std::uint32_t count(std::size_t limit, std::size_t bytes_per_item = 4) {
         auto n = word();
-        if (n > limit || n > data.size() / bytes_per_item)
+        if (n > limit || n > left / bytes_per_item)
             throw std::invalid_argument("invalid host state count");
         return n;
     }
@@ -119,9 +154,7 @@ struct Reader {
     void samples(std::vector<float>& out, std::size_t n) {
         if constexpr (std::endian::native == std::endian::little) {
             out.resize(n);
-            if (n)
-                std::memcpy(out.data(), data.data(), n * 4);
-            data = data.subspan(n * 4);
+            take(std::as_writable_bytes(std::span(out)));
         } else {
             out.reserve(n);
             while (n--)
@@ -230,20 +263,18 @@ Advice host_state_size_error(const HostState& whole) {
             "Plug-ins refuse it so that a project never holds a filter it cannot save; the "
             "convolver command-line tool can still render with it."};
 }
-std::vector<std::byte> encode_host_state(const HostStateView& state) {
+void encode_host_state(const HostStateView& state, const HostStateWrite& write) {
     if (state.configuration)
         validate_configuration(*state.configuration);
     if (state.failed && state.configuration)
         throw std::invalid_argument("a failed load holds no filter");
     if (!state.preset_name.empty() && !storable_preset_name(state.preset_name))
         throw std::invalid_argument("the preset name cannot be saved");
-    // Refused before anything is allocated; reserved exactly otherwise, so a
-    // large state is never copied while it grows.
+    // Refused before anything is written.
     const auto size = encoded_host_state_size(state);
     if (size > max_host_state_bytes)
         throw std::length_error("host state exceeds limit");
-    Writer w;
-    w.data.reserve(size);
+    Writer w{write};
     const auto format = state_version(state);
     w.word(magic);
     w.word(format);
@@ -290,7 +321,31 @@ std::vector<std::byte> encode_host_state(const HostStateView& state) {
             }
         }
     }
-    return std::move(w.data);
+    w.flush();
+    if (w.written != size)
+        throw std::logic_error("host state size miscounted");
+}
+std::vector<std::byte> encode_host_state(const HostStateView& state) {
+    // Reserved exactly, so a large state is never copied while it grows; the
+    // size is checked first, so nothing is allocated for one too large.
+    std::vector<std::byte> data;
+    if (const auto size = encoded_host_state_size(state); size <= max_host_state_bytes)
+        data.reserve(size);
+    encode_host_state(state, [&](std::span<const std::byte> part) {
+        data.insert(data.end(), part.begin(), part.end());
+    });
+    return data;
+}
+void encode_host_state(const HostStateView& state, std::span<std::byte> into) {
+    std::size_t at = 0;
+    if (into.size() != encoded_host_state_size(state))
+        throw std::invalid_argument("host state storage is not the state's size");
+    encode_host_state(state, [&](std::span<const std::byte> part) {
+        if (part.size() > into.size() - at)
+            throw std::logic_error("host state size miscounted");
+        std::memcpy(into.data() + at, part.data(), part.size());
+        at += part.size();
+    });
 }
 namespace {
 // Everything before the filter, for both decoders.
@@ -373,15 +428,13 @@ HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::
     auto header = read_header(r);
     // With no filter the state ends with its header, as decode_host_state()
     // requires.
-    const auto read = std::min(start.size(), host_state_header_bytes) - r.data.size();
+    const auto read = std::min(start.size(), host_state_header_bytes) - r.left;
     if (!header.filter && read != size)
         throw std::invalid_argument("trailing host state bytes");
     return header;
 }
-HostState decode_host_state(std::span<const std::byte> bytes) {
-    if (bytes.size() > max_host_state_bytes)
-        throw std::length_error("host state exceeds limit");
-    Reader r{bytes};
+namespace {
+HostState decode(Reader& r) {
     auto header = read_header(r);
     HostState state;
     state.bypass = header.bypass;
@@ -422,9 +475,22 @@ HostState decode_host_state(std::span<const std::byte> bytes) {
         validate_configuration(c);
         state.configuration = std::move(c);
     }
-    if (!r.data.empty())
+    if (r.left)
         throw std::invalid_argument("trailing host state bytes");
     return state;
+}
+} // namespace
+HostState decode_host_state(std::span<const std::byte> bytes) {
+    if (bytes.size() > max_host_state_bytes)
+        throw std::length_error("host state exceeds limit");
+    Reader r{bytes};
+    return decode(r);
+}
+HostState decode_host_state(std::size_t size, const HostStateRead& read) {
+    if (size > max_host_state_bytes)
+        throw std::length_error("host state exceeds limit");
+    Reader r{{}, &read, size};
+    return decode(r);
 }
 // In state.cpp, beside the codec it matches, so the state's fuzz target
 // needs nothing of HostFilter (CI-34).

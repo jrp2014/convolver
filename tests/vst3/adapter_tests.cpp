@@ -152,6 +152,68 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     std::function<void(int32)> on_restart; // What a host does when asked to restart.
     int dirty = 0;
 };
+// PERF-53: write_state() writes the length, then the state as
+// encode_host_state() gives it, encoding into the stream; read_state()
+// decodes from the stream, and refuses a state cut short or longer than its
+// length says, as reading it whole first did. A state the encoder refuses
+// leaves the stream untouched.
+void streamed_state() {
+    using convolver::detail::read_le32;
+    using convolver::detail::write_le32;
+    convolver::HostState saved;
+    saved.configuration = convolver::Configuration{
+        48000,
+        1,
+        2,
+        0,
+        {},
+        {},
+        {{std::vector<float>(100000, 0.25f), {{0, 1}}, {{0, 1}, {1, .5f}}}}};
+    saved.settings = convolver::HostSettings{};
+    saved.preset_name = "Plate";
+    const auto bytes = convolver::encode_host_state(saved);
+    MemoryStream stream;
+    require(write_state(&stream, saved), "streamed state not written");
+    int64 size = 0;
+    stream.seek(0, IBStream::kIBSeekEnd, &size);
+    std::vector<std::byte> written(static_cast<std::size_t>(size));
+    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+    stream.read(written.data(), static_cast<int32>(size), nullptr);
+    require(written.size() == 4 + bytes.size() && read_le32(written) == bytes.size() &&
+                std::equal(written.begin() + 4, written.end(), bytes.begin(), bytes.end()),
+            "the streamed state differs from its encoding");
+    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(convolver::encode_host_state(read_state(&stream)) == bytes,
+            "the streamed state did not decode to the same state");
+    const auto refused = [](const std::vector<std::byte>& data) {
+        MemoryStream from;
+        from.write(const_cast<std::byte*>(data.data()), static_cast<int32>(data.size()), nullptr);
+        from.seek(0, IBStream::kIBSeekSet, nullptr);
+        try {
+            static_cast<void>(read_state(&from));
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    require(refused({written.begin(), written.end() - 1}), "a state cut short was read");
+    auto longer = written;
+    longer.resize(longer.size() + 4);
+    write_le32(longer, static_cast<std::uint32_t>(bytes.size() + 4));
+    require(refused(longer), "a state longer than its encoding was read");
+    auto unsaveable = saved;
+    unsaveable.failed = true; // A failed load holds no filter, so it cannot be saved.
+    MemoryStream untouched;
+    bool threw = false;
+    try {
+        static_cast<void>(write_state(&untouched, unsaveable));
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    int64 end = -1;
+    untouched.seek(0, IBStream::kIBSeekEnd, &end);
+    require(threw && end == 0, "a state the encoder refused was partly written");
+}
 void edge_cases() {
     HostApplication context;
     Processor p;
@@ -6236,6 +6298,7 @@ void processing(const std::filesystem::path& preset_path) {
 }
 int run(const std::filesystem::path& preset_path, const std::optional<std::string>& preset_name) {
     std::vector<convolver::test::Case> list{
+        {"streamed_state", streamed_state},
         {"edge_cases", edge_cases},
         {"fractional_rates", fractional_rates},
         {"controller_conversions", controller_conversions},
