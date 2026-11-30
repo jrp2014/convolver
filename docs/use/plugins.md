@@ -595,6 +595,17 @@ Which Gain mode to choose:
   project saves its settings even at the defaults, so it reopens with them
   whatever later versions choose as their defaults.
 
+**One reverb for several tracks.** When several tracks should sound in
+exactly the same room and you need only their summed reverb, send them to
+one Convolver on an auxiliary (effects) bus with Mix at 100%, and keep each
+track's dry sound on the track itself. Convolution is linear, so the one
+instance gives the same reverb as an instance on each track, summed, for
+the processor time of one. Keep an instance on each track when you need a
+separate reverb for each track (to print stems, say), automation of the
+reverb for each track, a different filter for each track, or further
+processing of each track's reverb: each instance costs its own processor
+time ([limits](limits.md#filter-length-channels-and-processor-load)).
+
 ## Latency and tail
 
 Convolver adds no processing delay by default, whatever the host's

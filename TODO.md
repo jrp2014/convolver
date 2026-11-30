@@ -84,7 +84,6 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | Five host checks drawn from what reverb users report: long filters at small buffers, the filter after a rate change, the gain either side of an estimate, a moved IR library, and routing | jrp's Mac session, after the checks left; the parts the command line, the REAPER script or the adapter tests reach can start now |
-| **DOC-42** | A tip for one wet instance on an aux bus in the plug-in guide | PR #413, which is changing `docs/use/plugins.md`, to merge |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
@@ -218,18 +217,6 @@ Foundation items are parked by owner decision instead.
   behaviour. **Done when** each scenario is tested automatically or
   recorded from a host as [every report](docs/develop/host-testing.md#every-report)
   asks, and each defect found has its own item.
-- [ ] **DOC-42 — One wet instance on an aux bus for a shared room.** The
-  plug-in guide does not say how to feed several tracks to one reverb. Add
-  a tip: when several tracks feed exactly the same room and only the summed
-  wet return is needed, send them to one Convolver with Mix at 100% on an
-  auxiliary bus; convolution is linear, so one instance processes the send
-  mix for the cost of one. Separate printed stems, automation for each
-  track, a different correction for each track or further processing of
-  each wet signal still need an instance on each track, each costing its
-  own CPU. From jrp's review of 0.22.17. It waits for PR #413, which
-  is changing `docs/use/plugins.md`, and goes with the next reorganisation
-  of that page. **Done when** the plug-in guide gives the tip with its
-  limits.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
