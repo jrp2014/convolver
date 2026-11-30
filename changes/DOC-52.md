@@ -15,5 +15,5 @@
 ## Done
 
 - [x] **DOC-52 — A threading and build-target map for contributors.**
-  30 November 2026, phase 2 step 4 of the documentation review of 0.22.16
+  30 November 2026, PR #448, phase 2 step 4 of the documentation review of 0.22.16
   ([threads and locks](../docs/develop/architecture.md#threads-and-locks)).

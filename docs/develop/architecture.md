@@ -89,14 +89,14 @@ workflow.
 
 The libraries and programs [`CMakeLists.txt`](../../CMakeLists.txt) and
 the format folders build, from the bottom up. Each links the ones named in
-its row; only `Convolver::core` and `Convolver::io` are installed
+its row; of the libraries only `Convolver::core` and `Convolver::io` are installed
 ([package guide](library.md)), the rest stay in the build (REL-19).
 
 | Target | Sources | Links | Used by |
 | --- | --- | --- | --- |
 | `convolver_core` (`Convolver::core`, installed) | `engine.cpp`, `partitions.cpp`, the kernels, `attenuation.cpp`, the build's one FFT backend | The FFT library, threads | Everything below |
 | `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `figure_cache.cpp`, `host_estimator.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
-| `convolver_presets` | `presets.cpp` | host | `convolver-preset`, `convolver_chosen_file`, LV2, the Audio Unit's tests |
+| `convolver_presets` | `presets.cpp` | host | `convolver-preset`, `convolver_chosen_file`, LV2, and tests |
 | `convolver_configuration_objects` and `convolver_configuration` | `config.cpp`, `config_parse.cpp`, `sound_files.cpp`, compiled once as objects (IO-20) | core | `Convolver::io` carries the objects inside itself; `convolver_configuration` is the same objects as a library for this build's own targets |
 | `convolver_io` (`Convolver::io`, installed when `CONVOLVER_BUILD_IO`) | `io.cpp`, `inspection.cpp` and the configuration objects | core; libsndfile, privately | The CLI, the Equalizer APO tool, LV2, the VST3 plug-in on Linux and Windows |
 | `convolver_audio_toolbox` (macOS) | `audio_toolbox.cpp` | `convolver_configuration`, AudioToolbox | The Audio Unit, the VST3 plug-in on macOS |
@@ -265,11 +265,11 @@ The comments beside each member say the same in the code.
 | --- | --- | --- | --- |
 | VST3 | Audio | `process()`; `setProcessing()`, which hosts may call on the audio thread or another | None: atomics and a mark in `PlayingProcessor` each |
 | VST3 | The host's control threads (hosts may restore off the UI thread) | The processor's other calls: `setActive`, `setupProcessing`, `setBusArrangements`, `setState`, `getState`, `connect`, `notify` | `Processor::control_` (`Processor::Locked`), which first frees replaced processors no reader holds |
-| VST3 | The controller's UI thread (the one that initialized it) | Parameters, the window, `refresh()`; the processor through `Bridge::call` | `bridge_lock_` and `status_lock_` briefly, never across a call to the processor; the processor's calls take `control_` |
+| VST3 | The controller's UI thread (the one that initialized it), and any thread a host restores or pairs it on (`setState`, `setComponentState`, `notify`) | Parameters, the window, `refresh()`; the processor through `Bridge::call` | `bridge_lock_` and `status_lock_` briefly, never across a call to the processor; the processor's calls take `control_` |
 | Audio Unit | Render | `Render` | None: atomics and a mark |
-| Audio Unit | The host's threads | Properties, parameters, state, a chosen file (`Effect::Locked`) | `control_`; the window's report and bypass only try it |
+| Audio Unit | The host's threads | Properties, state, a chosen file (`Effect::Locked`); parameters, which may arrive on any thread, an audio thread included | `control_`; the window's report and the host's bypass property only try it. `SetParameter` takes no lock: it stores the value and wakes the Latency queue |
 | Audio Unit | The Latency work's serial dispatch queue (AU-12) | A new Latency, Gain mode or bypass, woken by a `DISPATCH_SOURCE_TYPE_DATA_OR` source | `control_`, waiting for it |
-| Audio Unit | The main queue (AU-17) | The unit's own property notifications to listeners (`MainNotices`) | None of the unit's |
+| Audio Unit | The main queue (AU-17) | The unit's own property notifications to listeners (`MainNotices`) | `MainNotices`' lock, held while the listeners run; a listener that calls back into the unit takes `control_` under it |
 | LV2 | Audio | `run()`, `connect_port()`, `work_response()` | None: atomics and `handover` |
 | LV2 | The host's worker | `work()`: a chosen file, a new Latency or Gain mode, a fault report | `control` |
 | LV2 | The host's other threads | `activate()`, `deactivate()` (tries first, then waits), `save()`, `restore()`, `cleanup()` | `control` |
@@ -284,12 +284,14 @@ The comments beside each member say the same in the code.
 | VST3 `Bridges` table (`link.hpp`) | The process-wide map from key to `Bridge` | A leaf |
 | VST3 `Controller::bridge_lock_` | The `Bridge`, the connection number, an unfinished pairing | A leaf: copied out before the processor is called |
 | VST3 `Controller::status_lock_` | The report, the restored name and identity, a restore made off the UI thread | A leaf, the same way |
-| Audio Unit `Effect::control_` | As VST3's `control_` | The outermost; listeners are told after it is released (`notify_status()`), as they may call back into the unit |
+| Audio Unit `Effect::control_` | As VST3's `control_` | Outermost apart from `MainNotices`' lock; listeners are told after it is released (`notify_status()`), as they may call back into the unit |
+| Audio Unit `MainNotices::Shared::lock` (`effect.cpp`) | Whether the unit is still open, while the main queue delivers notices | Taken before `control_` (a listener's call back), never under it; `~MainNotices` takes it to wait for a delivery in progress, from `~Effect`, which holds no lock |
 | Audio Unit `Effect::diagnostics_lock_` | Only the pointer to the diagnostics snapshot (`Effect::Diagnostics`) | A leaf: published under `control_`, read without it |
-| Audio Unit `Effect::logging_` | The line logged last, while the log is written | A leaf, under `control_` or not |
+| Audio Unit `Effect::logging_` | The line logged last, while the log is written | Under `control_` or not; it holds the log's own lock while writing |
+| The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors (`host`, `retiring`), the request records | The outermost |
 | `HostEstimator::mutex_` | The search wanted and its state | Never held while `ready` (the adapter's `estimate_ready()`) runs, so that callback may take the adapter's lock |
-| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search that finds another instance searching for the same filter waits for it, looking at its stop flag every 20 ms |
+| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
 
 Two rules follow from `estimate_ready()` taking the adapter's lock:
 
@@ -298,15 +300,22 @@ Two rules follow from `estimate_ready()` taking the adapter's lock:
   under the adapter's control lock.
 - `HostEstimator::wait()` may: it waits only for a search already running
   and runs a queued one on the caller's thread, so it never waits for the
-  callback (`finish_estimate()`, called under the lock).
+  callback (`finish_estimate()`, called under the lock). The search it runs
+  may wait for another instance's search of the same filter, holding the
+  lock all that time. That cannot deadlock while two things stay true: a
+  search releases its claim before its callback runs (`search_estimate()`
+  in `host.cpp` releases it on return), and no search takes an adapter's
+  lock.
 
 ### Teardown
+
+The [adapter contract](plugin-contract.md#settings) gives the reasons for the estimator's stops.
 
 | Adapter | Order |
 | --- | --- |
 | VST3 | At `terminate()` and in the destructor: stop the estimator early, so a long search ends while the `Bridge` detaches; detach the `Bridge`, which waits for a controller call in progress; stop the estimator again, since such a call may have started a search; then drop the `Bridge`, which `estimate_ready()` marks |
 | Audio Unit | Destructor: stop the estimator; end the Latency queue, waiting for work already running; stop the estimator again, as that work may have started a search; then end the main-queue notices, which that work may have posted |
-| LV2 | `cleanup()`: under `control`, mark the instance closing and drop its processors; without it, wait up to 100 ms for the requests `run()` queued by itself (JUCE's host works queued requests even after it has freed the instance; a bounded mitigation, not a guarantee), then stop the estimator; then free the instance |
+| LV2 | `cleanup()`: under `control`, mark the instance closing and drop its processors; without it, wait for the requests `run()` queued by itself: as long as a `work()` call runs, and up to 100 ms for a request no call has taken (JUCE's host works queued requests even after it has freed the instance; a mitigation, not a guarantee), then stop the estimator; then free the instance |
 
 ## Change and test map
 

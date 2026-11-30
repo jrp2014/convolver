@@ -1226,7 +1226,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   free-wheeling (Ardour; the specification allows either). The wait holds the adapter's control lock,
   which the callback for an earlier search may be waiting for, so it never
   waits for that callback: it waits only for the search running, and runs
-  a search still queued on the waiting thread. The estimator stops at VST3's
+  a search still queued on the waiting thread, which may itself wait for
+  another instance's search of the same filter
+  ([threads and locks](architecture.md#threads-and-locks)). The estimator stops at VST3's
   `terminate()` and destructor (once early, and again after the `Bridge`
   detaches, when no controller call can start a search, and before the
   `Bridge` goes, which its callback marks), in the Audio Unit's destructor
