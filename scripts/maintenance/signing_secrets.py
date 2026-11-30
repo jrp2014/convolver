@@ -172,7 +172,10 @@ def check_identity(path, kind, password, team):
                     if reasons:
                         problem += '. security lists: ' + '; '.join(reasons)
                     if any('EXPIRED' in line for line in reasons):
-                        problem += '. The certificate has expired: make a new one (signing plan, step 2).'
+                        problem += (
+                            '. The certificate has expired: make a new one '
+                            '(docs/develop/macos-signing.md, setup step 2).'
+                        )
                 return None, [problem]
             name, found_kind, found_team = found[0]
             problems = []
@@ -443,7 +446,7 @@ DEVELOPER_ID_INSTALLER_P12 and its _PASSWORD (from the two .p12 files you
 exported from Keychain Access), NOTARY_KEY_P8, NOTARY_KEY_ID and
 NOTARY_ISSUER_ID (the App Store Connect team key and its IDs), and
 SIGNING_KEYCHAIN_PASSWORD (any random value). Run it from the checkout's
-top folder. Setup and renewal: docs/project/plans/2026-11-09-macos-signing.md.
+top folder. Setup and renewal: docs/develop/macos-signing.md.
 """
 
 

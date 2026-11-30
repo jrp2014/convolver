@@ -45,7 +45,7 @@ parked ([decisions](docs/project/decisions.md#releases)).
 package, following only the documentation (REL-3). The
 [walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
 starts with the newest published package. The outstanding host checks use
-0.19.21 as their baseline. Finishing a dependable product matters more than
+the signed 0.22.33 as their baseline. Finishing a dependable product matters more than
 another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
@@ -78,7 +78,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package | A tester, whom jrp chooses |
-| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.19.21 | jrp's Mac session on 0.19.21 |
+| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.33 | jrp's Mac session on 0.22.33 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -124,7 +124,7 @@ Foundation items are parked by owner decision instead.
 - [ ] **REL-1 — Production release checklist.** The
   [production gates](docs/develop/releasing.md#production-gates) for 1.0:
   Developer ID signing and notarization on macOS
-  ([signing plan](docs/project/plans/2026-11-09-macos-signing.md)), the
+  ([macOS signing](docs/develop/macos-signing.md)), the
   Windows packages unsigned, verified minimum versions, dependency closure and
   the final licence review. The pipeline's production path exists and
   refuses while `production_enabled` is false. The published 0.22.27 and
@@ -162,7 +162,7 @@ Foundation items are parked by owner decision instead.
   preview's still says preview, and a test reads the staged file for both.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the published 0.19.21 files, with REAPER step 11's check that a file
+  4) on the signed 0.22.33 files, with REAPER step 11's check that a file
   chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
   each check passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
@@ -309,7 +309,7 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
 - [ ] **AU-4 — User guide and host matrix.** GarageBand, checks 5 and 8 in
   [checks left](docs/project/status.md#checks-left-before-publication), on
-  0.19.21's files; other hosts on request. **Done when** they pass or jrp
+  0.22.33's files; other hosts on request. **Done when** they pass or jrp
   narrows them.
 - [ ] **AU-6 — Editor window.** VoiceOver (check 5); the host's
   responsiveness while a long chosen filter loads; a host that runs the unit
@@ -413,7 +413,7 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **COMPAT-1 — Files from released builds.** Eight previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
   0.19.21 and 0.22.10 ([upgrade tests](tests/upgrade/README.md)).
-  **Remains:** a REAPER project saved with 0.19.21. **Done when** it is kept
+  **Remains:** a REAPER project saved with 0.22.33. **Done when** it is kept
   and checked.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
