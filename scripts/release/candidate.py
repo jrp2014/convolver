@@ -252,11 +252,16 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             generated / 'Convolver-tools.pkg',
         ]
     )
+    distribution = generated / 'Distribution.xml'
+    template = (source / 'packaging/macos/Distribution.xml').read_text(encoding='utf-8')
+    distribution.write_text(template.replace('@VERSION@', policy['version']), encoding='utf-8')
     run(
         [
             'productbuild',
             '--distribution',
-            source / 'packaging/macos/Distribution.xml',
+            distribution,
+            '--resources',
+            source / 'packaging/macos/resources',
             '--package-path',
             generated,
             installer,

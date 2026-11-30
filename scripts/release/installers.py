@@ -59,36 +59,48 @@ def destinations(files, system, prefix='/'):
     return result
 
 
-def write_uninstaller(mapping, output, prefix='/'):
-    """The macOS uninstall.sh, installed in Application Support/Convolver
-    beside the tools. It removes itself too (REL-22), so that folder goes
-    when nothing of the user's is left in it."""
-    support = PurePosixPath(Path(prefix).as_posix()) / 'Library/Application Support/Convolver'
+def write_uninstaller(mapping, output):
+    """Target the Library containing this installed script, even when invoked with sudo."""
+    support = PurePosixPath('Library/Application Support/Convolver')
+    owned = [PurePosixPath(path).relative_to('/') for path in mapping.values()]
+    owned.append(support / 'uninstall.sh')
+    directories = set()
+    for path in owned:
+        for parent in path.parents:
+            if not {'Convolver', 'Convolver.vst3', 'Convolver.component'}.intersection(parent.parts):
+                break
+            directories.add(parent)
     lines = [
         '#!/bin/sh',
         '# SPDX-License-Identifier: GPL-2.0-or-later',
         'set -eu',
-        '# Remove only shipped files. Empty directories only; custom files survive.',
+        '[ ! -L "$0" ] || { echo "Run the installed script directly." >&2; exit 1; }',
+        'support=$(CDPATH= cd -L -- "$(dirname -- "$0")" && pwd -L)',
+        'case "$support" in',
+        '    */Library/Application\\ Support/Convolver) ;;',
+        '    *) echo "Run the installed script in Library/Application Support/Convolver." >&2; exit 1 ;;',
+        'esac',
+        'root=${support%/Library/Application\\ Support/Convolver}',
+        'cd -- "${root:-/}"',
+        '# Refuse links into another installation before removing the first file.',
     ]
-    lines += ['rm -f -- ' + shlex.quote(path) for path in mapping.values()]
-    # The shell keeps reading this script from its open file once it is removed.
-    lines.append('rm -f -- ' + shlex.quote(str(support / 'uninstall.sh')))
-    # Do not remove shared system parent directories.
-    directories = {str(support)}
-    for path in mapping.values():
-        parent = PurePosixPath(path).parent
-        while parent.name and (
-            parent.name == 'Convolver'
-            or 'Convolver' in parent.parts
-            or 'Convolver.vst3' in parent.parts
-            or 'Convolver.component' in parent.parts
-        ):
-            directories.add(str(parent))
-            parent = parent.parent
-    lines += [
-        'rmdir -- ' + shlex.quote(path) + ' 2>/dev/null || :'
-        for path in sorted(directories, key=lambda p: (-len(PurePosixPath(p).parts), p))
-    ]
+    ancestors = {parent for path in owned for parent in path.parents if parent.parts}
+    lines.append('for directory in ' + ' '.join(shlex.quote(str(path)) for path in sorted(ancestors)))
+    lines.append('do')
+    lines.extend(
+        [
+            '    if [ -L "$directory" ]; then',
+            '        echo "Refusing to uninstall through a symbolic link: $directory" >&2',
+            '        exit 1',
+            '    fi',
+            'done',
+        ]
+    )
+    lines.extend('rm -f -- ' + shlex.quote(str(path)) for path in owned)
+    lines.extend(
+        'rmdir -- ' + shlex.quote(str(path)) + ' 2>/dev/null || :'
+        for path in sorted(directories, key=lambda p: (-len(p.parts), p))
+    )
     output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     output.chmod(0o755)
 

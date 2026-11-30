@@ -108,8 +108,8 @@ plug-in has no file of its own: copy the host's log instead.
 Copy the whole message the tool printed, and the command you ran. For the
 version, run `./bin/convolver --version` (`.\bin\convolver --version` in
 PowerShell) from the folder that holds `bin/`: the extracted package, or
-where an installer put the tools (`/Library/Application Support/Convolver`
-on macOS, the folder you chose on Windows).
+where an installer put the tools (`Application Support/Convolver` under the
+chosen Mac Library, or the folder you chose on Windows).
 
 ## 3. Open the issue
 

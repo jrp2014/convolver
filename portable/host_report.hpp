@@ -91,6 +91,10 @@ struct HostReport {
     // "Restored filter" when none was, PLUG-31; "None"), and a note about
     // the newest request when it was refused.
     std::string filter_name, filter_note;
+    // For a refused choice, show the accepted filter's state beside its name
+    // and the first remedy beside Choose Filter. Status still reports the refusal.
+    HostStatus playback_status = HostStatus::no_filter;
+    std::string refusal_advice;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
     // ("48000 Hz"), channels ("2 in → 2 out"), length ("1.37 s") and the
@@ -161,8 +165,8 @@ struct HostReport {
 };
 
 HostReport host_report(const HostFilter&, const HostReportFacts&);
-// PLUG-44: a Latency value as hosts' own controls name it: "0 frames
-// (none)", "256 frames (5.3 ms)" at a known rate (`sample_rate` > 0), else
+// PLUG-44: a Latency value as hosts' own controls name it: "0 frames",
+// "256 frames (5.3 ms)" at a known rate (`sample_rate` > 0), else
 // "256 frames". ASCII, as VST3's parameter text is.
 std::string latency_value_text(std::size_t frames, int sample_rate);
 // PLUG-22: HostReport::filter_identity's text for a filter identity
