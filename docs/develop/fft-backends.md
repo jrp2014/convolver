@@ -275,8 +275,9 @@ baseline ones. That is 8 to 26% more than x86-64, most of it from the
 kernels, and well within the [everyday
 budget](fft-measurements.md#the-everyday-budget) of 3%. The rounds
 overlapped (0.60 to 1.12% for stereo correction across the three builds),
-so the differences are indicative. No 32-bit Windows build has been
-measured yet.
+so the differences are indicative
+([record](fft-measurements.md#32-bit-x86-against-x86-64)). No 32-bit
+Windows build has been measured yet.
 
 ## Ooura (no FFT library)
 
