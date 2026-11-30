@@ -156,12 +156,13 @@ cases.
   tolerance, or if the FMA set's oracle error exceeds 1.5 times the
   baseline's ([measurements](fft-backends.md#avx2-kernels-chosen-at-run-time)).
   Do not widen these limits to make it pass: a failure is a divergence to
-  investigate. Where the engine flushes subnormals (PERF-15: x86-64 and
-  AArch64) the case near `FLT_MIN` is held instead to 1000 `FLT_MIN`
+  investigate. Where the engine flushes subnormals (PERF-15: x86-64, 32-bit x86 with
+  SSE2 and AArch64) the case near `FLT_MIN` is held instead to 1000 `FLT_MIN`
   (1.2e-35) between the sets and from the oracle, with no subnormal output
   from either set and each keeping at least a quarter of the oracle's peak
   ([subnormal numbers](architecture.md#subnormal-numbers)).
-- `native.denormals`: the PERF-15 flushing. `ScopedFlushDenormals` on its
+- `native.denormals`: the PERF-15 flushing. An x86 or AArch64 build must
+  have the flush control (PERF-58: 32-bit x86 had lost it). `ScopedFlushDenormals` on its
   own, from a thread that does not flush and from one that does: flushing
   inside (checked by arithmetic, both results and operands), and the
   caller's mode back after a normal return, an early return, an exception

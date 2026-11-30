@@ -67,11 +67,16 @@ jobs:
           # The macOS and Windows jobs build everything, benchmarks included,
           # so the measurement tools (PERF-22's restore benchmark among them)
           # keep compiling on the platforms they are run on; none is run here.
+          # CI-71: the second Windows entry builds everything for 32-bit x86
+          # (arch and triplet; the other entries use x64) and runs the same
+          # tests without pluginval, whose Windows release is 64-bit only.
           VST3: |
             [
               {"os": "ubuntu-latest", "fft": "AUTO", "tests": "-L vst3", "targets": "--target convolver_vst3_suite"},
               {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"},
-              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"}
+              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "tests": "-LE 'repository|consumer'"}
             ]
         run: >-
           python3 scripts/ci_scope.py --workflow vst3 --github-output "$GITHUB_OUTPUT" --matrix vst3=VST3
@@ -106,7 +111,7 @@ jobs:
   vst3:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
-    name: vst3 (${{ matrix.os }}, ${{ matrix.fft }})
+    name: vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }})
     strategy:
       fail-fast: false
       matrix:
@@ -172,19 +177,22 @@ jobs:
         with:
           path: ${{ runner.temp }}/vcpkg-binary-cache
           key: >-
-            ${{ format('vcpkg-v1-{0}-{1}-x64-windows-static-md--{2}-{3}-{4}',
-            runner.os, runner.arch, steps.vcpkg-cache.outputs.image,
+            ${{ format('vcpkg-v1-{0}-{1}-{2}--{3}-{4}-{5}',
+            runner.os, runner.arch, matrix.triplet || 'x64-windows-static-md', steps.vcpkg-cache.outputs.image,
             steps.vcpkg-cache.outputs.revision, hashFiles('.github/workflows/vst3.yml')) }}
           restore-keys: |
-            vcpkg-v1-${{ runner.os }}-${{ runner.arch }}-x64-windows-static-md--
+            vcpkg-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.triplet || 'x64-windows-static-md' }}--
       - name: Windows libraries
         if: runner.os == 'Windows'
         shell: pwsh
-        run: vcpkg install fftw3:x64-windows-static-md 'libsndfile[core]:x64-windows-static-md'
+        env:
+          TRIPLET: ${{ matrix.triplet || 'x64-windows-static-md' }}
+        run: vcpkg install "fftw3:$env:TRIPLET" "libsndfile[core]:$env:TRIPLET"
       # CI-6: the formal tests use the newest full pluginval release (not a
       # beta); the summary records its version and checksum, checked against
       # GitHub's published digest where there is one.
       - name: Newest pluginval release
+        if: matrix.arch != 'Win32'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -230,10 +238,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: >-
-          cmake -S . -B build-vst3 -A x64 -DCONVOLVER_BUILD_VST3=ON
+          cmake -S . -B build-vst3 -A ${{ matrix.arch || 'x64' }} -DCONVOLVER_BUILD_VST3=ON
           "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+          -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet || 'x64-windows-static-md' }} -DCONVOLVER_LEGACY_TESTS=OFF
           -DCONVOLVER_BUILD_BENCHMARKS=ON
           "-DCONVOLVER_PLUGINVAL=$env:PLUGINVAL"
       - name: Build actual plugin, preset tool and SDK validator
@@ -266,7 +274,7 @@ jobs:
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
-          name: vst3-window-windows-attempt-${{ github.run_attempt }}
+          name: vst3-window-windows${{ matrix.arch && '-Win32' || '' }}-attempt-${{ github.run_attempt }}
           path: build-vst3/plugins/vst3/vst3-editor*.bmp
           retention-days: 14
           if-no-files-found: ignore
@@ -278,6 +286,7 @@ jobs:
       # Pull requests run only that required test here; the advisory runs
       # are left to pushes to main, the weekly and manual runs (CI-38).
       - name: Newest pluginval pre-release (advisory)
+        if: matrix.arch != 'Win32'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}

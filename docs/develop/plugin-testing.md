@@ -484,7 +484,11 @@ them). Before VST3-26 the messages between the halves failed 722 of the
 
 The [VST3 workflow](../../.github/workflows/vst3.yml) runs these tests in
 Release builds on Linux (PFFFT), macOS and Windows, with the validator and
-pluginval. Its `sanitizers` job (CI-36) runs two Debug builds with Clang on
+pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
+(`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the same tests
+without pluginval, whose Windows release is a 64-bit program that cannot
+load a 32-bit plug-in; no package is built for 32-bit Windows. The
+workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
 Linux side by side: every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an
 instrumented bundle, so they do not run there, and `vst3.load_timing` skips
