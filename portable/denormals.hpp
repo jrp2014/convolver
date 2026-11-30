@@ -12,9 +12,13 @@
 // (return or exception), as JUCE's ScopedNoDenormals does (jrp's decision, 5
 // November 2026). Standard C++ has no portable switch, so each architecture
 // has its own control:
-//   - x86-64: MXCSR flush-to-zero (FTZ, bit 15: results below the normal range
-//     become zero) and denormals-are-zero (DAZ, bit 6: subnormal inputs are
-//     read as zero), for SSE and AVX arithmetic.
+//   - x86-64, and 32-bit x86 compiled for SSE2 (PERF-58; MSVC's default for
+//     32-bit Windows): MXCSR flush-to-zero (FTZ, bit 15: results below the
+//     normal range become zero) and denormals-are-zero (DAZ, bit 6: subnormal
+//     inputs are read as zero), for SSE and AVX arithmetic. A 32-bit build for
+//     the x87 unit (MSVC /arch:IA32, GCC without -msse2) has no such control.
+//     Only the first Pentium 4s lacked DAZ, and none runs a Windows that
+//     needs NX (Windows 8 and later), as every supported Windows does.
 //   - AArch64 (Apple Silicon, Arm Linux): FPCR.FZ (bit 24), which flushes
 //     subnormal inputs and results of single and double precision.
 // Elsewhere the scope changes nothing and processing keeps IEEE gradual
@@ -25,7 +29,8 @@
 #pragma once
 #include <cstdint>
 
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(_M_X64) || (defined(__i386__) && defined(__SSE2__)) ||          \
+    (defined(_M_IX86) && defined(_M_IX86_FP) && _M_IX86_FP >= 2)
 #include <xmmintrin.h>
 #define CONVOLVER_FLUSH_DENORMALS_X86 1
 #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))

@@ -367,6 +367,16 @@ void decaying_tail() {
         require(engine_subnormal == 0 && host_subnormal == 0 && double_subnormal == 0,
                 "subnormal output while flushing");
 }
+// PERF-58: the processors Convolver is built for all have a flush control;
+// a build that quietly lost it (as 32-bit x86 had) keeps gradual underflow
+// and slows on every quiet tail.
+void supported_here() {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
+    (defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
+    require(flush_denormals_supported, "no flush control for this x86 or AArch64 build (32-bit "
+                                       "x86 needs SSE2 arithmetic: MSVC's default, GCC -msse2)");
+#endif
+}
 } // namespace
 
 int main() {
@@ -381,6 +391,7 @@ int main() {
             };
         };
         if (convolver::test::run_cases({
+                {"supported_here", supported_here},
                 {"helper", restores(helper)},
                 {"engine_restores", restores(engine_restores)},
                 {"host_restores<float>", restores(host_restores<float>)},
