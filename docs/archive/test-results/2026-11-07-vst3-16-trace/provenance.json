@@ -1,0 +1,25 @@
+{
+  "run_url": "https://github.com/jrp2014/convolver/actions/runs/42420151758",
+  "run_conclusion": "success",
+  "pr_head": "d7d16d2e35c388063cccac8f76cd1604ac8bd4ee",
+  "artifact_source_commit": "ab29349555b45cfe793cb1025aa6fcdf7ac5aa76",
+  "artifact_version": "0.12.0",
+  "package_sha256": "5f76a35d2eaa161509f652dece8fbc28072687c76e965d18937f3569fa6c1a1c",
+  "candidate_executable_sha256": "d16271289fc779112a159c584898af4ea8a56d1cde29ed1b64a9122501f5ab85",
+  "previous_executable_sha256": "dbbf9b800f3a7de2f9b999f9a718a2be153b94f559f3da90ea2381c59fd3e383",
+  "previous_bundle": "~/vst3-16/previous-Convolver.vst3",
+  "impulse": {
+    "rate": 48000,
+    "channels": 2,
+    "bits": 24,
+    "frames": 192000,
+    "impulse_frames_both_channels": [
+      24000,
+      72000,
+      120000,
+      168000
+    ],
+    "peak_integer": 8388607,
+    "sha256": "793115f190209525230b064e2b99ab636e96bdee38641483697ebaf786523c25"
+  }
+}

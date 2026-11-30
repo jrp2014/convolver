@@ -1,0 +1,30 @@
+project	""
+track	1	VST3
+Gain	-6.0
+Gain mode	Set
+Mix	100
+Latency	256 frames
+Bypass	Off
+Status	Filter loaded: 48000 Hz, 2 in, 2 out.
+Bypass	normal
+Wet	100
+Delta	normal
+track	2	VST3
+Gain	0.0
+Gain mode	No clipping
+Mix	50
+Latency	0 frames
+Bypass	Off
+Status	Filter loaded: 48000 Hz, 2 in, 2 out.
+Bypass	normal
+Wet	100
+Delta	normal
+track	3	AU
+Gain	-3.0000
+Gain mode	No clipping
+Mix	100.0000
+Latency	256 frames
+Status	Active
+Bypass	normal
+Wet	100
+Delta	normal

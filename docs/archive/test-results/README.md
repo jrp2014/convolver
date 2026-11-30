@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Archived macOS test results
+
+Look here for the measurements from a particular host session or benchmark.
+Each folder names the date and the test. The linked reports give the setup
+and limits of each observation.
+
+| Run | Files and scope |
+| --- | --- |
+| [6 November · HOST-1 CLI baseline](2026-11-06-host-1-baseline/) | Stereo and six-channel reference renders used in the [first REAPER session](../reviews/2026-11-06-host1-reaper.md). |
+| [7 November · HOST-1 REAPER crossover](2026-11-07-host-1-crossover/) | Measurements for the failed restore on `5d188a7` and the successful retest on `c3dbf0d`. Filenames identify the PR heads. See the [crossover retest](../reviews/2026-11-07-reaper-crossover-retest.md). |
+| [7 November · HOST-1 Audacity exports](2026-11-07-host-1-audacity/) | Seven comparisons, unmatched tail lengths and input provenance from the [Audacity 4.0.2 session](../reviews/2026-11-07-host1-audacity.md). |
+| [7 November · VST3-16 latency trace](2026-11-07-vst3-16-trace/) and [8 November · acceptance](2026-11-08-vst3-16-acceptance/) | Impulse positions and per-channel offsets on the trace and fixed builds. Renders aligned even when REAPER had stale latency during playback. See the [trace](../reviews/2026-11-07-vst3-16-reaper-trace.md) and [immediate-change retest](../reviews/2026-11-08-vst3-16-reaper-acceptance.md). |
+| [8 November · PERF-2 engine comparison](2026-11-08-perf-2-engine/) | Five rounds on the Apple M5 Max, 450 rows comparing v0.12.12 and the 0.13.0 candidate. The stress output includes the two offline soaks. See [machine, timing method and sample-count limitation](../../develop/fft-measurements.md#on-apple-silicon). |
+| [8 November · REL-6 load timing](2026-11-08-rel-6-load-timing/) | Source verification, summary and individual callbacks for all 24 cold/warm AU and VST3 cases on 0.12.5. The [qualification record](../reviews/2026-11-08-rel6-qualification.md) gives the limits and machine conditions. |
+| [8 November · REAPER and GarageBand 0.12.5](2026-11-08-hosts-0.12.5/) | Stereo impulse alignment in the [REAPER window check](../reviews/2026-11-08-host1-reaper-window.md) and three [GarageBand export comparisons](../reviews/2026-11-08-au4-garageband.md), including the normalized export that differed. |
+| [8 November · PLUG-31 preset names](2026-11-08-plug-31-preset-names/) | Filter names in all 21 packaged VST3 presets checked alongside the [REAPER save and reopen session](../reviews/2026-11-08-plug31-reaper.md). |
+| [8 November · preview 0.12.8](2026-11-08-hosts-0.12.8/) | REAPER, GarageBand and Audacity render comparisons. Audacity exported identity after the echo was chosen. See the [partial qualification](../reviews/2026-11-08-v0128-host-checks.md). |
+| [22 November · HOST-11 REAPER](2026-11-22-host-11-reaper/) | Transport and plug-in state before saving and after reopening 0.18.10 in a new process. See the [eight-check result](../reviews/2026-11-22-host11-reaper-run2.md). |
+| [22 November · live session 0.18.10](2026-11-22-hosts-0.18.10/) | Render comparisons, finite-sample and peak checks, and saved versus restored settings. The [session report](../reviews/2026-11-22-live-session-0.18.10.md) explains the silent Audacity exports, the GarageBand metronome and the compatibility renders. |
+| [25 November · HOST-12 REAPER soak](2026-11-25-host-12-reaper-soak/) | Host readings from separate 120 s and 1,800 s runs with 0.18.23. The device reported zero as its last audio underrun time throughout. See the [30-minute run and reporting limitation](../reviews/2026-11-25-host12-reaper-soak.md). |
+
+In the host files, `~` stands for the tester's home directory and
+`<scratch>` for the temporary build directory. Where several render
+comparisons share one file, each section starts with the original filename.
+
+The original PERF-2 CSV had CRLF line endings and SHA-256
+`838dc4b69a7cf7b857a15795eeb2cc9bbf6f4546335f1e1291be5e541af802a1`.
+The archived CSV uses LF and preserves every field and row in order.

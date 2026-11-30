@@ -1,0 +1,86 @@
+[
+  {
+    "case": "identity",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/identity.wav",
+      "~/host1/audacity-20261107/reference/identity.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/identity.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/identity.wav: 48000 Hz, 2 channels, 960000 frames (20000.00 ms)\nLargest difference: 5.22e-08 (-127.59 dB relative to the expected peak of 0.125), channel 1, frame 396411 (8258.56 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "echo",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/echo.wav",
+      "~/host1/audacity-20261107/reference/echo.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/echo.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/echo.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)\nLargest difference: 2.79e-08 (-126.99 dB relative to the expected peak of 0.0625), channel 1, frame 396081 (8251.69 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "repeat",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/repeat.wav",
+      "~/host1/audacity-20261107/reference/repeat.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/repeat.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/repeat.wav: 48000 Hz, 2 channels, 972000 frames (20250.00 ms)\nLargest difference: 2.98e-08 (-126.43 dB relative to the expected peak of 0.0625), channel 1, frame 403283 (8401.73 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "echo-reopened",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/echo-reopened.wav",
+      "~/host1/audacity-20261107/reference/echo.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/echo-reopened.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/echo.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)\nLargest difference: 2.79e-08 (-126.99 dB relative to the expected peak of 0.0625), channel 1, frame 396081 (8251.69 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "echo-after-refusal",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/echo-after-refusal.wav",
+      "~/host1/audacity-20261107/reference/echo.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/echo-after-refusal.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/echo.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)\nLargest difference: 2.79e-08 (-126.99 dB relative to the expected peak of 0.0625), channel 1, frame 396081 (8251.69 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "echo-applied",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/echo-applied.wav",
+      "~/host1/audacity-20261107/reference/echo.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/echo-applied.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)\nExpected: ~/host1/audacity-20261107/reference/echo.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)\nLargest difference: 4.1e-08 (-123.67 dB relative to the expected peak of 0.0625), channel 1, frame 398386 (8299.71 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  },
+  {
+    "case": "bypass",
+    "status": "pass",
+    "exit_code": 0,
+    "command": [
+      "~/host1/retest-pr131-c3dbf0d/package/bin/convolver",
+      "--compare",
+      "~/host1/audacity-20261107/exports/bypass.wav",
+      "~/host1/audacity-20261107/reference/identity.wav"
+    ],
+    "output": "Output:   ~/host1/audacity-20261107/exports/bypass.wav: 48000 Hz, 2 channels, 960000 frames (20000.00 ms)\nExpected: ~/host1/audacity-20261107/reference/identity.wav: 48000 Hz, 2 channels, 960000 frames (20000.00 ms)\nLargest difference: 3.73e-08 (-130.51 dB relative to the expected peak of 0.125), channel 1, frame 411463 (8572.15 ms)\nMatch: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).\n"
+  }
+]
