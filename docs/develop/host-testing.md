@@ -83,26 +83,9 @@ macOS 14 or later. Checked on 23 October 2026:
   do. The universal one can also be switched to Rosetta (*Get Info › Open
   using Rosetta*) to try the `macos-x86_64` Convolver on the same Mac. The
   download page shows "No plugin support" under the ARM64 DMG, but that note
-  was written for Windows on ARM:
-  - The website's
-    [`DownloadCard.jsx`](https://github.com/audacity/audacity.github.io/blob/191c2e8461a9ee7ec71f32a00a21a98c4924bb92/src/components/card/DownloadCard.jsx#L64-L74)
-    adds it to every download whose title contains "ARM64", whichever page
-    it is on. It came in one commit,
-    ["add ARM warnings"](https://github.com/audacity/audacity.github.io/commit/e55509f19168b758328f1a2bf228a394f0404824)
-    (1 September 2025), which also added the `#arm` section to the Windows
-    page only.
-  - The note's "More info" link points to `#arm`. Only the
-    [Windows page](https://github.com/audacity/audacity.github.io/blob/191c2e8461a9ee7ec71f32a00a21a98c4924bb92/src/pages/download/windows.astro#L34-L45)
-    has that section, "Windows on ARM notes": "Plugins (VST, OpenVINO, etc.)
-    are not supported." The
-    [macOS page](https://github.com/audacity/audacity.github.io/blob/191c2e8461a9ee7ec71f32a00a21a98c4924bb92/src/pages/download/mac.astro)
-    has no such section, so the link goes nowhere there.
-  - Audacity 4.0.1's own build turns plug-ins on for every Mac architecture.
-    [`CMakeLists.txt`](https://github.com/audacity/audacity/blob/Audacity-4.0.1/CMakeLists.txt#L95-L104)
-    sets the VST module on for all builds and the Audio Unit module on for
-    macOS. The
-    [macOS build workflow](https://github.com/audacity/audacity/blob/Audacity-4.0.1/.github/workflows/au4_build_macos.yml#L65-L67)
-    builds universal, arm64 and x86_64 with the same options.
+  was written for Windows on ARM, and Audacity 4.0.1 builds plug-in support
+  for every Mac architecture
+  ([sources checked on 23 October 2026](../archive/reviews/2026-10-23-audacity-arm64-note.md)).
 
   Audacity says it is tested on macOS 14 and 15. If something fails on
   macOS 26, repeat the step with another VST3 plug-in before blaming
@@ -763,17 +746,8 @@ claim about other hosts or versions. Do not add host steps to work around one
 until its cause is known: record what was observed, with the host and
 build, what is not yet known, and the evidence.
 
-None is open. The last, Ardour 8.4 running the VST3 plug-in at 2 in, 2 out
-on a mono track and hiding Latency and Gain mode (headless, 20 November
-2026), was explained by HOST-10 on 21 November 2026: the test's tracks were
-Flexible-I/O, and on Ardour's default Strict-I/O tracks the mono example
-plays; Ardour hides every VST3 parameter that cannot be automated, which
-Gain mode and Latency are ([Ardour, headless](testing.md#ardour-headless)). The
-[plug-in guide](../use/plugins.md#ardour) says what Ardour users need.
-Before it, a new VST3 Latency that REAPER used only after a render, FX
-Offline then Online, or reopening the project, was fixed by VST3-16 and
-checked in REAPER on 8 November 2026
-([acceptance](../archive/reviews/2026-11-08-vst3-16-reaper-acceptance.md)).
+None is open. The closed ones are in TODO's done list (HOST-10, VST3-16)
+and in the [archived host records](../archive/reviews/README.md).
 
 ## Production qualification
 
