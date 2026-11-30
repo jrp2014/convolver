@@ -39,7 +39,8 @@ Start with the selection table and contract. The figures quoted here are
 **dated measurements**, not a ranking of current libraries on every machine;
 each is summarised under [measurements](#measurements), and the full records,
 with their machines and raw data, are on
-[FFT and engine measurements](fft-measurements.md).
+[FFT and engine measurements](fft-measurements.md) and, for October 2026,
+in its [archived record](../archive/reviews/2026-10-18-uniform-engine-measurements.md).
 
 Contents: [selection and contract](#selection-and-contract),
 [PFFFT](#pffft-on-linux-and-windows), [Ooura](#ooura-no-fft-library),
@@ -390,7 +391,9 @@ The preceding FFTW implementation passed all platforms at `f78c22b`.
 
 The dated measurements behind these choices, with their machines, builds and
 raw data, and the steps to reproduce them, are in
-[FFT and engine measurements](fft-measurements.md). The sections below keep
+[FFT and engine measurements](fft-measurements.md); the October 2026
+uniform-engine records are
+[archived](../archive/reviews/2026-10-18-uniform-engine-measurements.md). The sections below keep
 each conclusion and its old link. Benchmark the intended routing, filter
 lengths and latency on the target machine before choosing a backend or flags
 for speed.
@@ -403,7 +406,7 @@ at B = 256 and was 1.8 times faster at B = 192, where Accelerate pads to a
 power of two, while Accelerate was up to 7% faster in some 4096-tap cases and
 prepared filters faster (9–10 times for the shortest filters, 1.2–2.7 times
 for 65,536-tap ones)
-([measurements](fft-measurements.md#processing-benchmark)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#processing-benchmark)).
 
 #### FFTW implementation and planning comparisons
 
@@ -412,7 +415,7 @@ for 65,536-tap ones)
 On the same Mac a NEON build of FFTW 3.3.11 was 2–24% faster than a scalar
 one (Homebrew's is scalar), and MEASURE planning gained about 2–6% over
 ESTIMATE in several workloads
-([measurements](fft-measurements.md#fftw-implementation-and-planning-comparisons);
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-implementation-and-planning-comparisons);
 [building FFTW with NEON](fft-measurements.md#building-fftw-for-this-apple-silicon-mac)).
 
 ### FFTW tuning on x86-64 and split spectra
@@ -429,14 +432,14 @@ build), and FFTW's split-format plans were about 2 times slower. vcpkg's
 `fftw3[core,sse2,avx,avx2]`. The engine stores each partition's spectra
 split (all real parts, then all imaginary parts), which made the
 multiply-accumulate 1.4–1.8 times faster on x86 with identical results
-([measurements](fft-measurements.md#fftw-tuning-on-x86-64-and-split-spectra)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-tuning-on-x86-64-and-split-spectra)).
 
 #### Where the time goes
 
 For filters of 16,384 frames or more the two FFTs are under 4% of the block
 time; nearly all of it is the per-partition multiply-accumulate, so tuning
 the FFT library speeds long filters up very little
-([measurements](fft-measurements.md#where-the-time-goes)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes)).
 
 #### Shared forward transforms
 
@@ -446,7 +449,7 @@ per distinct mix and keeps one spectrum history ring for it, sized for the
 longest member path. Output is bit-identical to running each path alone.
 Dense matrices gain 1.2–1.4 times; mono and diagonal stereo are unchanged.
 Inverse-transform sharing would change summation order and is open as
-PERF-2 ([measurements](fft-measurements.md#shared-forward-transforms)).
+PERF-2 ([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#shared-forward-transforms)).
 
 ### Overlap-add and overlap-save
 
@@ -456,7 +459,7 @@ The portable engine uses overlap-add over a ring of past input spectra; the
 historical engine used overlap-save. On x86-64 overlap-save was 7–15% faster
 at B = 64 and up to 1.8 times faster with a million taps, and within noise at
 larger blocks; the engine has not been switched
-([measurements](fft-measurements.md#overlap-add-and-overlap-save)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#overlap-add-and-overlap-save)).
 
 ### Compiler flags and AVX2 kernels
 
@@ -465,7 +468,7 @@ larger blocks; the engine has not been switched
 <a id="compiler-flags-1"></a>
 
 Measured on x86-64 in October 2026 (PERF-4,
-[measurements](fft-measurements.md#compiler-flags-and-avx2-kernels)):
+[measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#compiler-flags-and-avx2-kernels)):
 
 - Keep `-O3`: GCC at `-O2` (the `RelWithDebInfo` default) is 1.8 times
   slower. Release builds and packages must stay `Release`.
@@ -504,7 +507,7 @@ built. `-DCONVOLVER_AVX2_KERNELS=OFF` leaves the AVX2 copy out;
 `convolver_benchmark` prints which set ran (`AVX2+FMA` or `baseline`).
 
 Before PERF-4 adopted FMA, the AVX2 set had no FMA and gave bit-identical
-output to the baseline ([speed](fft-measurements.md#speed)). With FMA ("add FMA, but keep an
+output to the baseline ([speed](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed)). With FMA ("add FMA, but keep an
 eye out for significant output divergences";
 [decisions log](../project/decisions.md#configuration-and-sound)), **output
 differs between CPUs with and without AVX2+FMA at float-rounding level**. The accumulation stays a separate add: fusing both
@@ -516,9 +519,9 @@ frequencies, worst 1.67); the form used is 1.00.
 The two sets differ by 1.8e-7 to 7.5e-7 of the output's peak, at most
 -122.6 dBFS, which is not audible; `native.kernel_divergence` fails if they
 differ by more than 1e-6 of the peak or -120 dBFS
-([divergence](fft-measurements.md#divergence)). With FMA the kernels are
+([divergence](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence)). With FMA the kernels are
 1.32 (Clang) and 1.42 (GCC) times faster over the six room-correction
-workloads ([speed](fft-measurements.md#speed)).
+workloads ([speed](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed)).
 
 ### Startup, reset and filter loading
 
