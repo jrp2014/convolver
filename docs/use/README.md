@@ -48,7 +48,7 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 | [Plug-in presets](presets.md) | How-to | Optional: turning a filter into a preset, and where hosts look for presets |
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |
-| [Other programs](other-programs.md) | How-to | Configuration sharing and [similar convolution plug-ins](other-programs.md#similar-convolution-plug-ins) |
+| [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how a preview went |
