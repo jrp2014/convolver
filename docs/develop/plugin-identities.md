@@ -100,8 +100,11 @@ uninstaller removes every path it owns:
   and `scripts/release/verify_artifact.py`), and the Audio Unit's
   `Convolver.component`;
 - the plug-in names hosts list (`plugins/vst3/factory.cpp`);
-- the install folders `$PROGRAMFILES64\Convolver`
-  (`packaging/windows/installer.nsi`) and
+- the install folders `Convolver` below `$PROGRAMFILES64`, and below
+  `$PROGRAMFILES32` for the 32-bit package (`packaging/windows/installer.nsi`,
+  with the base folder and registry view from `WINDOWS_FOLDERS` in
+  `scripts/release/installers.py`; both packages use the same registry key
+  names, each in its own registry view), and
   `/Library/Application Support/Convolver`, and the package names
   `Convolver-vst3.pkg`, `Convolver-au.pkg` and `Convolver-tools.pkg`
   (`scripts/release/candidate.py`, `scripts/release/installers.py`).

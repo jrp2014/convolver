@@ -457,7 +457,8 @@ full releases only. Its merge makes the tag.
    Windows and Linux joined from the second
    ([decisions](../project/decisions.md#releases)). Its notes give
    what changed since the previous preview, the SHA-256 of each attached
-   file and each system's command to check it, the run link, the source
+   file and each system's command to check it, a line on who the 32-bit
+   Windows files are for when they are attached (REL-28), the run link, the source
    commit, links
    to the [install guide](../use/install.md) at the tag,
    the known limitations (among them that the Linux VST3 plug-in and LV2

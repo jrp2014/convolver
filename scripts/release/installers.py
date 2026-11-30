@@ -13,8 +13,14 @@ from contract import load_policy
 # tools (Program Files) for each architecture: a 32-bit installer uses the
 # 32-bit folders (C:\Program Files (x86) on 64-bit Windows) and registry view.
 WINDOWS_FOLDERS = {
-    'x86_64': {'common': '$COMMONFILES64', 'programs': '$PROGRAMFILES64', 'registry': 64, 'runtime': 'x64'},
-    'x86': {'common': '$COMMONFILES32', 'programs': '$PROGRAMFILES32', 'registry': 32, 'runtime': 'x86'},
+    'x86_64': {
+        'common': '$COMMONFILES64',
+        'programs': '$PROGRAMFILES64',
+        'registry': 64,
+        'other': 32,
+        'runtime': 'x64',
+    },
+    'x86': {'common': '$COMMONFILES32', 'programs': '$PROGRAMFILES32', 'registry': 32, 'other': 64, 'runtime': 'x86'},
 }
 
 
@@ -159,6 +165,7 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
                     f'!define CONVOLVER_ARCHITECTURE "{architecture}"',
                     f'!define CONVOLVER_PROGRAM_FILES "{folders["programs"]}"',
                     f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
+                    f'!define CONVOLVER_OTHER_REGISTRY_VIEW {folders["other"]}',
                     f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
                 ]
             )

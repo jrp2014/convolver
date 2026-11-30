@@ -51,7 +51,16 @@ Function .onInit
 FunctionEnd
 
 Section "Convolver"
+  ; REL-28: never share a folder with the other architecture's installation,
+  ; whose uninstaller would remove these files.
+  SetRegView ${CONVOLVER_OTHER_REGISTRY_VIEW}
+  ReadRegStr $0 HKLM "Software\Convolver" "InstallDir"
   SetRegView ${CONVOLVER_REGISTRY_VIEW}
+  ${If} $0 != ""
+  ${AndIf} $0 == $INSTDIR
+    SetErrorLevel 1
+    Abort "The other Convolver installation (32-bit or x64) uses this folder. Choose another."
+  ${EndIf}
   StrCmp $PreviousInstallDir "" install
   IfFileExists "$PreviousInstallDir\Uninstall.exe" 0 install
   ExecWait '"$PreviousInstallDir\Uninstall.exe" /S _?=$PreviousInstallDir' $0

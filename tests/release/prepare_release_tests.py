@@ -294,6 +294,11 @@ class PrepareReleaseTests(Fixture):
         )
         sums = (self.output / 'SHA256SUMS').read_text().splitlines()
         self.assertEqual([line.split('  ')[1] for line in sums], names)
+        # REL-28: the 32-bit package has its own line under the download table.
+        notes = (self.output / 'notes.md').read_text()
+        self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
+        self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
+        self.assertIn('checked only automatically, on Windows Server 2025', notes)
         for line in sums:
             digest, name = line.split('  ')
             self.assertEqual(digest, sha256(self.root / name))
@@ -1110,7 +1115,8 @@ class OlderTagTests(Fixture):
         self.assertEqual(problems, [])
         self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
         self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
-        self.assertNotIn('windows-x86.zip', (self.output / 'notes.md').read_text())
+        # Nothing in the notes speaks of a 32-bit package it does not attach.
+        self.assertNotIn('32-bit', (self.output / 'notes.md').read_text())
 
     def test_a_platform_the_tag_lists_must_be_there(self):
         # The tag's own platforms stay required: the candidate lacks Linux.

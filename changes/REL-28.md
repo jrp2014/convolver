@@ -19,7 +19,8 @@
   script takes the architecture from the generated `architecture.nsh`, and
   a clean-machine job installs it with a 32-bit Python. The installer no
   longer has `InstallDirRegKey`, which NSIS read in the 32-bit registry view
-  and which the x64 installer never wrote there. See
+  and which the x64 installer never wrote there, and refuses to install into
+  the folder the other architecture's installation records. See
   [candidates](../docs/develop/releasing.md#candidates) and
   [32-bit Windows](../docs/develop/build.md#32-bit-windows).
 

@@ -48,8 +48,8 @@ class InstallerTests(unittest.TestCase):
             self.installers.destinations([plugin], 'Windows', architecture='arm64')
         with tempfile.TemporaryDirectory() as temporary:
             for architecture, expected in (
-                ('x86_64', ['"x86_64"', '"$PROGRAMFILES64"', ' 64', '"x64"']),
-                ('x86', ['"x86"', '"$PROGRAMFILES32"', ' 32', '"x86"']),
+                ('x86_64', ['"x86_64"', '"$PROGRAMFILES64"', ' 64', ' 32', '"x64"']),
+                ('x86', ['"x86"', '"$PROGRAMFILES32"', ' 32', ' 64', '"x86"']),
             ):
                 stage, output = Path(temporary) / architecture, Path(temporary) / (architecture + '-installer')
                 (stage / plugin).parent.mkdir(parents=True)
@@ -62,6 +62,7 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_ARCHITECTURE',
                         'CONVOLVER_PROGRAM_FILES',
                         'CONVOLVER_REGISTRY_VIEW',
+                        'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
                     ],
                 )

@@ -106,7 +106,8 @@ name of a 32-bit program.
   where 32-bit hosts look. The installer puts it there and the tools in
   `C:\Program Files (x86)\Convolver`. Windows lists it as
   **Convolver (32-bit)**, apart from the x64 installation, so both can be
-  installed at once; each installer upgrades and removes only its own.
+  installed at once; each installer upgrades and removes only its own, and
+  refuses the other's tools folder.
 - It gives the same output as the x64 plug-in within float rounding but
   uses more processor time, because 32-bit code cannot use the x64 build's
   faster processing code: in one test on Linux, 8 to 26% more for room
