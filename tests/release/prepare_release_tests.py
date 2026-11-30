@@ -390,20 +390,21 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('a Gain mode other than Manual is refused by every preview before 0.13.20', text)
         # LV2-9's 100 ms wait mitigates, not rules out, the JUCE host crash (jrp's review of 19 November 2026).
         self.assertIn('this mitigates a host crash rather than ruling it out', text)
-        # What each preview added that only automated tests have checked (0.13.20, 0.14, 0.18.10, 0.18.12,
+        # What evidence each preview has for its changes (0.13.20, 0.14, 0.18.10, 0.18.12,
         # 0.18.29 and since the previous preview, which the notes page names).
         previous = prepare_release.notes_text()['previous']
-        self.assertIn(f'Checked only by automated tests: new since {previous}, everything under What changed', text)
+        self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
+        self.assertIn('REAPER 7.86, a source build played the stereo example at 48 kHz', text)
         self.assertIn(f'Since {previous}:', text)
         self.assertIn('new in 0.14, the quicker restore of the playing filter', text)
-        # VST3-26 changed how the two VST3 halves keep in step after every VST3 host check.
-        self.assertIn('which every VST3 check above predates', text)
+        # VST3-26 changed how the two VST3 halves keep in step. Later host checks name their build.
+        self.assertIn("the VST3 plug-in's two halves keep in step", text)
         self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.12', text)
         self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.29', text)
         # The host checks not repeated on this version stay listed as unverified (jrp, 8 November 2026);
         # what jrp's live session checked on 0.18.10 is credited to 0.18.10 only.
         self.assertIn('Checked on 0.18.10, built from its tag on one Mac', text)
-        self.assertIn('To retest on this preview, with what 0.18.10 showed where it was tried: in REAPER', text)
+        self.assertIn('On the signed 0.22.27 Apple silicon VST3, REAPER 7.86', text)
         # Check 10 ran on the 0.16.14 candidate; the chosen-file path changed after it (status.md).
         self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
         self.assertIn('with the 0.16.14 candidate', text)

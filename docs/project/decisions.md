@@ -301,9 +301,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `Testing/Temporary/` are copied and checked but do not hold a folder, so
   that the flag does not become routine (CI-60). See
   [maintenance scripts](../../scripts/maintenance/README.md).
+- **29 November 2026.** Which users the reference-convolver identity leads
+  with (mixing and reverb, room correction, or both) is not chosen: the
+  edges' ranked order stays as it is "in the absence of better evidence"
+  (jrp: "leave the current ranked order in the absence of better
+  evidence"). See [edges plan](plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build).
 
 ## Releases
 
+- **29 November 2026.** Ship one signed installer for each Mac architecture,
+  offering both Apple's per-user and all-users destinations. Select VST3 and
+  Audio Unit by default and show which installed versions an update affects.
 - **28 November 2026.** The published 0.19.21 replaces 0.18.29 as the
   baseline for the checks left, REL-3's independent walkthrough and
   COMPAT-1's REAPER project: they run on its exact files, which hold the fix
@@ -1225,6 +1233,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   between sessions; Latency is the user's setting for the trade-off (john:
   findings "to document, so that we don't revisit"). See
   [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- **29 November 2026.** The badge beside the filter name describes playback.
+  A refused choice belongs beside Choose Filter in the instance that received it.
 
 ## Identities and file formats
 
@@ -1463,6 +1473,9 @@ were recorded in the repository; this log is their first written record.
   "Keep it, allow a last-bit change" for PERF-31's quicker sums over making
   the figures identical on every platform or dropping it. See
   [load timing](../develop/load-timing.md#a-hosts-playback-start-perf-22).
+- **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
+  FFT rounding within the existing numerical bounds. Keep comparison failures
+  outside those bounds and warn about small differences within them.
 
 ## Diagnostics
 
