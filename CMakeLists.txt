@@ -171,6 +171,9 @@ if(CONVOLVER_BUILD_NATIVE)
     else()
         message(FATAL_ERROR "CONVOLVER_FFT_BACKEND must be AUTO, FFTW, ACCELERATE, PFFFT or OOURA.")
     endif()
+    if(NOT fft_backend STREQUAL "FFTW")
+        list(APPEND fft_source portable/fft_estimate_only.cpp)
+    endif()
     message(STATUS "Convolver FFT backend: ${fft_backend} (CONVOLVER_FFT_BACKEND=${CONVOLVER_FFT_BACKEND})")
     find_package(Threads REQUIRED)
     add_library(convolver_core STATIC portable/engine.cpp portable/partitions.cpp portable/kernels.cpp portable/attenuation.cpp
@@ -408,7 +411,8 @@ if(CONVOLVER_BUILD_NATIVE)
             # own PFFFT whose malloc calls it can fail (pffft_allocation/).
             set(pffft_test_c tests/native/pffft_allocation/pffft.c tests/native/pffft_allocation/pffft_common.c)
             convolver_native_test(native.pffft_allocation convolver_pffft_allocation_tests
-                SOURCES tests/native/pffft_allocation_tests.cpp portable/fft_pffft.cpp ${ooura_source} ${pffft_test_c})
+                SOURCES tests/native/pffft_allocation_tests.cpp portable/fft_pffft.cpp portable/fft_estimate_only.cpp
+                    ${ooura_source} ${pffft_test_c})
             target_include_directories(convolver_pffft_allocation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
             target_compile_definitions(convolver_pffft_allocation_tests PRIVATE PFFFT_STATIC_DEFINE)
             target_compile_features(convolver_pffft_allocation_tests PRIVATE cxx_std_20)
