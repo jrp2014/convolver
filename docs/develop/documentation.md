@@ -141,6 +141,7 @@ can act on it without a separate copy of the rules:
 | Building from source, every target and format, CMake presets | [Build from source](build.md) | `CMakeLists.txt`, `CMakePresets.json`, the CI workflows |
 | Installing the plug-ins | [Install](../use/install.md) | Packaging, installers, each format's bundle layout |
 | How the plug-ins behave for users, and what each way of loading a filter reads | [How the plug-ins behave](../use/plugins.md), the inputs in its [loading a filter](../use/plugins.md#loading-a-filter) table | The adapter contract, adapter and harness tests |
+| What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |
 | Why a plug-in failed or plays silence, and the words each surface shows | [Plug-in diagnostics](plugin-diagnostics.md) | `host.hpp` (`HostFailure`, `HostStatus`), `host_log.cpp`, `host_report.cpp`, `advice.hpp` |
 | What a plug-in saves and what a preset file holds | [Plug-in state and preset files](plugin-state-format.md) | `state.cpp`, `presets.cpp`, `native.state`, `native.presets` |

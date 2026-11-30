@@ -23,8 +23,9 @@ and are maintained here.
   working filter playing.
 - State is checked in two stages: the state itself at once, and the host's
   sample rate and channels as soon as the host has settled them.
-- Every failure keeps a structured reason on the control side, for the
-  Status parameter, the window, the host's log and LV2's status port
+- Every failure keeps a structured reason on the control side, for the host's
+  log, LV2's status port, and the Status parameter in VST3 and the Audio
+  Unit and their window on macOS and Windows
   ([plug-in diagnostics](plugin-diagnostics.md)).
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
@@ -37,7 +38,7 @@ and are maintained here.
   counts differ, or with no filter playing, the host's or a kept filter's
   differ, or a load failed and no filter is kept ([bypass](#bypass)).
 - Gain and mix are host parameters whose defaults keep the sound unchanged
-  ([settings](#settings)); the Audio Unit has them first.
+  ([settings](#settings)), in every format.
 - Nothing on the audio thread allocates, locks or does I/O; filters are
   prepared elsewhere and handed over.
 - Each change does only the work it needs: a new gain ramps on the playing
@@ -709,7 +710,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   free-wheeling (Ardour; the specification allows either). The wait holds the adapter's control lock,
   which the callback for an earlier search may be waiting for, so it never
   waits for that callback: it waits only for the search running, and runs
-  a search still queued on the waiting thread. The estimator stops at VST3's
+  a search still queued on the waiting thread, which may itself wait for
+  another instance's search of the same filter
+  ([threads and locks](architecture.md#threads-and-locks)). The estimator stops at VST3's
   `terminate()` and destructor (once early, and again after the `Bridge`
   detaches, when no controller call can start a search, and before the
   `Bridge` goes, which its callback marks), in the Audio Unit's destructor
