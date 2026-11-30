@@ -14,7 +14,7 @@
 ## Done
 
 - [x] **DOC-58 — Superseded records cleared after the signed previews.**
-  30 November 2026, from jrp's request to clear superseded material
+  30 November 2026, PR #457, from jrp's request to clear superseded material
   ([status: checks left](../docs/project/status.md#checks-left-before-publication)).
 
 ## Decisions: Releases
