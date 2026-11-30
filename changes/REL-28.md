@@ -26,7 +26,7 @@
 ## Done
 
 - [x] **REL-28 — Publish a 32-bit Windows package.** 30 November 2026,
-  PR #PR_NUMBER ([32-bit Windows hosts](../docs/use/install.md#32-bit-windows-hosts),
+  PR #454 ([32-bit Windows hosts](../docs/use/install.md#32-bit-windows-hosts),
   [32-bit Windows build](../docs/develop/build.md#32-bit-windows),
   [FFT on 32-bit x86](../docs/develop/fft-backends.md#32-bit-x86)).
 
