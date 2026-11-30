@@ -24,6 +24,153 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Packages (REL-28): a 32-bit Windows package for 32-bit hosts,
+  `Convolver-VERSION-windows-x86.zip` and its unsigned installer, with the
+  same VST3 plug-in, tools, examples and guides as the x64 one. It needs the
+  x86 Visual C++ runtime, installs to the 32-bit Program Files and Common
+  Files folders beside an x64 installation, and uses more processor time
+  than the x64 plug-in. See
+  [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts).
+
+### Changed
+
+- Documentation (DOC-51): Convolver's window has its own page, with a
+  heading for opening it, what it shows, VST3 and Windows; the plug-in
+  guide keeps a short summary that links to it
+  ([Convolver's window](docs/use/plugin-window.md)).
+- Documentation (DOC-51): the plug-in guide gathers what differs in
+  projects from earlier previews into one section, and what sets Audacity,
+  GarageBand, REAPER and Ardour apart into host notes
+  ([projects from earlier previews](docs/use/plugins.md#projects-from-earlier-previews),
+  [host notes](docs/use/plugins.md#host-notes)).
+- Documentation (DOC-42): the plug-in guide explains how several tracks
+  that share one room can feed one Convolver on an auxiliary bus with Mix
+  at 100%, and when each track still needs its own instance
+  ([settings](docs/use/plugins.md#settings)).
+- Documentation (DOC-50): the limits page now lists the plug-ins' 64 MiB
+  limit on a saved filter, rates that are not a whole number of hertz,
+  FLAC and Ogg in preview packages, a four-channel IR file chosen before the
+  host gives the plug-in two channels, the settings that cannot be
+  automated, LV2's missing tail report and the lack of a system-wide route
+  on macOS ([limits](docs/use/limits.md)).
+- Documentation (DOC-49): installing a preview package now gives the
+  commands that print a download's SHA-256 checksum on macOS, Linux and
+  Windows ([what a preview package contains](docs/use/install.md#what-a-preview-package-contains)).
+
+### Removed
+
+- Documentation (DOC-57): the user guide no longer lists or links to other
+  convolution plug-ins; [other programs](docs/use/other-programs.md)
+  covers only the programs that share Convolver's configurations.
+
+### Fixed
+
+- Processing (PERF-58): builds for 32-bit x86 compiled for SSE2 arithmetic,
+  as Visual Studio compiles 32-bit Windows code by default, now flush
+  subnormal numbers to zero while processing, as x86-64 and AArch64 builds
+  do. They had kept gradual underflow, so quiet tails and long filters were
+  slower, and `native.engine` failed there. No published package is 32-bit,
+  and 64-bit builds compile to the same code as before. See
+  [subnormal numbers](docs/develop/architecture.md#subnormal-numbers).
+
+### For contributors
+
+- Documentation (DOC-58): the checks left, TODO and COMPAT-1 use the signed
+  0.22.33 as their baseline. The status page's check 6 keeps only the newest
+  preview's candidate runs; the earlier ones moved to the
+  [archive](docs/archive/releases/2026-11-30-candidate-runs.md). The macOS
+  signing plan is now the maintained
+  [macOS signing](docs/develop/macos-signing.md) guide for setting up and
+  renewing the credentials, since signed previews are built from it.
+- Documentation (DOC-47): the [November macOS test results](docs/archive/test-results/README.md)
+  preserve raw engine and loading timings, host render comparisons and
+  REAPER state readings alongside the dated reports.
+- Releases (REL-28): `windows-x86` in the release policy; the candidate
+  workflow builds it on Windows Server 2022 with `-A Win32` (its libraries
+  too), `verify_artifact.py` requires x86 (14C) binaries for it, the NSIS
+  script takes the architecture from the generated `architecture.nsh`, and
+  a clean-machine job installs it with a 32-bit Python. The installer no
+  longer has `InstallDirRegKey`, which NSIS read in the 32-bit registry view
+  and which the x64 installer never wrote there, and refuses to install into
+  the folder the other architecture's installation records. See
+  [candidates](docs/develop/releasing.md#candidates) and
+  [32-bit Windows](docs/develop/build.md#32-bit-windows).
+- Documentation (DOC-57): the plan
+  [edges over the leading convolution plug-ins](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sources)
+  names its sources about other products, and the engines in its
+  comparison table, by title, date and commit without links. Links to the
+  algorithm papers stay. [Writing rule 8](docs/develop/documentation.md#writing-rules)
+  now says so.
+- Documentation (DOC-57): the plan
+  [edges over the leading convolution plug-ins](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#limitations-users-cite)
+  drops the forum and BruteFIR links that DOC-37 added, points its three
+  checks from user reports to HOST-17, and reports what users said of
+  other programs without quoting disparaging words. A new
+  [writing rule](docs/develop/documentation.md#writing-rules) asks for
+  neutral descriptions of other programs.
+- Tests (PERF-58): `native.denormals` fails on an x86 or AArch64 build that
+  has no flush control.
+- CI (CI-71): the VST3 workflow builds everything for 32-bit Windows
+  (`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the core, CLI and
+  VST3 tests there, without pluginval, whose Windows release is 64-bit only.
+  No 32-bit package is built or published. See
+  [VST3 tests](docs/develop/plugin-testing.md#vst3-tests).
+- Documentation (DOC-56): `AGENTS.md` keeps the rules that apply everywhere
+  and links to the pages that own the details (pushing and full CI,
+  dependencies, lint, versioning, change fragments, supporting libraries).
+  `CONTRIBUTING.md` keeps formatting, analysis and the lint checks; its
+  notes on GitHub Actions versions and CI's dependency caches move to
+  [CI](docs/develop/ci.md#action-versions-and-dependency-caches), and its repeats of
+  the verification table, versioning and the library guide become links.
+- Documentation (DOC-55): the October 2026 measurements of the uniform
+  engine move from the measurements page to a
+  [dated record](docs/archive/reviews/2026-10-18-uniform-engine-measurements.md),
+  with anchors that send older links on; the FFT guide keeps their
+  conclusions and links the record. The sources behind the host-testing
+  note on Audacity's ARM64 download move to
+  [their own record](docs/archive/reviews/2026-10-23-audacity-arm64-note.md),
+  and the closed host findings leave the host-testing page.
+- Documentation (DOC-54): the plug-in adapter contract is split in three.
+  Failure reasons and what the Status, window and log say move to
+  [plug-in diagnostics](docs/develop/plugin-diagnostics.md), and host
+  state and preset files to
+  [plug-in state and preset files](docs/develop/plugin-state-format.md);
+  the contract keeps loading, replacement, bypass, settings, threads and
+  the format notes, with anchors that send older links on.
+- Documentation (DOC-53): the testing guide is split in three. The plug-in
+  comparisons, lifecycle sequences and each format's tests move to
+  [plug-in tests](docs/develop/plugin-testing.md), and failed and
+  intermittent CI runs and what CI runs when move to
+  [CI](docs/develop/ci.md); the testing guide keeps the native,
+  historical, fuzz and release tests, with anchors that send older links on.
+- Documentation (DOC-52): the implementation map gains a table of build
+  targets and what each links, and a section on each plug-in adapter's
+  threads, its locks and their order, and its teardown, including the
+  estimator's rules; the change and test map names the playing-processor,
+  host-settling, settings, estimate and VST3 sync tests, and the release
+  scripts that sign the macOS candidate and check a tag's CI are named
+  ([threads and locks](docs/develop/architecture.md#threads-and-locks),
+  [build targets](docs/develop/architecture.md#build-targets)).
+- Documentation (DOC-51): what the plug-in guides describe but nobody has
+  yet tried in a host moved from those guides to the status page
+  ([status](docs/project/status.md#what-the-tests-do-not-establish)).
+- Documentation (DOC-49): the plug-in identities page and the adapter
+  contract no longer speak of the Audio Unit and LV2 as still to come: they
+  name `Convolver-au.pkg` among the macOS package names, say how the Audio
+  Unit and LV2 builds take their identities from the registry, and give
+  every format its Status and settings
+  ([plug-in identities](docs/develop/plugin-identities.md#how-the-build-uses-the-registry)).
+- Records (DOC-48): TODO's execution priorities are current again after the
+  signed previews. REL-1 now waits for a production candidate and jrp's
+  authorization of 1.0 rather than for the first signed preview, DOC-42 is
+  ready, and HOST-13, HOST-15, PLUG-43, PLUG-45, PERF-49 and PERF-50 each
+  have a row. `scripts/check_repository.py` now fails when an open item is
+  in no table there ([automated checks](docs/develop/workflow.md#automated-checks)).
+- FFT (FFT-8): Accelerate, Ooura and PFFFT now share the checks for
+  planning options and wisdom. They accept the same options as before.
+
 ## [0.22.33] - 2026-11-30
 
 The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) includes signed and notarized Mac installers and ZIPs for Apple silicon and Intel.

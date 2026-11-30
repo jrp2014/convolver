@@ -1023,6 +1023,62 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-58 — Superseded records cleared after the signed previews.**
+  30 November 2026, PR #457, from jrp's request to clear superseded material
+  ([status: checks left](docs/project/status.md#checks-left-before-publication)).
+- [x] **DOC-47 — Archive the November macOS test results.** 29 November 2026,
+  PR #437. The [archive index](docs/archive/test-results/README.md) lists each run.
+- [x] **REL-28 — Publish a 32-bit Windows package.** 30 November 2026,
+  PR #454 ([32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts),
+  [32-bit Windows build](docs/develop/build.md#32-bit-windows),
+  [FFT on 32-bit x86](docs/develop/fft-backends.md#32-bit-x86)).
+- [x] **DOC-57 — Describe other programs neutrally and drop links to
+  competing plug-ins.** 30 November 2026, PR #453, at john's request after
+  DOC-37 ([writing rules](docs/develop/documentation.md#writing-rules)).
+- [x] **PERF-58 — Flush subnormal numbers on 32-bit x86.** 30 November 2026,
+  PR #443.
+  `portable/denormals.hpp` sets MXCSR's FTZ and DAZ bits on 32-bit x86 with
+  SSE2 float arithmetic, as on x86-64; a 32-bit Linux build passed all 18 native tests,
+  worst error 3.46e-7 of peak
+  ([subnormal numbers](docs/develop/architecture.md#subnormal-numbers)).
+- [x] **CI-71 — Build and test a 32-bit Windows VST3 in CI.** 30 November
+  2026, PR #443. A second Windows entry in the VST3 workflow's matrix
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests),
+  [Windows build](docs/develop/build.md#windows)).
+- [x] **DOC-56 — One home for each rule in AGENTS.md and CONTRIBUTING.md.**
+  30 November 2026, PR #452, from john's documentation review of 0.22.16
+  ([CONTRIBUTING](CONTRIBUTING.md)).
+- [x] **DOC-55 — Old benchmarks and host-test forensics archived.**
+  30 November 2026, PR #451, from john's documentation review of 0.22.16
+  ([archived reviews](docs/archive/reviews/README.md)).
+- [x] **DOC-54 — The plug-in adapter contract split by topic.** 30 November
+  2026, PR #450, phase 2 step 5 of the documentation review of 0.22.16
+  ([plug-in diagnostics](docs/develop/plugin-diagnostics.md)).
+- [x] **DOC-53 — The testing guide split by reader.** 30 November 2026,
+  PR #449, phase 2 step 5 of the documentation review of 0.22.16
+  ([plug-in tests](docs/develop/plugin-testing.md), [CI](docs/develop/ci.md)).
+- [x] **DOC-52 — A threading and build-target map for contributors.**
+  30 November 2026, PR #448, phase 2 step 4 of the documentation review of 0.22.16
+  ([threads and locks](docs/develop/architecture.md#threads-and-locks)).
+- [x] **DOC-51 — The plug-in guide split for reading.** 30 November 2026,
+  PR #447, phase 2 step 3 of the documentation review of 0.22.16
+  ([Convolver's window](docs/use/plugin-window.md)).
+- [x] **DOC-42 — One wet instance on an aux bus for a shared room.**
+  30 November 2026, PR #447, with the plug-in guide's reorganisation in phase 2 of
+  the documentation review of 0.22.16
+  ([settings](docs/use/plugins.md#settings)).
+- [x] **DOC-50 — The limits page lists every known hard limit.** 30 November
+  2026, PR #446, phase 2 step 2 of the documentation review of 0.22.16
+  ([limits](docs/use/limits.md)).
+- [x] **DOC-49 — Small fixes from the documentation review.** 30 November
+  2026, PR #445, phase 2 step 1 of the documentation review of 0.22.16
+  ([install](docs/use/install.md#what-a-preview-package-contains)).
+- [x] **DOC-48 — Every open item in TODO's priority tables.** 30 November
+  2026, from the status audit of 0.22.33
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- [x] **FFT-8 — Share the planning checks for Accelerate, Ooura and PFFFT.**
+  29 November 2026. The three backends use one implementation for their
+  estimate-only planning options and wisdom diagnostics.
 - [x] **PLUG-79 — One Latency phrase at 0 frames.** The AU and VST3 windows
   use the same zero-delay wording. Nonzero choices still show the duration
   at the host rate. PR #438.

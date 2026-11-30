@@ -24,33 +24,22 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.27
+0.22.33
 
 ## What changed
 
-- The Mac installer lets you choose this account or all users. Before you
-  install, it lists the versions already present in each location. Both
-  AU and VST3 are selected by default, so you can update them together.
-  The uninstaller removes the shipped files from the location you chose.
-- In the Mac and Windows plug-in windows, Choose Filter sits directly
-  below the filter name and facts. If a new filter is refused, the badge
-  still shows what that instance is playing. The refused choice and the
-  first step to fix it appear beside Choose Filter. The details and Copy
-  Diagnostics give the full explanation. The message closes when the
-  problem clears. In the Latency menu, “0 frames” means “No added delay”.
-- Filters padded with silence at the end can use less memory and fewer
-  FFT partitions. The host still gets the full declared tail length.
-  `convolver --inspect` shows the active FFT size and partition counts.
-  The shorter transforms can change the last few bits of a sample;
-  `convolver --compare` now warns when a difference is within tolerance.
-- Plug-ins use smaller working buffers in hosts that allow large audio
-  blocks. For a stereo instance in a host allowing blocks of 1,048,576
-  frames, those buffers take about 50 KiB, down from 48 MiB. Long and
-  short blocks produce the same audio.
-- Command-line renders release the filter samples once the engine is
-  ready. A 30-second stereo impulse response at 48 kHz used 11 MiB less
-  memory during rendering on Linux. Peak memory during setup and the
-  rendered audio were unchanged.
+- A 32-bit Windows package for hosts that are themselves 32-bit programs,
+  as a ZIP and an unsigned installer. It holds the same VST3 plug-in,
+  tools, examples and guides as the x64 package and installs beside it.
+  Every other Windows host needs the x64 package.
+- 32-bit builds now flush very small numbers to zero while processing, as
+  the 64-bit builds already did, so quiet tails and long filters no longer
+  slow them down. The 64-bit packages process audio exactly as before.
+- The guides show how to check a download's SHA-256 on each system, list
+  every known hard limit on the limits page, and give Convolver's window
+  its own page. The plug-in guide gains host notes, a section on projects
+  from earlier previews, and how to share one room between tracks with a
+  single instance on an auxiliary bus.
 
 ## Known limitations
 
@@ -91,8 +80,8 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> The Windows window has not been tried with a screen
   reader yet.
 - <!-- generated -->
-- Windows needs the Microsoft Visual C++ 2015-2022 x64 runtime, which most
-  computers already have.
+- The x64 Windows package needs the Microsoft Visual C++ 2015-2022 x64
+  runtime, which most computers already have.
 - <!-- previews --> An early preview, published before its last checks. Its
   new audio engine, which adds no delay at Latency 0, has been checked
   automatically, against an exact reference and the command-line tool, on
@@ -110,7 +99,7 @@ pre-commit runs it whenever the file changes.
   saved with 0.14.0 rendering the same in VST3 and the Audio Unit; in
   Audacity 4.0.2, a filter chosen with Choose… before playing; in GarageBand
   10.4.15, exports aligned exactly at Latency 0 and within 1.2e-7 at 1024.
-  On the signed 0.22.27 Apple silicon VST3, REAPER 7.86 rendered the
+  On the signed 0.22.27 and 0.22.33 Apple silicon VST3s, REAPER 7.86 rendered the
   identity, echo and repeat presets in agreement with the packaged CLI,
   reopened a saved project, and kept playing the previous filter after
   refusing a 44.1 kHz preset at 48 kHz. To retest on this preview: in
@@ -123,7 +112,9 @@ pre-commit runs it whenever the file changes.
   library loaded and listed its classes, and the Windows installer installed
   and removed itself, on Windows Server 2025 and on Windows 11 on Arm, where
   the package ran under the x64 emulation built into Windows (GitHub has no
-  Windows 11 machine for x86-64). Nobody has used them in a host yet. The
+  Windows 11 machine for x86-64); the 32-bit package was checked the same
+  way on Windows Server 2025, loaded by a 32-bit Python. Nobody has used
+  them in a host yet. The
   macOS packages were also installed and removed on such machines with macOS
   15, the oldest GitHub has; nothing has run on macOS 14 itself.
   [Status]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)
@@ -143,13 +134,16 @@ pre-commit runs it whenever the file changes.
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
-- Checks of the changes since 0.22.27 include automated tests for the
-  window, installer, memory use and audio. On an Apple silicon Mac running
-  REAPER 7.86, a source build played the stereo example at 48 kHz. When
-  the window refused a 44.1 kHz preset, the playing filter stayed Active
-  and the preset's name appeared below Choose Filter. Choosing the stereo
-  preset again cleared the message. For 0.22.27, see [its release notes]({base}/releases/tag/v0.22.27)
-  and the later REAPER check above. Earlier automated checks covered: new in
+- Checks of the changes since 0.22.33 include automated tests: the 32-bit
+  Windows build passed the core, command-line and VST3 tests on Windows CI
+  machines, and a 32-bit
+  Linux build passed the audio engine's tests against an exact reference;
+  nobody has used the 32-bit plug-in in a host yet. In REAPER 7.86 on Apple
+  silicon, the signed VST3 from 0.22.33 played the stereo example at 48 kHz
+  and restored the filter when the saved project reopened, and the
+  renders matched the packaged command-line tool. For 0.22.33 and 0.22.27,
+  see [0.22.33's notes]({base}/releases/tag/v0.22.33) and
+  [0.22.27's notes]({base}/releases/tag/v0.22.27). Earlier automated checks covered: new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
   in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;
   new in 0.18.29, the changes [its
