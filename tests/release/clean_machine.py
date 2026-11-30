@@ -36,8 +36,10 @@ refuses to run without it); its macOS images include Xcode. GitHub has no
 macOS 14 image (the oldest system the macOS packages are for) and no Windows
 11 image for x86-64, so the workflow uses the oldest macOS it has and the
 Windows 11 on Arm image, where the x86-64 files run under Windows' own x64
-emulation (docs/develop/releasing.md#publishing-an-unsigned-preview). It is
-not a host test: nothing here plays audio through a DAW.
+emulation (docs/develop/releasing.md#publishing-an-unsigned-preview). The
+32-bit Windows package (REL-28) runs on Windows Server 2025 with a 32-bit
+Python, which loads its 32-bit plug-in as a 32-bit host would. It is not a
+host test: nothing here plays audio through a DAW.
 """
 
 import argparse
@@ -54,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 sys.path.insert(0, str(ROOT / 'tests/release'))
 from candidate import extract_zip  # noqa: E402
-from contract import load_policy, sha256  # noqa: E402
+from contract import load_policy, platform_policy, sha256  # noqa: E402
 
 # The version the package was built as: a dry run's scripts come from a later
 # commit than the files, so the checkout's VERSION may differ.
@@ -64,10 +66,13 @@ from promotion_gate import macos_signing_team  # noqa: E402
 from scratch import temporary_directory  # noqa: E402
 from signed_artifact import check_unpacked  # noqa: E402
 
+# The plug-in library this interpreter can load: on Windows a 32-bit Python
+# loads the 32-bit package's (REL-28), a 64-bit one the x64 package's.
+PYTHON_32_BIT = ctypes.sizeof(ctypes.c_void_p) == 4
 PLUGIN_BINARIES = {
     'Darwin': 'Contents/MacOS/Convolver',
     'Linux': 'Contents/x86_64-linux/Convolver.so',
-    'Windows': 'Contents/x86_64-win/Convolver.vst3',
+    'Windows': f'Contents/{"x86-win" if PYTHON_32_BIT else "x86_64-win"}/Convolver.vst3',
 }
 SYSTEMS = {'linux': 'Linux', 'macos': 'Darwin', 'windows': 'Windows'}
 AUDIO_MODULE_CLASS = b'Audio Module Class'
@@ -148,12 +153,13 @@ def factory_classes(binary, system):
         assert factory, f'{binary.name}: GetPluginFactory returned no factory'
         # IPluginFactory's table: FUnknown (queryInterface, addRef, release),
         # then getFactoryInfo, countClasses, getClassInfo, createInstance.
+        # Its methods are PLUGIN_API: __stdcall on Windows, which matters on
+        # 32-bit x86 only (REL-28); x64 has one calling convention.
+        method = ctypes.WINFUNCTYPE if system == 'Windows' else ctypes.CFUNCTYPE
         table = ctypes.cast(factory, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-        release = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_void_p)(table[2])
-        count_classes = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p)(table[4])
-        get_class_info = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(ClassInfo))(
-            table[5]
-        )
+        release = method(ctypes.c_uint32, ctypes.c_void_p)(table[2])
+        count_classes = method(ctypes.c_int32, ctypes.c_void_p)(table[4])
+        get_class_info = method(ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32, ctypes.POINTER(ClassInfo))(table[5])
         classes = []
         for index in range(count_classes(factory)):
             info = ClassInfo()
@@ -226,36 +232,45 @@ def render_first_use(cli, examples):
         assert compared.returncode == 0 and 'Match' in compared.stdout, compared.stdout + compared.stderr
 
 
-def registry_key_exists(winreg, key):
+def registry_key_exists(winreg, key, view):
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view):
             return True
     except FileNotFoundError:
         return False
 
 
-def check_windows_installer(setup, unpacked):
+def check_windows_installer(setup, unpacked, architecture):
     import winreg
 
-    from installers import destinations
+    from installers import destinations, windows_folders
+
+    # REL-28: the 32-bit installer uses the 32-bit folders and registry view.
+    # Windows environment names ignore case; a 32-bit Python's ProgramFiles is
+    # the 32-bit folder, and ProgramW6432 the 64-bit one in both.
+    if windows_folders(architecture)['registry'] == 32:
+        view = winreg.KEY_WOW64_32KEY
+        programs, common_files = os.environ['PROGRAMFILES'], os.environ['COMMONPROGRAMFILES']
+    else:
+        view = winreg.KEY_WOW64_64KEY
+        programs, common_files = os.environ['PROGRAMW6432'], os.environ['COMMONPROGRAMW6432']
 
     identities = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['windows_installer']
     key = identities['registry_key']
     uninstall_key = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + identities['uninstall_key']
-    if registry_key_exists(winreg, key):
+    if registry_key_exists(winreg, key, view):
         raise RuntimeError('refusing to install over an existing Convolver installation')
     files = sorted(p.relative_to(unpacked).as_posix() for p in unpacked.rglob('*') if p.is_file())
-    # Windows environment names ignore case.
-    install_dir = Path(os.environ['PROGRAMW6432']) / 'Convolver'
-    common = Path(os.environ['COMMONPROGRAMW6432'])
+    install_dir = Path(programs) / 'Convolver'
+    common = Path(common_files)
     installed = {}
-    for name, target in destinations(files, 'Windows').items():
+    for name, target in destinations(files, 'Windows', architecture=architecture).items():
         base, _, rest = target.partition('\\')
         installed[name] = (install_dir if base == '$INSTDIR' else common) / rest
     # The installer's default folder, as a user who accepts it gets.
     result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
     assert result.returncode == 0, f'installer exited with {result.returncode}'
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as opened:
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as opened:
         assert Path(winreg.QueryValueEx(opened, 'InstallDir')[0]) == install_dir
     for name, path in installed.items():
         assert path.is_file(), f'installer did not install {name} at {path}'
@@ -282,7 +297,7 @@ def check_windows_installer(setup, unpacked):
     remaining = sorted(str(p) for p in install_dir.rglob('*') if p != uninstaller) if install_dir.exists() else []
     assert not remaining, f'uninstaller left files or folders: {remaining}'
     for registered in (key, uninstall_key):
-        assert not registry_key_exists(winreg, registered), f'uninstaller left HKLM\\{registered}'
+        assert not registry_key_exists(winreg, registered, view), f'uninstaller left HKLM\\{registered}'
     assert not bundle.exists(), 'uninstaller left the plug-in bundle'
     print('Uninstaller removed every installed file and registry key')
 
@@ -344,6 +359,11 @@ def check(candidate_dir, platform_id, *, install=False):
     record = records[platform_id]
     expected_system = SYSTEMS.get(platform_id.split('-')[0])
     assert expected_system == system, f'{platform_id} needs a {expected_system} machine, not {system}'
+    architecture = platform_policy(load_policy(ROOT / 'packaging/release-policy.json'), platform_id)['architecture']
+    # A host loads a plug-in of its own architecture, and so must this check.
+    assert (architecture == 'x86') == PYTHON_32_BIT, (
+        f'{platform_id} needs a {"32" if architecture == "x86" else "64"}-bit Python, not {sysconfig.get_platform()}'
+    )
     installers = record.get('installers', [])
     check_sums(candidate_dir, [record['artifact'], *installers])
     from package_smoke import check as smoke
@@ -359,7 +379,7 @@ def check(candidate_dir, platform_id, *, install=False):
         if install:
             assert system in ('Windows', 'Darwin') and len(installers) == 1, '--install needs the package installer'
             if system == 'Windows':
-                check_windows_installer(candidate_dir / installers[0], unpacked)
+                check_windows_installer(candidate_dir / installers[0], unpacked, architecture)
             else:
                 check_macos_installer(
                     candidate_dir / installers[0], candidate_dir / record['artifact'], unpacked, payload_team
@@ -370,7 +390,7 @@ def check(candidate_dir, platform_id, *, install=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path, help="the run's complete-preview-candidate files")
-    parser.add_argument('--platform', help='linux-x86_64, windows-x86_64, macos-arm64 or macos-x86_64')
+    parser.add_argument('--platform', help='linux-x86_64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64')
     parser.add_argument('--install', action='store_true', help='also install and uninstall (Windows and macOS)')
     parser.add_argument('--plugin', type=Path, help='only load this VST3 bundle and check its classes')
     args = parser.parse_args()

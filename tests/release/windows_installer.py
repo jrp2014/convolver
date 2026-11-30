@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from contract import load_policy  # noqa: E402
-from installers import prepare  # noqa: E402
+from contract import load_policy, platform_policy  # noqa: E402
+from installers import prepare, windows_folders  # noqa: E402
 
 
 def run(command, *, success=True):
@@ -29,12 +29,16 @@ def run(command, *, success=True):
         raise AssertionError(f'unexpected installer status {result.returncode}: {command}')
 
 
-def check(nsis):
+def check(nsis, platform):
+    policy = load_policy(ROOT / 'packaging/release-policy.json')
+    # REL-28: the 32-bit installer uses the 32-bit folders and registry view.
+    architecture = platform_policy(policy, platform)['architecture']
+    folders = windows_folders(architecture)
+    view = winreg.KEY_WOW64_32KEY if folders['registry'] == 32 else winreg.KEY_WOW64_64KEY
+    plugin_folder = 'x86-win' if architecture == 'x86' else 'x86_64-win'
     # Never target a user's existing installation. CI runners are disposable.
     try:
-        with winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE, r'Software\Convolver', 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
-        ):
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'Software\Convolver', 0, winreg.KEY_READ | view):
             raise RuntimeError('refusing installer tests over an existing installation')
     except FileNotFoundError:
         pass
@@ -44,16 +48,16 @@ def check(nsis):
         (stage / 'bin').mkdir(parents=True)
         (stage / 'bin/tool.exe').write_bytes(b'owned fixture')
         shared = root / 'Common Files'
-        plugin = shared / 'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3'
-        source = stage / 'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3'
+        plugin = shared / f'VST3/Convolver.vst3/Contents/{plugin_folder}/Convolver.vst3'
+        source = stage / f'VST3/Convolver.vst3/Contents/{plugin_folder}/Convolver.vst3'
         source.parent.mkdir(parents=True)
         source.write_bytes(b'owned plugin fixture')
         generated = root / 'generated'
-        prepare(stage, generated, 'Windows', load_policy(ROOT / 'packaging/release-policy.json'))
+        prepare(stage, generated, 'Windows', policy, architecture)
         # Keep the fixed shared plug-in location inside this test's private tree.
         for file in ('install-files.nsh', 'uninstall-files.nsh'):
             path = generated / file
-            path.write_text(path.read_text().replace('$COMMONFILES64', str(shared)), encoding='utf-8')
+            path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
         setup = root / 'setup.exe'
         run([nsis, '/DGENERATED=' + str(generated), '/DOUTPUT=' + str(setup), ROOT / 'packaging/windows/installer.nsi'])
         old, new = root / 'Install A', root / 'Install B'
@@ -83,19 +87,18 @@ def check(nsis):
         try:
             run([new / 'Uninstall.exe', '/S', '_?=' + str(new)], success=False)
             assert plugin.exists() and (new / 'Uninstall.exe').exists()
-            with winreg.OpenKey(
-                winreg.HKEY_LOCAL_MACHINE, r'Software\Convolver', 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
-            ):
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'Software\Convolver', 0, winreg.KEY_READ | view):
                 pass
         finally:
             kernel.CloseHandle(handle)
         run([new / 'Uninstall.exe', '/S', '_?=' + str(new)])
         assert not plugin.exists() and custom.read_bytes() == b'user'
-    print('NSIS changed-directory upgrade and locked-file recovery passed')
+    print(f'NSIS changed-directory upgrade and locked-file recovery passed ({architecture})')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--nsis', type=Path, required=True)
+    parser.add_argument('--platform', default='windows-x86_64', help='windows-x86_64 or windows-x86 (REL-28)')
     args = parser.parse_args()
-    check(args.nsis.resolve())
+    check(args.nsis.resolve(), args.platform)

@@ -175,7 +175,8 @@ library. jrp chose it on 28 November 2026 from the
 ([decision](../project/decisions.md#licences-and-dependencies)).
 
 - **Instructions:** SSE on x86-64, which every x86-64 processor has, so no
-  choice at run time is needed; NEON on 64-bit ARM, including Windows and
+  choice at run time is needed, and on 32-bit x86 compiled for SSE
+  ([32-bit x86](#32-bit-x86)); NEON on 64-bit ARM, including Windows and
   Linux on ARM, where Ooura has no SIMD at all; portable scalar code
   anywhere else. On x86-64 it is compiled without FMA, as its own build does
   by default: an FMA copy measured no faster end to end and would need a
@@ -238,7 +239,7 @@ and Mac builds keep Accelerate by jrp's choice
 CI builds and tests PFFFT in every native Linux and macOS job (Clang with
 sanitizers, GCC, and Apple Clang with NEON) and compares its CLI output with
 FFTW's; the VST3 and LV2 jobs build it into the plug-ins on Linux and
-Windows (MSVC), as the release candidates do.
+Windows (MSVC, x64 and 32-bit x86), as the release candidates do.
 
 On the Mac, PFFFT is a build option beside Accelerate, the default (FFT-7):
 `-DCONVOLVER_FFT_BACKEND=PFFFT` builds it into the CLI and every plug-in,
@@ -248,6 +249,35 @@ workflow builds and tests the component that way; the Mac packages stay on
 Accelerate (`packaging/release-policy.json`), which jrp kept after FFT-6
 measured PFFFT as the cheaper of the two
 ([Accelerate by default](#accelerate-by-default-on-macos)).
+
+### 32-bit x86
+
+The 32-bit Windows package (REL-28), for 32-bit hosts, uses PFFFT like the
+x64 one. What each backend does in a 32-bit x86 build:
+
+| Backend | On 32-bit x86 |
+| --- | --- |
+| PFFFT | The same 4-wide SSE code as on x86-64, when the compiler targets SSE: `cl.exe` does by default for 32-bit code (`_M_IX86_FP` 2), GCC and Clang with `-msse2` (`__SSE__`). Without it, PFFFT's scalar code. The Win32 VST3 job in CI builds and tests it (CI-71) |
+| Ooura | Plain C++, the same as everywhere; every PFFFT build compiles it in for short lengths |
+| FFTW | vcpkg offers it for 32-bit (`fftw3:x86-windows`), but no 32-bit build with FFTW has been tried, and none is shipped |
+| Accelerate | Apple only, with no 32-bit target |
+
+The engine's own multiply-add is where the 32-bit build loses most: its
+[AVX2 kernels](#avx2-kernels-chosen-at-run-time) are compiled for x86-64
+only, so a 32-bit build always runs the baseline kernels, with half the
+vector registers of x86-64. On the 4-core Linux cloud VM on 30 November
+2026 (Intel Xeon @ 2.10 GHz, GCC 13.3, Release, PFFFT 1.3.2,
+`workloads.py --budget`, medians of five rounds), the same source built
+with `-m32 -msse2 -mfpmath=sse` took 0.83% of one core for stereo room
+correction and 1.75% for the 2-to-6 crossover, against 0.66% and 1.62%
+for x86-64 with the AVX2 kernels and 0.78% and 1.69% for x86-64 with the
+baseline ones. That is 8 to 26% more than x86-64, most of it from the
+kernels, and well within the [everyday
+budget](fft-measurements.md#the-everyday-budget) of 3%. The rounds
+overlapped (0.60 to 1.12% for stereo correction across the three builds),
+so the differences are indicative
+([record](fft-measurements.md#32-bit-x86-against-x86-64)). No 32-bit
+Windows build has been measured yet.
 
 ## Ooura (no FFT library)
 

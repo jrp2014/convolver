@@ -1539,6 +1539,29 @@ What changed:
   48 kHz prepared in 26 ms on Linux and 16 ms on Windows, against 38 and
   41 ms, and every filter that fits in at most 104 ms on every runner.
 
+### 32-bit x86 against x86-64
+
+For the 32-bit Windows package (REL-28), the budget's two workloads on
+30 November 2026, on the 4-core Linux cloud VM (Intel Xeon @ 2.10 GHz,
+Ubuntu 24.04, GCC 13.3.0, Release, PFFFT 1.3.2, `main` at `420dbc2` with
+the REL-28 branch's documentation only), `workloads.py --budget`, five
+rounds each, the three builds one after another. The 32-bit build is the
+same source with `-m32 -msse2 -mfpmath=sse` and a 32-bit static
+libsndfile; GitHub's Windows runners have not measured a 32-bit build yet.
+[Raw data](../benchmarks/2026-11-30-x86-32-bit-budget.csv), with a `run`
+column naming the build.
+
+| Build (`run`) | Kernels | Stereo correction, % of one core [rounds] | 2-to-6 crossover, % [rounds] |
+| --- | --- | ---: | ---: |
+| x86-64 (`x86-64`) | AVX2+FMA | 0.66 [0.60 to 0.67] | 1.62 [1.41 to 1.81] |
+| x86-64, AVX2 kernels off (`x86-64-baseline`) | baseline | 0.78 [0.67 to 0.89] | 1.69 [1.47 to 1.94] |
+| 32-bit x86 (`x86-32`) | baseline | 0.83 [0.78 to 1.12] | 1.75 [1.68 to 2.21] |
+
+The 32-bit build took 26% more than x86-64 for stereo correction and 8%
+more for the crossover; switching off the AVX2 kernels alone accounts for
+most of it. The rounds overlap, so the differences are indicative, and
+all three stay far within the 3% budget.
+
 ## Performance then and now
 
 jrp's comparison of the 2006 release with the current engine (22 November

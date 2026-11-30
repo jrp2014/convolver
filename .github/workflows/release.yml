@@ -78,11 +78,14 @@ jobs:
           # (docs/develop/build.md#compilers-and-ci-machines).
           # The macOS entries are the newest generally available macOS images
           # and their newest Xcode (CI-43). The package still targets macOS 14
-          # (CMAKE_OSX_DEPLOYMENT_TARGET in candidate.py).
+          # (CMAKE_OSX_DEPLOYMENT_TARGET in candidate.py). windows-x86 is the
+          # 32-bit package for 32-bit hosts (REL-28), built on the same image
+          # for the Visual Studio generator's Win32 platform.
           CANDIDATES: |
             [
               {"os": "ubuntu-22.04", "platform": "linux-x86_64"},
               {"os": "windows-2022", "platform": "windows-x86_64"},
+              {"os": "windows-2022", "platform": "windows-x86"},
               {"os": "macos-26", "platform": "macos-arm64"},
               {"os": "macos-26-intel", "platform": "macos-x86_64"}
             ]
@@ -188,7 +191,7 @@ jobs:
         if: runner.os == 'Windows'
         run: >-
           python tests/release/windows_installer.py
-          --nsis "${{ steps.nsis.outputs.makensis }}"
+          --nsis "${{ steps.nsis.outputs.makensis }}" --platform "$env:CANDIDATE_PLATFORM"
       # The newest compiler on this image: GCC on Linux, Xcode on macOS
       # (docs/develop/build.md#compilers-and-ci-machines).
       - if: runner.os != 'Windows'
@@ -243,14 +246,14 @@ jobs:
         run: >-
           python scripts/release/candidate.py --phase build
           --archive build/source/Convolver-source.tar.gz
-          --platform windows-x86_64 --work build/candidate
+          --platform "$env:CANDIDATE_PLATFORM" --work build/candidate
       - name: Package and verify Windows candidate
         if: runner.os == 'Windows'
         timeout-minutes: 15
         run: >-
           python scripts/release/candidate.py --phase package
           --archive build/source/Convolver-source.tar.gz
-          --platform windows-x86_64 --work build/candidate --output build/assets
+          --platform "$env:CANDIDATE_PLATFORM" --work build/candidate --output build/assets
           --nsis "${{ steps.nsis.outputs.makensis }}"
       - name: Explain a failure that may come from a new upstream release
         if: failure()

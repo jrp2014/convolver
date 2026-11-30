@@ -45,6 +45,18 @@ def add_jobs_option(parser):
     )
 
 
+# REL-28: the Visual Studio generator platform (-A) for each Windows architecture.
+WINDOWS_PLATFORMS = {'x86_64': 'x64', 'x86': 'Win32'}
+
+
+def windows_platform(architecture):
+    """The -A value for a Windows package of this architecture."""
+    try:
+        return WINDOWS_PLATFORMS[architecture]
+    except KeyError:
+        raise ValueError(f'no Windows build for architecture {architecture!r}') from None
+
+
 def build(
     policy, cache, work, cmake='cmake', *, fetch=False, architecture=None, backend='FFTW', formats=('vst3',), jobs=None
 ):
@@ -66,10 +78,15 @@ def build(
         '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
         '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
     ]
+    generator = []
     if platform.system() == 'Darwin':
         common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0']
         if architecture:
             common += ['-DCMAKE_OSX_ARCHITECTURES=' + architecture]
+    elif platform.system() == 'Windows' and architecture:
+        # REL-28: the Visual Studio generator's platform; 32-bit packages
+        # link 32-bit libraries.
+        generator = ['-A', windows_platform(architecture)]
     libraries = (
         (
             'fftw',
@@ -100,7 +117,7 @@ def build(
         if name not in used:
             continue
         output = work / ('build-' + name)
-        subprocess.run([cmake, '-S', str(source / name), '-B', str(output), *common, *options], check=True)
+        subprocess.run([cmake, '-S', str(source / name), '-B', str(output), *generator, *common, *options], check=True)
         subprocess.run([cmake, '--build', str(output), '--config', 'Release', *parallel(jobs)], check=True)
         subprocess.run([cmake, '--install', str(output), '--config', 'Release'], check=True)
     inventory = {
@@ -145,7 +162,7 @@ if __name__ == '__main__':
     which.add_argument('--latest', action='store_true', help='Resolve each to its newest release (needs --fetch)')
     which.add_argument('--lock', type=Path, help='A lock file or source manifest to rebuild exactly')
     parser.add_argument('--cmake', default='cmake')
-    parser.add_argument('--architecture', choices=['arm64', 'x86_64'])
+    parser.add_argument('--architecture', choices=['arm64', 'x86_64', 'x86'])
     parser.add_argument(
         '--backend',
         choices=['AUTO', 'FFTW', 'ACCELERATE', 'PFFFT', 'OOURA'],

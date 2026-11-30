@@ -178,6 +178,10 @@ class TagCiTests(unittest.TestCase):
 class Fixture(unittest.TestCase):
     """A passed candidate run on the current version's tag."""
 
+    # Platforms the tag's policy did not have yet (REL-28: a tag made before
+    # the 32-bit Windows package).
+    OLDER_TAG_LACKS = ()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -192,6 +196,7 @@ class Fixture(unittest.TestCase):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
+        policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
         (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
         git(self.tagged, 'init', '-q')
         git(self.tagged, 'add', '.')
@@ -268,7 +273,8 @@ class PrepareReleaseTests(Fixture):
         return names
 
     def test_attaches_every_platform_and_the_source_but_no_manifest(self):
-        # REL-9: Windows and Linux joined macOS from the second preview.
+        # REL-9: Windows and Linux joined macOS from the second preview, and
+        # REL-28 added the 32-bit Windows package.
         names = self.prepare()
         version = self.version
         self.assertEqual(
@@ -280,12 +286,19 @@ class PrepareReleaseTests(Fixture):
                 f'Convolver-{version}-macos-x86_64-unsigned.pkg',
                 f'Convolver-{version}-windows-x86_64.zip',
                 f'Convolver-{version}-windows-x86_64-unsigned-setup.exe',
+                f'Convolver-{version}-windows-x86.zip',
+                f'Convolver-{version}-windows-x86-unsigned-setup.exe',
                 f'Convolver-{version}-linux-x86_64.zip',
                 'Convolver-source.tar.gz',
             ],
         )
         sums = (self.output / 'SHA256SUMS').read_text().splitlines()
         self.assertEqual([line.split('  ')[1] for line in sums], names)
+        # REL-28: the 32-bit package has its own line under the download table.
+        notes = (self.output / 'notes.md').read_text()
+        self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
+        self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
+        self.assertIn('checked only automatically, on Windows Server 2025', notes)
         for line in sums:
             digest, name = line.split('  ')
             self.assertEqual(digest, sha256(self.root / name))
@@ -414,8 +427,11 @@ class PrepareReleaseTests(Fixture):
         # What changed since the previous preview, one line per change.
         words = prepare_release.notes_text()
         self.assertIn(f'Since {words["previous"]}:', text)
+        base = 'https://github.com/owner/convolver'
         for change in words['changes']:
-            self.assertIn(f'- {change}\n', text)
+            # A change may link the tag's guides ({docs}), as limitations do.
+            filled = change.replace('{docs}', f'{base}/blob/{self.tag}/docs/use').replace('{base}', base)
+            self.assertIn(f'- {filled.replace("{tag}", self.tag)}\n', text)
         # A preview says what was not tried in a host (REL-13 keeps it to previews).
         self.assertIn('nobody has used it in a desktop host yet', text)
         self.assertIn('Nobody has tried it in a Windows host or with a screen reader yet', text)
@@ -561,7 +577,7 @@ class ProductionTests(Fixture):
                 self.assertNotIn('host', problem)
         # jrp, 26 November 2026: no file name says preview.
         self.assertFalse([p for p in problems if 'says preview' in p])
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 10)
         self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {version}\n')
         text = (self.output / 'notes.md').read_text()
         self.assertNotIn('preview.**', text)
@@ -905,7 +921,9 @@ class ProductionTests(Fixture):
         # own evidence, so a host test given for the Windows ZIP alone is
         # accepted, and the notes must neither say nobody tested Windows in a
         # host nor claim the test for the installer.
-        evidence = self.host_only(self.full_evidence(), lambda name: 'windows' not in name or name.endswith('.zip'))
+        evidence = self.host_only(
+            self.full_evidence(), lambda name: 'windows-x86_64' not in name or name.endswith('.zip')
+        )
         facts = self.facts(evidence)['windows-x86_64']
         self.assertTrue(facts['zip']['hosts'])
         self.assertEqual(facts['zip']['outstanding'], [])
@@ -1077,6 +1095,44 @@ class VerificationFactsTests(unittest.TestCase):
         self.assertNotIn('Tested by hand', sentence)
         # Every Windows file this release has lacks one: Windows is named.
         self.assertEqual(hostless, ('VST3 on Windows', True))
+
+
+class OlderTagTests(Fixture):
+    """REL-28: a tag made before a platform was added has no package for it."""
+
+    OLDER_TAG_LACKS = ('windows-x86',)
+
+    def test_publishes_the_platforms_the_tag_built(self):
+        names, problems = prepare_release.prepare(
+            run=self.run_record,
+            root=self.root,
+            tagged=self.tagged,
+            tag=self.tag,
+            repository='owner/convolver',
+            qualification='Qualified on a named Mac.',
+            output=self.output,
+        )
+        self.assertEqual(problems, [])
+        self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
+        self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
+        # Nothing in the notes speaks of a 32-bit package it does not attach.
+        self.assertNotIn('32-bit', (self.output / 'notes.md').read_text())
+
+    def test_a_platform_the_tag_lists_must_be_there(self):
+        # The tag's own platforms stay required: the candidate lacks Linux.
+        candidate = json.loads((self.root / 'candidate.json').read_text())
+        candidate['platforms'] = [p for p in candidate['platforms'] if p['id'] != 'linux-x86_64']
+        (self.root / 'candidate.json').write_text(json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, 'missing/duplicate/unexpected platform'):
+            prepare_release.prepare(
+                run=self.run_record,
+                root=self.root,
+                tagged=self.tagged,
+                tag=self.tag,
+                repository='owner/convolver',
+                qualification='Qualified on a named Mac.',
+                output=self.output,
+            )
 
 
 if __name__ == '__main__':

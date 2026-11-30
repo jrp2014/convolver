@@ -37,6 +37,43 @@ class InstallerTests(unittest.TestCase):
         user_files = {'$INSTDIR\\presets\\my-own.vstpreset', '$COMMONFILES64\\VST3\\Other.vst3'}
         self.assertTrue(user_files.isdisjoint(owned.values()))
 
+    def test_windows_32_bit_installer(self):
+        # REL-28: the 32-bit installer owns the same files in the 32-bit
+        # folders, and tells installer.nsi its registry view and runtime.
+        plugin = 'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3'
+        owned = self.installers.destinations([plugin, 'bin/convolver.exe'], 'Windows', architecture='x86')
+        self.assertEqual(owned[plugin], '$COMMONFILES32\\VST3\\Convolver.vst3\\Contents\\x86-win\\Convolver.vst3')
+        self.assertEqual(owned['bin/convolver.exe'], '$INSTDIR\\bin\\convolver.exe')
+        with self.assertRaisesRegex(ValueError, 'architecture'):
+            self.installers.destinations([plugin], 'Windows', architecture='arm64')
+        with tempfile.TemporaryDirectory() as temporary:
+            for architecture, expected in (
+                ('x86_64', ['"x86_64"', '"$PROGRAMFILES64"', ' 64', ' 32', '"x64"']),
+                ('x86', ['"x86"', '"$PROGRAMFILES32"', ' 32', ' 64', '"x86"']),
+            ):
+                stage, output = Path(temporary) / architecture, Path(temporary) / (architecture + '-installer')
+                (stage / plugin).parent.mkdir(parents=True)
+                (stage / plugin).write_bytes(b'owned')
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture)
+                defines = (output / 'architecture.nsh').read_text(encoding='utf-8').splitlines()
+                self.assertEqual(
+                    [line.split(' ', 2)[1] for line in defines],
+                    [
+                        'CONVOLVER_ARCHITECTURE',
+                        'CONVOLVER_PROGRAM_FILES',
+                        'CONVOLVER_REGISTRY_VIEW',
+                        'CONVOLVER_OTHER_REGISTRY_VIEW',
+                        'CONVOLVER_VC_RUNTIME',
+                    ],
+                )
+                for line, value in zip(defines, expected):
+                    self.assertTrue(line.endswith(value), line)
+                # The uninstaller removes the bundle's folders, never Common Files\VST3 itself.
+                uninstall = (output / 'uninstall-files.nsh').read_text(encoding='utf-8')
+                common = '$COMMONFILES32' if architecture == 'x86' else '$COMMONFILES64'
+                self.assertIn(f'RMDir "{common}\\VST3\\Convolver.vst3"', uninstall)
+                self.assertNotIn(f'RMDir "{common}\\VST3"\n', uninstall)
+
     def test_outside_owned_tree(self):
         for filename in [
             'VST3/Other.vst3/plugin',

@@ -41,13 +41,18 @@ repository permissions. Version numbers come from the root `VERSION` file.
 | Candidate | FFT backend | Minimum system (proposed, not yet verified) |
 | --- | --- | --- |
 | Windows x86-64 | PFFFT (built in) | Windows 11 |
+| Windows x86 (32-bit hosts, REL-28) | PFFFT (built in), baseline kernels | Windows 11 |
 | macOS arm64 | Accelerate | macOS 14 |
 | macOS x86-64 | Accelerate | macOS 14 |
 | Linux x86-64 | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
 
 The two macOS archives are separate. A universal package waits until both
 architectures have passed release qualification; a slice is not assumed to
-work because it links.
+work because it links. The two Windows packages are separate too: the x86
+one is built on the same image with the Visual Studio generator's `Win32`
+platform, holds its plug-in in `Contents/x86-win`, and its installer uses
+the 32-bit folders and registry view, so it installs beside the x64 one
+([32-bit Windows](build.md#32-bit-windows)).
 
 Each candidate job runs [`candidate.py`](../../scripts/release/candidate.py)
 in two steps. `--phase build` builds the dependencies and Convolver from the
@@ -406,7 +411,9 @@ full releases only. Its merge makes the tag.
    every platform's exact files on machines that never built Convolver: stock
    Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Fedora images with only Python
    added; a Windows Server 2025 runner (the package is built on 2022) and a
-   Windows 11 on Arm runner; and macOS 15 runners, Apple silicon for the
+   Windows 11 on Arm runner, and a second Windows Server 2025 runner for the
+   32-bit package, with a 32-bit Python so that it can load the 32-bit
+   plug-in; and macOS 15 runners, Apple silicon for the
    arm64 package and Intel for the x86-64 one (both are built on macOS 26).
    Each checks the files' sums, unpacks the ZIP into a folder whose name has
    spaces and `ü`, runs `package_smoke.py` there without the build's SDK tools,
@@ -436,17 +443,22 @@ full releases only. Its merge makes the tag.
    Gatekeeper checks. Nothing is drafted unless all pass. The jobs come from
    `main` and the scripts from the tag, so a tag made before REL-11 (whose
    `clean_machine.py` has no macOS check) fails the macOS jobs: draft such a
-   tag from a commit of `main` before REL-11, or make a new tag. These are
+   tag from a commit of `main` before REL-11, or make a new tag. A tag made
+   before REL-28 has no 32-bit Windows package: its preview has none, as
+   its own release policy lists none, and its 32-bit clean-machine job
+   runs nothing. These are
    not host tests; the scripts come from the tag, as the files do. It
    then creates a draft pre-release on the tag, with every platform's files: the ZIP
    archive for each, the `.pkg` installers for macOS arm64 and
-   x86-64 and the `-unsigned-setup.exe` installer for Windows, with the
+   x86-64 and the `-unsigned-setup.exe` installers for Windows x86-64 and
+   x86, with the
    [corresponding source](#licences-and-corresponding-source)
    (`Convolver-source.tar.gz`). The first preview held only the macOS files;
    Windows and Linux joined from the second
    ([decisions](../project/decisions.md#releases)). Its notes give
    what changed since the previous preview, the SHA-256 of each attached
-   file and each system's command to check it, the run link, the source
+   file and each system's command to check it, a line on who the 32-bit
+   Windows files are for when they are attached (REL-28), the run link, the source
    commit, links
    to the [install guide](../use/install.md) at the tag,
    the known limitations (among them that the Linux VST3 plug-in and LV2

@@ -41,9 +41,13 @@ from promotion_gate import (
 
 # Every platform the candidate run builds: the first preview was macOS only,
 # and Windows and Linux joined from the next one (REL-9, jrp's decision of
-# 8 November 2026 in docs/project/decisions.md).
-PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'linux-x86_64')
+# 8 November 2026 in docs/project/decisions.md), and a 32-bit Windows package
+# for 32-bit hosts (REL-28, john's decision of 30 November 2026).
+PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64')
 AUDIENCE = 'macOS 14 or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
+# REL-28: when the 32-bit Windows package is attached, which a tag made
+# before it joined does not have.
+AUDIENCE_32_BIT = 'macOS 14 or later, Windows 11 (x64, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
 CANDIDATE_WORKFLOW = '.github/workflows/release.yml'
 TAG = re.compile(r'v(\d+\.\d+\.\d+)')
 REQUIREMENTS = Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
@@ -62,6 +66,7 @@ DESCRIPTIONS = {
     'macos-arm64': 'macOS 14 or later, Apple silicon',
     'macos-x86_64': 'macOS 14 or later, Intel',
     'windows-x86_64': 'Windows 11, x86-64',
+    'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
 }
 
@@ -378,6 +383,8 @@ def notes(
     signers = signers or {}
     unsigned_mac = any(team is None for team in signers.values())
     windows = any(platform and platform.startswith('windows-') for _, platform, _ in files)
+    # REL-28: the notes mention the 32-bit package only when it is attached.
+    windows_32_bit = any(platform == 'windows-x86' for _, platform, _ in files)
     if production:
         signing, generated = production_lines(production, candidate, docs, base, tag)
     else:
@@ -409,7 +416,7 @@ def notes(
     # GitHub shows each line break in a release's notes, so each paragraph
     # is one line, built here from adjacent strings.
     contents = (
-        f'Convolver {version} for {AUDIENCE}: the VST® 3 plug-in, on macOS the '
+        f'Convolver {version} for {AUDIENCE_32_BIT if windows_32_bit else AUDIENCE}: the VST® 3 plug-in, on macOS the '
         'Audio Unit, on Linux the LV2 plug-in, the `convolver` command-line tool, `convolver-preset` and '
         '`convolver-equalizer-apo`, with '
         'example presets and the user guides.'
@@ -437,6 +444,17 @@ def notes(
             '`sha256sum <file>` on Linux.'
         ),
         '| File | For | Kind | SHA-256 |\n| --- | --- | --- | --- |\n' + rows.rstrip('\n'),
+        *(
+            [
+                'The `windows-x86` files are for hosts that are themselves 32-bit programs; every other Windows '
+                'host needs the x86-64 files. They need the Microsoft Visual C++ 2015-2022 x86 runtime, install '
+                'beside the x86-64 files and use more processor time than them'
+                + ('' if production else ', and they were checked only automatically, on Windows Server 2025')
+                + f' ([32-bit Windows hosts]({docs}/install.md#32-bit-windows-hosts)).'
+            ]
+            if windows_32_bit
+            else []
+        ),
         '## Install and first use',
         (
             install + f'- [Your first sound in a host]({docs}/first-sound-in-a-host.md), then '
@@ -528,6 +546,11 @@ def prepare(
     if not qualification.strip():
         raise ValueError('the release notes need the responsiveness qualification result (REL-6)')
     policy = load_policy(tagged / 'packaging/release-policy.json')
+    # REL-28: a tag made before a platform joined (windows-x86) built no
+    # package for it, so its release has none; every platform the tag's own
+    # policy lists must still be in the candidate (check below).
+    built = {p['id'] for p in policy['platforms']}
+    platforms = [name for name in platforms if name in built]
     version = TAG.fullmatch(tag).group(1)
     if policy['version'] != version:
         raise ValueError(f'{tag} holds VERSION {policy["version"]}, not {version}')
