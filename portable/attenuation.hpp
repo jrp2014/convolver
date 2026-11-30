@@ -37,9 +37,18 @@ struct EstimateStopped : std::exception {
 // estimate_attenuation() with worst_case_peak(c) already found, as
 // HostFilter has it, so the bound is not computed again. Validates `c` as
 // estimate_attenuation() does; `worst_case_peak` must be worst_case_peak(c).
-// PLUG-74: `stop`, when given, is read between blocks of noise (4,096
-// frames), and set ends the estimate with EstimateStopped; it changes
-// nothing else, so an estimate that runs to its end is the same.
+// PLUG-74, PLUG-75: `stop`, when given, set ends the estimate with
+// EstimateStopped; it changes nothing else, so an estimate that runs to its
+// end is the same. A host search (search_estimate() in figure_cache.hpp)
+// reads it first in claim_estimate(), before anything is copied, and again
+// after each wait behind another instance's search. Here it is read before
+// each stage of preparation and between blocks of noise (4,096 frames):
+// before validating `c`; before scaling a copy of it to unit level; before
+// preparing the offline engine from that copy; before the first block; and
+// after each block. Each stage, once begun, runs to its end: validating the
+// taps, scaling the copy, and above all preparing the engine (allocating
+// and transforming every partition of the filter), the longest of them for
+// a long filter.
 AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak,
                                          std::uint64_t seed = 0, std::size_t lengths = 10,
                                          const std::atomic<bool>* stop = nullptr);

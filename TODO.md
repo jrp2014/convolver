@@ -65,7 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
-| **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
+| **DIAG-18** | From jrp's review of 0.22.17: `--compare` naming a short render beside a level or polarity difference | It changes neither the API, saved state nor sound |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -337,25 +337,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   longer installed (jrp's decision before 1.0). After 1.0 (§3.4). **Done
   when** the predicates read one state value and the host and adapter tests
   pass unchanged.
-- [ ] **PLUG-75 — Stop an estimate before it prepares a long filter.** A
-  search (`detail::search_estimate` in `portable/host.cpp`) reads its stop
-  flag in `claim_estimate` (`portable/figure_cache.cpp`) only after waiting
-  behind another instance's claim, and the noise estimate
-  (`estimate_validated` in `portable/attenuation.cpp`) only after each
-  4,096-frame chunk of noise. So a search stopped before it starts still
-  copies the gains, validates the filter, copies and scales it
-  (`unit_scaled`) and prepares an `OfflineEngine`: on the session helper's
-  120 s stereo filter ([load timing](docs/develop/load-timing.md)) a search
-  stopped in advance made 291 allocations and took 32 to 43 ms in three runs
-  on an Apple M5 Max (jrp's review of 0.22.17, 29 November 2026).
-  `HostEstimator::stop()` joins that worker when an instance closes, and a
-  replacement's own search waits behind it. Read the flag before each stage
-  of preparation, and say in `attenuation.hpp` which stages can be
-  interrupted and which run to their end, starting in `search_estimate` and
-  `claim_estimate`. **Done when** a search stopped in advance returns before
-  it copies or prepares the filter, a test stops a search during preparation
-  and another after it, the comment names the stages, and the host and
-  attenuation tests pass with unchanged figures.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

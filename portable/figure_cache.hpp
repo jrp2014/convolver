@@ -53,7 +53,8 @@ inline constexpr std::size_t figure_cache_size = 8;
 
 // PLUG-74: finds the estimate a HostEstimator searches for, caches it with
 // the figures `search` carries and returns it, for the instance that asked;
-// `stop` set ends it early with EstimateStopped. Throws what finding it
+// `stop` set ends it early with EstimateStopped, at the points
+// attenuation.hpp names (PLUG-75). Throws what finding it
 // throws (std::bad_alloc); an estimate that overflows is cached and
 // returned as failed, as HostFilter keeps it.
 HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::atomic<bool>* stop);
@@ -62,8 +63,10 @@ HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::a
 // estimate_failed); `claimed` when the caller is to find it and has claimed
 // it (release_estimate() after); `unclaimed` when it is to find it but
 // every claim is taken (figure_cache_size searches at once), which only
-// loses the sharing. While another search finds it, this waits, looking at
-// `stop` every 20 ms (EstimateStopped). May throw what a lock throws.
+// loses the sharing. `stop` set ends it with EstimateStopped: it is read
+// first (PLUG-75), so a search stopped in advance ends here, and while
+// another search finds the estimate, every 20 ms. May throw what a lock
+// throws.
 enum class EstimateClaim { cached, claimed, unclaimed };
 EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop,
                              FilterGains& found);

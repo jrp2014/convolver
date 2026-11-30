@@ -41,9 +41,17 @@
 thread_local bool audio_thread = false;
 // Allocations allowed before the next one fails; negative means no limit.
 thread_local long allocations_left = -1;
+// Allocations made on this thread, and the one (counted from the start)
+// that sets `stop_on_allocation` (PLUG-75), so a test can stop an estimate
+// at each point where it allocates.
+thread_local long allocations_counted = 0;
+thread_local long stop_at_allocation = 0;
+thread_local std::atomic<bool>* stop_on_allocation = nullptr;
 void* operator new(std::size_t n) {
     if (audio_thread)
         std::abort();
+    if (++allocations_counted == stop_at_allocation && stop_on_allocation)
+        stop_on_allocation->store(true);
     if (allocations_left == 0)
         throw std::bad_alloc();
     if (allocations_left > 0)
@@ -3446,6 +3454,70 @@ void estimate_searched() {
         require(change.line.find("The filter's estimate is ready: ") == 0 &&
                     f.gains() == filter_gains(c) && !f.estimate_wanted(),
                 "an unsuited filter's estimate was not said: " + change.line);
+    }
+    // PLUG-75: a search stopped in advance ends before it copies or prepares
+    // the filter, so it allocates nothing. One stopped at each allocation an
+    // unstopped search makes (scaling the copy, preparing the offline engine,
+    // the noise buffers) ends at the next stage, the first of those
+    // stoppages before the engine is prepared. None caches an estimate or
+    // keeps its claim (the search after them would wait for it), and that
+    // search finds the same figure.
+    {
+        detail::clear_figure_cache();
+        HostFilter f;
+        f.find_estimates_later(true);
+        f.load(estimated(b), layout, install);
+        const auto wanted = f.estimate_wanted();
+        require(wanted.has_value(), "no search wanted for the stop tests");
+        const detail::FilterKey key{wanted->identity, wanted->keyed};
+        std::atomic<bool> stop{true};
+        bool stopped = false;
+        allocations_left = 0;
+        try {
+            static_cast<void>(detail::search_estimate(*wanted, &stop));
+        } catch (const detail::EstimateStopped&) {
+            stopped = true;
+        } catch (const std::bad_alloc&) {
+        }
+        allocations_left = -1;
+        require(stopped, "a search stopped in advance allocated before it ended");
+        stop = false;
+        auto before = allocations_counted;
+        const auto found = detail::search_estimate(*wanted, &stop);
+        const long whole = allocations_counted - before;
+        require(whole > 2, "an unstopped search made too few allocations to stop it at");
+        long first_stopped = 0;
+        for (long k = 1; k <= whole; ++k) {
+            detail::clear_figure_cache();
+            stop = false;
+            before = allocations_counted;
+            stop_at_allocation = before + k;
+            stop_on_allocation = &stop;
+            stopped = false;
+            try {
+                static_cast<void>(detail::search_estimate(*wanted, &stop));
+            } catch (const detail::EstimateStopped&) {
+                stopped = true;
+            }
+            stop_on_allocation = nullptr;
+            stop_at_allocation = 0;
+            if (k == 1)
+                first_stopped = allocations_counted - before;
+            const auto cached = detail::cached_figures(key);
+            require(stopped && !(cached && cached->estimated),
+                    "a search stopped at its allocation " + std::to_string(k) + " of " +
+                        std::to_string(whole) + " ran on, or cached its estimate");
+        }
+        require(first_stopped * 2 < whole,
+                "a search stopped at its first allocation still prepared the engine: " +
+                    std::to_string(first_stopped) + " of " + std::to_string(whole) +
+                    " allocations");
+        detail::clear_figure_cache();
+        stop = false;
+        const auto again = detail::search_estimate(*wanted, &stop);
+        require(again.estimate_db == found.estimate_db &&
+                    again.estimate_db == filter_gains(b).estimate_db,
+                "a stopped search changed the figure found after it");
     }
     // The stop flag ends an estimate between blocks; unset, it changes
     // nothing (the same figure, bit for bit).

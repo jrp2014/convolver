@@ -295,7 +295,7 @@ The comments beside each member say the same in the code.
 | The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors (`host`, `retiring`), the request records | The outermost |
 | `HostEstimator::mutex_` | The search wanted and its state | Never held while `ready` (the adapter's `estimate_ready()`) runs, so that callback may take the adapter's lock |
-| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
+| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search already stopped ends when it takes this lock, before it copies or prepares the filter. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
 
 Two rules follow from `estimate_ready()` taking the adapter's lock:
 

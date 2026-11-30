@@ -150,6 +150,10 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
     auto& c = cache();
     std::unique_lock lock(c.mutex);
     for (;;) {
+        // PLUG-75: before anything else, so a search stopped in advance ends
+        // here, and after each wait for another instance's search.
+        if (stop && stop->load(std::memory_order_relaxed))
+            throw EstimateStopped();
         for (const auto& e : c.entries)
             if (e.used && e.key == key && e.figures.estimated) {
                 found.estimate_db = e.figures.gains.estimate_db;
@@ -165,8 +169,6 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
             return EstimateClaim::claimed;
         }
         c.released.wait_for(lock, std::chrono::milliseconds(20));
-        if (stop && stop->load(std::memory_order_relaxed))
-            throw EstimateStopped();
     }
 }
 
