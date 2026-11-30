@@ -514,7 +514,7 @@ cases.
   for a deleted file. PLUG-52: the Gain slider's taper (its points, both
   ways, the ends and NaN), the collapsible message height (`message_height()`,
   PLUG-76), the reload note (`watch_note()`), each status word's help, the
-  sliders' help, the warning tone for Waiting with a problem and "adds no delay"
+  sliders' help, the warning tone for Waiting with a problem and "No added delay"
   at 0 frames. PLUG-73: Choose Filter's and Show Log's tooltips for each
   system, Reload's title, the Gain mode rule and a file check that reloads only
   while the report, read again, still names the file. PLUG-51: a crossover's report gives the window a line for every
@@ -1356,7 +1356,7 @@ Five CTest tests run when the adapter is built (label `au`):
   keeps its height and Choose Filter its place after a shorter message,
   the reload note names the watched file, the refusal names the file in
   the message and its path in the reference lines, Host block size is a
-  reference line, and the Latency row says "adds no delay" at 0 frames. The
+  reference line, and the Latency row says "No added delay" at 0 frames. The
   dialog's answer is driven in two steps (`startChoosing`,
   `finishChoosing:URL:`), without a dialog or the mouse: only the pending
   request loads, once, while the view is in an open window; a request

@@ -40,7 +40,7 @@ HostReport sample_report() {
     r.note = "A note.";
     r.action = "choose filter";
     r.filter_name = "room.cfg";
-    r.filter_note = "room-48k.wav was refused.";
+    r.filter_note = "Could not load “room-48k.wav”.";
     r.filter_rate = "44100 Hz";
     r.filter_channels = "2 in → 2 out";
     r.filter_length = "1.37 s";
@@ -104,7 +104,7 @@ void content_tests() {
     require(c.action == WindowAction::choose_filter, "Choose is the fix's action");
     require(c.filter_name == "room.cfg", "filter name");
     // PLUG-40: after a refusal the Fix says what to do; no drop hint.
-    require(c.filter_note == "room-48k.wav was refused.",
+    require(c.filter_note == "Could not load “room-48k.wav”.",
             "filter note after a refusal: " + c.filter_note);
     require(c.facts_shown && c.filter_rate == "44100 Hz" && c.filter_channels == "2 in → 2 out" &&
                 c.filter_length == "1.37 s" && c.filter_taps == "65536 taps" &&
@@ -130,7 +130,8 @@ void content_tests() {
 
     // A window that cannot load files gives no Choose action.
     const auto fixed = window_content(&fields, false);
-    require(fixed.filter_note == "room-48k.wav was refused." && fixed.action == WindowAction::none,
+    require(fixed.filter_note == "Could not load “room-48k.wav”." &&
+                fixed.action == WindowAction::none,
             "a window without loading");
 
     // Copy Diagnostics stays as an action either way.
@@ -223,9 +224,9 @@ void latency_tests() {
     require(latency_note(256, 0, true, false) == "Not in use yet", "waiting without a rate");
     require(latency_note(256, 0, false, false).empty(), "nothing to say");
     // PLUG-52: none is said too, beside the host's block size.
-    require(latency_note(0, 48000, false, false) == "adds no delay" &&
-                latency_note(0, 0, false, false) == "adds no delay" &&
-                latency_note(0, 0, true, false) == "adds no delay, not in use yet",
+    require(latency_note(0, 48000, false, false) == "No added delay" &&
+                latency_note(0, 0, false, false) == "No added delay" &&
+                latency_note(0, 0, true, false) == "No added delay, not in use yet",
             latency_note(0, 0, true, false));
     // AU-19 (jrp's review, 22 November 2026): with the plug-in stopped, the
     // choice is selected for the next start.

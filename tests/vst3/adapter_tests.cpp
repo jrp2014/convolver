@@ -2092,7 +2092,7 @@ void settings_parameters() {
     };
     require(text(gain_id, normalized_gain(-6.5)) == "-6.5" && text(mix_id, .25) == "25" &&
                 text(latency_id, normalized_latency(1024)) == "1024 frames" &&
-                text(latency_id, normalized_latency(0)) == "0 frames (none)" &&
+                text(latency_id, normalized_latency(0)) == "0 frames" &&
                 text(gain_mode_id, normalized_gain_mode(convolver::GainMode::no_clipping)) ==
                     "Clip-safe",
             "settings value text");
@@ -2102,7 +2102,7 @@ void settings_parameters() {
     {
         const auto nan = std::numeric_limits<ParamValue>::quiet_NaN();
         require(latency_frames(nan) == 0 && gain_mode(nan) == convolver::GainMode::set &&
-                    gain_db(nan) == 0 && text(latency_id, nan) == "0 frames (none)",
+                    gain_db(nan) == 0 && text(latency_id, nan) == "0 frames",
                 "a value that is not a number is the default");
         for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, bypass_id, status_id}) {
             ParameterInfo info{};
@@ -2134,6 +2134,7 @@ void settings_parameters() {
         };
         ParamValue v = -1;
         require(typed("256 frames (5.3 ms)", v) == kResultOk && v == normalized_latency(256) &&
+                    typed("0 frames", v) == kResultOk && v == normalized_latency(0) &&
                     typed("0 frames (none)", v) == kResultOk && v == normalized_latency(0) &&
                     typed(" 512", v) == kResultOk && v == normalized_latency(512),
                 "Latency text read back");

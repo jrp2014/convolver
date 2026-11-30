@@ -842,8 +842,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _watchNoteField.accessibilityLabel = shown.length ? shown : nil;
 }
 
-// PLUG-76: below Choose Filter, a refused file's note ("broken.wav was
-// refused."), hidden when empty. Whether the visibility or text changed.
+// PLUG-76: below Choose Filter, a refused file's note ("Could not load “broken.wav”."), hidden when
+// empty. Whether the visibility or text changed.
 - (BOOL)showFilterNote:(const std::string&)refused {
     NSString* shown = ns(refused);
     const BOOL hidden = shown.length == 0;
@@ -907,7 +907,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     message_.hidden = !shown;
     scroll_.hidden = _explanationView.string.length == 0;
     const BOOL boxed = c.boxed();
-    NSColor* tint = coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
+    NSColor* tint = coloured(c.message_tone()) ? status_colour(c.message_tone())
+                                               : [NSColor secondaryLabelColor];
     // PLUG-67: tints that follow Light and Dark while the box shows.
     message_.fillColor = boxed ? with_alpha(tint, 0.08) : [NSColor clearColor];
     message_.borderColor = boxed ? with_alpha(tint, 0.4) : [NSColor clearColor];

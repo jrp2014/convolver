@@ -316,6 +316,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void scale_to(double scale);
     void make_fonts();
     void delete_fonts();
+    COLORREF tone_colour(StatusTone) const;
     void make_tint();
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
@@ -706,10 +707,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         }
         // The message's box, tinted with the status colour, round a problem.
         if (content_.boxed() && tint_ && !IsRectEmpty(&box_)) {
-            const COLORREF edge =
-                contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
-                          : blend(status_coloured_ ? status_colour_ : GetSysColor(COLOR_GRAYTEXT),
-                                  GetSysColor(COLOR_WINDOW), 0.4);
+            const COLORREF edge = contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
+                                            : blend(tone_colour(content_.message_tone()),
+                                                    GetSysColor(COLOR_WINDOW), 0.4);
             const HPEN border = CreatePen(PS_SOLID, 1, edge);
             SelectObject(dc, border);
             const auto old_brush = SelectObject(dc, tint_);
@@ -1451,20 +1451,7 @@ void Editor::show(const WindowContent& c) {
     // window's text colour, which reads at any tone, as macOS has it since
     // jrp's look at its window on 26 November 2026.
     status_coloured_ = c.tone != StatusTone::plain;
-    switch (c.tone) {
-    case StatusTone::positive:
-        status_colour_ = RGB(16, 124, 16);
-        break;
-    case StatusTone::failure:
-        status_colour_ = RGB(196, 43, 28);
-        break;
-    case StatusTone::warning:
-        status_colour_ = RGB(157, 93, 0);
-        break;
-    case StatusTone::plain:
-        status_colour_ = grey_;
-        break;
-    }
+    status_colour_ = tone_colour(c.tone);
     make_tint();
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
@@ -1514,11 +1501,24 @@ void Editor::show(const WindowContent& c) {
 }
 
 // The box's tint: the status colour over the window's, faintly.
+COLORREF Editor::tone_colour(StatusTone tone) const {
+    switch (tone) {
+    case StatusTone::positive:
+        return RGB(16, 124, 16);
+    case StatusTone::failure:
+        return RGB(196, 43, 28);
+    case StatusTone::warning:
+        return RGB(157, 93, 0);
+    case StatusTone::plain:
+        return grey_;
+    }
+    return grey_;
+}
+
 void Editor::make_tint() {
     if (tint_)
         DeleteObject(tint_);
-    tint_colour_ =
-        blend(status_coloured_ ? status_colour_ : grey_, GetSysColor(COLOR_WINDOW), 0.08);
+    tint_colour_ = blend(tone_colour(content_.message_tone()), GetSysColor(COLOR_WINDOW), 0.08);
     tint_ = CreateSolidBrush(tint_colour_);
 }
 

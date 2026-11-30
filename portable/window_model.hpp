@@ -114,6 +114,9 @@ struct WindowContent {
         return !problem.empty() || !plays.empty() || !cause.empty() || !fix.empty() ||
                !note.empty();
     }
+    StatusTone message_tone() const {
+        return filter_note.empty() ? tone : StatusTone::failure;
+    }
     bool boxed() const {
         return !problem.empty();
     }
@@ -128,7 +131,7 @@ WindowContent window_content(const HostReport* report, bool can_load);
 // The time a Latency choice of `frames` adds at the host's rate ("adds 5.3
 // ms"), and "not in use yet" while `waits`, or "selected for the next
 // start" while `next_start` (the host has the plug-in stopped, AU-19);
-// "adds no delay" for none (PLUG-52); empty when there is nothing to say
+// "No added delay" for none (PLUG-52); empty when there is nothing to say
 // (no rate yet and neither).
 std::string latency_note(double frames, int sample_rate, bool waits, bool next_start);
 

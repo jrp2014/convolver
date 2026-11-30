@@ -22,7 +22,7 @@ namespace {
 constexpr auto& status_names = host_status_names;
 
 // The Latency parameter's value names, in host_latencies order.
-// PLUG-44: "0 frames (none)", and the time at the host's rate where it is
+// PLUG-44: "0 frames", and the time at the host's rate where it is
 // known (`sample_rate` > 0): "256 frames (5.3 ms)".
 std::string latency_name(std::size_t frames, int sample_rate = 0) {
     return latency_value_text(frames, sample_rate);

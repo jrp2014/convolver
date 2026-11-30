@@ -150,7 +150,7 @@ void window() {
             "title " + text(shown.titleField.stringValue));
     require(shown.settingSliders.count == 2 && shown.settingMenus.count == 2 &&
                 shown.settingMenus[1].numberOfItems == 8 &&
-                [shown.settingMenus[1].titleOfSelectedItem isEqualToString:@"0 frames (none)"],
+                [shown.settingMenus[1].titleOfSelectedItem isEqualToString:@"0 frames"],
             "settings rows");
     // PLUG-65: each menu explains itself with the help every window shares.
     require([shown.settingMenus[0].toolTip
