@@ -274,9 +274,11 @@ bug; see [intermittent failures](testing.md#intermittent-failures)).
 A 32-bit (x86) build takes `-A Win32` and a 32-bit triplet instead, such as
 `x86-windows`, or `x86-windows-static-md` for a plug-in. CI builds and tests
 one with the VST3 plug-in (CI-71); no 32-bit package is published. Visual
-Studio compiles 32-bit code for SSE2 by default, which subnormal flushing
-needs ([subnormal numbers](architecture.md#subnormal-numbers)); with
-`/arch:IA32` processing keeps gradual underflow and `native.denormals` fails.
+Studio's `cl.exe` compiles 32-bit code for SSE2 by default, which subnormal
+flushing needs ([subnormal numbers](architecture.md#subnormal-numbers));
+clang-cl needs `/arch:SSE2`, and GCC (MinGW) `-msse2 -mfpmath=sse`. Without
+SSE2 float arithmetic processing keeps gradual underflow and
+`native.denormals` fails.
 
 With a Visual Studio generator, executables are in `Release/` below the build
 folder. Plug-in builds on Windows use static libraries with the dynamic MSVC

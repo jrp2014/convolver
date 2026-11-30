@@ -165,8 +165,9 @@ CLI's thread never does, so Convolver does not rely on the caller.
   early return or exception; only the flush bits change, and a caller that
   already flushes keeps doing so. Nested scopes write nothing.
 - x86-64 sets MXCSR's flush-to-zero and denormals-are-zero bits, and so
-  does 32-bit x86 compiled for SSE2 arithmetic, as Visual Studio compiles
-  32-bit Windows code by default (PERF-58); AArch64 (Apple Silicon, Arm
+  does 32-bit x86 whose float arithmetic is compiled for SSE2, as Visual
+  Studio's `cl.exe` compiles 32-bit Windows code by default (PERF-58; GCC
+  needs `-msse2 -mfpmath=sse`, since `-msse2` alone keeps the x87 unit); AArch64 (Apple Silicon, Arm
   Linux) sets FPCR.FZ. Other processors, and 32-bit x86 compiled for the x87
   unit, keep IEEE gradual underflow; none is a supported release target.
   `native.denormals` fails on an x86 or AArch64 build without the control.

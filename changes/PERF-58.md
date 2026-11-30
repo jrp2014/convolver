@@ -18,8 +18,9 @@
 
 ## Done
 
-- [x] **PERF-58 — Flush subnormal numbers on 32-bit x86.** 30 November 2026.
+- [x] **PERF-58 — Flush subnormal numbers on 32-bit x86.** 30 November 2026,
+  PR #443.
   `portable/denormals.hpp` sets MXCSR's FTZ and DAZ bits on 32-bit x86 with
-  SSE2, as on x86-64; a 32-bit Linux build passed all 18 native tests,
+  SSE2 float arithmetic, as on x86-64; a 32-bit Linux build passed all 18 native tests,
   worst error 3.46e-7 of peak
   ([subnormal numbers](../docs/develop/architecture.md#subnormal-numbers)).

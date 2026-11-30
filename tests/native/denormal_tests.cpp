@@ -10,7 +10,8 @@
 //     long room-correction filter or a reverb does) still matches the direct
 //     double-precision oracle, and no output sample is subnormal.
 // On a processor without a flush control in denormals.hpp the restoration
-// checks still run and the arithmetic checks expect IEEE gradual underflow.
+// checks still run and the arithmetic checks expect IEEE gradual underflow;
+// supported_here fails if that processor is x86 or AArch64 (PERF-58).
 #include "cases.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
@@ -374,7 +375,8 @@ void supported_here() {
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86) ||             \
     (defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__)))
     require(flush_denormals_supported, "no flush control for this x86 or AArch64 build (32-bit "
-                                       "x86 needs SSE2 arithmetic: MSVC's default, GCC -msse2)");
+                                       "x86 needs SSE2 float arithmetic: cl.exe's default, "
+                                       "clang -msse2, gcc -msse2 -mfpmath=sse)");
 #endif
 }
 } // namespace
