@@ -72,9 +72,10 @@ jobs:
           # tests without pluginval, whose Windows release is 64-bit only.
           VST3: |
             [
-              {"os": "windows-latest", "fft": "AUTO", "targets": "--target convolver_vst3_restore_benchmark"},
+              {"os": "windows-latest", "fft": "AUTO",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
-               "targets": "--target convolver_vst3_restore_benchmark"}
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"}
             ]
         run: >-
           python3 scripts/ci_scope.py --workflow vst3 --github-output "$GITHUB_OUTPUT" --matrix vst3=VST3
@@ -249,9 +250,15 @@ jobs:
         run: |
           python tests/vst3/perf59_filters.py "$RUNNER_TEMP/f"
           exe=$(find build-vst3 -name convolver_vst3_restore_benchmark.exe | head -1)
-          for _ in 1 2; do
-            "$exe" --trials 7 "$RUNNER_TEMP/f/lt10/filter.wav" "$RUNNER_TEMP/f/lt30/filter.wav" \
-              "$RUNNER_TEMP/f/lt30z/filter.wav"
+          "$exe" --trials 7 "$RUNNER_TEMP/f/lt10/filter.wav" "$RUNNER_TEMP/f/lt30/filter.wav" \
+            "$RUNNER_TEMP/f/lt30z/filter.wav"
+          lifecycle=$(find build-vst3 -name convolver_vst3_lifecycle.exe | head -1)
+          for run in 1 2 3 4; do
+            echo "load timing run $run"
+            status=0
+            "$lifecycle" --load-timing "$RUNNER_TEMP/lt$run" > "$RUNNER_TEMP/lt$run.log" 2>&1 || status=$?
+            grep -E '30 s|load timing' "$RUNNER_TEMP/lt$run.log" || true
+            echo "exit status $status"
           done
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
