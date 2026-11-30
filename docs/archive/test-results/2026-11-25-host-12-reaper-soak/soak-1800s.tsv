@@ -1,0 +1,54 @@
+stage	soak
+reaper_version	7.86/macOS-arm64
+os	macOS-arm64
+device_rate	48000
+device_block	128
+device_output	CoreAudio Default
+underrun_api	yes
+config_workrender	17
+config_renderaheadlen	200
+underrun_setup	0 0 348144868
+template_tracks	0
+template_master_fx	0
+project_rate	48000.0
+items	494
+fx_name_1	VST3: Convolver (Convolver)
+fx_type_1	VST3
+preset_applied_1	true
+fx_name_2	VST3: Convolver (Convolver)
+fx_type_2	VST3
+preset_applied_2	true
+fx_name_3	VST3: Convolver (Convolver)
+fx_type_3	VST3
+preset_applied_3	true
+fx_name_4	VST3: Convolver (Convolver)
+fx_type_4	VST3
+preset_applied_4	true
+tracks	8
+status_ready_1	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_ready_2	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_ready_3	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_ready_4	Filter loaded: 48000 Hz, 2 in, 2 out.
+underrun_before	0 0 348145032
+play_started	yes
+device_rate_playing	48000
+device_block_playing	128
+underrun_playing	0 0 348145040
+status_readings	724
+status_other	0
+replacement_at	900.0
+replacement_applied	true
+replacement_status	Filter loaded: 48000 Hz, 2 in, 2 out.
+replacement_settled_after	2.0
+soak_seconds	1800.0
+play_state	1
+play_position	1799.935
+underrun_after	0 0 349945057
+status_end_1	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_end_2	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_end_3	Filter loaded: 48000 Hz, 2 in, 2 out.
+status_end_4	Filter loaded: 48000 Hz, 2 in, 2 out.
+state_chars_1	20480348
+project_saved	yes
+dirty_at_quit	yes
+done	yes

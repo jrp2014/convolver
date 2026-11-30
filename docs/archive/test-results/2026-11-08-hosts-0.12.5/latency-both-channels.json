@@ -1,0 +1,164 @@
+{
+  "f1024stopped": [
+    {
+      "channel": 1,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 1.1920928955078125e-07
+    },
+    {
+      "channel": 2,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 1.1920928955078125e-07
+    }
+  ],
+  "f256playing": [
+    {
+      "channel": 1,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 5.960464477539063e-08
+    },
+    {
+      "channel": 2,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 5.960464477539063e-08
+    }
+  ],
+  "f1024playing": [
+    {
+      "channel": 1,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 1.1920928955078125e-07
+    },
+    {
+      "channel": 2,
+      "impulses": [
+        {
+          "reference": 24000,
+          "convolver": 24000,
+          "offset": 0
+        },
+        {
+          "reference": 72000,
+          "convolver": 72000,
+          "offset": 0
+        },
+        {
+          "reference": 120000,
+          "convolver": 120000,
+          "offset": 0
+        },
+        {
+          "reference": 168000,
+          "convolver": 168000,
+          "offset": 0
+        }
+      ],
+      "max_sample_error": 1.1920928955078125e-07
+    }
+  ]
+}

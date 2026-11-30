@@ -1,0 +1,14 @@
+{
+  "rate": 48000,
+  "channels": 2,
+  "bits": 24,
+  "frames": 192000,
+  "impulse_frames_both_channels": [
+    24000,
+    72000,
+    120000,
+    168000
+  ],
+  "peak_integer": 8388607,
+  "sha256": "793115f190209525230b064e2b99ab636e96bdee38641483697ebaf786523c25"
+}

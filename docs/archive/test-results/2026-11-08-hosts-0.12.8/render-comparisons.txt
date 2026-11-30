@@ -1,0 +1,45 @@
+[audacity-choose-comparisons.txt]
+Compared with echo: exit 1
+Output:   ~/preview-0.12.8/audacity-echo-choose.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)
+Expected: ~/preview-0.12.8/reaper/echo-cli.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)
+Largest difference: 0.0625 (0.00 dB relative to the expected peak of 0.0625), channel 1, frame 48045 (1000.94 ms)
+Different: samples differ by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+Check that the output was rendered from the example's input.wav with its filter, and that nothing else on the track changed the sound.
+
+Compared with identity: exit 0
+Output:   ~/preview-0.12.8/audacity-echo-choose.wav: 48000 Hz, 2 channels, 960255 frames (20005.31 ms)
+Expected: ~/preview-0.12.8/reaper/identity-cli.wav: 48000 Hz, 2 channels, 960000 frames (20000.00 ms)
+Largest difference: 5.22e-08 (-127.59 dB relative to the expected peak of 0.125), channel 1, frame 396411 (8258.56 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[garageband-reopened-compare.txt]
+exit 0
+Output:   ~/preview-0.12.8/garageband-echo-reopened.wav: 44100 Hz, 2 channels, 882000 frames (20000.00 ms)
+Expected: ~/preview-0.12.8/echo-44100-cli.wav: 44100 Hz, 2 channels, 882257 frames (20005.83 ms)
+Largest difference: 1.14e-05 (-74.84 dB relative to the expected peak of 0.0632), channel 1, frame 353563 (8017.30 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+[reaper-comparisons.txt]
+echo: exit 0
+Output:   ~/preview-0.12.8/reaper/echo.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/preview-0.12.8/reaper/echo-cli.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)
+Largest difference: 5.18e-17 (-301.63 dB relative to the expected peak of 0.0625), channel 2, frame 97817 (2037.85 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+echo-reopened: exit 0
+Output:   ~/preview-0.12.8/reaper/echo-reopened.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/preview-0.12.8/reaper/echo-cli.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)
+Largest difference: 5.18e-17 (-301.63 dB relative to the expected peak of 0.0625), channel 2, frame 97817 (2037.85 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+echo-after-refusal: exit 0
+Output:   ~/preview-0.12.8/reaper/echo-after-refusal.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/preview-0.12.8/reaper/echo-cli.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)
+Largest difference: 5.18e-17 (-301.63 dB relative to the expected peak of 0.0625), channel 2, frame 97817 (2037.85 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).
+
+echo-rate-recovered: exit 0
+Output:   ~/preview-0.12.8/reaper/echo-rate-recovered.wav: 48000 Hz, 2 channels, 1008000 frames (21000.00 ms)
+Expected: ~/preview-0.12.8/reaper/echo-cli.wav: 48000 Hz, 2 channels, 960257 frames (20005.35 ms)
+Largest difference: 5.18e-17 (-301.63 dB relative to the expected peak of 0.0625), channel 2, frame 97817 (2037.85 ms)
+Match: no sample differs by more than the limit (0.0001 of the expected peak, -80 dB, or two 16-bit steps).

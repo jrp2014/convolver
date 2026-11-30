@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-07",
+  "host": "Audacity",
+  "host_version": "4.0.2",
+  "host_build": "263060743",
+  "architecture": "arm64",
+  "os": "27.2",
+  "package": "~/host1/retest-pr131-c3dbf0d/package",
+  "plugin_source_commit": "1b0d873729f65cfba768e2dada1675cccec953fa",
+  "pr_head": "c3dbf0db5faf383e33295c27f1b226bb838068bd",
+  "input": "~/host1/transients-48000-stereo.wav",
+  "input_sha256": "9ae7f715740138b1830c53d5c5a905801a03a8c07054a6325bff37970092ab05",
+  "input_format": {
+    "rate": 48000,
+    "channels": 2,
+    "frames": 960000,
+    "sample_bytes": 2
+  },
+  "convolver_log_start_bytes": 30792
+}

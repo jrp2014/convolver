@@ -1,0 +1,126 @@
+[
+  {
+    "format": "VST3",
+    "mode": "cold",
+    "result": "PASSED",
+    "entries": 6,
+    "verdicts": [
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "attempts": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "worst_hold_seconds_and_entry": [
+      0.038736,
+      "30 s",
+      "setState",
+      "first load"
+    ],
+    "worst_judged_callback_seconds": 0.000226,
+    "judged_late_callbacks": 0,
+    "worst_reported_callback_seconds": 0
+  },
+  {
+    "format": "AU",
+    "mode": "cold",
+    "result": "PASSED",
+    "entries": 6,
+    "verdicts": [
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "attempts": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "worst_hold_seconds_and_entry": [
+      0.042213,
+      "1 s",
+      "load property",
+      "first load"
+    ],
+    "worst_judged_callback_seconds": 0.00062,
+    "judged_late_callbacks": 0,
+    "worst_reported_callback_seconds": 0
+  },
+  {
+    "format": "VST3",
+    "mode": "warm",
+    "result": "PASSED",
+    "entries": 6,
+    "verdicts": [
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "attempts": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "worst_hold_seconds_and_entry": [
+      0.039196,
+      "30 s",
+      "setState",
+      "first load"
+    ],
+    "worst_judged_callback_seconds": 0.002946,
+    "judged_late_callbacks": 0,
+    "worst_reported_callback_seconds": 0.003923
+  },
+  {
+    "format": "AU",
+    "mode": "warm",
+    "result": "PASSED",
+    "entries": 6,
+    "verdicts": [
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "attempts": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "worst_hold_seconds_and_entry": [
+      0.043211,
+      "1 s",
+      "load property",
+      "first load"
+    ],
+    "worst_judged_callback_seconds": 0.002394,
+    "judged_late_callbacks": 0,
+    "worst_reported_callback_seconds": 0.003525
+  }
+]

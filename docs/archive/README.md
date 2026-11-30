@@ -12,6 +12,7 @@ as written and are not instructions: for how Convolver behaves now, use the
 | --- | --- |
 | [`plans/`](plans/README.md) | Finished and superseded design and implementation plans, with what each delivered |
 | [`reviews/`](reviews/README.md) | Dated reviews, host-test records and test evidence |
+| [`test-results/`](test-results/README.md) | Measurements from dated macOS benchmarks and host sessions, indexed by test and date |
 | [`releases/`](releases/README.md) | Release candidate records and their evidence |
 | [`todo/`](todo/README.md) | The full entries and one-line records of finished TODO items |
 | [`documentation-2026-10-20/`](documentation-2026-10-20/README.md) | Byte-for-byte snapshots of the documentation before its 20 October 2026 review |

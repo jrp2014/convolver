@@ -1,0 +1,7 @@
+compat1-0.14.0-render.wav	stereo_frames=52096	peak=1.05622196	all_finite=yes	max_error=0.0
+compat-historical-reopen.wav	stereo_frames=52096	peak=1.05622196	all_finite=yes	max_error=0.0
+compat-preview-upgrade.wav	stereo_frames=52096	peak=1.05622196	all_finite=yes	max_error=0.0
+e-list.wav	stereo_frames=1008000	peak=0	all_finite=yes
+e-list-foreground-retry.wav	stereo_frames=1008000	peak=0	all_finite=yes
+e-list-reopened.wav	stereo_frames=1008000	peak=0	all_finite=yes
+e-list-rechosen.wav	stereo_frames=1008000	peak=0.25	all_finite=yes

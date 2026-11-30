@@ -1,0 +1,66 @@
+{
+  "host-after-playback": {
+    "compare": "pass"
+  },
+  "played-mix-zero": {
+    "compare": "pass"
+  },
+  "online-baseline": {
+    "compare": "pass"
+  },
+  "rate48000-recovered": {
+    "compare": "pass"
+  },
+  "mix_zero_vs_mix_100": "sample-for-sample identical across six channels",
+  "online-plugin-bypass": {
+    "rate": 48000,
+    "frames": 52096,
+    "peaks": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "rate44100-filter": {
+    "rate": 44100,
+    "frames": 47863,
+    "peaks": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "rate44100-plugin-bypass": {
+    "rate": 44100,
+    "frames": 47863,
+    "peaks": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "reopened-crossover": {
+    "rate": 48000,
+    "frames": 52096,
+    "peaks": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "online-reaper-bypass": "exact source on channels 1-2; channels 3-6 and trailing samples zero",
+  "online-fx-offline": "exact source on channels 1-2; channels 3-6 and trailing samples zero",
+  "save_reopen": "FAIL: saved crossover rejected on temporary stereo layout; remains silent on 6x6"
+}

@@ -1,0 +1,31 @@
+stage	first
+reaper_version	7.86/macOS-arm64
+os	macOS-arm64
+device_rate	48000
+device_block	512
+device_output	CoreAudio Default
+template_tracks	0
+template_master_fx	0
+project_rate	48000.0
+tracks	1
+item_position	0.0
+item_length	0.085333333333333
+fx_name	VST3: Convolver (Convolver)
+fx_type	VST3
+fx_parameters	9
+status_initial	No filter
+preset_applied	true
+status_after_preset	Filter loaded: 48000 Hz, 2 in, 2 out.
+play_started	yes
+play_state	1
+play_position	1.445
+device_rate_playing	48000
+status_playing	Filter loaded: 48000 Hz, 2 in, 2 out.
+host-render_started	yes
+host-render_written	yes
+host-render_tracks	1
+status_after_render	Filter loaded: 48000 Hz, 2 in, 2 out.
+project_saved	yes
+dirty_after_save	1
+dirty_at_quit	yes
+done	yes
