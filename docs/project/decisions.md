@@ -309,6 +309,9 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **29 November 2026.** Ship one signed installer for each Mac architecture,
+  offering both Apple's per-user and all-users destinations. Select VST3 and
+  Audio Unit by default and show which installed versions an update affects.
 - **28 November 2026.** The published 0.19.21 replaces 0.18.29 as the
   baseline for the checks left, REL-3's independent walkthrough and
   COMPAT-1's REAPER project: they run on its exact files, which hold the fix
@@ -1230,6 +1233,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   between sessions; Latency is the user's setting for the trade-off (john:
   findings "to document, so that we don't revisit"). See
   [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- **29 November 2026.** The badge beside the filter name describes playback.
+  A refused choice belongs beside Choose Filter in the instance that received it.
 
 ## Identities and file formats
 

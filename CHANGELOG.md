@@ -26,6 +26,24 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-ins (PLUG-79): the Latency menu shows “0 frames”. The window explains
+  it once with “No added delay”.
+- Plug-ins (PLUG-78): A refused file or preset is identified at Choose Filter. Each window keeps the status of its own filter. The host Status parameter still reports the failed load.
+- Plug-ins (DIAG-19): The editor puts the quickest fix before the explanation of what plays. The full reason and alternatives remain in the file details and Copy Diagnostics.
+- Plug-ins (PLUG-76): tightened the macOS (VST3 and Audio Unit) and Windows
+  (VST3) plug-in window layout. **Choose Filter** now sits directly below the
+  filter facts, aligned with the filter name, with the single-line watch note
+  (`Reloads when … changes.`, full filename in its tooltip and for screen
+  readers) beside it. Refusal notes and diagnostic messages appear immediately
+  below **Choose Filter** only when there is something to say, collapse again
+  on recovery instead of keeping the tallest previous height, and still scroll
+  past 200 points. Ordinary dry-path bypass no longer opens a message box
+  (Status and Copy Diagnostics still say the input plays unfiltered), while
+  crossover bypass and unknown-host bypass keep their visible explanation. See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+- Each Mac installer offers a one-account or all-users installation. It
+  shows existing copies and their versions, selects both plug-ins by
+  default and removes shipped files from the chosen Library when uninstalled.
 - Command line (PERF-57): the filter's samples are freed once the engine is
   prepared, so a render holds one copy of the filter fewer while it runs: 11
   MiB less for a 30-second stereo IR at 48 kHz (65 to 54 MB resident on
@@ -49,8 +67,24 @@ yet folded in are in [`changes/`](changes/README.md).
   At least 120 dB below both full scale and the expected peak, the difference
   is expected to be inaudible at normal playback levels.
 
+### Fixed
+
+- Plug-ins (PLUG-77): fixed the cramped 4-point gap between Mix and Latency in
+  the macOS window when Mix's explanatory note is hidden, restoring the
+  12-point form spacing used between Gain and Mix (and tightening to 4 points
+  only when the Mix note is shown). See
+  [Convolver's window](docs/use/plugins.md#convolvers-window).
+
 ### For contributors
 
+- Window model and editors (PLUG-76): replaced `message_slot()`,
+  `layout::least_message`, `tallest_` and `filter_note_line()` with
+  `message_height()` and separate watch (`watchNoteField` / `win::watch_note`)
+  and refusal (`filterNoteField` / `win::filter_note`) controls; `host_report`
+  omits `plays` for ordinary dry-path bypass while keeping it for silent
+  (mismatched I/O) and unknown-host bypass. Updated `native.host_report`,
+  `native.window_model`, `au.editor`, `vst3.editor` and the Windows editor
+  tests for the watch + refusal + recovery and bypass cases.
 - `HostProcessor` (`portable/host_processor.cpp`) sizes `input`, `wet`,
   `old_wet` and the share vectors to `min(maximum, 1024)` frames and loops
   over chunks inside `process()`; ramps, the crossfade and the dry delay

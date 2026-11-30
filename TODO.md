@@ -995,6 +995,14 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-79 — One Latency phrase at 0 frames.** The AU and VST3 windows
+  use the same zero-delay wording. Nonzero choices still show the duration
+  at the host rate. PR #438.
+- [x] **PLUG-78 — Show the retained filter’s playback status.** PR #438.
+- [x] **DIAG-19 — Give the first remedy at Choose Filter.** PR #438.
+- [x] **REL-27 — Choose a Mac installation destination and see existing
+  versions before updating.** 29 November 2026, PR #439
+  ([installers](docs/use/install.md#installers)).
 - [x] **PERF-57 — Free the CLI's filter samples before rendering.** 29
   November 2026, from jrp's own draft: `portable/main.cpp` clears the
   loaded `Configuration` once the `Engine` and the speaker mask are taken
