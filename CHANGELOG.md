@@ -71,8 +71,8 @@ yet folded in are in [`changes/`](changes/README.md).
   as Visual Studio compiles 32-bit Windows code by default, now flush
   subnormal numbers to zero while processing, as x86-64 and AArch64 builds
   do. They had kept gradual underflow, so quiet tails and long filters were
-  slower, and `native.engine` failed there. No published package is 32-bit,
-  and 64-bit builds compile to the same code as before. See
+  slower, and `native.engine` failed there. No package published before
+  REL-28's was 32-bit, and 64-bit builds compile to the same code as before. See
   [subnormal numbers](docs/develop/architecture.md#subnormal-numbers).
 
 ### For contributors
@@ -115,7 +115,7 @@ yet folded in are in [`changes/`](changes/README.md).
 - CI (CI-71): the VST3 workflow builds everything for 32-bit Windows
   (`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the core, CLI and
   VST3 tests there, without pluginval, whose Windows release is 64-bit only.
-  No 32-bit package is built or published. See
+  No 32-bit package was built or published until REL-28. See
   [VST3 tests](docs/develop/plugin-testing.md#vst3-tests).
 - Documentation (DOC-56): `AGENTS.md` keeps the rules that apply everywhere
   and links to the pages that own the details (pushing and full CI,

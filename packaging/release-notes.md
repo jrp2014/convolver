@@ -31,10 +31,10 @@ pre-commit runs it whenever the file changes.
 - A 32-bit Windows package for hosts that are themselves 32-bit programs,
   as a ZIP and an unsigned installer. It holds the same VST3 plug-in,
   tools, examples and guides as the x64 package and installs beside it.
-  Every other Windows host needs the x64 package.
-- 32-bit builds now flush very small numbers to zero while processing, as
-  the 64-bit builds already did, so quiet tails and long filters no longer
-  slow them down. The 64-bit packages process audio exactly as before.
+  Every other Windows host needs the x64 package. Like the 64-bit builds,
+  it flushes very small numbers to zero while processing, so quiet tails
+  and long filters do not slow it down. The 64-bit packages process audio
+  exactly as before.
 - The guides show how to check a download's SHA-256 on each system, list
   every known hard limit on the limits page, and give Convolver's window
   its own page. The plug-in guide gains host notes, a section on projects
@@ -136,13 +136,10 @@ pre-commit runs it whenever the file changes.
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
 - Checks of the changes since 0.22.33 include automated tests: the 32-bit
   Windows build passed the core, command-line and VST3 tests on Windows CI
-  machines, and a 32-bit
-  Linux build passed the audio engine's tests against an exact reference;
-  nobody has used the 32-bit plug-in in a host yet. In REAPER 7.86 on Apple
-  silicon, the signed VST3 from 0.22.33 played the stereo example at 48 kHz
-  and restored the filter when the saved project reopened, and the
-  renders matched the packaged command-line tool. For 0.22.33 and 0.22.27,
-  see [0.22.33's notes]({base}/releases/tag/v0.22.33) and
+  machines, and a 32-bit Linux build passed the audio engine's tests
+  against an exact reference. Nobody has used the 32-bit plug-in in a host
+  yet. For 0.22.33 and 0.22.27, see
+  [0.22.33's notes]({base}/releases/tag/v0.22.33) and
   [0.22.27's notes]({base}/releases/tag/v0.22.27). Earlier automated checks covered: new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new
   in 0.19.21, the changes [its notes]({base}/releases/tag/v0.19.21) list;
