@@ -69,6 +69,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
+| **PERF-59** | Find why a 30 s filter held the 32-bit Windows host's thread 204–385 ms in CI, against 22–40 ms on x64, then fix it or document it | Found during REL-28; only 32-bit hosts are affected |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -759,6 +760,30 @@ relevant to a convolver unless the product changes.
   resource audit of 29 November 2026. **Done when** the measurement is
   recorded, each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
+- [ ] **PERF-59 — Long filters held a 32-bit host's thread too long on
+  Windows CI.** On PR #454's head `c30101a`, the 32-bit Windows VST3 job
+  (`vst3 (windows-latest, AUTO, Win32)`, run 46488255071) failed
+  `vst3.load_timing`. Every one of its six runs of the 30 s filter, through
+  `setState` and the window's file, held the host's thread 271–385 ms,
+  over the 250 ms limit. The 10 s filter took 33–37 ms on the same runner.
+  The re-run of that job held 204–293 ms and was not qualified (the audio
+  thread woke late). The x64 job on the same commit held 22–40 ms. The same
+  Win32 job on `main` at `420dbc2` (run 46480822025, same runner image) held
+  67–84 ms. From 10 s to 30 s the hold grew about eightfold on this runner,
+  against about threefold elsewhere, so this looks like a 32-bit cost
+  rather than one stalled run, which
+  [load timing](docs/develop/load-timing.md) already allows for. Possible
+  causes, none checked: large allocations in a 2 GB address space,
+  committing their pages, or a copy that only the 32-bit build makes.
+  First profile a 30 s load in a 32-bit Windows build, with
+  `convolver_vst3_restore_benchmark` and the library passes it times, to
+  find which pass grows. Then fix that pass, or record the 32-bit 30 s
+  limit as a documented limitation if it cannot be met. Found during REL-28
+  (jrp, 30 November 2026). **Done when** the cause is recorded, and either
+  the Win32 job's 30 s loads stay within 250 ms in three full CI runs or
+  the limitation is in
+  [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) and
+  [documented limitations](#documented-limitations).
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
