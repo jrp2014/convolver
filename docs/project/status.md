@@ -17,8 +17,8 @@ records the outstanding listening and host checks. A packaged LV2 run and a Wind
 window test in a named host are still open.
 
 The [next milestone](#next-milestone-an-independent-user-runs-a-preview)
-is an independent user completing the walkthrough with the published
-0.19.21 package. The [checks table](#checks-left-before-publication) gives
+is an independent user completing the walkthrough with the newest
+published package, 0.22.33 on 30 November 2026. The [checks table](#checks-left-before-publication) gives
 the build and result for each host test and identifies the retests due on
 the next preview.
 
@@ -78,9 +78,13 @@ names the build used where it matters.
 
 From jrp's [guidance of 22 October 2026](../review-2026-10/release-readiness-guidance-2026-10-22.md):
 an independent user installs and uses an exact preview package, following
-only the documentation (REL-3). jrp published the previews before it
-([decisions](decisions.md#releases)), so the walkthrough uses the published
-0.19.21 files. It covers installing, loading the tester's own filter, saving
+only the documentation (REL-3). At the start, open [GitHub Releases](https://github.com/jrp2014/convolver/releases)
+and download your platform's package from the most recently published release
+with downloads, including pre-releases. Check the file against the SHA-256
+in the release notes and record the release tag, filename and SHA-256. Use that package and
+its guides for the whole walkthrough.
+
+The walkthrough covers installing, loading the tester's own filter, saving
 and reopening, then the REL-2 journeys from the package: the
 [stereo example](../use/check-a-stereo-filter.md) and the
 [2→6 crossover](../use/check-a-crossover-in-a-host.md) in a host, and
@@ -112,8 +116,9 @@ other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 ## Checks left before publication
 
 Check 6 runs on the exact candidate before each preview is published. The
-other checks are follow-up work. Their agreed baseline is the published
-0.19.21 package, which jrp chose on 28 November 2026. When a later fix changes the behaviour under test, repeat
+independent walkthrough (check 7) starts with the newest published package.
+The other follow-up host checks use the published 0.19.21 package as their
+baseline. When a later fix changes the behaviour under test, repeat
 that check on the next published preview. Record the build used and the
 SHA-256 for a package run.
 [Release decisions](decisions.md#releases) ·
@@ -127,7 +132,7 @@ SHA-256 for a package run.
 | 4 | Audacity, through its preset menu only ([decision](decisions.md#plug-in-behaviour)): packaged presets and one of your own, listening, an export compared with the CLI, save and reopen, a refused preset, a mono track, a Latency change, the window's layout (HOST-1, VST3-11) | [Prepare the Mac](../develop/host-testing.md#prepare-the-mac) step 3; [Audacity](../develop/host-testing.md#audacity-vst3) steps 1 to 8 and 10; step 9 only for the window's layout, Gain, Mix and Latency | 30 min | v0.12.8: failed through **Choose…** (VST3-17), which passed on 0.16.14 in check 10; the rest open |
 | 5 | GarageBand: a packaged preset and save and reopen, listening, a click on bypass, the track in time after a Latency change, the recent files and **Reload** in the Choose Filter menu, VoiceOver (AU-4, AU-6) | [GarageBand](../develop/host-testing.md#garageband-audio-unit) steps 4 to 6, 9 and 10 | 20 min | v0.12.8: the preset, save and reopen, **Recent** and **Reload** passed; the rest open |
 | 6 | The exact candidate: the candidates workflow on the preview's tag, and the draft release's clean-machine checks | [Releasing](../develop/releasing.md#candidates) | CI | **Passed** for 0.22.33: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46377248911), [eight clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46383135179) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/46331980291); for 0.22.27: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46306652260), [clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46311992035); for 0.22.10: [run 46181559508](https://github.com/jrp2014/convolver/actions/runs/46181559508), then [run 46184383873](https://github.com/jrp2014/convolver/actions/runs/46184383873), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.19.21, [run 46072020640](https://github.com/jrp2014/convolver/actions/runs/46072020640), then [run 46075411986](https://github.com/jrp2014/convolver/actions/runs/46075411986), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.29, [run 45795263785](https://github.com/jrp2014/convolver/actions/runs/45795263785), then [run 45799318398](https://github.com/jrp2014/convolver/actions/runs/45799318398) (one clean machine re-run after an Ubuntu mirror fault), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.12, [run 45030498591](https://github.com/jrp2014/convolver/actions/runs/45030498591), then [run 45033419474](https://github.com/jrp2014/convolver/actions/runs/45033419474), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows run by hand on its tag; for 0.18.10, runs [44971449967](https://github.com/jrp2014/convolver/actions/runs/44971449967) and [44973857366](https://github.com/jrp2014/convolver/actions/runs/44973857366); for 0.14.0, runs [44611563339](https://github.com/jrp2014/convolver/actions/runs/44611563339) and [44616436091](https://github.com/jrp2014/convolver/actions/runs/44616436091) |
-| 7 | The independent walkthrough of 0.19.21 (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
+| 7 | The independent walkthrough of the newest published package (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
 | 8 | GarageBand with the window open: Latency changed stopped and while playing, then save and reopen (AU-17 changed how the unit reports latency) | GarageBand steps 4 to 6 | 5 min | Exports in time at Latency 0 and 1024 on a build of the v0.18.10 tag, 22 November 2026, the pending latency clearing while playing ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); the window, a change while playing and save and reopen not reported |
 | 9 | PERF-2's session: a long filter at Latency 0 by ear in REAPER and GarageBand, Latency changes and replacement while playing, projects from 0.12.12 reopening at the Latency the [plug-in guide](../use/plugins.md#settings) gives, and a saved Latency of 1024 reopening in time | PERF-2 in [TODO](../../TODO.md) | 30 min | A 30-second filter at Latency 0 played a full loop in REAPER without underruns on a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); listening and the rest not run |
 | 10 | Audacity, VST3-17's fix: choose `filter.cfg` with **Choose File…**, export without playing, compare with the CLI; save, reopen and export again; a list chosen again after one playback | [Audacity](../develop/host-testing.md#audacity-vst3) step 11 | 10 min | A single filter chosen before playback worked on the 0.18.10 source build. A list chosen then produced silent exports until chosen again after playback ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)). PLUG-49 shipped in 0.18.12. Retest on 0.19.21. On the [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md), all four exports matched within 7.45e-8 of the reference, including save and reopen with one filter and choosing a list after playback. The [0.14.0 run](../archive/reviews/2026-11-20-vst3-17-audacity.md) failed. |
