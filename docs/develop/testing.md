@@ -540,7 +540,7 @@ cases.
   invalid coefficients and bounded decoding.
 - `native.utilities`: little-endian byte order and bounds, exclusive binary file
   creation, Unicode paths, link/overwrite protection and competing creators.
-- `native.presets`: the [preset containers](plugin-contract.md#preset-files) without any SDK: base64
+- `native.presets`: the [preset containers](plugin-state-format.md#preset-files) without any SDK: base64
   against RFC 4648's vectors, the `.vstpreset` layout field by field, reading
   presets as hosts save them (extra chunks, lower-case class IDs, padding),
   version-1 states with any channel mask, every truncation and damaged chunk

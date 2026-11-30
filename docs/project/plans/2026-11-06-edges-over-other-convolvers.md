@@ -455,7 +455,7 @@ when the file is missing or changed.
 
 **Gap.** A plug-in refuses a filter it cannot save, and the saved state
 holds the filter's samples, up to 64 MiB ([adapter
-contract](../../develop/plugin-contract.md#host-state)). A 60 s
+contract](../../develop/plugin-state-format.md#host-state)). A 60 s
 true-stereo filter at 96 kHz is four responses of 5.76 million float
 samples, about 88 MiB: the command line renders it, but no plug-in accepts
 it. PERF-3 therefore keeps core and command-line benchmarks apart from

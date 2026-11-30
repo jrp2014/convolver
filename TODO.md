@@ -1163,7 +1163,7 @@ finished since the last fold are still there
   PR #380 ([host doctor](scripts/maintenance/README.md#installed-plug-ins-before-a-host-test)).
 - [x] **AU-21 — Tell a chosen file's Audio Unit notices on the main
   thread.** 28 November 2026, from the second release audit of 0.22.0,
-  PR #380 ([plug-in contract](docs/develop/plugin-contract.md#status-and-log)).
+  PR #380 ([plug-in contract](docs/develop/plugin-diagnostics.md#status-and-log)).
 - [x] **REL-22 — The macOS uninstaller removes itself and its folder.**
   28 November 2026, from the second audit of 0.22.0
   ([install](docs/use/install.md)).
@@ -1218,7 +1218,7 @@ finished since the last fold are still there
   ([size limit](docs/use/plugins.md#when-a-filter-does-not-fit)).
 - [x] **VST3-32 — Controller pairing off the UI thread, reconnection and a
   retried Latency.** 27 November 2026, from the pre-1.0 review of 0.19.21,
-  PR #358 ([adapter contract](docs/develop/plugin-contract.md#status-and-log)).
+  PR #358 ([adapter contract](docs/develop/plugin-diagnostics.md#status-and-log)).
 - [x] **DOC-30 — Plug-in identities page: release status and state
   versions.** 27 November 2026, from the pre-1.0 review of 0.19.21, PR #362
   ([plug-in identities](docs/develop/plugin-identities.md)).
