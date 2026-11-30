@@ -626,7 +626,7 @@ Everything Convolver is built or tested with is kept on its newest formal
 release, not only the libraries above: compilers, the GitHub runner images
 CI uses, Python, the formatting and analysis tools
 ([contributor guide](../../CONTRIBUTING.md#formatting-and-analysis)) and the
-GitHub actions ([lint checks](../../CONTRIBUTING.md#lint-checks)).
+GitHub actions ([action versions](ci.md#action-versions-and-dependency-caches)).
 A beta, release candidate or public-preview image is never the gate; it may
 run only as advice, as for the libraries
 ([pre-releases](#pre-releases-and-newer-upstream-versions)). Output may change

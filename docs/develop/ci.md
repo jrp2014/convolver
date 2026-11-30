@@ -28,7 +28,7 @@ Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [configurations](#which-configurations-run-which-tests),
 [build targets](#build-targets-and-test-order),
 [compiler cache](#compiler-cache),
-[actions and other caches](#actions-and-other-caches)
+[action versions and dependency caches](#action-versions-and-dependency-caches)
 
 ## Evidence from failed CI runs
 
@@ -541,7 +541,7 @@ the compiler also builds a project's files side by side, was tried on 16
 November 2026 and dropped: the native Windows build was about 25 s faster and
 the VST3 one slower, within the runners' variation (CI-38).
 
-### Actions and other caches
+### Action versions and dependency caches
 
 Workflows use the latest major release of each GitHub-owned action
 (`actions/*`). Third-party actions are pinned to the full commit SHA of their

@@ -15,7 +15,8 @@ and the component boundaries are in the implementation map. Preserve latency,
 tail, routing and file-protection behaviour unless the change explicitly
 revises them.
 
-This page owns formatting, static analysis and the lint checks.
+This page owns formatting, static analysis and the lint checks, and the
+rules for [compatibility and output formats](#compatibility-and-output-formats).
 
 ## Formatting and analysis
 
@@ -224,10 +225,6 @@ supported heading/HTML anchors, not external websites or agreement with code.
 See [documentation maintenance](docs/develop/documentation.md#automated-checks) for scope.
 
 ## Compatibility and output formats
-
-Versions are in [source versioning](docs/develop/versioning.md), and which
-dependency releases each build uses in
-[build from source](docs/develop/build.md#which-libraries-each-build-uses).
 
 Compatibility changes need fixtures for the affected config/path or file
 semantics. PCM8/16/24/32 quantization, optional dither, noise shaping and valid bits follow

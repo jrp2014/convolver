@@ -45,7 +45,8 @@ Follow `docs/develop/workflow.md`. In short:
   open pull requests for the ID first.
 - Keep the **handoff note** in the pull request description current, and push
   at every stopping point: cloud sessions are discarded without warning.
-  Push the final commit while still a draft and mark it ready once; what to
+  Push the final commit while still a draft and mark it ready once, and
+  answer each review round on a ready pull request in one push; what to
   push when, and the limit on pull requests in full CI, are in
   [while working](docs/develop/workflow.md#while-working) and
   [full CI runs](docs/develop/workflow.md#full-ci-runs).
@@ -127,8 +128,8 @@ through `.claude/hooks/session-start.sh`. The configurations CI runs are in
   `historical/` source on text markers. If you edit those files, update the
   matching `tests/regression/*.py` in the same change.
 - Run `pre-commit run --all-files` before **every** push, draft commits
-  included; lint CI fails on any difference. It formats the C++ and Python
-  and runs the [lint checks](CONTRIBUTING.md#lint-checks), the
+  included. It formats the C++ and Python, and lint CI fails on any
+  difference; it also runs the [lint checks](CONTRIBUTING.md#lint-checks), the
   [repository rules](docs/develop/workflow.md#automated-checks) included.
   Changed portable C++ sources must also pass clang-tidy
   ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
@@ -138,7 +139,8 @@ through `.claude/hooks/session-start.sh`. The configurations CI runs are in
 
 Full rules: [source versioning](docs/develop/versioning.md).
 
-- Leave `VERSION` and tags alone: a bot bumps PATCH and tags after each push
+- `VERSION` is the one version source; never copy it elsewhere. Leave it
+  and tags alone: a bot bumps PATCH and tags after each push
   to `main`. For a minor or major step, label the pull request
   `version:minor` or `version:major`. Never move a published tag.
 - Do not change plug-in IDs or state-format versions to match a package
@@ -147,7 +149,7 @@ Full rules: [source versioning](docs/develop/versioning.md).
 
 ## Rules
 
-- Shared records: add entries to `CHANGELOG.md`, TODO's done list and
+- Shared records: add new entries to `CHANGELOG.md`, TODO's done list and
   `docs/project/decisions.md` only through the pull request's fragment,
   `changes/<ID>.md`; every finished TODO item gets a changelog entry there
   ([change fragments](docs/develop/workflow.md#change-fragments)).
