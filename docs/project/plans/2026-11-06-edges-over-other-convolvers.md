@@ -607,17 +607,17 @@ from source at the commit given.
 
 | Engine (commit, licence) | Used in | Partitions | Latency | Long blocks' work |
 | --- | --- | --- | --- | --- |
-| zita-convolver 4.0.3 ([GrandOrgue mirror](https://github.com/GrandOrgue/ZitaConvolver) `b60b4a3`, GPL-3.0) | jconvolver, Ardour's convolver, x42 convoLV2, Guitarix | Blocks from 64 to 8192 that double or quadruple, with the count per size chosen from a model of FFT and multiply-add cost | The host period at best; no direct head, so never zero | One thread per block size, with real-time priorities that fall as blocks grow. A late result is a gap in the output, flagged; a synchronous mode waits instead, for offline use |
-| [BruteFIR](https://github.com/atorger/brutefir) 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Worker threads in one process since 1.1.0 |
-| [CamillaDSP](https://github.com/HEnquist/camilladsp) 3 (`05e9cfc`, GPL-3.0 or MPL-2.0) | Room correction on Linux, macOS, Windows | Uniform, one block per chunk | The chunk size | On the processing thread; 64-bit floats by default |
-| PipeWire's filter-chain convolver ([`convolver.c`](https://github.com/PipeWire/pipewire), `46d9214`, MIT, adapted from FFTConvolver) | Linux desktop audio | Doubling stages from the block (64 to 256 by default) to the tail size (4096) | The block | Each stage runs whole at its block boundary; the thread code is there but switched off |
-| JUCE `dsp::Convolution` ([JUCE](https://github.com/juce-framework/JUCE) `d60b7a7`, AGPL-3.0 or commercial) | Many JUCE plug-ins | Uniform by default; optionally a head and one tail stage | Zero by default (a transform per call), or a fixed latency | Inline |
-| WDL convolution engine ([WDL](https://github.com/justinfrankel/WDL) `03c6e56`, zlib) | Cockos's own library (REAPER's maker) | A direct 64-tap head, then stages of three blocks each, the blocks growing fourfold (the code notes this was about 10% faster than doubling) up to 16384 | Zero | Each stage whole at its boundary, one thread |
-| LSP `Convolver` ([lsp-dsp-units](https://github.com/lsp-plugins/lsp-dsp-units) `b7a2475`, LGPL-3.0) | LSP Impulse Reverb and Impulse Responses | A direct 128-tap head, doubling stages, then uniform tail blocks | Zero | The tail's multiply-adds are spread over the callbacks of each frame |
-| OpenAL Soft convolution effect ([openal-soft](https://github.com/kcat/openal-soft) `2fc9933`, LGPL-2.0) | Games | Uniform 128-sample blocks, the first applied directly | Zero | Inline |
-| SuperCollider `PartConv` ([supercollider](https://github.com/supercollider/supercollider) `97e4952`, GPL-3.0) | SuperCollider | Uniform | One block | Multiply-adds spread over the spare blocks |
-| libHybridConv 0.1.1 (Christian Borss, 2009, GPL-2.0-or-later; in [Equalizer APO](https://github.com/TheFireKahuna/equalizerAPO64)) | Equalizer APO | One, two or three uniform stages | The first stage's block | Spread over steps; Equalizer APO uses one stage at the device period |
-| [Steam Audio](https://github.com/ValveSoftware/steam-audio) (`480dd64`, Apache-2.0) | Games | Uniform | One block | Optionally on an AMD GPU (TrueAudio Next); a "hybrid" mode replaces the late tail with a parametric reverb |
+| zita-convolver 4.0.3 (GrandOrgue's mirror, `b60b4a3`, GPL-3.0) | jconvolver, Ardour's convolver, x42 convoLV2, Guitarix | Blocks from 64 to 8192 that double or quadruple, with the count per size chosen from a model of FFT and multiply-add cost | The host period at best; no direct head, so never zero | One thread per block size, with real-time priorities that fall as blocks grow. A late result is a gap in the output, flagged; a synchronous mode waits instead, for offline use |
+| BruteFIR 1.x (`051e7af`, ISC since 2025, GPL before) | Linux room correction | Uniform | Twice the block | Worker threads in one process since 1.1.0 |
+| CamillaDSP 3 (`05e9cfc`, GPL-3.0 or MPL-2.0) | Room correction on Linux, macOS, Windows | Uniform, one block per chunk | The chunk size | On the processing thread; 64-bit floats by default |
+| PipeWire's filter-chain convolver (`convolver.c`, `46d9214`, MIT, adapted from FFTConvolver) | Linux desktop audio | Doubling stages from the block (64 to 256 by default) to the tail size (4096) | The block | Each stage runs whole at its block boundary; the thread code is there but switched off |
+| JUCE `dsp::Convolution` (JUCE `d60b7a7`, AGPL-3.0 or commercial) | Many JUCE plug-ins | Uniform by default; optionally a head and one tail stage | Zero by default (a transform per call), or a fixed latency | Inline |
+| WDL convolution engine (WDL `03c6e56`, zlib) | Cockos's own library (REAPER's maker) | A direct 64-tap head, then stages of three blocks each, the blocks growing fourfold (the code notes this was about 10% faster than doubling) up to 16384 | Zero | Each stage whole at its boundary, one thread |
+| LSP `Convolver` (lsp-dsp-units `b7a2475`, LGPL-3.0) | LSP Impulse Reverb and Impulse Responses | A direct 128-tap head, doubling stages, then uniform tail blocks | Zero | The tail's multiply-adds are spread over the callbacks of each frame |
+| OpenAL Soft convolution effect (openal-soft `2fc9933`, LGPL-2.0) | Games | Uniform 128-sample blocks, the first applied directly | Zero | Inline |
+| SuperCollider `PartConv` (supercollider `97e4952`, GPL-3.0) | SuperCollider | Uniform | One block | Multiply-adds spread over the spare blocks |
+| libHybridConv 0.1.1 (Christian Borss, 2009, GPL-2.0-or-later; in Equalizer APO) | Equalizer APO | One, two or three uniform stages | The first stage's block | Spread over steps; Equalizer APO uses one stage at the device period |
+| Steam Audio (`480dd64`, Apache-2.0) | Games | Uniform | One block | Optionally on an AMD GPU (TrueAudio Next); a "hybrid" mode replaces the late tail with a parametric reverb |
 | KlangFalter's FFTConvolver (above) | KlangFalter, REEV-R | A head and one tail stage | Zero | The tail on a thread that the audio thread waits for |
 
 **What this shows.**
@@ -921,39 +921,32 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
 
 ## Sources
 
-Checked on 6 November 2026 unless stated.
+Checked on 6 November 2026 unless stated. At jrp's request (30 November
+2026), the sources about other products are named without links; this
+page's history in git keeps the addresses.
 
-- Altiverb 8: [Audio Ease specifications and release history](https://www.audioease.com/altiverb/) (checked 7 November 2026: Windows since 8.2.3, 7 April 2025),
-  [Sound On Sound news](https://www.soundonsound.com/news/audio-ease-release-altiverb-8-reverb-plug),
-  [manual](https://audioease.com/altiverb/files/Altiverb-8-manual.pdf)
-- Reverberate 3: [LiquidSonics](https://www.liquidsonics.com/software/reverberate/)
-- Popularity and prices: [LANDR, the 15 best reverb plugins in 2026](https://blog.landr.com/best-reverb-plugins)
-- Space Designer: [Logic Pro 10.2 effects help](https://help.apple.com/logicpro-effects/mac/10.2/en.lproj/lgcee0be400c.html)
-- Waves IR series: [Sound On Sound news, 17 January 2005](https://www.soundonsound.com/news/waves-release-three-new-convolution-reverb-plug-ins)
-- Hang Loose Convolver: [Archimago's review, 12 November 2022](https://archimago.blogspot.com/2022/11/accurate-sounds-hang-loose-convolver.html)
-- CamillaDSP: [documentation, v3.0](https://henquist.github.io/3.0.x)
-- Complaints, checked on 7 November 2026:
-  [Ableton, Hybrid Reverb FAQ](https://help.ableton.com/hc/en-us/articles/360019484980-Hybrid-Reverb-FAQ);
-  [JUCE forum, convolution CPU (2018–21)](https://forum.juce.com/t/convolution-reverb-with-juce-convolution-class-high-cpu-usage-why/27315);
-  [JUCE forum, level changing with the host rate (2021–22)](https://forum.juce.com/t/dsp-convolution-changing-level-depending-on-the-host-sample-rate/44751);
-  [Vienna Symphonic Library forum, instances](https://forum.vsl.co.at/post/148419);
-  [HISE forum, dropouts (2021–22)](https://forum.hise.audio/post/49183);
-  [HISE forum, offline bounces (2021–22)](https://forum.hise.audio/post/36269?page=2);
-  [The Gear Forum, long responses (January 2023)](https://thegearforum.com/threads/why-isnt-there-a-modeler-allowing-for-usage-of-longer-irs.1399/latest);
-  [AV NIRVANA, Audiolense Convolver and Hang Loose Convolver (2023)](https://avnirvana.com/threads/audiolense-convolver-vs-hang-loose-convolver.12696/post-95801);
-  [Roon forum, a filter per rate (October 2021)](https://community.roonlabs.com/t/how-to-up-sample-a-convolution-filter/173555);
-  [Roon forum, left and right filters (April 2024)](https://community.roonlabs.com/t/independent-convolution-filters/269959);
-  [Roon forum, tap counts (2023–24)](https://community.roonlabs.com/t/roon-adjusting-convolution-filter-tap-length-fix-in-progress/161188?page=2);
-  [Audirvana forum, pops after a rate change](https://community.audirvana.com/t/pops-after-samplerate-change-using-audiolense-convolver/29952);
-  [Steinberg forum, REVerence memory (2011)](https://forums.steinberg.net/t/reverence-ram-consumption-opinions-welcome/599701);
-  [WiiM forum, FIR latency (April 2024)](https://forum.wiimhome.com/threads/convolver-for-digital-room-correction-and-eq-fir-filters.390/page-2);
-  [miniDSP forum, latency](https://www.minidsp.com/community/threads/latency.19880/page-3)
-- Open-source reverbs, read from source on 7 November 2026:
-  [KlangFalter](https://github.com/HiFi-LoFi/KlangFalter) (`a91da61`) and its
-  engine [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT,
-  `f2cdeb0`); [REEV-R](https://github.com/tiagolr/reevr) (`e4d553a`);
-  [quantumVerb](https://github.com/QVbDev/quantumVerb) (`6801e01`);
-  [VSL Hybrid Reverb manual](https://www.vsl.co.at/manuals/vienna-suite/hybrid-reverb)
+- Altiverb 8: Audio Ease's specifications and release history (checked
+  7 November 2026: Windows since 8.2.3, 7 April 2025), a Sound On Sound
+  news item and the Altiverb 8 manual
+- Reverberate 3: the LiquidSonics product page
+- Popularity and prices: LANDR, "the 15 best reverb plugins in 2026"
+- Space Designer: Logic Pro 10.2 effects help
+- Waves IR series: Sound On Sound news, 17 January 2005
+- Hang Loose Convolver: Archimago's review, 12 November 2022
+- CamillaDSP: its documentation, v3.0
+- User reports, checked on 7 November 2026: Ableton's Hybrid Reverb FAQ;
+  JUCE forum threads on convolution CPU (2018–21) and on level changing
+  with the host rate (2021–22); Vienna Symphonic Library forum, on
+  instances; HISE forum threads on dropouts and offline bounces
+  (2021–22); The Gear Forum, on long responses (January 2023); AV
+  NIRVANA, on Audiolense Convolver and Hang Loose Convolver (2023); Roon
+  forum threads on a filter per rate (October 2021), left and right
+  filters (April 2024) and tap counts (2023–24); Audirvana forum, on pops
+  after a rate change; Steinberg forum, on REVerence memory (2011); WiiM
+  forum, on FIR latency (April 2024); miniDSP forum, on latency
+- Open-source reverbs, read from source on 7 November 2026: KlangFalter
+  (`a91da61`) and its engine FFTConvolver (MIT, `f2cdeb0`); REEV-R
+  (`e4d553a`); quantumVerb (`6801e01`); the VSL Hybrid Reverb manual
 - Other open-source convolvers, read from source on 7 November 2026: the
   commits in the [table](#other-convolvers-and-algorithms); BruteFIR's
   manual (`brutefir.html` in its repository)
@@ -972,5 +965,4 @@ Checked on 6 November 2026 unless stated.
   DAFx 2014; Välimäki and others, [late reverberation synthesis using
   filtered velvet noise](https://mdpi.com/2076-3417/7/5/483), Applied
   Sciences, 2017
-- X-MCFX: [readme](https://www.angelofarina.it/Public/X-MCFX_convolver/X-MCFX-readme.txt),
-  [repository](https://github.com/JB-Luke/X-MCFX)
+- X-MCFX: its readme and repository

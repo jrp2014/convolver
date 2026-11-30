@@ -82,7 +82,8 @@ pages help only if each sentence can be understood on its own.
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
 8. Describe other programs neutrally: say what they do, or what their users
-   reported, with the source and date, and never disparage them.
+   reported, with the source and date, and never disparage them. Name a
+   source about another product by its title and date, without a link.
 
 On pages in `docs/use/`:
 
