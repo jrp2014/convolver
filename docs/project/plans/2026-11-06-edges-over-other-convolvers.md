@@ -616,7 +616,7 @@ from source at the commit given.
 | LSP `Convolver` (lsp-dsp-units `b7a2475`, LGPL-3.0) | LSP Impulse Reverb and Impulse Responses | A direct 128-tap head, doubling stages, then uniform tail blocks | Zero | The tail's multiply-adds are spread over the callbacks of each frame |
 | OpenAL Soft convolution effect (openal-soft `2fc9933`, LGPL-2.0) | Games | Uniform 128-sample blocks, the first applied directly | Zero | Inline |
 | SuperCollider `PartConv` (supercollider `97e4952`, GPL-3.0) | SuperCollider | Uniform | One block | Multiply-adds spread over the spare blocks |
-| libHybridConv 0.1.1 (Christian Borss, 2009, GPL-2.0-or-later; in Equalizer APO) | Equalizer APO | One, two or three uniform stages | The first stage's block | Spread over steps; Equalizer APO uses one stage at the device period |
+| libHybridConv 0.1.1 (Christian Borss, 2009, GPL-2.0-or-later; in Equalizer APO, read in TheFireKahuna's equalizerAPO64 fork) | Equalizer APO | One, two or three uniform stages | The first stage's block | Spread over steps; Equalizer APO uses one stage at the device period |
 | Steam Audio (`480dd64`, Apache-2.0) | Games | Uniform | One block | Optionally on an AMD GPU (TrueAudio Next); a "hybrid" mode replaces the late tail with a parametric reverb |
 | KlangFalter's FFTConvolver (above) | KlangFalter, REEV-R | A head and one tail stage | Zero | The tail on a thread that the audio thread waits for |
 
@@ -934,16 +934,23 @@ page's history in git keeps the addresses.
 - Waves IR series: Sound On Sound news, 17 January 2005
 - Hang Loose Convolver: Archimago's review, 12 November 2022
 - CamillaDSP: its documentation, v3.0
-- User reports, checked on 7 November 2026: Ableton's Hybrid Reverb FAQ;
-  JUCE forum threads on convolution CPU (2018–21) and on level changing
-  with the host rate (2021–22); Vienna Symphonic Library forum, on
-  instances; HISE forum threads on dropouts and offline bounces
-  (2021–22); The Gear Forum, on long responses (January 2023); AV
-  NIRVANA, on Audiolense Convolver and Hang Loose Convolver (2023); Roon
-  forum threads on a filter per rate (October 2021), left and right
-  filters (April 2024) and tap counts (2023–24); Audirvana forum, on pops
-  after a rate change; Steinberg forum, on REVerence memory (2011); WiiM
-  forum, on FIR latency (April 2024); miniDSP forum, on latency
+- User reports, checked on 7 November 2026, by forum and thread (titles as
+  their addresses give them):
+  Ableton's "Hybrid Reverb FAQ"; JUCE forum, "Convolution reverb with JUCE
+  convolution class: high CPU usage, why?" (2018–21) and "dsp::Convolution
+  changing level depending on the host sample rate" (2021–22); Vienna
+  Symphonic Library forum, post 148419, on instances; HISE forum, posts
+  49183 (dropouts) and 36269, page 2 (offline bounces) (2021–22); The Gear
+  Forum, "Why isn't there a modeler allowing for usage of longer IRs?"
+  (January 2023); AV NIRVANA, "Audiolense Convolver vs Hang Loose
+  Convolver", post 95801 (2023); Roon forum, "How to up-sample a
+  convolution filter" (October 2021), "Independent convolution filters"
+  (April 2024) and "Roon adjusting convolution filter tap length", page 2
+  (2023–24); Audirvana forum, "Pops after samplerate change using
+  Audiolense convolver"; Steinberg forum, "REVerence RAM consumption,
+  opinions welcome" (2011); WiiM forum, "Convolver for digital room
+  correction and EQ FIR filters", page 2 (April 2024); miniDSP forum,
+  "Latency", page 3
 - Open-source reverbs, read from source on 7 November 2026: KlangFalter
   (`a91da61`) and its engine FFTConvolver (MIT, `f2cdeb0`); REEV-R
   (`e4d553a`); quantumVerb (`6801e01`); the VSL Hybrid Reverb manual
@@ -965,4 +972,5 @@ page's history in git keeps the addresses.
   DAFx 2014; Välimäki and others, [late reverberation synthesis using
   filtered velvet noise](https://mdpi.com/2076-3417/7/5/483), Applied
   Sciences, 2017
-- X-MCFX: its readme and repository
+- X-MCFX: its readme on Angelo Farina's site and the JB-Luke/X-MCFX
+  repository
