@@ -40,11 +40,15 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
     if fftw:
         # The engine's transform sizes do not depend on the latency (PERF-2),
         # so one tuning serves every block size. Exhaustive planning of every
-        # size takes minutes, so it is time-limited here.
+        # size takes minutes, so it is time-limited here. CI-72: patient
+        # tuning of every size is most of this test's time, so it runs once,
+        # as the default: the patient renders below can use its wisdom only
+        # if the default tuning is patient (measured wisdom is refused).
         for plan in ('measure', 'patient', 'exhaustive'):
             saved = root / f'{plan}.txt'
-            limit = ['--fft-time-limit', '0.5'] if plan == 'exhaustive' else []
-            run('--tune-fft', saved, '--block-size', 17, '--fft-plan', plan, *limit)
+            limit = ['--fft-time-limit', '0.1'] if plan == 'exhaustive' else []
+            chosen = [] if plan == 'patient' else ['--fft-plan', plan]
+            run('--tune-fft', saved, '--block-size', 17, *chosen, *limit)
             assert 'fftw' in saved.read_text().lower()
             for block in (17, 64, 131):
                 # A separate process must reconstruct the plans solely from disk.
@@ -66,9 +70,8 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
                 p = run(*base, '--output', out, '--fft-wisdom', saved, '--fft-plan', 'patient', ok=False)
                 assert 'wisdom' in p.stderr.decode().lower()
                 assert out.read_bytes() == b'preserve me'
-        # Time-limited planning: the historical "Take 1 minute" mode, shortened.
-        limited = root / 'limited.txt'
-        run('--tune-fft', limited, '--block-size', 32, '--fft-plan', 'exhaustive', '--fft-time-limit', '0.5')
+        # Time-limited planning, the historical "Take 1 minute" mode shortened,
+        # tuned exhaustively above; a render can be limited too.
         run(
             *base,
             '--output',
@@ -84,8 +87,9 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
             run(*base, '--output', root / 'bad-limit.raw', '--fft-plan', 'measure', '--fft-time-limit', bad, ok=False)
         run(*base, '--output', root / 'bad-limit.raw', '--fft-time-limit', '1', ok=False)
         assert not (root / 'bad-limit.raw').exists()
-        # Default tuning is patient; rendering defaults to estimate, which accepts it.
-        run('--tune-fft', wisdom, '--block-size', 16)
+        # Rendering defaults to estimate, which accepts the default (patient)
+        # tuning's wisdom; that wisdom is not tuned again for these checks.
+        wisdom.write_bytes((root / 'patient.txt').read_bytes())
         run(*base, '--output', root / 'default.raw', '--block-size', 16, '--fft-wisdom', wisdom)
         before = wisdom.read_bytes()
         run('--tune-fft', wisdom, '--block-size', 16, ok=False)
