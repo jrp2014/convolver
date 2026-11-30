@@ -21,7 +21,8 @@ work and priorities) and `docs/project/status.md` (what is ready);
 `docs/project/decisions.md` lists what jrp has already decided. The pages written
 for contributors and agents are in `docs/develop/`: build commands in
 `docs/develop/build.md`, the implementation map in
-`docs/develop/architecture.md`, tests in `docs/develop/testing.md`, the
+`docs/develop/architecture.md`, tests in `docs/develop/testing.md`,
+`docs/develop/plugin-testing.md` and `docs/develop/ci.md`, the
 plug-in rules in `docs/develop/plugin-contract.md` and the procedures in
 `docs/develop/workflow.md`. User behaviour is described in `docs/use/`: the
 command line in `docs/use/command-line.md`, configurations in
@@ -80,7 +81,7 @@ Claude Code sessions reach the same sections through two repository skills,
 
 ## Read only what the task needs
 
-`TODO.md`, `docs/develop/testing.md` and the plug-in contract are long
+`TODO.md`, the testing pages and the plug-in contract are long
 reference pages: go to the section your task needs instead of reading them
 whole.
 
@@ -91,10 +92,10 @@ whole.
 | Decide what to run before pushing | [Verification](docs/develop/workflow.md#verification-for-each-kind-of-change) |
 | Build | [Sanitizer build](docs/develop/build.md#sanitizer-build-for-changes); plug-in SDKs under [plug-ins](docs/develop/build.md#plug-ins) |
 | Understand a native test | [Native production tests](docs/develop/testing.md#native-production-tests) |
-| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/testing.md#plug-in-format-tests) |
+| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
 | A load-timing test failed or skipped | [Load timing](docs/develop/load-timing.md) |
-| A CI run failed | [Evidence from failed CI runs](docs/develop/testing.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/testing.md#intermittent-failures) |
-| Why CI ran or skipped a job | [CI triggers](docs/develop/testing.md#ci-triggers) |
+| A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
+| Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
 | Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |
 | Candidates and preview packages | [Releasing](docs/develop/releasing.md#candidates) |
@@ -124,7 +125,7 @@ Windows. See [which libraries each build uses](docs/develop/build.md#which-libra
 Install the latest stable packaged Clang tools as in `CONTRIBUTING.md`.
 Claude Code cloud sessions install these via `.claude/hooks/session-start.sh`.
 CI runs Linux (Clang + GCC), macOS (FFTW and Accelerate) and Windows (MSVC, vcpkg),
-plus PFFFT and Ooura configurations described in [testing](docs/develop/testing.md).
+plus PFFFT and Ooura configurations described in [CI](docs/develop/ci.md#which-configurations-run-which-tests).
 
 - Every DSP change must pass the direct double-precision oracle tests in
   `tests/native/engine_tests.cpp`; report the worst error you observed

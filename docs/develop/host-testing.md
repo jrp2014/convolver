@@ -119,8 +119,8 @@ stack) renders the Audio Unit, and a headless Ardour session records,
 reopens and exports the LV2 and VST3 plug-ins, a session saved at a larger
 Latency included. Each checks its audio against the
 oracle where it renders
-([testing](testing.md#pluginval), [AVAudioEngine](testing.md#avaudioengine-render),
-[Ardour](testing.md#ardour-headless)). They make the named-host tests below
+([plug-in tests](plugin-testing.md#pluginval), [AVAudioEngine](plugin-testing.md#avaudioengine-render),
+[Ardour](plugin-testing.md#ardour-headless)). They make the named-host tests below
 less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved
 projects of their own.
@@ -130,7 +130,7 @@ projects of their own.
 These are tools for developers, not evidence that a DAW works.
 
 - The SDK **validator** loads the built plug-in in every CI run, in default and
-  extensive modes ([VST3 tests](testing.md#vst3-tests)). pluginval, an independent host, also runs in CI and renders real
+  extensive modes ([VST3 tests](plugin-testing.md#vst3-tests)). pluginval, an independent host, also runs in CI and renders real
   filters.
 - **VST3PluginTestHost** (Steinberg, free, Windows and macOS) is a convenient
   manual check without a DAW: it can load presets, change buses and run audio.
@@ -164,7 +164,7 @@ LV2-4's host matrix. A result counts only for the host version named.
 
 | Host | How it was run | Result |
 | --- | --- | --- |
-| Ardour 9.0 | Headless, in CI on every LV2 change ([Ardour](testing.md#ardour-headless)) | Records, reopens and exports the three first-use examples within 1e-5 of the oracle, at Latency 0 and in sessions saved at 256 and 1024, which reopen at that latency and in time |
+| Ardour 9.0 | Headless, in CI on every LV2 change ([Ardour](plugin-testing.md#ardour-headless)) | Records, reopens and exports the three first-use examples within 1e-5 of the oracle, at Latency 0 and in sessions saved at 256 and 1024, which reopen at that latency and in time |
 | PipeWire 1.6.8 `filter-chain` | By hand in a cloud session, 12 November 2026, on virtual devices ([below](#pipewire-filter-chain)) | Works: the first-use stereo and crossover examples match `expected.wav`; a list switches entries when the rate changes; a filter that does not fit is silent and explained in the log |
 | PipeWire 1.0.5 (Ubuntu 24.04) | Same session | Does not work: Ubuntu builds it without LV2 support. With the LV2 module built from the same source, the plug-in starts but receives no filter (it plays as with no filter), because PipeWire before 1.6 ignores `config` for LV2 |
 | PipeWire 1.6.0 and 1.6.1 | Not tried | Not recommended: 1.6.2 fixed the default and range values PipeWire gives LV2 controls |
@@ -261,7 +261,7 @@ Do this once. Run the commands in the extracted preview package folder.
    successful "Plug-in distribution candidates" run for the commit under test,
    and unzip the package inside it. Record the run ID. To test a pull request before it merges, use
    a run on its branch; most pull requests do not start one, so start it by
-   hand ([when pull requests build the candidates](testing.md#when-pull-requests-build-the-candidates)). Check its SHA-256, install `Convolver.vst3` as
+   hand ([when pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates)). Check its SHA-256, install `Convolver.vst3` as
    the [install guide](../use/install.md) describes for that download.
 2. For GarageBand, install the package's Audio Unit,
    `Components/Convolver.component`, as the [install guide](../use/install.md)
@@ -768,7 +768,7 @@ on a mono track and hiding Latency and Gain mode (headless, 20 November
 2026), was explained by HOST-10 on 21 November 2026: the test's tracks were
 Flexible-I/O, and on Ardour's default Strict-I/O tracks the mono example
 plays; Ardour hides every VST3 parameter that cannot be automated, which
-Gain mode and Latency are ([Ardour, headless](testing.md#ardour-headless)). The
+Gain mode and Latency are ([Ardour, headless](plugin-testing.md#ardour-headless)). The
 [plug-in guide](../use/plugins.md#ardour) says what Ardour users need.
 Before it, a new VST3 Latency that REAPER used only after a render, FX
 Offline then Online, or reopening the project, was fixed by VST3-16 and

@@ -90,7 +90,7 @@ tried.
   loading before and after the host starts, restoring saved projects,
   replacing and refusing filters, bypass, reset, variable buffer sizes and
   input that is not a finite number
-  ([plug-in comparisons](docs/develop/testing.md#plug-in-comparisons-plug-2)).
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2)).
   A first filter that cannot be loaded plays silence, not your unfiltered
   audio, and a replacement that does not fit leaves the playing filter in
   place. For filters with different input and output counts, such as a

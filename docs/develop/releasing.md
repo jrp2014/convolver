@@ -350,7 +350,7 @@ full releases only. Its merge makes the tag.
 
    Manual tag runs use full platform coverage, whereas pushes can
    carry an earlier result forward
-   ([drafts and later pushes](testing.md#drafts-and-later-pushes)). The
+   ([drafts and later pushes](ci.md#drafts-and-later-pushes)). The
    version bot's tag push does not start them, because pushes made with the
    workflow token do not trigger other workflows. Wait for every run to pass
    (the candidates take about 25 minutes, most of it waiting for macOS
