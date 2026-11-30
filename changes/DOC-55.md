@@ -15,5 +15,5 @@
 ## Done
 
 - [x] **DOC-55 — Old benchmarks and host-test forensics archived.**
-  30 November 2026, phase 2 step 5 of the documentation review of 0.22.16
-  PR #451 ([archived reviews](../docs/archive/reviews/README.md)).
+  30 November 2026, PR #451, from john's documentation review of 0.22.16
+  ([archived reviews](../docs/archive/reviews/README.md)).

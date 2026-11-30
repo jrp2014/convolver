@@ -746,8 +746,11 @@ claim about other hosts or versions. Do not add host steps to work around one
 until its cause is known: record what was observed, with the host and
 build, what is not yet known, and the evidence.
 
-None is open. The closed ones are in TODO's done list (HOST-10, VST3-16)
-and in the [archived host records](../archive/reviews/README.md).
+None is open. The last two were closed by HOST-10 (Ardour's Flexible-I/O
+tracks; what Ardour users need is in the
+[plug-in guide](../use/plugins.md#ardour)) and VST3-16 (REAPER and a new
+Latency); see the [finished items](../archive/todo/README.md) and the
+[archived host records](../archive/reviews/README.md).
 
 ## Production qualification
 

@@ -39,7 +39,8 @@ Start with the selection table and contract. The figures quoted here are
 **dated measurements**, not a ranking of current libraries on every machine;
 each is summarised under [measurements](#measurements), and the full records,
 with their machines and raw data, are on
-[FFT and engine measurements](fft-measurements.md).
+[FFT and engine measurements](fft-measurements.md) and, for October 2026,
+in its [archived record](../archive/reviews/2026-10-18-uniform-engine-measurements.md).
 
 Contents: [selection and contract](#selection-and-contract),
 [PFFFT](#pffft-on-linux-and-windows), [Ooura](#ooura-no-fft-library),
@@ -390,7 +391,9 @@ The preceding FFTW implementation passed all platforms at `f78c22b`.
 
 The dated measurements behind these choices, with their machines, builds and
 raw data, and the steps to reproduce them, are in
-[FFT and engine measurements](fft-measurements.md). The sections below keep
+[FFT and engine measurements](fft-measurements.md); the October 2026
+uniform-engine records are
+[archived](../archive/reviews/2026-10-18-uniform-engine-measurements.md). The sections below keep
 each conclusion and its old link. Benchmark the intended routing, filter
 lengths and latency on the target machine before choosing a backend or flags
 for speed.

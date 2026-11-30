@@ -3,7 +3,7 @@
 
 > **Dated record** (DOC-55). Sections moved unchanged, apart from relative
 > links, from [FFT and engine measurements](../../develop/fft-measurements.md)
-> at `516a680` (0.22.35). They measured the uniformly partitioned engine
+> at `25c9c21` (0.22.35). They measured the uniformly partitioned engine
 > that the nonuniform engine replaced in November 2026 (PERF-2), on an
 > M5 Max and on x86-64 cloud machines, between 18 and 24 October 2026. The
 > [FFT guide](../../develop/fft-backends.md) keeps the conclusions that

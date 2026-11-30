@@ -554,7 +554,7 @@ repeat them are under [reproduce](#reproduce).
 - [Overlap-add and overlap-save](../archive/reviews/2026-10-18-uniform-engine-measurements.md#overlap-add-and-overlap-save)
 - <a id="compiler-flags-and-avx2-kernels"></a>[Compiler flags and AVX2 kernels](../archive/reviews/2026-10-18-uniform-engine-measurements.md#compiler-flags-and-avx2-kernels),
   with <a id="where-the-time-goes-1"></a>[where the time goes](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes-1)
-  and <a id="avx2-kernel-measurements"></a>[AVX2 kernel measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#avx2-kernel-measurements)
+  and <a id="avx2-kernel-measurements"></a><a id="speed"></a><a id="divergence"></a>[AVX2 kernel measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#avx2-kernel-measurements)
 
 ## Startup, reset and filter loading
 
@@ -1783,7 +1783,8 @@ durable installation. Convolver's tests passed against that temporary build;
 
 [`compiler_flags.py`](../../tests/native/benchmarks/compiler_flags.py) builds the core
 and benchmark once per flag set and alternates them over the room-correction
-cases. The first kernel table came from this, once per compiler and FFT
+cases. The first kernel table in the
+[archived record](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed) came from this, once per compiler and FFT
 library (`|baseline` builds without the AVX2 kernels):
 
 ```sh
@@ -1793,7 +1794,7 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
     --work /tmp/convolver-flags --output kernels.csv
 ```
 
-The FMA table came from this, once per compiler, with the commit before FMA
+The [FMA table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed) came from this, once per compiler, with the commit before FMA
 exported to a folder (`|source=` builds another source tree):
 
 ```sh
@@ -1805,7 +1806,7 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
     --work /tmp/convolver-fma --output fma-kernels.csv
 ```
 
-The divergence table is the output of `native.kernel_divergence` in a Release
+The [divergence table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence) is the output of `native.kernel_divergence` in a Release
 build (`ctest -R kernel_divergence -V`, or run `convolver_kernel_divergence_tests`).
 
 Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA.

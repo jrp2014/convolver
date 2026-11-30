@@ -3,7 +3,7 @@
 
 > **Dated record** (DOC-55). Moved unchanged from
 > [host testing](../../develop/host-testing.md#apple-silicon-and-macos-26)
-> at `516a680` (0.22.35), where it explained why the note under Audacity's
+> at `25c9c21` (0.22.35), where it explained why the note under Audacity's
 > ARM64 DMG does not apply to the Mac. The page keeps the advice; this keeps
 > the sources checked.
 
