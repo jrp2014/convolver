@@ -9,9 +9,10 @@ in every format. The rest of the adapter contract is in
 
 **In short:**
 
-- Every format saves one bounded, versioned encoding of the filter and its
-  settings (`HostState`, 64 MiB at most), decoded transactionally, and
-  refuses a filter it could not save.
+- Every format saves one bounded, versioned encoding of the filter, its
+  preset name and, in VST3, its bypass and settings (`HostState`, 64 MiB
+  at most), decoded transactionally, and refuses a filter it could not
+  save. The Audio Unit and LV2 save their settings their own way.
 - `convolver-preset` writes that same encoding inside each format's
   container (`.vstpreset`, `.aupreset`, an LV2 preset bundle), whose
   names are permanent.

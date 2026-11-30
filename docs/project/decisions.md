@@ -61,8 +61,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **23 October 2026.** The host-facing part of DIAG-1 comes before the
   named-host smoke tests. VST3 and AU show why they are silent in a read-only
   Status parameter and write the full explanation to a Convolver log file (and
-  the macOS unified log), detailed enough to send with a report. See [Adapter
-  contract](../develop/plugin-diagnostics.md#status-and-log),
+  the macOS unified log), detailed enough to send with a report. See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **24 October 2026.** jrp asked for a plug-in editor window ("helpful, not
   least for debugging"), the request the 21 October direction waited for. Its
@@ -818,8 +818,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   gain a fifth value, Fault, shown when the audio thread silenced output that
   overflowed, rejected invalid input or caught a processing failure while a
   filter was loaded, rather than still saying the filter is loaded. Each fault
-  is explained in the Convolver log (DIAG-1). See [Adapter
-  contract](../develop/plugin-diagnostics.md#status-and-log).
+  is explained in the Convolver log (DIAG-1). See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log).
 - **25 October 2026.** The first preview waits for the editor's settings
   (gain, mix, latency) and windows: VST3 on macOS, Windows and Linux (PLUG-9,
   PLUG-10, VST3-3, VST3-4, VST3-11 to VST3-13). It also holds the Audio Unit,
@@ -1254,8 +1254,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   identities](../develop/plugin-identities.md).
 - **22 October 2026.** AU presets keep Apple's standard keys and hold the
   state under `convolver-state`; LV2 presets hold it as an `atom:Chunk` under
-  the base URI plus `state`. See [Adapter
-  contract](../develop/plugin-state-format.md#preset-files).
+  the base URI plus `state`. See [Plug-in state
+  format](../develop/plugin-state-format.md#preset-files).
 - **23 October 2026.** The LV2 filter parameter and the saved file path share
   one URI, the base URI plus `filter`, which PipeWire `filter-chain` `config`
   entries also use. See [Plug-in identities](../develop/plugin-identities.md).
@@ -1290,8 +1290,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   are in use, so a filter that loads still saves after any setting changes,
   including settings added later (PLUG-13). Restored states are checked the
   same way; one saved by an earlier build within 256 bytes of 64 MiB is
-  refused (none was published). See [Adapter
-  contract](../develop/plugin-state-format.md#host-state).
+  refused (none was published). See [Plug-in state
+  format](../develop/plugin-state-format.md#host-state).
 - **6 November 2026.** `--speaker-map` keeps refusing CAF and AIFF output;
   support comes only when the intended speaker positions are preserved and the
   files are verified with independent readers (jrp's answer on PR #118, IO-5).
@@ -1360,7 +1360,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   excludes a narrow band of preview sessions, say so explicitly; don't
   silently truncate them." The release notes say which saved states 1.0
   can still open. See the
-  [plug-in contract](../develop/plugin-state-format.md#host-state).
+  [plug-in state format](../develop/plugin-state-format.md#host-state).
 - **28 November 2026.** The command line's output type follows the output's
   extension when `--output-format` is not given ("Yes" to "should a `.flac`
   (or other) extension pick the format instead?"). As implemented, each
@@ -1522,7 +1522,7 @@ were recorded in the repository; this log is their first written record.
   filter. Bypass is on: audio passes unchanged." with no filter. A wording
   correction only: the audio rules stay, including silence after a failed load
   with no filter kept (jrp chose "Load failed, dry signal plays", with this
-  wording; PLUG-36). See [Contract: status and
+  wording; PLUG-36). See [Plug-in diagnostics: status and
   log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **21 November 2026.** DIAG-10: LV2's `status` port keeps its five values
@@ -1533,7 +1533,7 @@ were recorded in the repository; this log is their first written record.
   "Keep its five values", asking for a test that each pending operation
   leaves the port at Active and logs its detail). The VST3 and Audio Unit
   Status text names a Latency not in use yet and a missing estimate, with
-  the values unchanged. See [Contract: status and
+  the values unchanged. See [Plug-in diagnostics: status and
   log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **27 November 2026.** A filter that plays as silence (every tap zero or

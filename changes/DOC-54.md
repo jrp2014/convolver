@@ -14,5 +14,5 @@
 ## Done
 
 - [x] **DOC-54 — The plug-in adapter contract split by topic.** 30 November
-  2026, phase 2 step 5 of the documentation review of 0.22.16
+  2026, PR #450, phase 2 step 5 of the documentation review of 0.22.16
   ([plug-in diagnostics](../docs/develop/plugin-diagnostics.md)).

@@ -23,8 +23,9 @@ and are maintained here.
   working filter playing.
 - State is checked in two stages: the state itself at once, and the host's
   sample rate and channels as soon as the host has settled them.
-- Every failure keeps a structured reason on the control side, for the host's
-  log, LV2's status port and, later, a status display in the other formats.
+- Every failure keeps a structured reason on the control side, for the
+  Status parameter, the window, the host's log and LV2's status port
+  ([plug-in diagnostics](plugin-diagnostics.md)).
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
   Where neither fits, two default routings: a one-input, one-output filter plays on

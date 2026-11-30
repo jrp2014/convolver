@@ -11,12 +11,14 @@ the formats' own notes, is in [the plug-in adapter contract](plugin-contract.md)
 
 **In short:**
 
-- Every failed request, and every reason an instance plays silence, is kept
-  as a `HostFailure` on the control side: what failed, the request it
-  belongs to, the outcome, and the message in its parts (`Advice`).
-- The same words reach a read-only Status parameter, the window's report
-  and the Convolver log in VST3 and the Audio Unit, and LV2's status port
-  and the host's log.
+- Every failure in the state table (a refused request, a saved filter that
+  failed to load, a filter that does not suit the host, a failed
+  activation) is kept as a `HostFailure` on the control side: what failed,
+  the request it belongs to, the outcome, and the message in its parts
+  (`Advice`). Processing faults are counted separately.
+- In VST3 and the Audio Unit a read-only Status parameter, the window's
+  report and the Convolver log show it; in LV2 the status port gives its
+  state as a value and the host's log carries the words.
 
 Contents: [failure reasons](#failure-reasons) · [status and log](#status-and-log)
 
