@@ -8,20 +8,17 @@ For jrp and anyone asking what is ready, what is not, and where the project is
 going. [TODO](../../TODO.md) is the backlog and owns the order of work; the
 linked guides own the behaviour.
 
-**In short:** The latest unsigned preview is
-[0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10)
-for macOS, Windows and Linux, published on 28 November 2026, from `main`
-as it then was. Its changes since 0.18.29, and 0.18.29's VST3 pairing
-fixes, have automated coverage only so far; the checks left run on the
-0.19.21 files, the baseline jrp chose. The
-most recent
-[Mac host session](../archive/reviews/2026-11-22-live-session-0.18.10.md)
-used a local build of the 0.18.10 tag. A packaged LV2 run and a Windows
+**In short:** [0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) is the latest published preview.
+Both Mac packages are signed and notarized. Windows downloads are unsigned.
+In REAPER 7.86 on Apple silicon, the tagged VST3 rendered the stereo example
+before and after reopening the project, and kept the working filter when a
+replacement preset had the wrong sample rate. The [checks table](#checks-left-before-publication)
+records the outstanding listening and host checks. A packaged LV2 run and a Windows
 window test in a named host are still open.
 
 The [next milestone](#next-milestone-an-independent-user-runs-a-preview)
-is an independent user completing the walkthrough with the published
-0.19.21 package. The [checks table](#checks-left-before-publication) gives
+is an independent user completing the walkthrough with the newest
+published package, 0.22.33 on 30 November 2026. The [checks table](#checks-left-before-publication) gives
 the build and result for each host test and identifies the retests due on
 the next preview.
 
@@ -71,7 +68,7 @@ names the build used where it matters.
 | Equalizer APO export ([guide](../use/equalizer-apo.md)) | Yes | Yes: against a model of Equalizer APO 1.4.2, and in its own `Benchmark.exe` on Windows CI | Not yet on a real Windows device (HOST-4) | Yes |
 | Non-uniform engine, Latency 0 by default (PERF-2, [measurements](../develop/fft-measurements.md#the-non-uniform-engine)) | Yes | Yes: the engine oracle tests (worst error 5.2e-7 of the peak) and `native.engine_stress` | REAPER played a 30-second filter at Latency 0 on the 0.18.10 source build. Listening and the remaining steps are open ([check 9](#checks-left-before-publication)). | Since 0.13.2 |
 | Idle once silent input has outlasted the tail (EDGE-11, [measurements](../develop/fft-measurements.md#idle-after-the-tail)) | Yes | Yes: `native.engine` (`idle_after_tail`) checks the output is bit-identical to processing the silence; measured on Linux only | Not yet | Since 0.14.0 |
-| VST3 plug-in ([guide](../use/plugins.md)) | Yes: 1–8 in, 1–8 out; Gain, Mix, Latency, Gain mode; a window on macOS (VST3-11) and Windows (VST3-12), not on Linux | Yes: SDK validator, pluginval at strictness 10, `vst3.harness` (against the oracle and the CLI) and `vst3.adapter` on all three systems, under sanitizers on Linux; `vst3.editor` on macOS and Windows; a headless Ardour 9 session plays the stereo example at Latency 0 and 1024, and the mono example on a Strict-I/O track, on a Flexible-I/O track as Ardour sets it up (on each channel, EDGE-3) and with its channels set by hand, reopened and exported against the oracle, on Linux (HOST-9, HOST-10) | REAPER 7.86 rendered and reopened the project on the 0.18.10 source build. In Audacity 4.0.2 a single filter chosen before playback worked, but a list chosen then produced silent exports. See [checks 2 and 10](#checks-left-before-publication) for the refusal, fixes and retests. | macOS since 0.12.12; Windows and Linux since 0.13.2; the Windows window since 0.13.12 |
+| VST3 plug-in ([guide](../use/plugins.md)) | Yes: 1–8 in, 1–8 out; Gain, Mix, Latency, Gain mode; a window on macOS (VST3-11) and Windows (VST3-12), not on Linux | Yes: SDK validator, pluginval at strictness 10, `vst3.harness` (against the oracle and the CLI) and `vst3.adapter` on all three systems, under sanitizers on Linux, and a 32-bit Windows build with the SDK validator but not pluginval (CI-71); `vst3.editor` on macOS and Windows; a headless Ardour 9 session plays the stereo example at Latency 0 and 1024, and the mono example on a Strict-I/O track, on a Flexible-I/O track as Ardour sets it up (on each channel, EDGE-3) and with its channels set by hand, reopened and exported against the oracle, on Linux (HOST-9, HOST-10) | REAPER 7.86 rendered and reopened the project on the 0.18.10 source build. In Audacity 4.0.2 a single filter chosen before playback worked, but a list chosen then produced silent exports. See [checks 2 and 10](#checks-left-before-publication) for the refusal, fixes and retests. | macOS since 0.12.12; Windows and Linux since 0.13.2; the Windows window since 0.13.12; a 32-bit Windows package from the next preview (REL-28) |
 | LV2 plug-in ([guide](../use/plugins.md)) | Yes: layouts (LV2-1), filter files through the worker (LV2-2), settings as control ports (LV2-7) | Yes: `lv2.harness`, `lv2.adapter`, `lv2lint` and pluginval on Linux; a headless Ardour 9 session against the oracle, sessions saved at Latency 256 and 1024 included (HOST-5, HOST-9) | Not yet from a package; a source build of Convolver ran in PipeWire 1.6.8 ([LV2 hosts](../develop/host-testing.md#lv2-hosts)) | Linux since 0.13.12 |
 | Audio Unit ([guide](../use/plugins.md)) | Yes: state and `.aupreset` loading (AU-1, AU-2), settings (AU-7), the window (AU-6) | Yes: `au.harness`, `au.adapter` (also under ThreadSanitizer), `au.lifecycle`, `au.editor`, `au.bundle`, `auval -strict`, pluginval and an AVAudioEngine render against the oracle (AU-15), also in GarageBand's order at 44.1 kHz, with Latency chosen while running and after a `ClassInfo` round trip (AU-18), on macOS | GarageBand 10.4.15 exports aligned at Latency 0 and 1024 on the 0.18.10 source build ([check 8](#checks-left-before-publication)). Earlier [window and preset tests](../archive/reviews/2026-11-08-au4-garageband.md) used GarageBand 10.4.14. | macOS since 0.12.12 |
 | C++ libraries ([CMake package](../develop/library.md)) | Yes | Yes: installed and source-tree consumer tests | Not applicable | Source only |
@@ -81,9 +78,13 @@ names the build used where it matters.
 
 From jrp's [guidance of 22 October 2026](../review-2026-10/release-readiness-guidance-2026-10-22.md):
 an independent user installs and uses an exact preview package, following
-only the documentation (REL-3). jrp published the previews before it
-([decisions](decisions.md#releases)), so the walkthrough uses the published
-0.19.21 files. It covers installing, loading the tester's own filter, saving
+only the documentation (REL-3). At the start, open [GitHub Releases](https://github.com/jrp2014/convolver/releases)
+and download your platform's package from the most recently published release
+with downloads, including pre-releases. Check the file against the SHA-256
+in the release notes and record the release tag, filename and SHA-256. Use that package and
+its guides for the whole walkthrough.
+
+The walkthrough covers installing, loading the tester's own filter, saving
 and reopening, then the REL-2 journeys from the package: the
 [stereo example](../use/check-a-stereo-filter.md) and the
 [2→6 crossover](../use/check-a-crossover-in-a-host.md) in a host, and
@@ -93,7 +94,21 @@ How the first preview was qualified (its gates, journeys and the defects
 jrp's reviews found) is [archived](../archive/releases/2026-11-08-first-preview-gates.md).
 
 The first approved [signed Mac candidate](../develop/releasing.md#sign-a-macos-candidate)
-for both architectures is still to be qualified (REL-1). Other work outside this milestone includes
+passed on 28 November 2026: run 46194402890, from `main` at `ae36bc29`,
+signed, notarized and stapled the Apple silicon and Intel downloads, and
+its separate verification jobs passed on both. jrp then checked its files
+on his Mac: every `SHA256SUMS` entry matched, Gatekeeper accepted both
+installers as notarized Developer ID, the installers and the four AU and
+VST3 bundles passed the stapled-ticket check, and the ZIPs' plug-ins and
+tools passed strict signature verification.
+
+On 29 November 2026, the [v0.22.27 candidate run](https://github.com/jrp2014/convolver/actions/runs/46306652260)
+signed and notarized the Mac installers and the plug-ins and tools in the ZIPs
+from commit `79591d33`. Separate [Apple silicon](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223050)
+and [Intel](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223087)
+jobs verified the signed downloads and exercised each installer.
+
+Other work outside this milestone includes
 other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 <a id="what-still-blocks-the-first-preview"></a><a id="user-journeys-for-the-first-preview"></a>
@@ -101,8 +116,9 @@ other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 ## Checks left before publication
 
 Check 6 runs on the exact candidate before each preview is published. The
-other checks are follow-up work. Their agreed baseline is the published
-0.19.21 package, which jrp chose on 28 November 2026. When a later fix changes the behaviour under test, repeat
+independent walkthrough (check 7) starts with the newest published package.
+The other follow-up host checks use the published 0.19.21 package as their
+baseline. When a later fix changes the behaviour under test, repeat
 that check on the next published preview. Record the build used and the
 SHA-256 for a package run.
 [Release decisions](decisions.md#releases) ·
@@ -111,12 +127,12 @@ SHA-256 for a package run.
 | # | Check | Steps | Time | Latest result |
 | --- | --- | --- | --- | --- |
 | 1 | REAPER, by ear: scan, the identity, echo and repeat presets, a click on bypass, Gain and Mix; where REAPER shows the Status parameter (HOST-1, VST3-11) | [REAPER](../develop/host-testing.md#reaper-vst3) steps 1 to 5 and the listening in 11 | 10 min | v0.12.8: Status display passed. Listening open |
-| 2 | REAPER: a render, save, quit and reopen with the echo playing, a refused preset, the wrong host rate | REAPER steps 6 to 9 | 10 min | On a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)): the render, save and reopen passed (HOST-11's run); the refused preset was refused and kept playing, but the shown Latency changed to 0 (PLUG-48, fixed after); the wrong host rate not reported. Runs again on 0.19.21. v0.12.8: passed |
+| 2 | REAPER: a render, save, quit and reopen with the echo playing, a refused preset, the wrong host rate | REAPER steps 6 to 9 | 10 min | With the signed Apple silicon VST3 from both v0.22.27 and v0.22.33, REAPER 7.86 passed all eight stereo playback, render and project-reopen checks. Identity, echo and repeat renders matched the packaged CLI. At 48 kHz, choosing a 44.1 kHz preset during playback showed `Load failed`; the log explained the mismatch and the render confirmed the previous filter kept playing. On a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)): the render, save and reopen passed (HOST-11's run); the refused preset was refused and kept playing, but the shown Latency changed to 0 (PLUG-48, fixed after); the wrong host rate not reported. Runs again on 0.19.21. v0.12.8: passed |
 | 3 | REAPER: the stereo journey and the 2→6 crossover, each following its guide, with **Choose File…** on a six-channel track | REAPER steps 10 and 12 | 25 min | Not run since the guides were rewritten (DOC-10) |
 | 4 | Audacity, through its preset menu only ([decision](decisions.md#plug-in-behaviour)): packaged presets and one of your own, listening, an export compared with the CLI, save and reopen, a refused preset, a mono track, a Latency change, the window's layout (HOST-1, VST3-11) | [Prepare the Mac](../develop/host-testing.md#prepare-the-mac) step 3; [Audacity](../develop/host-testing.md#audacity-vst3) steps 1 to 8 and 10; step 9 only for the window's layout, Gain, Mix and Latency | 30 min | v0.12.8: failed through **Choose…** (VST3-17), which passed on 0.16.14 in check 10; the rest open |
 | 5 | GarageBand: a packaged preset and save and reopen, listening, a click on bypass, the track in time after a Latency change, the recent files and **Reload** in the Choose Filter menu, VoiceOver (AU-4, AU-6) | [GarageBand](../develop/host-testing.md#garageband-audio-unit) steps 4 to 6, 9 and 10 | 20 min | v0.12.8: the preset, save and reopen, **Recent** and **Reload** passed; the rest open |
-| 6 | The exact candidate: the candidates workflow on the preview's tag, and the draft release's clean-machine checks | [Releasing](../develop/releasing.md#candidates) | CI | **Passed** for 0.22.10: [run 46181559508](https://github.com/jrp2014/convolver/actions/runs/46181559508), then [run 46184383873](https://github.com/jrp2014/convolver/actions/runs/46184383873), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.19.21, [run 46072020640](https://github.com/jrp2014/convolver/actions/runs/46072020640), then [run 46075411986](https://github.com/jrp2014/convolver/actions/runs/46075411986), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.29, [run 45795263785](https://github.com/jrp2014/convolver/actions/runs/45795263785), then [run 45799318398](https://github.com/jrp2014/convolver/actions/runs/45799318398) (one clean machine re-run after an Ubuntu mirror fault), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.12, [run 45030498591](https://github.com/jrp2014/convolver/actions/runs/45030498591), then [run 45033419474](https://github.com/jrp2014/convolver/actions/runs/45033419474), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows run by hand on its tag; for 0.18.10, runs [44971449967](https://github.com/jrp2014/convolver/actions/runs/44971449967) and [44973857366](https://github.com/jrp2014/convolver/actions/runs/44973857366); for 0.14.0, runs [44611563339](https://github.com/jrp2014/convolver/actions/runs/44611563339) and [44616436091](https://github.com/jrp2014/convolver/actions/runs/44616436091) |
-| 7 | The independent walkthrough of 0.19.21 (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
+| 6 | The exact candidate: the candidates workflow on the preview's tag, and the draft release's clean-machine checks | [Releasing](../develop/releasing.md#candidates) | CI | **Passed** for 0.22.33: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46377248911), [eight clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46383135179) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/46331980291); for 0.22.27: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46306652260), [clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46311992035); for 0.22.10: [run 46181559508](https://github.com/jrp2014/convolver/actions/runs/46181559508), then [run 46184383873](https://github.com/jrp2014/convolver/actions/runs/46184383873), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.19.21, [run 46072020640](https://github.com/jrp2014/convolver/actions/runs/46072020640), then [run 46075411986](https://github.com/jrp2014/convolver/actions/runs/46075411986), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.29, [run 45795263785](https://github.com/jrp2014/convolver/actions/runs/45795263785), then [run 45799318398](https://github.com/jrp2014/convolver/actions/runs/45799318398) (one clean machine re-run after an Ubuntu mirror fault), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag; for 0.18.12, [run 45030498591](https://github.com/jrp2014/convolver/actions/runs/45030498591), then [run 45033419474](https://github.com/jrp2014/convolver/actions/runs/45033419474), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows run by hand on its tag; for 0.18.10, runs [44971449967](https://github.com/jrp2014/convolver/actions/runs/44971449967) and [44973857366](https://github.com/jrp2014/convolver/actions/runs/44973857366); for 0.14.0, runs [44611563339](https://github.com/jrp2014/convolver/actions/runs/44611563339) and [44616436091](https://github.com/jrp2014/convolver/actions/runs/44616436091) |
+| 7 | The independent walkthrough of the newest published package (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
 | 8 | GarageBand with the window open: Latency changed stopped and while playing, then save and reopen (AU-17 changed how the unit reports latency) | GarageBand steps 4 to 6 | 5 min | Exports in time at Latency 0 and 1024 on a build of the v0.18.10 tag, 22 November 2026, the pending latency clearing while playing ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); the window, a change while playing and save and reopen not reported |
 | 9 | PERF-2's session: a long filter at Latency 0 by ear in REAPER and GarageBand, Latency changes and replacement while playing, projects from 0.12.12 reopening at the Latency the [plug-in guide](../use/plugins.md#settings) gives, and a saved Latency of 1024 reopening in time | PERF-2 in [TODO](../../TODO.md) | 30 min | A 30-second filter at Latency 0 played a full loop in REAPER without underruns on a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); listening and the rest not run |
 | 10 | Audacity, VST3-17's fix: choose `filter.cfg` with **Choose File…**, export without playing, compare with the CLI; save, reopen and export again; a list chosen again after one playback | [Audacity](../develop/host-testing.md#audacity-vst3) step 11 | 10 min | A single filter chosen before playback worked on the 0.18.10 source build. A list chosen then produced silent exports until chosen again after playback ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)). PLUG-49 shipped in 0.18.12. Retest on 0.19.21. On the [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md), all four exports matched within 7.45e-8 of the reference, including save and reopen with one filter and choosing a list after playback. The [0.14.0 run](../archive/reviews/2026-11-20-vst3-17-audacity.md) failed. |
@@ -126,7 +142,8 @@ Accepted on earlier builds and not repeated
 compensation in REAPER; REAPER's window controls and saved settings on
 0.12.5, and its packaged presets with save and reopen after PLUG-31
 (`f11a3dd`); GarageBand's controls, saved settings, refusal and exports on
-0.12.5; and REL-6's loading qualification of the 0.12.5 source. Candidates
+0.12.5, as well as its sandbox letting a `.cfg` read the WAV files beside it
+(jrp, October 2026); and REL-6's loading qualification of the 0.12.5 source. Candidates
 for narrowing, for jrp to decide, required until he does: VoiceOver once,
 in GarageBand, since VST3 and the Audio Unit share the window; and a tail
 longer than an Audacity clip's silent ending, recorded as unverified.
@@ -168,21 +185,33 @@ none qualifies a workload by itself ([responsiveness qualification](../develop/r
   all 24 workload and entry-point combinations passed for the 0.12.5 source;
   longest hold 43.2 ms, longest judged callback 2.95 ms
   ([record](../archive/reviews/2026-11-08-rel6-qualification.md)). It
-  predates the non-uniform engine and has not been repeated.
+  predates the non-uniform engine. On 29 November 2026 all 24 cold and warm
+  VST3 and Audio Unit cases passed on the 0.22.27 source (Apple M5 Max,
+  128 GB, macOS 27.2.1). The longest measured host-thread hold was 52.2 ms.
+  The machine reported battery power, outside the formal mains-power conditions.
+  On 30 November the same Mac ran all 24 cases on the 0.22.33 source on mains
+  power. All passed, with a longest host-thread hold of 58.3 ms.
 - **The non-uniform engine** (PERF-2): 10 to 17 times less CPU than
   `v0.12.12` at the same latency for 10 and 30 s filters on an Apple M5 Max;
-  Latency 0 costs 16 to 96% more than 256, most for short filters. Block
-  sizes are not yet tuned for Apple silicon.
+  Latency 0 costs 16 to 96% more than 256, most for short filters. jrp's
+  sweep of block sizes on Apple silicon (29 November 2026) kept the layout;
+  PERF-49 tests a largest block of 16,384 frames on the x86-64 runners
+  ([sweep](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
 - **Idle after the tail** (EDGE-11): silence after the tail costs 93 to 99%
-  less on the Linux cloud VM, music unchanged within the spread; Apple
-  silicon and Windows not yet measured.
+  less on the Linux cloud VM, music unchanged within the spread, and 96 to
+  98% less on jrp's M5 Max; Windows not yet measured.
 - **Supported workloads** (PERF-3, 21 November 2026): on the Linux cloud
   VM and GitHub's Linux, macOS arm64 and Windows runners, every filter that
   fits the saved state, except a full 7.1 matrix at 96 kHz, used at most 20%
   of one core with its 99th-percentile callback under half its period;
-  shared machines, so indicative only. The [limits
+  shared machines, so indicative only. Measured again at 0.22.17 (29
+  November 2026), with PFFFT on Linux and Windows, the 7.1 matrix at 96 kHz
+  also fitted there, but not on the virtual Mac
+  ([again at 0.22.17](../develop/fft-measurements.md#again-at-02217-with-pffft)),
+  and jrp's M5 Max measured the main workloads with Accelerate and PFFFT
+  (FFT-6). The [limits
   guide](../use/limits.md#filter-length-channels-and-processor-load) states
-  them; jrp's Mac has not run them. Stereo room correction and the 2-to-6
+  them. Stereo room correction and the 2-to-6
   crossover have an everyday budget of 3% of one core at 48 kHz, Latency 0
   and 64-frame callbacks (0.6 to 2.1% then), checked on the runners before
   each preview (PERF-21,
@@ -206,12 +235,29 @@ any of them is an owner's decision.
 Neither a workflow file nor a source tag proves a pass: check
 [Actions](https://github.com/jrp2014/convolver/actions) for a revision's
 results. Automated tests do not establish compatibility in a named
-commercial DAW, hard real-time deadlines, signed or notarized distribution,
-or native builds of the historical Windows applications. Performance
+commercial DAW, hard real-time deadlines, or native builds of the
+historical Windows applications. For signing and notarization, consult the
+verification results for the specific download. Performance
 measurements apply to their stated source, hardware and builds; no FFT
 backend is established as fastest for every workload. Adoption of the `.cfg`
 format by another program does not establish identical selection, path or
 routing behaviour ([other programs](../use/other-programs.md)).
+
+**Not yet tried by a person in a host**, although the plug-in guides
+describe it:
+
+- A configuration list loading by itself once the host plays, with the
+  window open: automated tests check it, including Audacity 4.0.2's way
+  of starting playback.
+- In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
+  with Ardour 8.4 by automated tests, not in Ardour's window); Convolver's
+  window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.
+- On macOS: VoiceOver with the window; a Gain or Mix drag recorded as one
+  change for undo and automation in GarageBand or Logic.
+- On Windows, the window in any host: CI opens it in a test host and keeps
+  a picture of it. Not tried: Ctrl-click to reset a trackbar, Tab between
+  controls in a host that takes keys, and a screen reader (CI checks the
+  controls' names through UI Automation).
 
 ## Direction
 

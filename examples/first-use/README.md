@@ -17,7 +17,7 @@ double-precision convolution, the project's reference for correctness.
 
 ## Try them
 
-Build the CLI first ([Build and try it](../../README.md#build-and-try-it)), then,
+Build the CLI first ([everyday build](../../docs/develop/build.md#everyday-build)), then,
 from the repository root:
 
 <!-- first-use-example -->
@@ -51,7 +51,7 @@ the CLI that was just built, and compares every output with `expected.wav`
 (at most 1e-5 apart). The plug-in tests then load the same filters through each
 plug-in format and require output identical to those CLI renders, once the
 plug-in's 256-frame latency is allowed for, and within 1e-5 of the reference;
-see [plug-in comparisons](../../docs/develop/testing.md#plug-in-comparisons-plug-2).
+see [plug-in comparisons](../../docs/develop/plugin-testing.md#plug-in-comparisons-plug-2).
 `examples.fixtures` checks that the files here are exactly what the generator
 writes.
 

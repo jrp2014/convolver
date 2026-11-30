@@ -70,11 +70,11 @@ repository; recording a review's or a host test's results in it is a change.
    `PLUG-2: shared adapter test harness`). Fill in the
    [template](../../.github/pull_request_template.md), including the handoff note.
    The open draft pull request is the claim, and CI runs
-   automatically only once it exists ([CI triggers](testing.md#ci-triggers)).
+   automatically only once it exists ([CI triggers](ci.md#ci-triggers)).
    A draft runs Lint and the Linux jobs; marking it ready runs every
    platform, and you can start the workflows by hand on the branch sooner
    when you need macOS or Windows evidence
-   ([drafts and later pushes](testing.md#drafts-and-later-pushes)).
+   ([drafts and later pushes](ci.md#drafts-and-later-pushes)).
 
 ## While working
 
@@ -87,7 +87,7 @@ repository; recording a review's or a host test's results in it is a change.
   not push a commit only to record the pull request's number: open the draft
   early, as above, and give the number with the next real change.
   Later pushes run only what changed since the last full run that passed
-  ([CI-53](testing.md#drafts-and-later-pushes)), so a prose fix to a code
+  ([CI-53](ci.md#drafts-and-later-pushes)), so a prose fix to a code
   pull request no longer rebuilds everything.
 - **Run `pre-commit run --all-files` before every push,** draft commits
   included; stage any files it changed and run it again until it passes. jrp
@@ -145,7 +145,7 @@ repository; recording a review's or a host test's results in it is a change.
 
 A full run, on every platform, is what a pull request waits for: GitHub runs
 at most five macOS jobs at once across the account
-([CI triggers](testing.md#ci-triggers)), and a full run cancelled part-way
+([CI triggers](ci.md#ci-triggers)), and a full run cancelled part-way
 has spent its minutes for nothing. These five rules (DOC-32) aim at one full
 run on the commit you intend to merge.
 
@@ -169,11 +169,11 @@ run on the commit you intend to merge.
 4. **Retry the failed job once, on the current commit, for a recognised
    flake.** Check the failure signature first. If it differs or recurs,
    investigate rather than retrying to green. Keep the failed attempt linked,
-   as the [retry policy](testing.md#intermittent-failures) already provides.
+   as the [retry policy](ci.md#intermittent-failures) already provides.
 5. **Keep scope-based CI.** Changes to documentation only, or to scripts jrp
    runs by hand, take the Lint-only path when they are eligible
-   ([documentation-only pull requests](testing.md#documentation-only-pull-requests),
-   [pull requests for one plug-in format](testing.md#pull-requests-for-one-plug-in-format)).
+   ([documentation-only pull requests](ci.md#documentation-only-pull-requests),
+   [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format)).
    For a script, that path should still run its focused tests: give a new
    hand-run script's tests a hook in Lint's pre-commit.
 
@@ -234,12 +234,12 @@ the pull request which rows you followed and what you ran.
 
 | What changed | Run before pushing | Not needed |
 | --- | --- | --- |
-| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | `pre-commit run --all-files`: Markdown lint, links and anchors, the repository rules | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](testing.md#documentation-only-pull-requests)) |
-| **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](testing.md#documentation-only-pull-requests) makes; CI builds the candidates for any edit to a `docs/use/` page with marked commands | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
+| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | `pre-commit run --all-files`: Markdown lint, links and anchors, the repository rules | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
+| **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates for any edit to a `docs/use/` page with marked commands | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
 | **Tooling:** Python under `scripts/` or `tests/` that CTest does not run, `.pre-commit-config.yaml`, `.github/`, `.claude/hooks/` | pre-commit (ruff, actionlint, and the checkers' own tests); the script's own tests, such as `python3 tests/repository_checks_tests.py`; for a workflow, the CI run on the draft pull request | A native build, unless the script is run by CTest or builds something |
 | **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration; clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
 | **DSP:** convolution, routes, delays, FFT backends, kernels, dither | As for code, and report the worst error of the direct double-precision oracle tests in `tests/native/engine_tests.cpp`; measure any speed claim in a separate Release build ([how to measure](fft-measurements.md#reproduce)) | |
-| **Plug-in adapter or window:** `plugins/`, or shared host code they call | As for code, configured with the format's SDK; the format's validator, its [PLUG-2 comparisons](testing.md#plug-in-comparisons-plug-2) and [pluginval](testing.md#pluginval) where they apply. What only macOS builds (the window, the Audio Unit) runs in CI if you have no Mac; say so. Before host steps on the branch, start the candidates by hand unless the pull request built them ([when pull requests build the candidates](testing.md#when-pull-requests-build-the-candidates)) | Host steps, unless the change is about behaviour only a host shows ([host testing](host-testing.md)) |
+| **Plug-in adapter or window:** `plugins/`, or shared host code they call | As for code, configured with the format's SDK; the format's validator, its [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons-plug-2) and [pluginval](plugin-testing.md#pluginval) where they apply. What only macOS builds (the window, the Audio Unit) runs in CI if you have no Mac; say so. Before host steps on the branch, start the candidates by hand unless the pull request built them ([when pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates)) | Host steps, unless the change is about behaviour only a host shows ([host testing](host-testing.md)) |
 | **Versioning:** `VERSION`, `SOURCE_PATHS`, the version workflow | `python3 tests/versioning_tests.py` ([source versioning](versioning.md)) | Running the version helper, which commits and tags |
 
 ## Definition of done
@@ -258,7 +258,7 @@ checklist says so:
   the output peak, which `native.engine` prints with the group of cases, the
   kernel set and B it came from.
 - **Plug-in changes:** the format's validator and the PLUG-2 comparisons pass,
-  and pluginval where it applies ([pluginval](testing.md#pluginval)).
+  and pluginval where it applies ([pluginval](plugin-testing.md#pluginval)).
 - **Checks:** `pre-commit run --all-files` (formatting included), and
   clang-tidy when portable C++ changed, as in
   [CONTRIBUTING](../../CONTRIBUTING.md#lint-checks).
@@ -349,7 +349,7 @@ Report only problems you can point to in the diff, with file and line.
   fixed and justified; new tests are registered in CTest and run by CI.
   Every assertion checks a user-visible contract or a meaningful internal
   invariant, and a failure names what broke. Exact audio reproduction
-  qualifies ([how to compare audio](testing.md#intermittent-failures));
+  qualifies ([how to compare audio](ci.md#intermittent-failures));
   incidental metadata, such as a time stamp a library writes into a file,
   does not.
 - [ ] **Claims:** commands and results in the description match what was run;
@@ -399,7 +399,7 @@ approve or merge; jrp does that.
   move tags.
 - CI must be green on the final commit. A workflow that carried an earlier
   commit's passed result forward
-  ([CI-53](testing.md#drafts-and-later-pushes)) counts as green: its `scope`
+  ([CI-53](ci.md#drafts-and-later-pushes)) counts as green: its `scope`
   job names that run. A failure that is also red on `main` is reported in the
   pull request, not ignored.
 - After a merge, the version workflow bumps `VERSION` and tags `main`: a
@@ -534,6 +534,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   fragment's **Done** section or listed as done in
   [`docs/archive/todo/`](../archive/todo/README.md), and no ID is defined
   twice;
+- every open TODO item is named in a table under TODO's
+  [execution priorities](../../TODO.md#execution-priorities), by its ID, a
+  range such as "**PERF-39** to **PERF-42**" or "the other **EDGE** items"
+  (DOC-48);
 - every maintained page under `docs/` is listed in the [index](../README.md)
   and sits in a reader folder (`use/`, `develop/` or `project/`);
 - every open plan in [`project/plans/`](../project/plans/) has a dated file name, and every

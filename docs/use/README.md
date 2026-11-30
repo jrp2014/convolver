@@ -48,13 +48,14 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 | [Plug-in presets](presets.md) | How-to | Optional: turning a filter into a preset, and where hosts look for presets |
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |
-| [Other programs](other-programs.md) | How-to | Configurations shared with Roon, JRiver, Audiolense and the old Windows Convolver |
+| [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how a preview went |
 | [Command-line reference](command-line.md) | Reference | Every option of `convolver` |
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
 | [How the plug-ins behave](plugins.md) | Reference | Channels, latency, bypass, loading and failures, for VST® 3, Audio Unit and LV2 |
+| [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 
 To build Convolver yourself, see [build from source](../develop/build.md).

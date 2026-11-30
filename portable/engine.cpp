@@ -45,10 +45,36 @@ struct Delay {
 std::size_t delay_at(const std::vector<std::size_t>& delays, std::size_t channel) {
     return delays.empty() ? 0 : delays[channel];
 }
-// Shared by validation, tail queries, analysis and Engine construction so the
-// accounting formulas exist once. No FFT planning or spectral allocation here.
-ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
-                               const detail::PartitionLayout& stages = detail::partition_layout()) {
+// Inspect the stored bits: preparation enables DAZ/FTZ, but even the smallest
+// subnormal tap belongs in the plan. Both signs of zero are padding.
+std::size_t active_taps(const std::vector<float>& impulse) noexcept {
+    std::size_t n = impulse.size();
+    while (n > 0 && (std::bit_cast<std::uint32_t>(impulse[n - 1]) & 0x7fffffffU) == 0)
+        --n;
+    return n;
+}
+struct ActivePlan {
+    std::vector<std::size_t> taps;
+    detail::Partitioning layout;
+};
+// Inspection and preparation use the same stage geometry and path lengths.
+ActivePlan active_plan(const Configuration& c, std::size_t latency,
+                       const detail::PartitionLayout& sizes) {
+    ActivePlan plan;
+    plan.taps.reserve(c.paths.size());
+    for (const auto& path : c.paths)
+        plan.taps.push_back(active_taps(path.impulse));
+    plan.layout =
+        detail::partition(*std::max_element(plan.taps.begin(), plan.taps.end()), latency, sizes);
+    return plan;
+}
+struct DeclaredResources {
+    std::size_t tail_frames = 0, accounted_buffer_bytes = 0;
+};
+// The declared filter lengths govern the tail and admission limit, including
+// exact-zero padding. No FFT planning or spectral allocation here.
+DeclaredResources validate(const Configuration& c, std::size_t latency,
+                           const detail::PartitionLayout& stages = detail::partition_layout()) {
     if (latency > max_block_frames)
         throw std::invalid_argument("latency must be between 0 and " +
                                     std::to_string(max_block_frames) + " frames");
@@ -83,13 +109,14 @@ ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
     account(checked_mul(c.input_channels, first));
     account(first);
     account(checked_mul(c.output_channels, layout.output_ring));
-    ConfigurationAnalysis result;
+    DeclaredResources result;
     for (const auto& stage : layout.stages) {
-        // Backend-owned real, spectrum and scratch buffers, and the accumulator.
-        account(detail::fft_storage(2 * stage.block));
+        // Per-stage frequency-domain accumulator (re, im).
         account(2 * (stage.block + 1));
-        result.fft_frames = std::max(result.fft_frames, 2 * stage.block);
     }
+    // PERF-51: one shared FftScratch for all stages, sized to the longest FFT.
+    if (const auto fft_frames = layout.fft_frames())
+        account(detail::fft_storage(fft_frames));
     for (std::size_t channel = 0; channel < c.input_channels + c.output_channels; ++channel) {
         const auto d = channel < c.input_channels
                            ? delay_at(c.input_delays, channel)
@@ -99,8 +126,6 @@ ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
                                     " frames");
         account(checked_add(d, channel < c.input_channels ? 1 : layout.extra + 1));
     }
-    result.latency_frames = latency;
-    result.partitions_per_path.reserve(c.paths.size());
     for (const auto& p : c.paths) {
         if (!std::all_of(p.impulse.begin(), p.impulse.end(),
                          [](float v) { return std::isfinite(v); }))
@@ -120,13 +145,10 @@ ConfigurationAnalysis validate(const Configuration& c, std::size_t latency,
         // Filter spectra and input history, complex pairs per partition. Paths
         // sharing an input mix share history, the mixed input and the direct
         // sum's history, so this per-path count is an upper bound.
-        std::size_t partitions = 0;
         for (std::size_t s = 0; s < layout.stages.size(); ++s) {
             const auto count = layout.partitions(s, p.impulse.size());
-            partitions += count;
             account(checked_mul(checked_mul(count, layout.stages[s].block + 1), 4));
         }
-        result.partitions_per_path.push_back(partitions);
         const auto head = layout.head_taps(p.impulse.size());
         account(head);
         account(layout.input_ring);
@@ -190,7 +212,21 @@ Configuration on_each_channel(const Configuration& c, std::size_t channels) {
 }
 
 ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t latency) {
-    return validate(c, latency);
+    const auto resources = validate(c, latency);
+    const auto plan = active_plan(c, latency, detail::partition_layout());
+    ConfigurationAnalysis result;
+    result.latency_frames = latency;
+    result.tail_frames = resources.tail_frames;
+    result.accounted_buffer_bytes = resources.accounted_buffer_bytes;
+    result.fft_frames = plan.layout.fft_frames();
+    result.partitions_per_path.reserve(plan.taps.size());
+    for (const auto taps : plan.taps) {
+        std::size_t count = 0;
+        for (std::size_t s = 0; s < plan.layout.stages.size(); ++s)
+            count += plan.layout.partitions(s, taps);
+        result.partitions_per_path.push_back(count);
+    }
+    return result;
 }
 std::size_t configuration_tail_frames(const Configuration& c, std::size_t latency) {
     return validate(c, latency).tail_frames;
@@ -292,17 +328,18 @@ struct Engine::Impl {
     std::vector<Delay> input_delays, output_delays;
     std::vector<Mix> mixes;
     std::vector<Path> paths;
+    // PERF-51: declared before `stages` so the shared scratch outlives every
+    // stage's RealFft (and any FFTW plan referencing these buffers).
+    detail::FftScratch fft_scratch;
     std::vector<Stage> stages;
     const detail::Kernels& k = detail::kernels();
     const detail::StageWorkProbe probe = stage_work_probe; // Tests only.
-    Impl(const Configuration& c, std::size_t l, const ConfigurationAnalysis& v, FftOptions options,
+    Impl(const Configuration& c, std::size_t l, const DeclaredResources& v, FftOptions options,
          const detail::PartitionLayout& sizes)
         : inputs(c.input_channels), outputs(c.output_channels), latency(l), tail(v.tail_frames),
           first(sizes.first) {
-        std::size_t longest = 0;
-        for (const auto& p : c.paths)
-            longest = std::max(longest, p.impulse.size());
-        const auto layout = detail::partition(longest, l, sizes);
+        const auto plan = active_plan(c, l, sizes);
+        const auto& layout = plan.layout;
         planned = layout.planned;
         ring_mask = layout.output_ring - 1;
         recent_mask = layout.input_ring - 1;
@@ -315,6 +352,8 @@ struct Engine::Impl {
             input_delays.emplace_back(delay_at(c.input_delays, i));
         for (std::size_t i = 0; i < outputs; ++i)
             output_delays.emplace_back(delay_at(c.output_delays, i) + layout.extra);
+        if (const auto max_fft = layout.fft_frames())
+            fft_scratch = detail::FftScratch(max_fft);
         stages.reserve(layout.stages.size());
         for (const auto& s : layout.stages) {
             // Member by member, so each allocation is owned as soon as it is made.
@@ -328,11 +367,12 @@ struct Engine::Impl {
             stage.partition_cost = 8.0 * static_cast<double>(stage.bins);
             stage.re.assign(stage.bins, 0.f);
             stage.im.assign(stage.bins, 0.f);
-            stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options);
+            stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
         }
         paths.reserve(c.paths.size());
         bool finite = true; // Every filter spectrum (EDGE-11).
-        for (const auto& source : c.paths) {
+        for (std::size_t i = 0; i < c.paths.size(); ++i) {
+            const auto& source = c.paths[i];
             std::size_t m = 0;
             while (m < mixes.size() && !same_mix(mixes[m].routes, source.inputs))
                 ++m;
@@ -342,7 +382,7 @@ struct Engine::Impl {
             }
             auto& mix = mixes[m];
             Path path{source.outputs, m, {}, {}};
-            const auto taps = source.impulse.size();
+            const auto taps = plan.taps[i];
             const auto head = layout.head_taps(taps);
             path.head.assign(source.impulse.begin(),
                              source.impulse.begin() + static_cast<std::ptrdiff_t>(head));

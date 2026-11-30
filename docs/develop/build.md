@@ -222,7 +222,7 @@ One FFT library serves every target in a build, chosen with
 | `AUTO` (default) | Accelerate on macOS; elsewhere FFTW, except in a plug-in build: PFFFT |
 | `FFTW` | FFTW's single-precision library |
 | `ACCELERATE` | Apple's Accelerate framework (macOS only); searches for and links no FFTW |
-| `PFFFT` | PFFFT, built into the library (vendored C; SSE on x86-64, NEON on 64-bit ARM, Apple silicon included), with Ooura's transform for lengths under 32 points; the only remaining dependency is libsndfile for the CLI. On macOS an option beside Accelerate for the plug-ins too ([PFFFT](fft-backends.md#pffft-on-linux-and-windows)) |
+| `PFFFT` | PFFFT, built into the library (upstream C; SSE on x86-64, NEON on 64-bit ARM, Apple silicon included), with Ooura's transform for lengths under 32 points; the only remaining dependency is libsndfile for the CLI. On macOS an option beside Accelerate for the plug-ins too ([PFFFT](fft-backends.md#pffft-on-linux-and-windows)) |
 | `OOURA` | Ooura's FFT, built into the library: plain C++, no SIMD, slower than PFFFT; the only remaining dependency is libsndfile for the CLI |
 
 The choice is fixed when building, not at run time. On macOS `AUTO` prefers
@@ -235,6 +235,26 @@ also needs a C compiler: CMake takes the one beside the C++ compiler (`clang`
 beside `clang++`, `gcc` beside `g++`) unless `CMAKE_C_COMPILER` or `CC`
 names another, so that sanitizer runtimes match. The
 [FFT guide](fft-backends.md) has the numerical contract and the measurements.
+
+A fresh PFFFT build needs Git, Python 3.8+ and network access at configure
+time. The release resolver selects the newest stable upstream tag, downloads
+the archive for its exact Git revision, and records its SHA-256 in
+`_deps/pffft/.convolver-source.json` under the build directory.
+Reconfiguring that directory reuses the recorded source offline. Start in a
+new build directory to pick up a later release.
+
+For an offline build, pass `-DCONVOLVER_PFFFT_SOURCE_DIR=/path/to/pffft`
+to reuse a source directory unpacked by the resolver. From the root of an
+extracted corresponding source package, prepare that directory with:
+
+```sh
+python3 convolver/scripts/release/sources.py --lock source-manifest.json \
+    --cache dependencies --destination unpacked pffft
+```
+
+Point CMake at `unpacked/pffft`. Release candidates use their archived
+sources this way. Other FFT backends
+skip PFFFT resolution.
 
 ## Windows
 
@@ -249,7 +269,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 If a parallel build fails now and then with "being used by another process"
 in vcpkg's app-local DLL step, set `VCPKG_DISABLE_METRICS=1` (an older vcpkg
-bug; see [intermittent failures](testing.md#intermittent-failures)).
+bug; see [intermittent failures](ci.md#intermittent-failures)).
 
 With a Visual Studio generator, executables are in `Release/` below the build
 folder. Plug-in builds on Windows use static libraries with the dynamic MSVC
@@ -259,6 +279,47 @@ Package-manager versions change over time; `--version` records the ones
 linked. The [preview recipe](#preview-recipe) builds its libraries from
 source and records exactly which releases it used.
 
+### 32-bit Windows
+
+A 32-bit (x86) build, for 32-bit hosts, takes `-A Win32` and a 32-bit
+triplet instead, such as `x86-windows`, or `x86-windows-static-md` for a
+plug-in. For the VST3 plug-in, as CI builds it (with the SDK unpacked as
+in [VST3](#vst3)):
+
+```powershell
+vcpkg install 'libsndfile[core]:x86-windows-static-md'
+cmake -S . -B build-x86 -A Win32 -DCONVOLVER_BUILD_VST3=ON `
+  -DCONVOLVER_VST3_SDK=C:/path/to/vst3sdk `
+  "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x86-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+cmake --build build-x86 --config Release
+ctest --test-dir build-x86 -C Release --output-on-failure
+```
+
+A plug-in build chooses PFFFT by default, as on x64.
+
+The plug-in is `build-x86\VST3\Release\Convolver.vst3`, with its library
+in `Contents\x86-win`. CI builds and tests this configuration (CI-71), and
+the [preview recipe](#preview-recipe) builds the `windows-x86` package
+from source with the same generator platform (REL-28). What differs from
+x64:
+
+- **FFT:** PFFFT uses its 4-wide SSE code on 32-bit x86 as on x64; Ooura
+  works too. vcpkg offers FFTW for 32-bit (`fftw3:x86-windows`), but no
+  32-bit build with it has been tried ([FFT limits on 32-bit
+  x86](fft-backends.md#32-bit-x86)).
+- **Kernels:** the AVX2 multiply-add kernels are x86-64 only, so a 32-bit
+  build always uses the baseline ones and costs more processor time.
+- **Instructions:** Visual Studio's `cl.exe` compiles 32-bit code for SSE2
+  by default, which PFFFT's SSE code and subnormal flushing need
+  ([subnormal numbers](architecture.md#subnormal-numbers)); clang-cl needs
+  `/arch:SSE2`, and GCC (MinGW) `-msse2 -mfpmath=sse`. Without SSE2 float
+  arithmetic, processing keeps gradual underflow and `native.denormals`
+  fails.
+- **pluginval:** its Windows release is 64-bit only, so it cannot load the
+  32-bit plug-in; the SDK's validator, built for 32-bit with the plug-in,
+  checks it instead.
+
 ## Build options
 
 | Option | Default | Purpose |
@@ -267,6 +328,7 @@ source and records exactly which releases it used.
 | `CONVOLVER_BUILD_IO` | ON | libsndfile and configuration adapter |
 | `CONVOLVER_BUILD_CLI` | Same as I/O on first configure | Command-line renderer; requires I/O |
 | `CONVOLVER_FFT_BACKEND` | AUTO | See [FFT backend](#fft-backend) |
+| `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
@@ -558,7 +620,7 @@ exception below).
   the exception: it needs pluginval 2's `test` command, which no full release
   has yet, so it runs with the pre-release and must pass (a skip counts as a
   failure there)
-  ([pluginval](testing.md#pluginval)). The advisory pluginval runs, in the
+  ([pluginval](plugin-testing.md#pluginval)). The advisory pluginval runs, in the
   VST3, Audio Unit and LV2 workflows, happen on pushes to `main`, the weekly
   and manual runs; a pull request runs only the required acceptance test
   (CI-38), so it neither tries the pre-release with the Audio Unit or LV2
@@ -576,7 +638,7 @@ exception below).
 
 When an advisory run's tests report a problem, the job keeps their evidence,
 as a failed job does, in an artifact named `advisory-evidence-…` (CI-8;
-[evidence from CI runs](testing.md#evidence-from-failed-ci-runs)).
+[evidence from CI runs](ci.md#evidence-from-failed-ci-runs)).
 
 ### When a new release breaks the build
 
@@ -605,7 +667,7 @@ Everything Convolver is built or tested with is kept on its newest formal
 release, not only the libraries above: compilers, the GitHub runner images
 CI uses, Python, the formatting and analysis tools
 ([contributor guide](../../CONTRIBUTING.md#formatting-and-analysis)) and the
-GitHub actions ([lint checks](../../CONTRIBUTING.md#lint-checks)).
+GitHub actions ([action versions](ci.md#action-versions-and-dependency-caches)).
 A beta, release candidate or public-preview image is never the gate; it may
 run only as advice, as for the libraries
 ([pre-releases](#pre-releases-and-newer-upstream-versions)). Output may change
@@ -693,6 +755,18 @@ cmake --build --preset release-vst3
 ctest --preset release-vst3
 cmake --install build/presets/release-vst3 --config Release --prefix stage --component PluginDistribution
 ```
+
+On Linux and Windows add
+`-DCONVOLVER_PFFFT_SOURCE_DIR="$PWD/build/deps/sources/pffft"` to the CMake
+command to compile the release in the dependency inventory.
+
+For the 32-bit Windows package (REL-28), run the commands in an x86
+developer terminal ("x86 Native Tools Command Prompt", or `vcvarsall.bat x86`),
+so that the preset's Ninja build uses the 32-bit compiler, and add
+`--architecture x86` to the `build_dependencies.py` command, so that it
+builds the 32-bit libraries (with the Visual Studio generator's `-A Win32`).
+The candidates build both Windows packages with the Visual Studio generator
+instead, `-A x64` or `-A Win32` ([32-bit Windows](#32-bit-windows)).
 
 On macOS the package holds the Audio Unit too (AU-5), and configuring a
 package without it stops with an error. Add `--formats vst3 au` to the

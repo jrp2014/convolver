@@ -25,11 +25,13 @@
 
 // The processing and reset contract forbids C++ heap allocation. FFTW plans
 // and scratch storage have already been prepared before this guard is enabled.
-static bool forbid_allocation = false;
+constexpr std::size_t unlimited = std::numeric_limits<std::size_t>::max();
+static std::size_t allocation_limit = unlimited;
 void* operator new(std::size_t bytes) {
-    if (forbid_allocation)
+    bytes = std::max(bytes, std::size_t{1});
+    if (bytes > allocation_limit)
         throw std::bad_alloc();
-    if (auto* p = std::malloc(bytes ? bytes : 1))
+    if (auto* p = std::malloc(bytes))
         return p;
     throw std::bad_alloc();
 }
@@ -602,7 +604,7 @@ void idle_after_tail() {
 void no_processing_allocation() {
     Engine engine(mono(std::vector<float>(71, .01f)), 7);
     std::vector<float> input(100, 1), output(100);
-    forbid_allocation = true;
+    allocation_limit = 0;
     try {
         engine.process(input, output, 100);
         engine.process({}, output, 100);
@@ -612,10 +614,10 @@ void no_processing_allocation() {
         engine.process(input, output, 100);
         engine.reset();
     } catch (...) {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         throw;
     }
-    forbid_allocation = false;
+    allocation_limit = unlimited;
     Configuration c{48000, 2, 2, 0, {}, {}, {}};
     for (const std::size_t length :
          {std::size_t{5}, std::size_t{40}, std::size_t{17}, std::size_t{3}})
@@ -623,16 +625,16 @@ void no_processing_allocation() {
             {std::vector<float>(length, .01f), {{length % 2, 1}}, {{0, 1}, {1, .5f}}});
     Engine shared(c, 4);
     std::vector<float> stereo(200, 1), stereo_out(200);
-    forbid_allocation = true;
+    allocation_limit = 0;
     try {
         shared.process(stereo, stereo_out, 100);
         shared.process({}, stereo_out, 100);
         shared.reset();
     } catch (...) {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         throw;
     }
-    forbid_allocation = false;
+    allocation_limit = unlimited;
 }
 void invalid() {
     rejects([] { Engine e(mono(), max_block_frames + 1); });
@@ -856,15 +858,16 @@ void kernel_sums_one_pass() {
                     .c_str());
     }
     // PERF-31: with one path for each pair nothing is allocated.
-    bool allocated = false;
-    forbid_allocation = true;
-    try {
-        (void)detail::kernel_sums(separate);
-    } catch (const std::bad_alloc&) {
-        allocated = true;
-    }
-    forbid_allocation = false;
-    require(!allocated, "one path for each pair allocated a kernel");
+    allocation_limit = 0;
+    (void)detail::kernel_sums(separate);
+    allocation_limit = unlimited;
+    // A long unshared path must not determine the scratch size for two short
+    // paths that do share a pair. Their cancellation also checks the sums.
+    cancel.paths.back().impulse.resize(16000);
+    allocation_limit = 2 * loud.size() * sizeof(double);
+    const auto skewed = detail::kernel_sums(cancel);
+    allocation_limit = unlimited;
+    require(skewed.peak == .5 && skewed.noise_gain == .5, "wrong mixed-routing kernel sums");
     const auto& wholly = cases[1].second;
     require(detail::kernel_sums(wholly).peak == .5 && detail::kernel_sums(wholly).noise_gain == .5,
             "cancelling paths were summed path by path");
@@ -1209,6 +1212,86 @@ void kernels_agree() {
     require(difference <= 1e-6f * peak, "engine output differs between kernel sets by more "
                                         "than float rounding");
 }
+// PERF-52: padding does not extend the active plan. A different partition
+// geometry or addition order can change rendered samples by float rounding.
+void trailing_zero_trimming() {
+    oracle_group = "trailing_zero_trimming";
+    std::mt19937 rng(0x52a1);
+    std::uniform_real_distribution<float> dist(-0.25f, 0.25f);
+    Configuration unpadded{48000, 2, 2, 0, {}, {}, {}};
+    // Different path lengths, with two mixes feeding the same output.
+    for (std::size_t ch = 0; ch < 2; ++ch) {
+        std::vector<float> ir(ch == 0 ? 1000 : 250);
+        for (auto& x : ir)
+            x = dist(rng);
+        unpadded.paths.push_back({ir, {{ch, 1.f}}, {{0, .5f}, {1, -.25f}}});
+    }
+    auto padded = unpadded;
+    padded.paths[0].impulse.resize(65536, 0.f);
+    padded.paths[1].impulse.resize(65536, -0.f);
+    auto untrimmed = padded;
+    // Keep every old partition live by placing a tap far beyond the samples
+    // we compare. Its contribution cannot reach the comparison interval.
+    for (auto& p : untrimmed.paths)
+        p.impulse.back() = 1.f;
+    std::vector<float> in(2 * 3000);
+    for (auto& x : in)
+        x = dist(rng);
+    for (std::size_t latency : {std::size_t(0), std::size_t(256)}) {
+        Engine active(unpadded, latency), trimmed(padded, latency), full(untrimmed, latency);
+        require(trimmed.tail_frames() == 65535, "padded filter lost its declared tail_frames()");
+        const auto expected = oracle(unpadded, in, latency);
+        const auto frames = expected.size() / padded.output_channels;
+        const auto a = run(trimmed, in, frames, {128, 77, 512});
+        const auto b = run(full, in, frames, {128, 77, 512});
+        close(a, expected, latency);
+        close(b, expected, latency);
+        require(same_bits(a, run(active, in, frames, {128, 77, 512})),
+                "padding changed the active plan");
+        double worst = 0, peak = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            worst = std::max(worst, std::abs(static_cast<double>(a[i]) - b[i]));
+            peak = std::max(peak, std::abs(static_cast<double>(b[i])));
+        }
+        // Same peak-relative and full-scale bounds as native.kernel_divergence.
+        require(worst <= 1e-6 * std::min(1.0, peak),
+                "padded and full plans exceed float rounding budget");
+        if (worst > 0)
+            std::cout << "Warning: padded versus full plan at latency " << latency
+                      << ", maximum difference " << worst << " (" << worst / peak
+                      << " of peak), expected to be inaudible at normal playback levels.\n";
+    }
+    // A subnormal in the last slot requires a stage even when preparation
+    // runs with subnormal arithmetic flushed. Inspect the work, not its sound.
+    for (float sign : {-1.f, 1.f}) {
+        auto tiny = mono(std::vector<float>(2048, 0.f));
+        tiny.paths.front().impulse.back() =
+            std::copysign(std::numeric_limits<float>::denorm_min(), sign);
+        static std::size_t stage_calls;
+        stage_calls = 0;
+        detail::probe_stage_work([](const detail::StageWork&) noexcept { ++stage_calls; });
+        Engine engine(tiny, 0);
+        detail::probe_stage_work(nullptr);
+        run(engine, in, 2048, {128});
+        require(stage_calls > 0, "a trailing subnormal was trimmed as zero");
+    }
+    // An all-zero filter (including -0.f) produces exact +0.f with no stage work,
+    // while keeping its declared tail_frames() and latency_frames().
+    Configuration silent{48000, 2, 2, 0, {}, {}, {}};
+    silent.paths.push_back({std::vector<float>(16384, -0.f), {{0, 1.f}}, {{0, 1.f}}});
+    silent.paths.push_back({std::vector<float>(16384, 0.f), {{1, 1.f}}, {{1, 1.f}}});
+    static std::size_t silent_stage_calls = 0;
+    silent_stage_calls = 0;
+    detail::probe_stage_work([](const detail::StageWork&) noexcept { ++silent_stage_calls; });
+    Engine e_silent(silent, 128);
+    detail::probe_stage_work(nullptr);
+    require(e_silent.tail_frames() == 16383 && e_silent.latency_frames() == 128,
+            "silent filter metadata changed");
+    const auto zero_out = run(e_silent, in, 4096, {256, 512});
+    require(silent_stage_calls == 0, "all-zero filter still ran FFT stages");
+    for (float v : zero_out)
+        require(std::bit_cast<std::uint32_t>(v) == 0u, "all-zero filter did not output +0.0f");
+}
 } // namespace
 int main() {
     // Oracle checks with the kernels this CPU selects, then with the baseline set.
@@ -1217,7 +1300,7 @@ int main() {
     // every stage (PERF-2).
     static const detail::PartitionLayout small[] = {{4, 16, 2}, {2, 32, 4}, {8, 64, 4}};
     const auto defaults = [] {
-        forbid_allocation = false;
+        allocation_limit = unlimited;
         detail::force_partition_layout(nullptr);
         detail::force_baseline_kernels(false);
         detail::disable_idle(false);
@@ -1257,6 +1340,7 @@ int main() {
         };
     };
     list.push_back({"kernels_agree", with_defaults(kernels_agree)});
+    list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
     list.push_back({"offline_blocks", [=] {

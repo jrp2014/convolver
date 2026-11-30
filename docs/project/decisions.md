@@ -61,8 +61,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **23 October 2026.** The host-facing part of DIAG-1 comes before the
   named-host smoke tests. VST3 and AU show why they are silent in a read-only
   Status parameter and write the full explanation to a Convolver log file (and
-  the macOS unified log), detailed enough to send with a report. See [Adapter
-  contract](../develop/plugin-contract.md#status-and-log),
+  the macOS unified log), detailed enough to send with a report. See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **24 October 2026.** jrp asked for a plug-in editor window ("helpful, not
   least for debugging"), the request the 21 October direction waited for. Its
@@ -115,7 +115,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   newest release, with the release in a comment, and Dependabot keeps them on
   the newest release; GitHub's own actions keep their major tags (CI-21, from
   a Skylos scan). See [GitHub Actions
-  versions](../../CONTRIBUTING.md#lint-checks).
+  versions](../develop/ci.md#action-versions-and-dependency-caches).
 - **6 November 2026.** A goal of the project: be better than the most popular
   reverb plug-ins ("Make it a goal of this project to be superior to the
   existing most popular reverb plug-ins. Identify those edges and move towards
@@ -199,7 +199,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   has a command the candidates run, before or after the change ("Skip unless
   runnable examples"); a page that shows an image builds them too, as only the
   packaging checks where images come from. See [When pull requests build the
-  candidates](../develop/testing.md#when-pull-requests-build-the-candidates).
+  candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
 - **10 November 2026.** The Windows VST3 window (VST3-12) is built next, as
   the native Win32 view decided on 24 October, after the window's behaviour
   moves into shared code (PLUG-34) and the plug-in can read sound files there.
@@ -275,7 +275,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   after asking to "prioritise todos that can be dealt with unattended", jrp
   chose "All five unattended items" on a decision card, CI-34's fuzz triggers
   among them). See [When pull requests run the fuzz
-  targets](../develop/testing.md#when-pull-requests-run-the-fuzz-targets).
+  targets](../develop/ci.md#when-pull-requests-run-the-fuzz-targets).
 - **19 November 2026.** Pull requests that change only `tests/upgrade/`, the
   files kept from published releases and their checks, run the native and VST3
   workflows, whose `upgrade.cli` and `vst3.upgrade` read them, and not the
@@ -284,7 +284,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   (CI-42, from jrp's audit of v0.14.0; told that this run is the only one with
   that Xcode, jrp: "sounds fine"; since CI-43, 19 November 2026, the VST3
   macOS job runs it with the same Xcode). See [Pull requests for one plug-in
-  format](../develop/testing.md#pull-requests-for-one-plug-in-format).
+  format](../develop/ci.md#pull-requests-for-one-plug-in-format).
 - **23 November 2026.** EDGE-1 (a filter for every sample rate in one
   plug-in state) comes first among the edges, with IO-2's documented
   route; IO-2's offline conversion follows. A player that runs the plug-in
@@ -301,9 +301,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `Testing/Temporary/` are copied and checked but do not hold a folder, so
   that the flag does not become routine (CI-60). See
   [maintenance scripts](../../scripts/maintenance/README.md).
+- **29 November 2026.** Which users the reference-convolver identity leads
+  with (mixing and reverb, room correction, or both) is not chosen: the
+  edges' ranked order stays as it is "in the absence of better evidence"
+  (jrp: "leave the current ranked order in the absence of better
+  evidence"). See [edges plan](plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build).
 
 ## Releases
 
+- **29 November 2026.** Ship one signed installer for each Mac architecture,
+  offering both Apple's per-user and all-users destinations. Select VST3 and
+  Audio Unit by default and show which installed versions an update affects.
 - **28 November 2026.** The published 0.19.21 replaces 0.18.29 as the
   baseline for the checks left, REL-3's independent walkthrough and
   COMPAT-1's REAPER project: they run on its exact files, which hold the fix
@@ -625,7 +633,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   can change its result; plug-in jobs skip what an identical native or Audio
   Unit job runs, and the release candidates no longer run the CMake package
   consumers. See
-  [Testing](../develop/testing.md#which-configurations-run-which-tests).
+  [CI](../develop/ci.md#which-configurations-run-which-tests).
 - **24 October 2026.** REL-4's repository side: a README line for users of the
   old Windows Convolver, issue forms, and a social preview source, with the
   steps after publishing. See [TODO](../../TODO.md) REL-4,
@@ -810,8 +818,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   gain a fifth value, Fault, shown when the audio thread silenced output that
   overflowed, rejected invalid input or caught a processing failure while a
   filter was loaded, rather than still saying the filter is loaded. Each fault
-  is explained in the Convolver log (DIAG-1). See [Adapter
-  contract](../develop/plugin-contract.md#status-and-log).
+  is explained in the Convolver log (DIAG-1). See [Plug-in
+  diagnostics](../develop/plugin-diagnostics.md#status-and-log).
 - **25 October 2026.** The first preview waits for the editor's settings
   (gain, mix, latency) and windows: VST3 on macOS, Windows and Linux (PLUG-9,
   PLUG-10, VST3-3, VST3-4, VST3-11 to VST3-13). It also holds the Audio Unit,
@@ -980,7 +988,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   by `convolver-preset` carry the filter file's name for VST3, and PLUG-31
   goes in before the first preview (jrp: "Merge before preview"). See
   [Window](../use/plugins.md#convolvers-window), [preset
-  files](../develop/plugin-contract.md#preset-files).
+  files](../develop/plugin-state-format.md#preset-files).
 - **8 November 2026.** In Audacity the first preview supports loading a filter
   from Audacity's own preset menu only (the packaged presets, or one made from
   the user's filter with `convolver-preset`, in the all-users preset folder).
@@ -1049,7 +1057,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   chose this over dropping PLUG-35 and keeping the limitation (decision card
   in the PLUG-35 thread: "Accept and document it"). See
   [Settings](../use/plugins.md#settings), [host
-  state](../develop/plugin-contract.md#host-state).
+  state](../develop/plugin-state-format.md#host-state).
 - **12 November 2026.** Each kind of change does only the work it needs, so
   that changing one number never replaces the filter; where the table leaves a
   case open, "the main rule is not to surprise the user", comparing with the
@@ -1203,6 +1211,30 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Bypassed and No filter, as macOS draws filled and outline symbols (jrp,
   "Yes, match the Mac"). See
   [Convolver's window](../use/plugins.md#convolvers-window).
+- **29 November 2026.** The window puts Choose Filter on its own row
+  directly under the filter's facts, aligned with the filter's name, with
+  the one-line reload (watch) note beside it, and shows a refusal or warning
+  immediately below it, only when the report has something to say; no space
+  is reserved for a message and the slot no longer keeps the height of the
+  tallest message shown. This replaces the steady window height chosen on 26
+  November 2026 (PLUG-52). The filter's name and status keep the full width,
+  the labelled filter facts and the host's values stay (decision of 6
+  November 2026), and ordinary bypass with a dry signal needs little beyond
+  the checked box and Bypassed, while a bypass with silent outputs says so
+  (jrp: "That puts the action next to the filter it replaces and keeps it in
+  the same place when someone needs to try another file"). See PLUG-76 in
+  [TODO](../../TODO.md).
+- **29 November 2026.** No partition or block-size setting for users, and
+  no timing of partition layouts when a filter is loaded or its gain
+  estimated. The planner already chooses the cheapest stages for each
+  filter and Latency; the balance between mean cost and the largest
+  callback depends on the host's buffer, rate, processor and other
+  plug-ins, which the plug-in cannot know, and timing at load would vary
+  between sessions; Latency is the user's setting for the trade-off (john:
+  findings "to document, so that we don't revisit"). See
+  [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
+- **29 November 2026.** The badge beside the filter name describes playback.
+  A refused choice belongs beside Choose Filter in the instance that received it.
 
 ## Identities and file formats
 
@@ -1222,8 +1254,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   identities](../develop/plugin-identities.md).
 - **22 October 2026.** AU presets keep Apple's standard keys and hold the
   state under `convolver-state`; LV2 presets hold it as an `atom:Chunk` under
-  the base URI plus `state`. See [Adapter
-  contract](../develop/plugin-contract.md#preset-files).
+  the base URI plus `state`. See [Plug-in state
+  format](../develop/plugin-state-format.md#preset-files).
 - **23 October 2026.** The LV2 filter parameter and the saved file path share
   one URI, the base URI plus `filter`, which PipeWire `filter-chain` `config`
   entries also use. See [Plug-in identities](../develop/plugin-identities.md).
@@ -1258,8 +1290,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   are in use, so a filter that loads still saves after any setting changes,
   including settings added later (PLUG-13). Restored states are checked the
   same way; one saved by an earlier build within 256 bytes of 64 MiB is
-  refused (none was published). See [Adapter
-  contract](../develop/plugin-contract.md#host-state).
+  refused (none was published). See [Plug-in state
+  format](../develop/plugin-state-format.md#host-state).
 - **6 November 2026.** `--speaker-map` keeps refusing CAF and AIFF output;
   support comes only when the intended speaker positions are preserved and the
   files are verified with independent readers (jrp's answer on PR #118, IO-5).
@@ -1308,7 +1340,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   where the noise estimate overflows, and a filter with neither figure plays
   silence in those modes, which the log and the window say. See
   [Settings](../develop/plugin-contract.md#settings), [host
-  state](../develop/plugin-contract.md#host-state), [how the plug-ins
+  state](../develop/plugin-state-format.md#host-state), [how the plug-ins
   behave](../use/plugins.md#settings).
 - **26 November 2026.** A named preset heads the window with its own name,
   and the filter file's name moves to the file details, with three checks:
@@ -1321,14 +1353,14 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the same. jrp accepted that previews up to 0.18.29 cannot open projects
   and presets saved with a name, to be said plainly in the release notes,
   and dropped reopening new projects in an older preview as a check. See
-  [host state](../develop/plugin-contract.md#host-state).
+  [host state](../develop/plugin-state-format.md#host-state).
 - **27 November 2026.** Before 1.0, the room saved state keeps for metadata
   grows from 256 to 4096 bytes (3,840 bytes more, 960 samples), with one
   rule: never accept a filter that cannot later be saved. jrp: "If that
   excludes a narrow band of preview sessions, say so explicitly; don't
   silently truncate them." The release notes say which saved states 1.0
   can still open. See the
-  [plug-in contract](../develop/plugin-contract.md#host-state).
+  [plug-in state format](../develop/plugin-state-format.md#host-state).
 - **28 November 2026.** The command line's output type follows the output's
   extension when `--output-format` is not given ("Yes" to "should a `.flac`
   (or other) extension pick the format instead?"). As implemented, each
@@ -1336,6 +1368,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
   [output formats](../use/command-line.md#output-formats).
+- **28 November 2026.** No backward compatibility for presets and saved
+  plug-in state is promised before 1.0. jrp: "I don't yet need backward
+  compatibility for presets but you could mention the point." The upgrade
+  tests still check every kept preview's files, so a break is seen and
+  stated in the release notes. See
+  [old and new versions](../use/presets.md#old-and-new-versions).
 
 ## Configuration and sound
 
@@ -1409,7 +1447,7 @@ were recorded in the repository; this log is their first written record.
   time libsndfile records in float and double WAV and AIFF files, may differ.
   See
   [Dither](../use/command-line.md#integer-formats-dither-and-noise-shaping),
-  [comparing renders in tests](../develop/testing.md#intermittent-failures).
+  [comparing renders in tests](../develop/ci.md#intermittent-failures).
 - **24 October 2026.** The 64 Mi limit on decoded filter samples counts a
   filter file once for every path that names it, although it is decoded only
   once ("I can't see a use case for different links to the same file in the
@@ -1435,6 +1473,9 @@ were recorded in the repository; this log is their first written record.
   "Keep it, allow a last-bit change" for PERF-31's quicker sums over making
   the figures identical on every platform or dropping it. See
   [load timing](../develop/load-timing.md#a-hosts-playback-start-perf-22).
+- **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
+  FFT rounding within the existing numerical bounds. Keep comparison failures
+  outside those bounds and warn about small differences within them.
 
 ## Diagnostics
 
@@ -1481,8 +1522,8 @@ were recorded in the repository; this log is their first written record.
   filter. Bypass is on: audio passes unchanged." with no filter. A wording
   correction only: the audio rules stay, including silence after a failed load
   with no filter kept (jrp chose "Load failed, dry signal plays", with this
-  wording; PLUG-36). See [Contract: status and
-  log](../develop/plugin-contract.md#status-and-log),
+  wording; PLUG-36). See [Plug-in diagnostics: status and
+  log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **21 November 2026.** DIAG-10: LV2's `status` port keeps its five values
   and labels (0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Fault).
@@ -1492,8 +1533,8 @@ were recorded in the repository; this log is their first written record.
   "Keep its five values", asking for a test that each pending operation
   leaves the port at Active and logs its detail). The VST3 and Audio Unit
   Status text names a Latency not in use yet and a missing estimate, with
-  the values unchanged. See [Contract: status and
-  log](../develop/plugin-contract.md#status-and-log),
+  the values unchanged. See [Plug-in diagnostics: status and
+  log](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
 - **27 November 2026.** A filter that plays as silence (every tap zero or
   below the smallest normal float) is loaded with a clear warning, not
@@ -1598,6 +1639,26 @@ were recorded in the repository; this log is their first written record.
   packages with Visual Studio 2022, as the card jrp chose said, so that they
   do not need the 2026 Microsoft C++ runtime (CI-43). See [Compilers and CI
   machines](../develop/build.md#compilers-and-ci-machines).
+- **28 November 2026.** PFFFT (the maintained fork, v1.3.1, BSD-style
+  FFTPACK licence, with one local fix so that a failed allocation in its
+  setup returns `NULL` instead of crashing) is a shipped dependency: the Linux and Windows plug-ins'
+  FFT in place of Ooura, compiled with SSE and without FMA on x86-64 (NEON,
+  where it is built, fuses multiply-adds as upstream ships it), using
+  its ordered transforms and not its convolution routine. Ooura, FFTW and
+  Accelerate stay buildable and tested; macOS keeps Accelerate unless a
+  paired comparison says otherwise (john: "Add PFFFT as the default. Keep
+  other options and variants buildable and documented. Make sure that the
+  packaging works"). See
+  [PFFFT on Linux and Windows](../develop/fft-backends.md#pffft-on-linux-and-windows).
+- **29 November 2026.** The Mac plug-ins and tools keep Accelerate as their
+  FFT, although PFFFT with NEON cost 10 to 28% less CPU in FFT-6's paired
+  run (john: "Don't change Accelerate as the default FFT library for the
+  Mac"). This settles the paired comparison the PFFFT decision of 28
+  November 2026 left open. PFFFT stays a Mac build option (FFT-7). See
+  [Accelerate by default on macOS](../develop/fft-backends.md#accelerate-by-default-on-macos).
+- **29 November 2026.** Resolve PFFFT's newest stable release when configuring
+  a fresh build, so new builds can pick up an upstream release without a
+  Convolver commit (FFT-9).
 
 ## Documentation
 
@@ -1676,7 +1737,7 @@ were recorded in the repository; this log is their first written record.
   as changed before a pull request carries a result, and that a newer
   failed run hides every older pass until the workflow passes again. See
   [while working](../develop/workflow.md#while-working) and
-  [CI triggers](../develop/testing.md#drafts-and-later-pushes).
+  [CI triggers](../develop/ci.md#drafts-and-later-pushes).
 - **27 November 2026.** Scripts that build, test, check, version or release
   Convolver go in `scripts/`; scripts that look after a copy of the
   repository or the developer's own computer go in `scripts/maintenance/`.

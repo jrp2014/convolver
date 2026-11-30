@@ -1,0 +1,173 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Plug-in state and preset files
+
+[Documentation index](../README.md) · [Plug-in adapter contract](plugin-contract.md) · [Plug-in identities](plugin-identities.md)
+
+What a plug-in saves in a project and what a Convolver preset file holds,
+in every format. The rest of the adapter contract is in
+[the plug-in adapter contract](plugin-contract.md).
+
+**In short:**
+
+- Every format saves one bounded, versioned encoding of the filter, its
+  preset name and, in VST3, its bypass and settings (`HostState`, 64 MiB
+  at most), decoded transactionally, and refuses a filter it could not
+  save. The Audio Unit and LV2 save their settings their own way.
+- `convolver-preset` writes that same encoding inside each format's
+  container (`.vstpreset`, `.aupreset`, an LV2 preset bundle), whose
+  names are permanent.
+
+Contents: [host state](#host-state) · [preset files](#preset-files)
+
+## Host state
+
+Host state uses a bounded, versioned little-endian format (64 MiB encoded
+limit), validated transactionally: state that fails decoding or its own checks
+leaves the previous state untouched. What is accepted can always be saved
+(PLUG-12): `HostFilter::load` refuses a filter whose encoding would exceed the
+limit (`encoded_host_state_size()`, counted without encoding) before
+installing it, with `HostFailureKind::too_large` and the explanation from
+`host_state_size_error()`, as a check on the state itself. The check keeps
+`host_settings_room_bytes` (4096 bytes since PLUG-70; 256 before) free for
+the settings and a preset name, counted in place of any the state holds, so
+a filter accepted at default settings still saves after a VST3 setting
+changes or a name is added, including settings added later (PLUG-13). The
+room grew before 1.0 (jrp, 27 November 2026) so later metadata fits without
+refusing filters 1.0 accepts; a state saved by an earlier version (up to 0.19) whose
+filter is within 960 samples of the old limit decodes but is refused on
+load like any filter too large to save, with the same explanation, never
+cut short; every format and `convolver-preset` use the same limit, and
+restored state is checked the same way. A `.cfg` may hold
+64 Mi samples, four times what the state holds, so a filter file can be too
+large; `convolver-preset` makes the same check. Checks against the host's configuration
+follow [loading and failure](plugin-contract.md#loading-and-failure), including state restored
+before the host is configured. Version 1 records the filter (or an empty
+instance) and the bypass setting (used by VST3 only; see [bypass](plugin-contract.md#bypass)); version 2 is written only for a saved failed
+initial load, with no filter. Version 4 (PLUG-10, VST3 only) is version 3
+followed by the Gain mode as one little-endian word (1 Estimated, 2
+Clip-safe; decoding refuses any other value), written only when the mode is
+not Manual (jrp, 12 November 2026), so other states keep their version and
+older builds refuse only a state they could not play as saved, with the
+"newer" message. Version 3 (VST3-4, VST3 only) adds the
+[settings](plugin-contract.md#settings) after the flags (Gain in dB and Mix from 0 to 1, each
+an IEEE double as two little-endian words, then Latency in frames) and is
+written whenever the state holds settings, with a filter or a failed-load
+marker as before. The VST3 component state always holds them, defaults
+included (PLUG-35; jrp, 12 November 2026), so a preset a host saved at the
+defaults is told apart from a filter-only one and resets them when chosen
+in the window; before PLUG-35 they were written only when one differed
+from its default; decoding checks each setting's range and
+refuses the state otherwise. The Audio Unit and LV2 read a version 3 state's
+filter and ignore its settings, which they save their own way: the Audio
+Unit as parameter values under `data`, plus its Latency in frames under
+`convolver-latency-frames` since PERF-2 (see [settings](plugin-contract.md#settings)).
+Version 5 (PLUG-53, every format; jrp, 26 November 2026: one shared
+field) adds a preset's own name (`HostState::preset_name`), which heads the
+[window](../use/plugins.md#convolvers-window) in place of the filter file's
+name. After the flags come the name's length in bytes and its UTF-8 bytes
+packed into little-endian words, zero-padded, then, when flag 8 is set, the
+settings as in version 3 followed by the Gain mode word (0 for Manual), then
+the filter. It is written only when the state holds a name, and only a
+`storable_preset_name()`: at most `max_preset_name_bytes` (200) bytes of
+valid UTF-8 without control characters, which `host_settings_room_bytes`
+keeps room for beside the settings; decoding refuses an empty name, a bad
+one, nonzero padding and flag 8 before version 5. `HostFilter::load` sets
+`HostRequest::preset` from it, so a filter file chosen directly, whose
+state has none, clears the name of the preset before it, and every adapter
+saves it again with the filter. Older builds refuse a version-5 state with
+the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
+projects and presets saved with a name, to be said plainly in the release
+notes. Decoders read all five; encoders write version 1 whenever nothing
+new is recorded (every state without settings or a name: the Audio Unit's
+and LV2's states for a filter that came from no named preset), so older
+builds still read those. Every published preview reads version 3, since VST3-4 came
+before the first, except that 0.12.12, from before PERF-2 added Latency 0,
+refuses a version-3 state with Latency 0 as damaged: since PLUG-35 that is
+every VST3 project and preset saved at the defaults. Version 4 (a Gain mode
+other than Manual) is read only by builds with the Gain mode. How each format stores it (the
+`.vstpreset` chunk, the AU `convolver-state` key, the LV2 state property) is in
+[preset files](#preset-files).
+
+A save (VST3 `getState`, the Audio Unit's `SaveState`, LV2 `save`) takes a
+`HostSnapshot` under the control lock (PERF-26; jrp's review of `7bd024f`):
+the accepted filter shared, not copied (`HostFilter::snapshot()`), with the
+preset name, the failed-load marker and, in VST3, the bypass and settings,
+in the Audio Unit the filter file's name and in LV2 the path of the file it
+came from, all from that one moment. It encodes and writes the state after
+releasing the lock, through `encode_host_state(HostStateView)`, which
+borrows the snapshot's parts, so a long filter's save neither copies the
+filter nor holds up the controls, a restore or LV2's worker, and a restore
+that lands meanwhile reaches only the next save (`vst3.adapter`,
+`lv2.adapter` and `au.adapter` `save_overlapping_replacement`, through
+`saving_for_tests` and LV2's `WorkerPoint::saving`). The Audio
+Unit's settings are its parameters, which `AUBase::SaveState` writes
+itself, outside the snapshot, as before.
+
+## Preset files
+
+`convolver-preset` ([user guide](../use/presets.md)) writes the same **encoded
+host state** into every format: the magic `CNVS`, state version 5 with the
+preset's own name (PLUG-53: `--name`, or the first AU or LV2 output's file
+name, or with only `.vstpreset` outputs the first one's), or version 1 for
+a name the state cannot hold, then the sample rate, channel counts, output channel mask, delays, and every filter
+path's coefficients, routes and gains, as the plug-ins save it in a host's
+project. The containers around it are fixed, so presets made today keep
+loading. These names are permanent, like the
+[plug-in identities](plugin-identities.md):
+
+- **VST3 (`.vstpreset`):** Steinberg's documented preset file: the header
+  `VST3`, format version 1, the processor class ID, then one component-state
+  chunk (`Comp`) holding a 32-bit little-endian length and the encoded state.
+  After it, a controller-state chunk (`Cont`) names the filter for the window
+  as a file chosen there does (PLUG-31): the controller state `CVCS` version
+  1 ([PLUG-22](plugin-diagnostics.md#status-and-log), `portable/vst3_controller_state.hpp`) with the
+  name of the file the preset was made from, with its extension and without
+  its folder, and the filter's identity. Converting a `.vstpreset` keeps its
+  name only while that identity still matches the filter; a name that is
+  empty, not UTF-8 or longer than the plug-in reads is left out, never
+  refused. The tool's writer needs no SDK; `vst3.preset_format` checks that
+  its output, with and without the name, is byte-identical to the SDK's
+  `PresetFile::savePreset`.
+- **AU (`.aupreset`):** an XML property list, the dictionary that Audio Units
+  save as `ClassInfo`. It has Apple's standard keys (`version` 0, `type`,
+  `subtype` and `manufacturer` as the numbers of `aufx`, `Conv` and `CONV`,
+  `name`) and an empty `data`, so the AudioUnitSDK's own checks accept it
+  and the unit's [settings](plugin-contract.md#settings) keep their values when it is loaded.
+  The encoded state is under the key `convolver-state`. The name of the file
+  the filter came from, as the window's file details show it, is under
+  `convolver-filter-name` (PLUG-53), which the unit's own `ClassInfo` also
+  saves; it is left out when empty or not storable. Without it, a state
+  with no preset name of its own (saved before PLUG-53) takes the filter's
+  name from `name` unless that is AUBase's "Untitled"; a state with its own
+  name has no filter file name (VST3-31: `name` is then a name the host
+  gave the preset).
+- **LV2 (`NAME.preset.lv2/`):** a preset bundle with `manifest.ttl` and
+  `preset.ttl`. The preset is a `pset:Preset` that applies to the plug-in URI
+  for the filter's channel counts, with one state property, the LV2 base URI
+  followed by `state`, holding the encoded state as an `atom:Chunk` (base64 in
+  Turtle). No file path is stored, so the preset does not depend on where the
+  filter files were.
+
+The AU key, the LV2 state property and the bare state inside them (without the
+VST3 length prefix) were decided by jrp
+([decisions log](../project/decisions.md#identities-and-file-formats)).
+
+Compatibility rules for presets:
+
+- Presets hold host state version 1, or version 5 when they carry the
+  preset's own name, which records channel counts and an
+  advisory output channel mask but no layout. Plug-ins must load every
+  version-1 preset whose rate and counts fit; a stricter layout check never
+  rejects one ([old presets](plugin-identities.md#presets-without-a-layout)).
+- Host state version 2 only marks a plug-in saved after its first filter failed
+  to load; it holds no filter. The tool never writes it and refuses to convert a
+  `.vstpreset` that holds it. VST3 builds before VST3-7 reject version 2, so a
+  fresh instance there plays as an empty instance.
+- If a later version records more (for example an input layout), the tool must
+  keep writing the oldest version that holds what a preset needs, so older
+  plug-in builds can still read every preset they could play as made. The
+  preset's own name is the exception jrp accepted (PLUG-53, 26 November
+  2026): every named preset is version 5, so bundled and user-made presets
+  head the window the same way, and previews up to 0.18.29 refuse them.
+- Presets without a `Cont` chunk, as the older `convolver-vst3-preset` wrote
+  them until IO-18 removed it, still load, without a filter name.

@@ -23,7 +23,7 @@ does not fit. Installing is in [install](install.md); making presets is in
   parameter says what is playing, and the
   [Convolver log](#status-and-the-convolver-log) says why a filter failed.
   The Audio Unit and the VST3 plug-in on macOS and Windows also have a
-  [window](#convolvers-window) that shows the status, why it is silent and
+  [window](plugin-window.md) that shows the status, why it is silent and
   what to change, the filter and settings, what plays in plain words, with
   Copy Diagnostics and Show Log; the VST3 plug-in on Linux and the LV2
   plug-in have no window yet.
@@ -46,8 +46,9 @@ Contents: [formats](#formats) · [channels](#channels) ·
 [status and the Convolver log](#status-and-the-convolver-log) ·
 [settings](#settings) · [latency and tail](#latency-and-tail) · [bypass](#bypass) ·
 [replacing a filter](#replacing-a-filter) · [audio](#audio) ·
-[Ardour](#ardour) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
+[host notes](#host-notes) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
 [LV2 filter files](#lv2-filter-files) ·
+[projects from earlier previews](#projects-from-earlier-previews) ·
 [identities](#identities) · [Audio Unit licence](#audio-unit-licence)
 
 ## Formats
@@ -59,7 +60,7 @@ Contents: [formats](#formats) · [channels](#channels) ·
 | Channel counts | Any pairing of 1 to 8 in and out | Any pairing of 1 to 8 in and out | [Fixed layouts](#lv2-channel-layouts) |
 | Preset file | `.vstpreset` | `.aupreset` | A `NAME.preset.lv2` folder |
 | Libraries it needs on macOS | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | Not on macOS |
-| Choose a `.cfg` or IR file directly | [On macOS and Windows](#convolvers-window), in its window | [Yes](#convolvers-window), in its window | [Yes](#lv2-filter-files) |
+| Choose a `.cfg` or IR file directly | [On macOS and Windows](plugin-window.md), in its window | [Yes](plugin-window.md), in its window | [Yes](#lv2-filter-files) |
 | Where a failure is explained | The Status parameter and the [Convolver log](#status-and-the-convolver-log) | The Status parameter and the [Convolver log](#status-and-the-convolver-log), also in the macOS system log | The `status` output and the host's log |
 | Tail reported to the host | Yes | Yes, in seconds | No |
 | [Settings](#settings): gain, gain mode, mix, latency | Yes | Yes | Yes, as control ports ([LV2 ports](#lv2-ports)) |
@@ -131,17 +132,12 @@ someone else does not carry your folder names. A filter loaded from a named
 preset keeps the preset's own name instead, in every format, and choosing a
 filter file directly drops it.
 
-A project or preset that holds a preset's own name opens only in this
-version of Convolver or later: the previews up to 0.18.29 refuse it as
-saved by a newer version. Projects and presets without one still open in
-those previews, and everything earlier versions saved opens in this one.
-
 A preset, loaded from the host's preset menu, is the other way in. This is
 the one list of what each way reads:
 
 | Way in | Plug-ins | Reads |
 | --- | --- | --- |
-| **Choose Filter**, or dropping the file, in [Convolver's window](#convolvers-window) | The Audio Unit, and the VST3 plug-in on macOS and Windows | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)), with at least its inputs ([channels](#channels)); not an `.aupreset` or LV2 preset |
+| **Choose Filter**, or dropping the file, in [Convolver's window](plugin-window.md) | The Audio Unit, and the VST3 plug-in on macOS and Windows | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)), with at least its inputs ([channels](#channels)); not an `.aupreset` or LV2 preset |
 | The host's file chooser for the **Filter** parameter | LV2, in hosts that show it ([LV2 filter files](#lv2-filter-files)) | An IR file, a `.cfg` or a configuration list, with at least its inputs ([channels](#channels)) |
 | The host's preset menu ("Load Preset…" or its preset browser) | Every format | Convolver's preset in that format: `.vstpreset` (VST3), `.aupreset` (Audio Unit) or a `NAME.preset.lv2` folder (LV2), with at least its inputs ([channels](#channels)) |
 | A saved project | Every format | The filter and settings saved in it |
@@ -217,8 +213,7 @@ before any audio plays starts at once; one loaded during playback fades in
   loads the list itself, choosing its entry for the host's rate and
   channels, tells the host the project has changed and adds the list to
   Recent, as for a chosen file, even if you closed and reopened the window
-  meanwhile. Automated tests check this, including Audacity 4.0.2's way of
-  starting playback, but it is not yet checked in a host. If the window was
+  meanwhile. If the window was
   closed while the host played, choose the list again, or play again with
   the window open. Once Convolver has seen the host play (for example when
   the host reads the Audio Unit's Status while it plays; the VST3
@@ -260,14 +255,9 @@ the Convolver log says so in a sentence.
 Convolver can save at most 64 MiB in it, of which 4 KiB is kept for its
 settings and a preset name: just under 16,776,192 samples counting every
 impulse response in the filter together: a stereo filter with one impulse
-response per channel can be about 2.9 minutes long at 48 kHz. Earlier
-versions (up to 0.19) kept less room, so a project or preset they saved with a
-filter within 960 samples, counted over all its impulse responses (20 ms of a
-mono filter at 48 kHz, 10 ms of each channel's in stereo), of their own limit
-no longer opens: it is refused, as a filter too large to save, rather than
-shortened. Shorten its impulse responses and load it again, or keep the
-earlier version for that project: saving the project after the refusal keeps
-no filter. A larger filter is refused when it is loaded,
+response per channel can be about 2.9 minutes long at 48 kHz (for a
+project saved by a preview up to 0.19 near its own limit, see
+[projects from earlier previews](#projects-from-earlier-previews)). A larger filter is refused when it is loaded,
 with the reason in Status and the log, so a project never plays a filter it
 could not save. Shorten the impulse responses (the end of a long one is
 usually near silence), or use the [command-line renderer](command-line.md),
@@ -332,7 +322,7 @@ How each format reports a refusal:
 
 The VST3 and the Audio Unit say what they are doing in two places, the Status
 parameter and the Convolver log; on macOS, and the VST3 plug-in on Windows,
-also in [Convolver's window](#convolvers-window).
+also in [Convolver's window](plugin-window.md).
 
 **The Status parameter** is a read-only parameter that hosts can list with the
 plug-in's controls, for example in their generic plug-in window or parameter
@@ -375,8 +365,9 @@ no filter loaded it reads `No filter. Bypass is on: audio passes
 unchanged.` whatever Gain and Mix are. Where
 bypass plays silence, after a failed load with no filter kept or when the
 filter's or the host's inputs and outputs differ, it still says so. The
-window's report and the Convolver log say the same: with bypass on they
-say what bypass plays, not that the filter plays. A
+window's report and the Convolver log say what bypass plays. If the plug-in
+could not start the selected filter and then refuses another, the selected
+filter stays silent even with bypass on. A
 filter at Mix
 0% adds `Mix 0%: only the dry signal plays.`
 
@@ -401,7 +392,7 @@ becomes Active if the filter fits. If it does not, the filter is kept and
 the status stays Waiting, with what the filter waits for (`Silent, waiting
 for 44100 Hz: the host runs at 48000 Hz.`), until the host starts the
 plug-in with settings that suit it; the status is orange, not red, as
-nothing was refused (the window's [status](#convolvers-window)). Load
+nothing was refused (the window's [status](plugin-window.md)). Load
 failed always means a request was refused or a filter could not start. Some hosts show a separate copy of the
 plug-in in its window, not the one that plays. Audacity's real-time effects
 window is one: its copy usually reads Waiting, but Audacity may start it briefly at
@@ -503,334 +494,11 @@ start at the host's sample rate and when a save failed.
 
 ### Convolver's window
 
-The Audio Unit, and the VST3 plug-in on macOS and Windows, offer hosts a
-window of their own (`auval` lists the Audio Unit's as a Cocoa view). Hosts that show plug-in
-views open it from the plug-in's slot; if a host shows its generic sliders
-instead, choose the plug-in's own view in the plug-in window, where the host
-offers the choice. GarageBand opens it from the plug-in's button in the
-track's Plug-ins area; REAPER and Audacity open the VST3 plug-in's window
-when you add the effect or click its name in the effects list. Both formats
-show the same window, and the VST3 plug-in on Windows shows it too, with the
-differences listed after the description.
-From the top, the window has:
-
-- **A title line** with the Convolver version (the release number; the
-  Software line under File, software and log also names the source revision
-  of a build from a Git checkout), the instance (`Audio Unit #2`,
-  as in the log) and the program that runs the plug-in, or "the host's
-  plug-in process" when the host runs plug-ins in Apple's separate service,
-  as GarageBand does (the Software line names that process). The VST3
-  plug-in's Bypass checkbox sits at its right-hand end.
-- **The filter's name** as the heading. For a named preset, such as one
-  made with [`convolver-preset`](presets.md), it is the preset's own name
-  (`Stereo echo`), whether the preset came from the host's preset menu or
-  from **Choose Filter**, and the file it was made from is named in the
-  file details (`Filter file: impulse.wav, from …`). Otherwise it is the
-  name of the file that plays, with its extension (`Living room 48k.cfg`),
-  so the kind of filter shows too. Choosing an IR file or `.cfg` directly
-  shows that file's name and drops the name of the preset before it. A
-  long name loses its middle, never its extension; hold the pointer over
-  it for all of it. The project keeps the preset's name with the filter,
-  and the file's name too (the Audio Unit beside its preset name, VST3 in
-  its controller state), so both are still there after reopening the
-  project, but not the file's folder: see
-  [loading a filter](#loading-a-filter). A preset
-  the host saves through its own preset menu keeps the name of the preset
-  that was loaded, if any, not the name the host gives it. A project saved
-  by an earlier Convolver, or a preset that holds no name (such as a VST3
-  preset made by an earlier `convolver-preset`), shows the filter file's
-  name saved with it, or "Restored filter" without one, unless it holds
-  the same filter that already plays, which keeps its name. With no filter
-  it reads "None". Under the name, the filter's own facts as labelled columns:
-  **Sample rate**, **Channels** (`2 in → 2 out`), **Length** and, when the
-  filter names them, **Speakers** (cut short with "…" if they do not fit;
-  hold the pointer over them for all of them). The Audio section further
-  down gives the host's values, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. Under the facts, in
-  small text, a note when the newest file was refused (`broken.wav was
-  refused.`, also while a kept filter waits for settings that suit it),
-  and, while **Reload When the File Changes** is ticked, the file it
-  watches (`Reloads when room.cfg changes.`). The facts and this line keep
-  their place while they are empty, so nothing under them moves. Hold the
-  pointer over a heading: these are the filter's values, not the host's.
-- **The status** beside the name (Active, Bypassed, No filter, Load failed,
-  Waiting or Fault), the same as the Status parameter, as a symbol
-  and a word. The symbol is coloured for Active (green), Load failed (red)
-  and Fault (orange); the word is in the ordinary text colour, so it reads
-  at any tone. Waiting is plain before the host starts the plug-in, and
-  orange, with its message in an orange box, while a kept filter that does
-  not suit the host plays silence. Hold the pointer over the word for what
-  it means and when it clears.
-- **The message**, under the heading. A problem sits in a box tinted with
-  the status colour; Bypassed's line ("The input plays unfiltered. Turn
-  bypass off to hear the filter.", or that the outputs are silent when
-  there is no dry signal, as with a crossover; see [bypass](#bypass)) and
-  a note are plain text in the same place. Its space is kept, empty when
-  there is nothing to say, and keeps the height of the longest message
-  shown since the window opened, so the controls under it do not move when
-  a message comes, goes or changes; a message longer than about a dozen
-  lines scrolls. It explains as the log does, in parts:
-
-  | Part | What it says |
-  | --- | --- |
-  | Problem, in bold | What went wrong, naming the file or the values that differ |
-  | What plays | What you hear now: the previous filter, silence, or the dry signal Mix lets through |
-  | Cause | Why, in the host's terms, naming files by name (the full path is under File, software and log) |
-  | **Fix** | What to do, the most likely fix first |
-  | Note | In smaller text: the host or design limit behind it, and when the status clears |
-
-  When a button in the window carries out the fix, it is highlighted in the
-  accent colour: **Choose Filter** when a different filter puts it right, **Copy
-  Diagnostics** for a fault in Convolver itself.
-
-  A refused file is explained first, as the latest thing you did, and
-  "What plays" then names the filter in the heading once: `room.cfg keeps
-  playing.` while the host plays it, `room.cfg is still selected.` after
-  Stop or while bypassed, and `room.cfg is still selected and will play
-  at 48000 Hz.` when that filter is kept but does not suit the host. So a
-  broken file chosen while a 48 kHz filter waits in a 44.1 kHz project
-  reads "**broken.wav could not be read …**", then that sentence, not a fix
-  for the rate.
-
-  For example, a stereo preset on a GarageBand mono track reads "**The saved
-  filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
-  and 1 output.** Convolver plays silence.", then Cause: "A filter plays only with
-  the channel counts it was made for.", **Fix**: "Give the plug-in 2 inputs
-  and 2 outputs in the host's track or routing settings, or load a filter
-  made for 1 input and 1 output." (with Choose Filter highlighted), and Note:
-  "Hosts run an effect with one channel on a mono track (GarageBand does):
-  put Convolver on a stereo track instead." While a filter simply plays,
-  there is no message: the heading and the Audio section say what plays.
-  With no filter, Fix says what to load, and that a file can be dropped on
-  the window, and Choose Filter is highlighted.
-- **Choose Filter**, under the message: one menu with every file action,
-  so the window has one button for them. (On Windows it is a split button:
-  its main part is Choose File…, and its arrow opens the menu.)
-  **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
-  configuration list or a Convolver `.vstpreset`
-  ([a preset in the window](#a-preset-in-the-window)); dropping the file anywhere on the
-  window does the same. The Audio Unit reads sound files with macOS's own reader, so
-  it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
-  the other formats macOS reads, and headerless `.pcm` or `.raw` filters
-  named in a `.cfg`, as the command-line tool reads them. (A `.pcm` or
-  `.raw` file is read through a header only if it starts with one of the
-  usual container markers, such as `RIFF` or `FORM`; a headerless one is
-  refused if chosen directly, since only a `.cfg` gives its rate and
-  channels.) A list chooses its
-  entry by the host's rate and channels, as the command-line tool does.
-  The status and explanation then say whether it plays and, if not, why,
-  naming the file. A file that does not suit the plug-in leaves the
-  previous filter playing; if no filter was playing, the plug-in stays
-  silent, as for a first preset that does not fit. Either way the project
-  then saves the outcome: the filter that plays, with the failure noted.
-  An accepted file also becomes the plug-in's current preset, named after the
-  file, and Convolver tells the host the project has changed. What the
-  host does with that differs: most mark the project unsaved. A host that
-  cannot be told (Audacity 4.0.2) is shown a change of Latency that keeps
-  its value instead, so that it stores the new filter; this is checked in
-  Audacity 4.0.2 on macOS ([in Audacity](first-sound-in-a-host.md#in-audacity)).
-  The
-  file is read and the filter prepared before the window responds again,
-  so a very long filter can make the window (and the host) pause for a
-  moment. The file dialog opens as a sheet on the window that holds
-  Convolver (the host's own window, in a host that runs Convolver in its
-  own process) and takes typing at once. Closing
-  Convolver's window while the file dialog is open closes
-  the dialog too, and nothing is loaded. GarageBand runs plug-ins in a
-  sandbox; in jrp's test (October 2026) it let a `.cfg` read the WAV files
-  beside it. Where a sandbox refuses, the explanation says permission was
-  denied. A preset carries the filter inside it, so it does not depend on
-  the sandbox letting Convolver read the original files; its rate and
-  channels must still fit.
-
-  The rest of the menu:
-
-  - **Reload** reads the file again, for example after changing it in DRC,
-    REW or a text editor; the item names the file (`Reload room.cfg`). It
-    works for a file loaded in the window since the host opened the
-    project: a reopened project saves the filter, not the file, so Reload
-    is dimmed until a file is chosen again.
-  - **Reload When the File Changes** (ticked when the window opens) does
-    the same by itself while the window is open, as described below.
-  - Under **Recent**, the filter files last loaded in a Convolver window, in
-    any host or format (up to ten, newest first, each with its folder's
-    name; hold the pointer over one for its full path), leaving out files
-    that are no longer there. Choosing one loads it as Choose File… does;
-    **Clear Recent** empties the list. The list is a small text file,
-    `recent-filters.txt`, in the Convolver log's folder, never in the
-    project. A sandboxed host may refuse to read a file from the list that
-    it allowed through the file dialog; the explanation then says
-    permission was denied, and Choose File… works.
-
-  **Reload When the File Changes** works even behind other windows:
-  once a second it checks the file and, for a `.cfg` or list, the files it
-  names that make up the filter that plays (for a list, the lists and
-  `.cfg` files it reads and the IR files of the entry chosen, not those
-  of other entries, which need not be installed), and reloads once a
-  change has stayed the same for a second. That makes it less likely to
-  read a file still being written, but cannot rule it out: a program that
-  pauses while writing, or writes a filter's files one after another, can
-  still be caught part-way. A script or tool that writes filters for
-  Convolver should write each file under a temporary name in the same
-  folder and then rename it over the old one, so the file is only ever
-  seen whole, and rename all of a filter's files at the end, together.
-  A file that has gone (moved or deleted)
-  is not reloaded; the filter that plays stays, as it does when a reload
-  is refused (say, a `.cfg` that names a file not written yet): press
-  Reload once the file is ready. A filter the host has restored since
-  (a preset, an undo) is not replaced by a reload. Each reload tells the
-  host the project has changed, as choosing the file does.
-- **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
-  Most of the Gain slider's travel is between −30 and +12 dB, where gains
-  are set, with the rest of its range (down to −100 dB and up to +24 dB)
-  at its ends; the setting itself, and what the host and its automation
-  see, stays in decibels. Type a value in the box and press Return (or
-  move to another control) to set it exactly; a value beyond the range
-  stops at its end. Option-click a slider to put it back to its default
-  (0 dB, 100% wet), as in Logic. Each slider and box says what it does
-  when you hold the pointer over it.
-  The Gain row starts with the **Gain mode** menu (Manual, Estimated or
-  Clip-safe, [settings](#settings)). With Manual, the slider and box are Gain.
-  With Estimated or Clip-safe, the slider and box are dimmed and show the
-  gain that mode plays for the filter; Gain keeps its value and plays again
-  when you choose Manual. A note under the row says what the box cannot: that
-  each filter plays at its own figure while none is loaded, that
-  Clip-safe plays until the filter is estimated, or that the filter has no
-  figure (silence).
-  Moving or resetting a slider drops a value you had not finished typing
-  in its own box.
-  Leaving a box without changing it sets nothing, so the rounded value it
-  shows does not replace a more exact one, or one the host has set since.
-  Mix is labelled Dry and Wet at its ends. When there is no dry signal
-  (a crossover, say: see [bypass](#bypass)) Mix has no effect, so its
-  label and slider are dimmed and a note under them says why. A host that shows
-  Convolver's window shows it instead of its generic controls, so the
-  settings are here. Moving a slider changes the setting and tells the
-  host, and the sliders follow changes the host makes (automation, its own
-  controls), except the one you are dragging. A drag is one change for
-  the host's undo and automation, from mouse down to mouse up, and every
-  other change (a typed value, a menu choice, Option-click) is one change
-  of its own: the Audio Unit sends the parameter's begin and end gestures,
-  as the VST3 window sends its edits. Not yet tried in GarageBand or Logic.
-- **Latency**: a menu of delays in frames, from `0 frames (none)` up, with the delay
-  a choice adds at the host's rate beside it ("adds 21.3 ms", or "adds no
-  delay" for none). A new choice
-  plays at once; if it cannot (the computer is out of memory, say), the old
-  one keeps playing, the row says the choice is "not in use yet" (the
-  message does not repeat it) and the Convolver log says why
-  ([settings](#settings)). While the host has the plug-in stopped, the row
-  says the choice is "selected for the next start". The host is told the
-  delay, so it can delay
-  other tracks to keep them in time.
-- **Audio**: the host's values and what plays, each a short value. The
-  filter's own rate, channels, length and speakers are under its name, so
-  these lines say what the host gives, which need not be the same. Hold the
-  pointer over a line for what it means.
-
-  | Line | What it says |
-  | --- | --- |
-  | Host | When the host's rate and channels suit the filter, one line: `48000 Hz, 2 in → 2 out ✓ suits the filter`. Before the host has sent its audio settings: `not known yet` |
-  | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
-  | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (File, software and log, below, lists every output). `(the one-channel filter on each channel)` or `(true stereo)` follows when Convolver chose that routing |
-  | Ring-out | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |
-  | Worst-case peak | The loudest output any full-scale input could make through the filter, and the Gain that rules out clipping (or that it won't clip at the current Gain and Mix). For a long reverb, where that bound is far above what music makes, it says the bound is rarely reached and names Gain mode Estimated, with Estimated's Gain once it has been found |
-
-  A line that does not match (a filter for another rate, say) is marked with
-  a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
-  for 48000 Hz`.
-- **File, software and log**, folded away under a disclosure triangle:
-  - **Files:** the filter file's path and request number, a refused
-    file's, and the list entry chosen for a wider input bus
-    ([channels](#channels)).
-  - **Output routing:** a line for each output with what reaches it through
-    the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
-    frames (1.0 ms)`; several paths into one output are joined by `;`. An
-    output that no path feeds says what plays there instead: `nothing:
-    silent, in bypass too`, or, where there is a [dry signal](#bypass), its
-    own input, only as Mix's dry share and in bypass. A filter that is not
-    playing (kept for another rate or channels, or one the host could not
-    start) has each line marked `(not playing)`.
-  - **Host and software:** the largest block the host sends at a time
-    (`Host block size: up to 512 frames (10.7 ms); the host's own, not
-    delay Convolver adds`), the software (version, FFT library, CPU
-    kernels, the plug-in SDK, and what reads the filter files), and where
-    the log is.
-
-  On the same row:
-  - **Copy Diagnostics** puts all of this, with the settings and this
-    instance's recent lines from the Convolver log, on the clipboard as plain
-    text, ready to paste into a report.
-  - **Show Log** selects the log file in the Finder (in a sandboxed host, the
-    copy inside the host's container).
-
-The text can be selected and copied. The controls are standard macOS ones
-with names for VoiceOver, which has not been tried with the window yet, and
-they follow the system's light or dark appearance. The
-window updates twice a second while it is on screen. While the host restores
-a project or preset on another thread, it shows what plays until the
-filter is ready.
-
-**In VST3**, on macOS and Windows, the window behaves as
-above, except:
-
-- The title line names the instance as the log does (`VST3 #2`).
-- An accepted file is reported to the host as a change to the project;
-  hosts differ in what they do with it (see above).
-- A **Bypass** checkbox at the end of the title line is the plug-in's bypass: ticking
-  it is the same as the host's own bypass button, which it follows, and the
-  host's undo and automation record it. The Audio Unit's window has none,
-  since Audio Unit hosts show their own bypass button.
-- The filter's name after reopening comes from the controller state, and
-  is shown only while the filter saved with it plays: a preset or an undo
-  that brings another filter shows "Restored filter", unless it holds a
-  preset's own name, which it shows instead. A refused preset
-  leaves the playing filter's name, on screen and in the saved project,
-  although the host sends that preset's controller state too. A
-  preset made by `convolver-preset` holds a controller state too, naming
-  the file it was made from.
-- Bypass changed in the window or by the host shows as Bypassed at once,
-  before audio next runs.
-- The window grows when the file, software and log lines are shown, and
-  asks the host to make its window fit; the user cannot resize it.
-- The software line names macOS AudioToolbox as the reader of filter files,
-  as in the Audio Unit.
-
-**On Windows** the VST3 window is built from
-Windows' own controls, with the same parts in the same order, and behaves
-as the VST3 window above, except:
-
-- Gain and Mix are trackbars: drag one, or use the arrow keys (1% of the
-  travel a step: 1% wet for Mix) and Page Up and Page Down (10%). A drag
-  is one change for the host's undo; each key press is one change.
-  Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet), as
-  Option-click does on macOS; nobody has tried it in a Windows host yet.
-- Choose Filter is a split button: its main part is Choose File…, and its
-  arrow opens the menu. The file dialog is Windows' own, and the host's
-  window waits while it is open.
-- The status is a dot and a word. The dot is filled where macOS draws a
-  filled symbol (Active in green, Load failed in red, Fault in orange) and a
-  ring otherwise: orange for Waiting with a kept filter that does not suit
-  the host, which plays silence, and grey for the other statuses. The
-  green, red and orange are dark shades, each above 4.5:1 against the
-  window. The word is in
-  the ordinary text colour, as on macOS, and always says it.
-  Text in the message and in the file, software and log lines can be
-  selected and copied; other labels cannot.
-- The file, software and log lines fold away under a checkbox rather than
-  a disclosure triangle.
-- Tab and Shift+Tab move between the window's controls; some hosts take
-  keys for themselves first, which has not been tried yet.
-- Screen readers (Narrator, NVDA) read each control's name through UI
-  Automation, which CI checks; nobody has tried a screen reader with the
-  window yet. The window follows the screen's scaling, and uses only the
-  system's colours in high-contrast mode; it stays light in a dark host,
-  since Windows' standard controls have no dark style.
-- Show Log selects the log in File Explorer. The software line names
-  libsndfile as the reader of filter files: WAV, RF64, W64, AIFF, CAF and
-  headerless files named in a `.cfg`; the packages' reader does not
-  read FLAC.
-- Not yet tried in any host: CI opens it in a test host and keeps a picture
-  of it.
+The Audio Unit, and the VST3 plug-in on macOS and Windows, have a window of
+their own: the filter and its status, why it is silent and what to change,
+Choose Filter and its menu, the settings, what plays in plain words, and the
+file, software and log details, with Copy Diagnostics and Show Log. Each
+part is described in [Convolver's window](plugin-window.md).
 
 ## Settings
 
@@ -856,7 +524,7 @@ Which Gain mode to choose:
 | A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
 
 - In a host's own controls (its generic window or parameter list), a
-  Latency value reads as its frames, with `0 frames (none)` for 0, and in
+  Latency value reads as its frames, with `0 frames` for 0, and in
   VST3 and the Audio Unit, once the host has started the plug-in, the time
   it adds at the host's rate: `256 frames (5.3 ms)`. Where a VST3 host lets you type a value, type one of
   the menu's frame counts (`256`); another number is refused. VST3 hosts with narrow controls show
@@ -905,20 +573,8 @@ Which Gain mode to choose:
   time the plug-in starts, and again when it restores saved settings (some
   hosts, GarageBand among them, start the plug-in before restoring the
   project).
-- **Projects from earlier versions.** Earlier versions had no 0 in the
-  Latency menu and used 256 frames by default. A project or preset saved
-  with one of them opens at the Latency it was saved with, except
-  sometimes at 256, the old default:
-  - **VST3:** a project saved with Gain, Mix and Latency all at their
-    defaults saved no settings, so it opens at the new default, 0 frames.
-    One where Gain or Mix had been changed saved its Latency too, and opens
-    at 256.
-  - **Audio Unit:** 256 always opens at 0 frames, even if you chose it on
-    purpose, because the Audio Unit's saved state cannot tell the two
-    apart.
-
-  Choose 256 again if you want its delay back, then save. With delay
-  compensation on, the host lines the audio up either way.
+- **Projects from earlier versions** can open at another Latency than
+  they were saved with ([projects from earlier previews](#projects-from-earlier-previews)).
 - **Settings and other formats.** Each format saves its settings its own
   way. A `.vstpreset` opened in the Audio Unit's window applies its
   settings, as in the VST3 plug-in ([a preset in the window](#a-preset-in-the-window)).
@@ -929,8 +585,7 @@ Which Gain mode to choose:
   sound different in another format until you set its Gain, Gain mode, Mix
   and Latency to match.
 - **LV2 hosts** save the four controls in the session themselves, as they
-  save `enabled`. A session saved before the controls existed opens at the
-  defaults. A new Latency plays a moment after you choose it, once the
+  save `enabled`. A new Latency plays a moment after you choose it, once the
   host's worker thread has prepared it, and the latency output reports it
   from then on. Without that thread, it plays only from the next time the
   host starts the plug-in.
@@ -938,16 +593,18 @@ Which Gain mode to choose:
   one. A new Latency plays at once, and Convolver tells the host the new
   delay. A
   project saves its settings even at the defaults, so it reopens with them
-  whatever later versions choose as their defaults. Every published
-  Convolver preview from 0.13 on reads them. The first preview, 0.12.12,
-  had no Latency 0, so it refuses a project saved at Latency 0 (the
-  default) as damaged, plays silence and says so in the log; a build from
-  before the settings existed refuses any such project as a newer state.
-  A project saved with Gain mode Estimated or Clip-safe needs a build with
-  the Gain mode: earlier builds refuse it as a newer state. The Audio Unit
-  and LV2 plug-ins of earlier builds have no Gain mode either, but they
-  play such a project at its Gain setting instead of refusing it, which can
-  be louder.
+  whatever later versions choose as their defaults.
+
+**One reverb for several tracks.** When several tracks should sound in
+exactly the same room and you need only their summed reverb, send them to
+one Convolver on an auxiliary (effects) bus with Mix at 100%, and keep each
+track's dry sound on the track itself. Convolution is linear, so the one
+instance gives the same reverb as an instance on each track, summed, for
+the processor time of one. Keep an instance on each track when you need a
+separate reverb for each track (to print stems, say), automation of the
+reverb for each track, a different filter for each track, or further
+processing of each track's reverb: each instance costs its own processor
+time ([limits](limits.md#filter-length-channels-and-processor-load)).
 
 ## Latency and tail
 
@@ -959,12 +616,15 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On one Apple silicon Mac
-(November 2026), Latency 0 used about 16% more processor time than 256 for
-a 30-second reverb, and nearly twice as much for a short filter of 4,096
-taps. A short filter costs little either way, so the difference matters
-only when the processor is busy. Other machines and filters give other
-figures. Keep 0 when you play, sing or monitor through the plug-in, where
+Zero added delay costs some processor time. On jrp's Apple M5 Max
+(0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
+40% less processor time than Latency 0 for room correction and crossovers,
+and up to about 20% less for 30- and 60-second reverbs, whose cost is
+mostly in their tail. These filters cost little either way (under 3% of
+one core at Latency 0), so
+the difference matters only when the processor is busy. Other machines
+and filters give other figures
+([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
 any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay
@@ -1014,6 +674,7 @@ tell that is safe:
 | A filter is kept but does not suit the track (for example another sample rate) | Pass the input only if the filter and the track each have as many inputs as outputs: a kept 4-in, 4-out filter on a 2-in, 2-out track passes it, and a kept 2→6 crossover stays silent |
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
+| The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 
 The same applies to a mono instance (one input, one output). An instance
 with no filter passes its input until a load fails; then it stays silent
@@ -1024,7 +685,9 @@ below 100%: after a failure, `Silent: ...` means Mix passes nothing either.
 At Mix 100%, and for bypass, the Convolver log's `Settings:` line and the
 window's copied diagnostics say whether there is a dry signal, and why not,
 such as `mix 100% wet (a load failed and no filter is kept, so there is no dry
-signal)`.
+signal)`. In the window, the tooltips of the status word and (VST3) the
+Bypass checkbox say the same as Status: they say the input passes only where
+bypass passes it, and otherwise that the outputs are silent, and why.
 
 This is Convolver's own **Bypass** (the host's bypass button where it uses
 it). A host that takes the effect out of the signal path altogether, such as
@@ -1069,7 +732,59 @@ afresh.
   silent, so hosts can skip work after it. A filter's tail is never cut short:
   silent input does not mark the output while the tail is still sounding.
 
-## Ardour
+## Host notes
+
+What sets particular hosts apart, gathered here from the rest of this
+guide, which explains each point where it applies. The hosts the project
+has tried, and with which version, are on the
+[status page](../project/status.md).
+
+### Audacity
+
+- Audacity sets up the plug-in at 44.1 kHz until it first plays, and
+  starts it briefly at 44.1 kHz after a parameter edit, whatever the
+  project's rate. A filter chosen before playback waits until the host
+  plays; a configuration list needs one playback first, and loads by
+  itself then if Convolver's window is open
+  ([loading a filter](#loading-a-filter)).
+- Audacity 4 plays real-time effects at its *Audio setup › Audio settings ›
+  Default sample rate* (44100 Hz unless changed), which can differ from the
+  rate it exports at: set it to the filter's rate
+  ([status and the Convolver log](#status-and-the-convolver-log)).
+- Its real-time effects window shows a separate copy of the plug-in, which
+  can read Waiting or Silent while the copy that plays is fine. Trust the
+  log: the copy that plays logs `Started at` with its rate
+  ([status and the Convolver log](#status-and-the-convolver-log)).
+- Audacity 4.0.2 cannot be told that the project has changed, so Convolver
+  shows it a change of Latency that keeps its value, and Audacity stores
+  the new filter ([Convolver's window](plugin-window.md#what-the-window-shows)).
+- Step by step: [in Audacity](first-sound-in-a-host.md#in-audacity).
+
+### GarageBand
+
+- GarageBand runs an effect on a mono track with one channel: put a stereo
+  filter on a stereo track; the window's refusal note says so
+  ([Convolver's window](plugin-window.md)).
+- It runs plug-ins in Apple's separate plug-in process and in a sandbox,
+  so the log file is inside its own container; the system log has the same
+  lines ([status and the Convolver log](#status-and-the-convolver-log)).
+- It starts the plug-in before restoring the project, so the log lists the
+  settings when the plug-in starts and again when they are restored
+  ([settings](#settings)).
+- Its plug-in button opens Convolver's window, which replaces the generic
+  controls.
+
+### REAPER
+
+- REAPER gives the VST3 plug-in as many inputs as the track has channels:
+  a 2→6 crossover on a six-channel track reads inputs 1 and 2 and ignores
+  the rest ([channels](#channels)).
+- It starts the plug-in on stereo buses before giving it the track's
+  channels, and offers every instance 64 channels each way first; the log
+  lists that offer as declined, not as a problem
+  ([status and the Convolver log](#status-and-the-convolver-log)).
+
+### Ardour
 
 Tried with Ardour 8.4 and 9.0. What Convolver gets in Ardour depends on the
 track's **Pin Mode**. A track added in Ardour's window is **Strict-I/O**
@@ -1098,8 +813,7 @@ names the channels Ardour gave it
 - **Flexible-I/O track, VST3 plug-in.** Ardour gives the VST3 plug-in 2
   inputs and 2 outputs whatever the track has, feeding a mono track's
   channel to both inputs. A mono filter plays on each of the two channels,
-  so it filters a mono track's audio too (checked with Ardour 8.4 by
-  automated tests, not yet in Ardour's window). On a mono track,
+  so it filters a mono track's audio too. On a mono track,
   Ardour 9 first asks for one channel, but the request reaches Convolver as
   a layout with no channels and the log says `The host offered 0 input
   and 0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
@@ -1108,16 +822,13 @@ names the channels Ardour gave it
   outputs: use the LV2 plug-in for it.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
-  there. On macOS and Windows, Convolver's window has all four (not yet
-  tried in Ardour). On Linux the VST3 plug-in has no window, so Ardour's
+  there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
   controls cannot change those two: they keep what the plug-in's saved
   state or preset gives them, or their defaults. Ardour shows all four of
   the LV2 plug-in's settings by name.
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
   reach every setting. Convolver's macOS and Windows packages have no LV2
-  plug-in, and its VST3 plug-in cannot play a crossover in Ardour; on
-  macOS, Ardour also hosts Audio Units, but Convolver's has not yet been
-  tried there.
+  plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
 
 ## LV2 channel layouts
 
@@ -1202,6 +913,54 @@ only if the saved filter cannot be used does it load the file again.
 **PipeWire.** PipeWire's `filter-chain` (1.6.2 or later) starts the plug-in
 with a file path alone, which is how to filter everything a Linux computer
 plays ([system-wide filtering with PipeWire](pipewire.md)).
+
+## Projects from earlier previews
+
+Before 1.0, nothing promises that a project or preset saved by one preview
+opens in another ([old and new versions](presets.md#old-and-new-versions)).
+So far every published preview's projects open in this one, with the
+differences and the one exception below:
+
+- **Latency.** Earlier versions had no 0 in the Latency menu and used 256
+  frames by default. A project or preset saved with one of them opens at
+  the Latency it was saved with, except sometimes at 256, the old default:
+  - **VST3:** a project saved with Gain, Mix and Latency all at their
+    defaults saved no settings, so it opens at the new default, 0 frames.
+    One where Gain or Mix had been changed saved its Latency too, and opens
+    at 256.
+  - **Audio Unit:** 256 always opens at 0 frames, even if you chose it on
+    purpose, because the Audio Unit's saved state cannot tell the two
+    apart.
+
+  Choose 256 again if you want its delay back, then save. With delay
+  compensation on, the host lines the audio up either way.
+- **A filter near the size limit.** Earlier versions (up to 0.19) kept
+  less room, so a project or preset they saved with a filter within 960
+  samples, counted over all its impulse responses (20 ms of a mono filter
+  at 48 kHz, 10 ms of each channel's in stereo), of their own limit no
+  longer opens: it is refused, as a filter too large to save, rather than
+  shortened ([size limit](#when-a-filter-does-not-fit)). Shorten its
+  impulse responses and load it again, or keep the earlier version for
+  that project: saving the project after the refusal keeps no filter.
+- **LV2 sessions** saved before the controls existed open at the default
+  settings.
+
+A project saved by this version may not open in an earlier one:
+
+- A project or preset that holds a preset's own name opens only in this
+  version of Convolver or later: the previews up to 0.18.29 refuse it as
+  saved by a newer version. Projects and presets without one still open in
+  those previews.
+- In VST3, every published preview from 0.13 on reads the saved settings.
+  The first preview, 0.12.12, had no Latency 0, so it refuses a project
+  saved at Latency 0 (the default) as damaged, plays silence and says so in
+  the log; a build from before the settings existed refuses any such
+  project as a newer state.
+- A project saved with Gain mode Estimated or Clip-safe needs a build with
+  the Gain mode: earlier VST3 builds refuse it as a newer state. The Audio
+  Unit and LV2 plug-ins of earlier builds have no Gain mode either, but
+  they play such a project at its Gain setting instead of refusing it,
+  which can be louder.
 
 ## Identities
 

@@ -628,11 +628,12 @@ ordered routes with their source tokens and effective channel/gain (`-0` is
 channel 0, gain -1); each IR's spelling, line, resolved path, channel, rate and
 decoded length, and for a headerless raw filter the sample type it was read as
 (`raw_format`, for example `f32le`; null for other IRs and for IRs that were
-not opened); partitions per path; latency (one block) and the FIR/delay tail
-separately; and `accounted_buffer_bytes`, the engine's prepared float buffers
-(an upper bound: paths with the same input mix share their history). That
-estimate excludes FFT plan internals, allocator overhead and file decoding
-buffers; it is not total process memory. Diagnostics carry a `code`,
+not opened). Partitions per path and the largest FFT describe the stages the
+engine prepares after trimming trailing zero taps. The FIR/delay tail uses the
+declared IR length and is reported separately from latency.
+`accounted_buffer_bytes` gives the storage charged against the engine limit.
+It includes declared zero padding and counts shared input history per path.
+It excludes FFT plan internals, allocator overhead and file decoding buffers. Diagnostics carry a `code`,
 severity, message, file, line, column and the chain of enclosing list entries.
 Resolved paths are machine-specific; source spellings are kept as written.
 
@@ -685,7 +686,10 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
 - The files match when no sample differs by more than 0.0001 times the
   expected peak (-80 dB), or by two 16-bit steps (0.000061) when that is
   larger. That allows for single-precision rounding and 16-bit dither; a
-  wrong filter, route or level differs by far more.
+  wrong filter, route or level differs by far more. A nonzero difference
+  within the limit prints a warning and still counts as a match. When the
+  difference is at least 120 dB below both full scale and the expected peak,
+  it is expected to be inaudible at normal playback levels.
 - When they differ, a further line names the likely cause: silent or empty
   output (often a filter that did not load), output that would match if it
   started earlier (a host that did not make up for a plug-in's latency),

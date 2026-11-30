@@ -98,6 +98,13 @@ TODO_ARCHIVE = 'docs/archive/todo/'
 # the done list and the decisions log, until scripts/fold_changes.py folds
 # them in. A ticked line in one counts as defined and done.
 FRAGMENTS = 'changes/'
+# The Execution priorities of TODO.md (DOC-48): every open item, or part of one, is in
+# one of its tables. A table row names an item by its ID, by a range such as
+# "**PERF-39** to **PERF-42**", or by "the other **EDGE** items".
+PRIORITIES = re.compile(r'^## Execution priorities[ \t]*\n(.*?)(?=^## |\Z)', re.MULTILINE | re.DOTALL)
+PRIORITY_RANGE = re.compile(r'\b([A-Z][A-Z0-9]*)-(\d+)\b\**\s+to\s+\**\1-(\d+)\b')
+PRIORITY_GROUP = re.compile(r'\b[Tt]he other \**([A-Z][A-Z0-9]*)\** items\b')
+PRIORITY_ID = re.compile(r'\b([A-Z][A-Z0-9]*-\d+)\b')
 PLAN_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md$')
 CODE_SPAN = re.compile(r'`([^`\n]+)`')
 
@@ -214,6 +221,30 @@ def check_todo_ids(root, files, errors):
                         f'{name}:{number}: {identifier} is not defined in TODO.md; add the item there or correct the ID'
                     )
     return defined
+
+
+def check_priorities(root, errors):
+    """Every open TODO item is named in a table of TODO's Execution priorities."""
+    if not (root / 'TODO.md').exists():
+        return
+    todo = read(root, 'TODO.md')
+    section = PRIORITIES.search(todo)
+    if not section:
+        return
+    rows = '\n'.join(line for line in section.group(1).splitlines() if line.lstrip().startswith('|'))
+    named = set(PRIORITY_ID.findall(rows))
+    for prefix, first, last in PRIORITY_RANGE.findall(rows):
+        named.update(f'{prefix}-{number}' for number in range(int(first), int(last) + 1))
+    groups = set(PRIORITY_GROUP.findall(rows))
+    body = todo[section.end() :]
+    for match in TODO_DEFINITION.finditer(body):
+        identifier = match.group(2)
+        if match.group(1) != ' ' or identifier in named or identifier.rsplit('-', 1)[0] in groups:
+            continue
+        errors.append(
+            f'TODO.md: {identifier} is open but in no table under Execution priorities; '
+            'add it to the table for what it waits for'
+        )
 
 
 def check_docs_index(root, files, errors):
@@ -615,6 +646,7 @@ def check(root):
     files = repository_files(root)
     errors = []
     defined = check_todo_ids(root, files, errors)
+    check_priorities(root, errors)
     check_docs_index(root, files, errors)
     check_reader_folders(files, errors)
     check_plans(root, files, defined, errors)

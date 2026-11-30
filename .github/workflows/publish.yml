@@ -84,6 +84,7 @@ jobs:
       run_id: ${{ steps.run.outputs.run_id }}
       tag: ${{ steps.run.outputs.tag }}
       sha: ${{ steps.run.outputs.sha }}
+      platforms: ${{ steps.built.outputs.platforms }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -143,6 +144,12 @@ jobs:
         with:
           ref: refs/tags/${{ steps.run.outputs.tag }}
           path: tagged
+      # REL-28: the platforms the tag's own policy lists, which its candidate
+      # must hold; a tag made before windows-x86 joined has no 32-bit package,
+      # so its clean-machine job for that package has nothing to run.
+      - name: List the platforms the tag built
+        id: built
+        run: echo "platforms=$(jq -c '[.platforms[].id]' tagged/packaging/release-policy.json)" >> "$GITHUB_OUTPUT"
       - name: Download the run's complete candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,6 +255,15 @@ jobs:
             install: --install
             python: python
             python_architecture: x64
+          # REL-28: the 32-bit package, with 32-bit Python so that it can load
+          # the 32-bit plug-in, on 64-bit Windows, where 32-bit hosts run.
+          - name: Windows Server 2025 (32-bit package)
+            os: windows-2025
+            container: ''
+            platform: windows-x86
+            install: --install
+            python: python
+            python_architecture: x86
           # The macOS packages are for macOS 14 and later, but GitHub retired
           # its macOS 14 images on 2 November 2026 (CI-19): macOS 15 is the
           # oldest it has. Move to the next oldest when GitHub retires it, and
@@ -296,7 +312,11 @@ jobs:
           path: build/candidate
           run-id: ${{ needs.prepare.outputs.run_id }}
           github-token: ${{ github.token }}
+      - name: No package for this platform on the tag
+        if: ${{ !contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
+        run: echo "::notice::${{ needs.prepare.outputs.tag }} predates ${{ matrix.platform }} (REL-28); nothing to run."
       - name: Run the published files
+        if: ${{ contains(fromJSON(needs.prepare.outputs.platforms), matrix.platform) }}
         env:
           PYTHONUNBUFFERED: '1'
         run: >-

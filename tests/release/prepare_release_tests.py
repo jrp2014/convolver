@@ -105,6 +105,24 @@ class TagCiTests(unittest.TestCase):
                     self.assertIn(message, result.stdout)
                     self.assertEqual(result.stderr, '')
 
+    def test_tag_ci_help_and_usage_errors(self):
+        # Before argparse, --help raised "not enough values to unpack".
+        env = dict(os.environ, GITHUB_REPOSITORY='owner/repo')
+        result = subprocess.run(
+            [sys.executable, str(tag_ci.__file__), '--help'], env=env, capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('usage: tag_ci.py [-h] tag sha run_id', result.stdout)
+        env.pop('GITHUB_REPOSITORY')
+        for args, message in ((['v1.2.3', 'abc'], 'required: run_id'), (['v1.2.3', 'abc', '1'], 'GITHUB_REPOSITORY')):
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [sys.executable, str(tag_ci.__file__), *args], env=env, capture_output=True, text=True, check=False
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+
     def test_candidate_rerun_must_still_have_completed_successfully(self):
         for status, conclusion, expected in [
             ('completed', 'success', True),
@@ -160,6 +178,10 @@ class TagCiTests(unittest.TestCase):
 class Fixture(unittest.TestCase):
     """A passed candidate run on the current version's tag."""
 
+    # Platforms the tag's policy did not have yet (REL-28: a tag made before
+    # the 32-bit Windows package).
+    OLDER_TAG_LACKS = ()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -174,6 +196,7 @@ class Fixture(unittest.TestCase):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
+        policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
         (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
         git(self.tagged, 'init', '-q')
         git(self.tagged, 'add', '.')
@@ -250,7 +273,8 @@ class PrepareReleaseTests(Fixture):
         return names
 
     def test_attaches_every_platform_and_the_source_but_no_manifest(self):
-        # REL-9: Windows and Linux joined macOS from the second preview.
+        # REL-9: Windows and Linux joined macOS from the second preview, and
+        # REL-28 added the 32-bit Windows package.
         names = self.prepare()
         version = self.version
         self.assertEqual(
@@ -262,12 +286,19 @@ class PrepareReleaseTests(Fixture):
                 f'Convolver-{version}-macos-x86_64-unsigned.pkg',
                 f'Convolver-{version}-windows-x86_64.zip',
                 f'Convolver-{version}-windows-x86_64-unsigned-setup.exe',
+                f'Convolver-{version}-windows-x86.zip',
+                f'Convolver-{version}-windows-x86-unsigned-setup.exe',
                 f'Convolver-{version}-linux-x86_64.zip',
                 'Convolver-source.tar.gz',
             ],
         )
         sums = (self.output / 'SHA256SUMS').read_text().splitlines()
         self.assertEqual([line.split('  ')[1] for line in sums], names)
+        # REL-28: the 32-bit package has its own line under the download table.
+        notes = (self.output / 'notes.md').read_text()
+        self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
+        self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
+        self.assertIn('checked only automatically, on Windows Server 2025', notes)
         for line in sums:
             digest, name = line.split('  ')
             self.assertEqual(digest, sha256(self.root / name))
@@ -313,6 +344,15 @@ class PrepareReleaseTests(Fixture):
         self.assertNotIn('Gatekeeper', notes.split('## Known limitations')[1])
         self.assertNotIn('Unsigned developer preview', notes)
         self.assertIn('Windows shows a SmartScreen warning', notes)
+        # Signed but not notarized: the gate refuses it before any notes, and
+        # the notes' own reading counts it as unsigned, never as their words.
+        record = mac[0]
+        record['notarized'] = False
+        candidate_path.write_text(json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, 'not notarized despite signing evidence'):
+            self.prepare()
+        signers = prepare_release.macos_signing(candidate, {record['artifact']})
+        self.assertEqual(signers, {record['artifact']: None})
 
     def test_notes_give_each_attached_sum_and_no_other(self):
         self.prepare()
@@ -363,20 +403,21 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('a Gain mode other than Manual is refused by every preview before 0.13.20', text)
         # LV2-9's 100 ms wait mitigates, not rules out, the JUCE host crash (jrp's review of 19 November 2026).
         self.assertIn('this mitigates a host crash rather than ruling it out', text)
-        # What each preview added that only automated tests have checked (0.13.20, 0.14, 0.18.10, 0.18.12,
+        # What evidence each preview has for its changes (0.13.20, 0.14, 0.18.10, 0.18.12,
         # 0.18.29 and since the previous preview, which the notes page names).
         previous = prepare_release.notes_text()['previous']
-        self.assertIn(f'Checked only by automated tests: new since {previous}, everything under What changed', text)
+        self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
+        self.assertIn('REAPER 7.86, a source build played the stereo example at 48 kHz', text)
         self.assertIn(f'Since {previous}:', text)
         self.assertIn('new in 0.14, the quicker restore of the playing filter', text)
-        # VST3-26 changed how the two VST3 halves keep in step after every VST3 host check.
-        self.assertIn('which every VST3 check above predates', text)
+        # VST3-26 changed how the two VST3 halves keep in step. Later host checks name their build.
+        self.assertIn("the VST3 plug-in's two halves keep in step", text)
         self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.12', text)
         self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.29', text)
         # The host checks not repeated on this version stay listed as unverified (jrp, 8 November 2026);
         # what jrp's live session checked on 0.18.10 is credited to 0.18.10 only.
         self.assertIn('Checked on 0.18.10, built from its tag on one Mac', text)
-        self.assertIn('To retest on this preview, with what 0.18.10 showed where it was tried: in REAPER', text)
+        self.assertIn('On the signed 0.22.27 Apple silicon VST3, REAPER 7.86', text)
         # Check 10 ran on the 0.16.14 candidate; the chosen-file path changed after it (status.md).
         self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
         self.assertIn('with the 0.16.14 candidate', text)
@@ -386,8 +427,11 @@ class PrepareReleaseTests(Fixture):
         # What changed since the previous preview, one line per change.
         words = prepare_release.notes_text()
         self.assertIn(f'Since {words["previous"]}:', text)
+        base = 'https://github.com/owner/convolver'
         for change in words['changes']:
-            self.assertIn(f'- {change}\n', text)
+            # A change may link the tag's guides ({docs}), as limitations do.
+            filled = change.replace('{docs}', f'{base}/blob/{self.tag}/docs/use').replace('{base}', base)
+            self.assertIn(f'- {filled.replace("{tag}", self.tag)}\n', text)
         # A preview says what was not tried in a host (REL-13 keeps it to previews).
         self.assertIn('nobody has used it in a desktop host yet', text)
         self.assertIn('Nobody has tried it in a Windows host or with a screen reader yet', text)
@@ -533,7 +577,7 @@ class ProductionTests(Fixture):
                 self.assertNotIn('host', problem)
         # jrp, 26 November 2026: no file name says preview.
         self.assertFalse([p for p in problems if 'says preview' in p])
-        self.assertEqual(len(names), 8)
+        self.assertEqual(len(names), 10)
         self.assertEqual((self.output / 'title.txt').read_text(), f'Convolver {version}\n')
         text = (self.output / 'notes.md').read_text()
         self.assertNotIn('preview.**', text)
@@ -877,7 +921,9 @@ class ProductionTests(Fixture):
         # own evidence, so a host test given for the Windows ZIP alone is
         # accepted, and the notes must neither say nobody tested Windows in a
         # host nor claim the test for the installer.
-        evidence = self.host_only(self.full_evidence(), lambda name: 'windows' not in name or name.endswith('.zip'))
+        evidence = self.host_only(
+            self.full_evidence(), lambda name: 'windows-x86_64' not in name or name.endswith('.zip')
+        )
         facts = self.facts(evidence)['windows-x86_64']
         self.assertTrue(facts['zip']['hosts'])
         self.assertEqual(facts['zip']['outstanding'], [])
@@ -1049,6 +1095,44 @@ class VerificationFactsTests(unittest.TestCase):
         self.assertNotIn('Tested by hand', sentence)
         # Every Windows file this release has lacks one: Windows is named.
         self.assertEqual(hostless, ('VST3 on Windows', True))
+
+
+class OlderTagTests(Fixture):
+    """REL-28: a tag made before a platform was added has no package for it."""
+
+    OLDER_TAG_LACKS = ('windows-x86',)
+
+    def test_publishes_the_platforms_the_tag_built(self):
+        names, problems = prepare_release.prepare(
+            run=self.run_record,
+            root=self.root,
+            tagged=self.tagged,
+            tag=self.tag,
+            repository='owner/convolver',
+            qualification='Qualified on a named Mac.',
+            output=self.output,
+        )
+        self.assertEqual(problems, [])
+        self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
+        self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
+        # Nothing in the notes speaks of a 32-bit package it does not attach.
+        self.assertNotIn('32-bit', (self.output / 'notes.md').read_text())
+
+    def test_a_platform_the_tag_lists_must_be_there(self):
+        # The tag's own platforms stay required: the candidate lacks Linux.
+        candidate = json.loads((self.root / 'candidate.json').read_text())
+        candidate['platforms'] = [p for p in candidate['platforms'] if p['id'] != 'linux-x86_64']
+        (self.root / 'candidate.json').write_text(json.dumps(candidate))
+        with self.assertRaisesRegex(ValueError, 'missing/duplicate/unexpected platform'):
+            prepare_release.prepare(
+                run=self.run_record,
+                root=self.root,
+                tagged=self.tagged,
+                tag=self.tag,
+                repository='owner/convolver',
+                qualification='Qualified on a named Mac.',
+                output=self.output,
+            )
 
 
 if __name__ == '__main__':

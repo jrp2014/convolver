@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Load timing (PERF-9)
 
-[Documentation index](../README.md) · [Testing](testing.md#load-timing-perf-9)
+[Documentation index](../README.md) · [Plug-in tests](plugin-testing.md#load-timing-perf-9)
 
 **In short:**
 
@@ -229,9 +229,9 @@ same machine (Release, Clang 18, a scratch program for a stereo filter at
 48 kHz with one path for each channel, the best of 15 calls in each of three
 runs), `kernel_sums()` fell from 50–57 ms to 17 ms at 120 s, and from about
 5 ms to 3.8 ms at 30 s. Most of the saving at 120 s is the 46 MB buffer it
-no longer allocates and fills. Filters where two paths join a pair keep
-the old cost: the paths are still read once for each pair, and the buffer is
-built only when a second path is found (a 32 × 32 matrix with two 256-tap
+no longer allocates and fills. In that build, filters where two paths joined a pair kept
+the old cost: the paths were read once for each pair, and the buffer was
+built only when a second path was found (a 32 × 32 matrix with two 256-tap
 paths for each pair took 6.6 ms both before and after; a first version that
 counted the paths in a separate pass took 13 ms; an external audit of
 28 November found that doubling). The earlier 9 ms was measured inside the
@@ -239,6 +239,14 @@ restore benchmark, among the other passes and with a variant not kept, so
 the two figures are not directly comparable. The figures it returns are
 bit-identical, except that with GCC's default fusion of multiplies and adds
 on a processor with FMA the noise figure may differ in its last bit.
+
+On Apple silicon (Release, Accelerate), a 120 s path at 48 kHz on one output
+and two 256-tap paths on another exposed a separate cost. At `4656486b`
+the shared pair allocated a 46,080,000-byte kernel. PERF-48 needed 2,048
+bytes for that kernel and 16 bytes for the additional path and its gain.
+These counts cover gain analysis, excluding the IRs and the playing engine.
+Paths that share an input and output are collected in file order so their
+gains and taps are each traversed once per pair.
 
 Two larger changes would cut the preparation:
 sharing immutable prepared filter data between the instances in one host

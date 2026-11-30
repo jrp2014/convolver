@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "host_common.hpp"
 #include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -84,13 +85,34 @@ std::string heading_name(const HostRequest& accepted, const char* fallback) {
         return file_name(accepted.path);
     return accepted.name.empty() ? std::string(fallback) : accepted.name;
 }
-// PLUG-44 (jrp's review of 735b0af): what becomes of the filter Convolver
-// keeps after a request was refused, naming it, so the refused file and the
-// kept one each have an owner: "room.cfg keeps playing." only while the host
-// plays it; otherwise "room.cfg is still selected.", and when it does not suit
-// the host, what it will play at ("... and will play at 48000 Hz.").
+// Show the shortest way to a working choice at the host's current settings.
+std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
+                         const std::string& original_fix) {
+    if (host && (refusal.kind == HostFailureKind::sample_rate ||
+                 refusal.kind == HostFailureKind::channels)) {
+        if (host->fractional_rate != 0)
+            return "Set the project or audio device to a whole-number sample rate.";
+        const bool rate_known = refusal.sample_rate > 0;
+        if (rate_known ? refusal.sample_rate != host->sample_rate
+                       : refusal.kind == HostFailureKind::sample_rate)
+            return "Choose a filter made for " + host_rate_text(*host) + ".";
+        const bool channels_known = refusal.inputs > 0 && refusal.outputs > 0;
+        if (channels_known ? !detail::channels_fit(refusal.inputs, refusal.outputs, *host)
+                           : refusal.kind == HostFailureKind::channels) {
+            if (host->inputs == 2 && host->outputs == 2)
+                return "Choose a mono or stereo impulse response for this stereo track.";
+            return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
+        }
+        return "The host settings have changed. Try the filter again.";
+    }
+    return original_fix.empty() ? "See File, software and log for details." : original_fix;
+}
+// The retained filter has its own sentence after the refusal. Keep its name
+// verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
-    const std::string name = heading_name(filter.accepted(), "The previous filter");
+    const auto selected = heading_name(filter.accepted(), "");
+    const std::string name =
+        selected.empty() ? "The previous filter" : "The filter “" + selected + "”";
     const auto& host = facts.host;
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
@@ -99,8 +121,14 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                (filter.failure()->kind == HostFailureKind::sample_rate
                     ? "at " + std::to_string(c.sample_rate) + " Hz."
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
-               (facts.bypassed && host ? " " + bypass_sentence(true, dry) : std::string());
+               (host && facts.bypassed  ? " " + bypass_sentence(true, dry)
+                : host && facts.running ? " " + failure_consequence(*filter.failure(), &*host,
+                                                                    facts.settings, dry, false)
+                                        : std::string());
     }
+    // A retained filter that failed to start has no processor to pass even dry audio.
+    if (filter.failure()->silent)
+        return name + " is still selected. Convolver plays silence.";
     if (facts.bypassed && host)
         return name + " is still selected. " + bypass_sentence(true, dry);
     return name + (host && facts.running ? " keeps playing." : " is still selected.");
@@ -186,17 +214,18 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         if (filter.faults().processing_failure)
             m.action = "copy diagnostics";
     } else if (status == HostStatus::bypassed) {
-        // PLUG-22: as HostProcessor bypasses, the input when there is a dry
-        // signal, otherwise silence (dry_signal_rule(), PLUG-23).
-        // Nothing is wrong, so turning it off is part of the sentence, not a fix.
+        // PLUG-76: Status already says "Bypassed: the input plays unfiltered."
+        // (and copied diagnostics include Status), so ordinary dry-path bypass
+        // shows no message box. Keep the visible explanation when a filter has
+        // no dry signal (such as a crossover) or the host layout is unknown.
         const auto& c = *filter.filter();
-        m.plays =
-            (!host ? std::string("No filter is applied while bypassed.")
-             : dry_signal(filter, *host)
-                 ? std::string("The input plays unfiltered.")
-                 : "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
-                       ", the filter has no unfiltered signal to play.") +
-            " Turn bypass off to hear the filter.";
+        if (!host) {
+            m.plays = "No filter is applied while bypassed. Turn bypass off to hear the filter.";
+        } else if (!dry_signal(filter, *host)) {
+            m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
+                      ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
+                      "filter.";
+        }
     } else if (status == HostStatus::active || status == HostStatus::unchecked) {
         // PLUG-22: while it plays, the window's heading names the filter and
         // the Audio section describes it, so nothing is said here.
@@ -532,8 +561,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-10: the gain that plays in the Gain mode (silence without a
         // figure, which cannot clip either).
         const auto played = applied_gain_db(facts.settings, filter.gains());
-        const double bound =
-            played ? mix * std::pow(10.0, *played / 20) * peak + (1 - mix) : 1 - mix;
+        const double no_clip_db = -20 * std::log10(peak);
+        const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (a 2 s reverb at unity energy: +42.5 dB, where Estimated
@@ -544,7 +573,6 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // (the estimate's noise peaks about 9 dB over that gain, so this is
         // about 12 dB between the estimate and the bound).
         constexpr double far_above = 21;
-        const double no_clip_db = -20 * std::log10(peak);
         const double noise = filter.filter_noise_gain();
         const bool far = noise > 0 && 20 * std::log10(peak / noise) > far_above;
         const auto estimate = filter.gains().estimate_db;
@@ -553,17 +581,34 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
             : estimate
                 ? "rarely reached by music: Gain mode Estimated plays " + decibels(*estimate) + "; "
                 : std::string("rarely reached by music: try Gain mode Estimated; ");
+        std::string note;
+        if (within_full_scale) {
+            note = set ? "won't clip at this Gain and Mix" : "won't clip in this Gain mode and Mix";
+        } else if (set && no_clip_db >= min_gain_db) {
+            // The user enters this number. Rounding to nearest could suggest
+            // a gain above the bound (a twofold peak needs more than -6.0 dB).
+            const double manual_db = std::floor(no_clip_db * 10) / 10;
+            note = rarely + "set Manual gain to " + decibels(manual_db) + " or lower";
+        } else if (!filter.gains().no_clipping_db) {
+            note = "reduce the filter's gain in the source file; Clip-safe plays silence";
+        } else if (set) {
+            note = rarely + "Manual Gain cannot go low enough; use Gain mode Clip-safe";
+        } else {
+            note = facts.settings.gain_mode == GainMode::estimate && far
+                       ? "rarely reached by music; Gain mode Clip-safe rules it out"
+                       : rarely + "Gain mode Clip-safe rules out clipping";
+        }
         audio.push_back(
-            {"Worst-case peak", decibels(20 * std::log10(peak)),
-             mix == 0 || bound <= 1 + 1e-9 ? (set ? "(won't clip at this Gain and Mix)"
-                                                  : "(won't clip in this Gain mode and Mix)")
-             : set ? "(" + rarely + "Gain " + decibels(no_clip_db) + " or lower rules out clipping)"
-             : facts.settings.gain_mode == GainMode::estimate && far
-                 ? std::string("(rarely reached by music; Gain mode Clip-safe rules it out)")
-                 : "(" + rarely + "Gain mode Clip-safe rules out clipping)",
-             false,
-             "The loudest output any full-scale input could make through the filter, at most. "
-             "Music is usually quieter: this is a guarantee, not an estimate. For a long reverb "
+            // jrp (29 November 2026): the bound rounds up for display, the
+            // mirror of the Manual gain rounding down, so the two agree
+            // ("up to +6.1 dB", "set Manual gain to −6.1 dB") and the figure
+            // shown is never below the bound; the calculations above keep
+            // full precision.
+            {"Worst-case peak", "up to " + decibels(std::ceil(-no_clip_db * 10) / 10),
+             "(" + note + ")", false,
+             "The loudest output any full-scale input could make through the filter, at most, "
+             "rounded up to a tenth of a decibel. "
+             "Allow for float rounding. Music is usually quieter. For a long reverb "
              "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
              "level found by playing noise through the filter."});
     }
@@ -591,9 +636,7 @@ std::string filter_reference(const HostRequest& r) {
 
 std::string latency_value_text(std::size_t frames, int sample_rate) {
     auto text = std::to_string(frames) + " frames";
-    if (frames == 0)
-        return text + " (none)";
-    if (sample_rate > 0)
+    if (frames > 0 && sample_rate > 0)
         text += " (" + detail::fixed_text(1000.0 * static_cast<double>(frames) / sample_rate, 1) +
                 " ms)";
     return text;
@@ -682,13 +725,16 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // only in the log (jrp, 21 November 2026, PLUG-44).
     const auto& refusal = filter.rejection();
     const bool refused_request = refusal && refusal->request.number != accepted.number;
-    if (refused_request)
-        // PLUG-44: the message says what becomes of the filter named in
-        // the heading (kept_words()), so the note names only the refusal.
-        r.filter_note =
-            refusal->request.source == HostFilterSource::file && !refusal->request.path.empty()
-                ? file_name(refusal->request.path) + " was refused."
-                : std::string("The last filter loaded was refused.");
+    if (refused_request) {
+        const auto& request = refusal->request;
+        const auto attempted = request.source == HostFilterSource::file && !request.path.empty()
+                                   ? file_name(request.path)
+                                   : heading_name(request, "");
+        r.filter_note = attempted.empty() ? "Could not load the requested filter."
+                                          : "Could not load “" + attempted + "”.";
+        r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
+        r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
+    }
 
     r.audio = audio_facts(filter, facts);
     const auto& host = facts.host;
@@ -696,6 +742,14 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // and a failed load with no filter kept has no dry signal whatever the
     // host (jrp, 7 November 2026), as Status says.
     const auto dry = host ? dry_signal_rule(filter, *host) : dry_signal_before_host(filter);
+    // DIAG-17: as host_status() says: a filter the plug-in could not start
+    // has no processor, so nothing plays, bypassed or not.
+    const auto& shown = filter.shown_failure();
+    // Before the host's layout is known too: a first start that fails
+    // never records it (independent review).
+    r.bypass_silence = shown && shown->kind == HostFailureKind::activation
+                           ? "the plug-in could not start the filter"
+                           : no_dry_reason(dry);
     const auto* gains = filter.filter() ? &filter.gains() : nullptr;
     r.settings = settings_words(facts.settings, dry, gains);
     r.gain_note = gain_note(facts.settings, filter.gains(), gains != nullptr);
@@ -778,7 +832,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 3; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 5; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -934,9 +988,10 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.filter_taps) && io.text(r.filter_identity) && io.text(r.filter_saved_name) &&
            io.text(r.filter_path) && io.texts(r.filter_files) && io.facts(r.audio) &&
            io.text(r.settings) && io.rate(r.sample_rate) && io.flag(r.latency_waits) &&
-           io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.gain_note) &&
-           io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
-           io.text(r.log_path) && io.flag(r.log_written);
+           io.flag(r.latency_next_start) && io.text(r.mix_note) && io.text(r.bypass_silence) &&
+           io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
+           io.pairs(r.reference) && io.text(r.log_path) && io.flag(r.log_written) &&
+           io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

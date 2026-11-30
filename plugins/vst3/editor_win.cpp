@@ -107,11 +107,9 @@ constexpr double form_label = layout::form_label;
 constexpr double form_gap = layout::form_gap;
 constexpr double fact_label = layout::fact_label;
 constexpr double padding = layout::padding;
-// PLUG-52: the message's slot keeps the height of the tallest message shown
-// since the window opened (message_slot() in window_model.hpp), so the
-// controls under it do not move when a message comes, goes or changes.
+// PLUG-76: the message grows to its text and note up to most_text, then
+// scrolls, and collapses when empty (reverses PLUG-52's fixed slot).
 constexpr double most_text = layout::most_text;
-constexpr double least_message = layout::least_message;
 constexpr double value_box = layout::value_box;
 constexpr double unit_width = layout::unit_width;
 constexpr double button_height = 23;
@@ -318,6 +316,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void scale_to(double scale);
     void make_fonts();
     void delete_fonts();
+    COLORREF tone_colour(StatusTone) const;
     void make_tint();
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
@@ -346,7 +345,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     double plain(const Setting& s);
     int position(const Setting& s, double value) const;
     double value_at(const Setting& s, LRESULT position) const;
-    std::wstring filter_note_text() const;
+    std::wstring watch_note_text() const;
 
     // What the user does.
     void command(int id, int code, HWND control);
@@ -379,8 +378,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
 
     HWND title_ = nullptr, bypass_ = nullptr, name_ = nullptr, status_ = nullptr;
     std::array<HWND, 4> fact_headings_{}, fact_values_{};
-    HWND filter_note_ = nullptr, message_ = nullptr, note_label_ = nullptr, note_ = nullptr;
     HWND choose_ = nullptr; // PLUG-50: Choose Filter, a split button with the file actions.
+    HWND watch_note_ = nullptr;
+    HWND filter_note_ = nullptr, message_ = nullptr, note_label_ = nullptr, note_ = nullptr;
     HWND mix_note_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
     std::vector<Setting> settings_;
@@ -400,7 +400,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // separators.
     RECT dot_{}, box_{};
     std::vector<int> separators_;
-    int tallest_ = 0;     // The message slot's height so far in this window, in pixels (PLUG-52).
     HWND tips_ = nullptr; // The tooltips, made with the controls.
     // The status's colour, for its dot and the message's box; the word
     // itself is in the window's text colour (PLUG-73, as on macOS).
@@ -528,12 +527,9 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
     create_controls();
-    // A new window starts from the message it opens with. PLUG-67: read
-    // before scale_to() lays it out, which otherwise measured what the
-    // window showed when it was last closed (a refusal since fixed kept
-    // its height as a blank gap).
+    // Read before scale_to() lays it out, so the initial size matches what
+    // the window shows now.
     content_ = read_content();
-    tallest_ = 0;
     scale_to(GetDpiForWindow(hwnd_) / 96.0);
     shown_.reset();
     refresh();
@@ -711,10 +707,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         }
         // The message's box, tinted with the status colour, round a problem.
         if (content_.boxed() && tint_ && !IsRectEmpty(&box_)) {
-            const COLORREF edge =
-                contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
-                          : blend(status_coloured_ ? status_colour_ : GetSysColor(COLOR_GRAYTEXT),
-                                  GetSysColor(COLOR_WINDOW), 0.4);
+            const COLORREF edge = contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
+                                            : blend(tone_colour(content_.message_tone()),
+                                                    GetSysColor(COLOR_WINDOW), 0.4);
             const HPEN border = CreatePen(PS_SOLID, 1, edge);
             SelectObject(dc, border);
             const auto old_brush = SelectObject(dc, tint_);
@@ -871,23 +866,23 @@ void Editor::create_controls() {
         colours_[fact_headings_[i]] = grey_;
         name_for_screen_readers(fact_values_[i], fact_names[i]);
     }
-    filter_note_ = make(L"STATIC", L"", shown | label, win::filter_note);
+    // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
+    // with the filter's name, holding every file action; the single-line watch
+    // note sits beside it with the full filename in its tooltip and window text.
+    choose_ = make(L"BUTTON", L"Choose Filter", shown | WS_TABSTOP | BS_SPLITBUTTON, win::choose);
+    name_for_screen_readers(choose_, L"Choose Filter");
+    watch_note_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::watch_note);
+    colours_[watch_note_] = grey_;
+    filter_note_ = make(L"STATIC", L"", label | SS_NOTIFY, win::filter_note);
     colours_[filter_note_] = grey_;
     // DIAG-2's message: read-only text the user can select and copy, in a
-    // box tinted with the status colour when it states a problem.
+    // box tinted with the status colour when it states a problem; hidden when empty.
     message_ =
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
     name_for_screen_readers(message_, L"What Convolver plays, why, and what to do");
     note_label_ = make(L"STATIC", L"Note:", SS_RIGHT | SS_NOPREFIX, win::note_label);
     note_ = make(L"STATIC", L"", label, win::note);
     colours_[note_label_] = colours_[note_] = grey_;
-    // PLUG-50: one Choose Filter split button holds every file action (jrp's
-    // run of 0.18.10: "Can we not do that in one button?"). Its main part
-    // chooses a file, as Windows split buttons do the usual action; its
-    // arrow opens the menu: Choose File…, Reload, Reload When the File
-    // Changes, then the recent files.
-    choose_ = make(L"BUTTON", L"Choose Filter", shown | WS_TABSTOP | BS_SPLITBUTTON, win::choose);
-    name_for_screen_readers(choose_, L"Choose Filter");
     // The settings, each a row of the form; Gain mode's list first in Tab
     // order, since it leads the Gain row.
     std::vector<std::size_t> order;
@@ -979,7 +974,8 @@ void Editor::create_controls() {
     // they show (show()); a tip with no text does not appear.
     for (std::size_t i = 0; i + 1 < fact_headings_.size(); ++i)
         add_tip(fact_headings_[i], wide(facts_help));
-    for (HWND control : {status_, name_, fact_values_[2], fact_values_[3]})
+    for (HWND control :
+         {status_, name_, fact_values_[2], fact_values_[3], watch_note_, filter_note_})
         add_tip(control, L"");
 }
 
@@ -1064,8 +1060,6 @@ void Editor::make_fonts() {
 }
 
 void Editor::scale_to(double scale) {
-    if (scale != scale_)
-        tallest_ = 0; // Measured again in the new size's pixels.
     scale_ = scale > 0 ? scale : 1;
     if (!hwnd_ && host_scale_)
         scale_ = *host_scale_;
@@ -1089,7 +1083,7 @@ void Editor::scale_to(double scale) {
             font(fact_headings_[i], small_);
             font(fact_values_[i], small_);
         }
-        for (HWND control : {filter_note_, note_label_, note_, mix_note_, reference_})
+        for (HWND control : {watch_note_, filter_note_, note_label_, note_, mix_note_, reference_})
             font(control, small_);
         for (HWND control : {message_, choose_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
@@ -1219,32 +1213,49 @@ int Editor::arrange(bool place_controls) {
     }
     // PLUG-52: their place is kept while they are not known, so nothing
     // under them moves.
-    y += 2 * small_line + px(1) + px(6);
-    // A refused file's note and the file Reload When the File Changes
-    // watches, on a line kept even when empty (PLUG-52).
-    const int note_height = std::max(wrapped_height(small_, filter_note_text(), full), small_line);
-    put(filter_note_, left, y, full, note_height);
-    y += note_height + px(10);
+    y += 2 * small_line + px(1) + px(10);
 
-    // The message, in a box round a problem, plain text in the same place
-    // otherwise. PLUG-52: the slot is always there, with the same insets.
-    const std::wstring message = message_text(c);
-    const bool text = !message.empty();
-    const bool note = !c.note.empty();
+    // PLUG-76: Choose Filter directly below the filter facts, aligned with the
+    // filter's name, with the single-line watch note beside it.
+    const int choose_wide = button_wide(L"Choose Filter") + px(16);
+    put(choose_, left, y, choose_wide, button);
+    const std::wstring watched = watch_note_text();
+    const int watch_left = left + choose_wide + px(10);
+    const int watch_wide = std::max(left + full - watch_left, 0);
+    put(watch_note_, watch_left, y + (button - small_line) / 2, watch_wide, small_line,
+        !watched.empty());
+    const std::wstring refused = wide(c.filter_note);
+    const bool has_refusal = !refused.empty();
+    const bool has_message = c.message_shown();
+    y += button + px((has_refusal || has_message) ? 8 : 12);
+
+    // A refused file's note immediately below Choose Filter, hidden when empty.
+    if (has_refusal) {
+        const int note_height = wrapped_height(small_, refused, full);
+        put(filter_note_, left, y, full, note_height, true);
+        y += note_height + px(has_message ? 8 : 12);
+    } else {
+        put(filter_note_, 0, 0, 0, 0, false);
+    }
+
+    // The message below Choose Filter, in a box tinted with the status colour
+    // when it states a problem, plain text for a notice, hidden when empty.
     box_ = RECT{};
-    {
+    if (has_message) {
+        const std::wstring message = message_text(c);
+        const bool text = !message.empty();
+        const bool note = !c.note.empty();
         const int inset = px(padding);
         const int top = y;
         y += inset;
         const int text_wide = full - 2 * inset;
         const int note_wide = text_wide - form - gap;
         const int note_h = note ? wrapped_height(small_, wide(c.note), note_wide) : 0;
-        const int note_extra = note ? note_h + px(8) : 0;
+        const int note_extra = note ? note_h + (text ? px(8) : 0) : 0;
         const int needed = text ? wrapped_height(body_, message, text_wide - px(4)) + px(4) : 0;
-        const int slot = static_cast<int>(std::lround(
-            message_slot(needed + note_extra, tallest_, px(least_message), px(most_text))));
-        tallest_ = std::max(tallest_, slot);
-        const int shown = std::max(slot - note_extra, line);
+        const int slot =
+            static_cast<int>(std::lround(message_height(needed + note_extra, px(most_text))));
+        const int shown = text ? std::max(slot - note_extra, line) : 0;
         if (text) {
             if (place_controls && message_) {
                 // A scroll bar only when the message is longer than it shows.
@@ -1257,14 +1268,14 @@ int Editor::arrange(bool place_controls) {
                                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
                 }
             }
-            put(message_, left + inset, y, text_wide, shown);
+            put(message_, left + inset, y, text_wide, shown, true);
+            y += shown + (note ? px(8) : 0);
         } else {
             put(message_, 0, 0, 0, 0, false);
         }
-        y += shown + (note ? px(8) : 0);
         if (note) {
-            put(note_label_, left + inset, y, form, small_line);
-            put(note_, left + inset + form + gap, y, note_wide, note_h);
+            put(note_label_, left + inset, y, form, small_line, true);
+            put(note_, left + inset + form + gap, y, note_wide, note_h, true);
             y += note_h;
         } else {
             put(note_label_, 0, 0, 0, 0, false);
@@ -1273,13 +1284,12 @@ int Editor::arrange(bool place_controls) {
         y += inset;
         if (c.boxed())
             box_ = RECT{left, top, left + full, y};
-        y += px(10);
+        y += px(12);
+    } else {
+        put(message_, 0, 0, 0, 0, false);
+        put(note_label_, 0, 0, 0, 0, false);
+        put(note_, 0, 0, 0, 0, false);
     }
-
-    // Choose Filter, in the form's content column; the split button's arrow
-    // takes its own width.
-    put(choose_, content_left, y, button_wide(L"Choose Filter") + px(16), button);
-    y += button + px(12);
     separators_.push_back(y);
     y += px(12);
 
@@ -1436,28 +1446,21 @@ void Editor::show(const WindowContent& c) {
     set_text(title_, wide(c.title));
     set_text(status_, wide(c.status_name));
     set_tip(status_, wide(c.status_help)); // PLUG-52: what the status word means.
+    set_tip(bypass_, wide(c.bypass_help)); // DIAG-17: what bypass plays now.
     // PLUG-73: the colour is the dot's and the box's; the word stays in the
     // window's text colour, which reads at any tone, as macOS has it since
     // jrp's look at its window on 26 November 2026.
     status_coloured_ = c.tone != StatusTone::plain;
-    switch (c.tone) {
-    case StatusTone::positive:
-        status_colour_ = RGB(16, 124, 16);
-        break;
-    case StatusTone::failure:
-        status_colour_ = RGB(196, 43, 28);
-        break;
-    case StatusTone::warning:
-        status_colour_ = RGB(157, 93, 0);
-        break;
-    case StatusTone::plain:
-        status_colour_ = grey_;
-        break;
-    }
+    status_colour_ = tone_colour(c.tone);
     make_tint();
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
-    set_text(filter_note_, filter_note_text());
+    const std::wstring watched = watch_note_text();
+    set_text(watch_note_, watched);
+    set_tip(watch_note_, watched);
+    const std::wstring refused = wide(c.filter_note);
+    set_text(filter_note_, refused);
+    set_tip(filter_note_, refused);
     const std::array<std::string, 4> facts{c.filter_rate, c.filter_channels, c.filter_length,
                                            c.filter_speakers};
     for (std::size_t i = 0; i < facts.size(); ++i)
@@ -1498,11 +1501,24 @@ void Editor::show(const WindowContent& c) {
 }
 
 // The box's tint: the status colour over the window's, faintly.
+COLORREF Editor::tone_colour(StatusTone tone) const {
+    switch (tone) {
+    case StatusTone::positive:
+        return RGB(16, 124, 16);
+    case StatusTone::failure:
+        return RGB(196, 43, 28);
+    case StatusTone::warning:
+        return RGB(157, 93, 0);
+    case StatusTone::plain:
+        return grey_;
+    }
+    return grey_;
+}
+
 void Editor::make_tint() {
     if (tint_)
         DeleteObject(tint_);
-    tint_colour_ =
-        blend(status_coloured_ ? status_colour_ : grey_, GetSysColor(COLOR_WINDOW), 0.08);
+    tint_colour_ = blend(tone_colour(content_.message_tone()), GetSysColor(COLOR_WINDOW), 0.08);
     tint_ = CreateSolidBrush(tint_colour_);
 }
 
@@ -1569,11 +1585,10 @@ double Editor::value_at(const Setting& s, LRESULT at) const {
     return std::clamp(value, s.minimum, s.maximum);
 }
 
-// Under the name: a refused file's note and, while Reload When the File
-// Changes is on, the file it watches ("Reloads when room.cfg changes.",
-// PLUG-52), so that the menu's state is visible.
-std::wstring Editor::filter_note_text() const {
-    return wide(filter_note_line(content_.filter_note, watch_.path(), watching_));
+// Beside Choose Filter while Reload When the File Changes is on, the file it
+// watches ("Reloads when room.cfg changes.", PLUG-76).
+std::wstring Editor::watch_note_text() const {
+    return wide(watch_note(watch_.path(), watching_));
 }
 
 // Shows the settings as the host has them now (automation, its own
@@ -1933,7 +1948,7 @@ void Editor::menu_command(int id) {
         watch_.settle(); // Changes made while it was off are not reloaded.
         if (shown_) {
             const WindowContent c = *shown_;
-            show(c); // The line under the name says so (PLUG-52).
+            show(c); // The note beside Choose Filter says so (PLUG-76).
         }
         return;
     case win::menu_clear_recent:

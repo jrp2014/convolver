@@ -138,6 +138,28 @@ class RepositoryChecks(unittest.TestCase):
             'docs/use/guide.md:2: PLUG-3 is not defined',
         )
 
+    def test_open_items_are_in_a_priority_table(self):
+        # DOC-48: every open item is named in a table under Execution priorities.
+        def todo(rows):
+            return TODO.replace(
+                '# TODO\n\n',
+                '# TODO\n\n## Execution priorities\n\nPLUG-2 in prose does not count.\n\n'
+                '| Item | What |\n| --- | --- |\n' + rows + '\n## Plug-ins\n\n',
+            )
+
+        named = todo('| **PLUG-2** | Harness |\n| **LV2-1** | Adapter |\n')
+        self.assertEqual(self.run_check({'TODO.md': named}).returncode, 0)
+        self.assertBroken(
+            self.run_check({'TODO.md': todo('| **LV2-1** | Adapter |\n')}),
+            'TODO.md: PLUG-2 is open but in no table under Execution priorities',
+        )
+        # PLUG-2 lies inside the range; LV2-1 is in the group.
+        many = todo('| **PLUG-1** to **PLUG-3** | Range |\n| The other **LV2** items | Group |\n')
+        result = self.run_check({'TODO.md': many + '- [ ] **PLUG-3 — Window.** Open.\n'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A finished item needs no row, and a TODO without the section is not checked.
+        self.assertEqual(self.run_check().returncode, 0)
+
     def test_unindexed_page(self):
         self.assertBroken(
             self.run_check({'docs/new.md': SPDX_MD + '# New\n'}), 'docs/new.md: not listed in docs/README.md'

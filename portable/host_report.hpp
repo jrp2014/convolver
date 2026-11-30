@@ -91,6 +91,10 @@ struct HostReport {
     // "Restored filter" when none was, PLUG-31; "None"), and a note about
     // the newest request when it was refused.
     std::string filter_name, filter_note;
+    // For a refused choice, show the accepted filter's state beside its name
+    // and the first remedy beside Choose Filter. Status still reports the refusal.
+    HostStatus playback_status = HostStatus::no_filter;
+    std::string refusal_advice;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
     // ("48000 Hz"), channels ("2 in → 2 out"), length ("1.37 s") and the
@@ -136,6 +140,14 @@ struct HostReport {
     // is no dry signal (the filter's inputs and outputs differ, or with no
     // filter the host's), so Mix has no effect and bypass plays silence.
     std::string mix_note;
+    // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
+    // the input; otherwise why it plays silence, completing "silent, as ..."
+    // ("the filter's inputs and outputs differ"), by the rule Status follows:
+    // no dry signal (dry_signal_rule(), or dry_signal_before_host() before
+    // the host starts the plug-in), or a filter the plug-in could not start.
+    // The window's Bypass and status tooltips say it, so they never say the
+    // audio passes while Status says the outputs are silent.
+    std::string bypass_silence;
     // PLUG-50: for the window's Gain row in Estimated and Clip-safe: the
     // gain the mode plays, as its box writes it (gain_played()), and what
     // that box cannot say, under the row (gain_note()). Both empty in Manual.
@@ -153,8 +165,8 @@ struct HostReport {
 };
 
 HostReport host_report(const HostFilter&, const HostReportFacts&);
-// PLUG-44: a Latency value as hosts' own controls name it: "0 frames
-// (none)", "256 frames (5.3 ms)" at a known rate (`sample_rate` > 0), else
+// PLUG-44: a Latency value as hosts' own controls name it: "0 frames",
+// "256 frames (5.3 ms)" at a known rate (`sample_rate` > 0), else
 // "256 frames". ASCII, as VST3's parameter text is.
 std::string latency_value_text(std::size_t frames, int sample_rate);
 // PLUG-22: HostReport::filter_identity's text for a filter identity

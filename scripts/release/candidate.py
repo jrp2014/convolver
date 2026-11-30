@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 import resolve
-from build_dependencies import add_jobs_option, parallel
+from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
 from installers import prepare
@@ -125,7 +125,7 @@ def build(archive, identifier, work, cmake, jobs=None):
         bundle / 'dependencies',
         deps,
         cmake,
-        architecture=candidate['architecture'] if platform.system() == 'Darwin' else None,
+        architecture=candidate['architecture'],
         backend=candidate['backend'],
         formats=formats,
         jobs=jobs,
@@ -152,6 +152,9 @@ def build(archive, identifier, work, cmake, jobs=None):
         # Everything comes from the archive; nothing may be downloaded.
         '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
     ]
+    if candidate['backend'] == 'PFFFT' and 'pffft' in policy['dependencies']:
+        pffft = deps / 'sources' / policy['dependencies']['pffft']['directory']
+        configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft))
     if 'au' in formats:
         # The Audio Unit reads filter files with AudioToolbox and uses
         # Accelerate (the defaults), so it links nothing beyond macOS.
@@ -166,7 +169,8 @@ def build(archive, identifier, work, cmake, jobs=None):
     # building the corresponding source gets; macOS uses Ninja, so the
     # candidates cover both (CI-10).
     if platform.system() == 'Windows':
-        configure += ['-A', 'x64']
+        # REL-28: x64, or Win32 for the 32-bit package.
+        configure += ['-A', windows_platform(candidate['architecture'])]
     elif platform.system() == 'Darwin':
         configure += ['-G', 'Ninja']
     run(configure)
@@ -249,11 +253,16 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             generated / 'Convolver-tools.pkg',
         ]
     )
+    distribution = generated / 'Distribution.xml'
+    template = (source / 'packaging/macos/Distribution.xml').read_text(encoding='utf-8')
+    distribution.write_text(template.replace('@VERSION@', policy['version']), encoding='utf-8')
     run(
         [
             'productbuild',
             '--distribution',
-            source / 'packaging/macos/Distribution.xml',
+            distribution,
+            '--resources',
+            source / 'packaging/macos/resources',
             '--package-path',
             generated,
             installer,
@@ -359,7 +368,7 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        prepare(stage, generated, 'Windows', policy)
+        prepare(stage, generated, 'Windows', policy, candidate['architecture'])
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [
@@ -380,6 +389,7 @@ def package(archive, identifier, work, output, nsis=None):
         for p, kind in [(zip_path, 'binary'), (source_archive, 'source'), (sidecar, 'manifest')]
         + ([(installer, 'installer')] if installer else [])
     ]
+    sealed = json.loads(artifact_manifest.read_text(encoding='utf-8'))
     record = {
         'id': identifier,
         'artifact': zip_path.name,
@@ -388,7 +398,7 @@ def package(archive, identifier, work, output, nsis=None):
         'source': source_archive.name,
         # REL-23: the channel its files were built for; production requires
         # the release's own.
-        'channel': json.loads(artifact_manifest.read_text(encoding='utf-8'))['channel'],
+        'channel': sealed['channel'],
         'notices': True,
         'signed': False,
         'notarized': False,
@@ -400,7 +410,7 @@ def package(archive, identifier, work, output, nsis=None):
         'installer_evidence': {},
         'dependencies': {
             name: {key: dep[key] for key in ('version', 'revision', 'sha256')}
-            for name, dep in policy['dependencies'].items()
+            for name, dep in sealed['dependencies'].items()
         },
     }
     if nsis_version:

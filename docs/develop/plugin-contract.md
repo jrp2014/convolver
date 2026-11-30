@@ -2,7 +2,7 @@
 # Plug-in adapter contract
 
 [Documentation index](../README.md) · [Implementation map](architecture.md) ·
-[Plug-in identities and layouts](plugin-identities.md) · [Testing](testing.md#plug-in-comparisons-plug-2)
+[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons-plug-2)
 
 For anyone writing, changing or reviewing a plug-in adapter (VST3, Audio Unit,
 LV2), and for host integrators. This page is the reference for what every
@@ -24,7 +24,9 @@ and are maintained here.
 - State is checked in two stages: the state itself at once, and the host's
   sample rate and channels as soon as the host has settled them.
 - Every failure keeps a structured reason on the control side, for the host's
-  log, LV2's status port and, later, a status display in the other formats.
+  log, LV2's status port, and the Status parameter in VST3 and the Audio
+  Unit and their window on macOS and Windows
+  ([plug-in diagnostics](plugin-diagnostics.md)).
 - A filter plays on exactly its outputs and at least its inputs: on a wider
   input bus it reads the first inputs and ignores the rest, and says so.
   Where neither fits, two default routings: a one-input, one-output filter plays on
@@ -36,7 +38,7 @@ and are maintained here.
   counts differ, or with no filter playing, the host's or a kept filter's
   differ, or a load failed and no filter is kept ([bypass](#bypass)).
 - Gain and mix are host parameters whose defaults keep the sound unchanged
-  ([settings](#settings)); the Audio Unit has them first.
+  ([settings](#settings)), in every format.
 - Nothing on the audio thread allocates, locks or does I/O; filters are
   prepared elsewhere and handed over.
 - Each change does only the work it needs: a new gain ramps on the playing
@@ -45,19 +47,20 @@ and are maintained here.
   holding the filter already playing keeps it.
 
 These rules hold for VST3, LV2 and AU alike. Each adapter's tests check them
-through the [PLUG-2 harness](testing.md#plug-in-comparisons-plug-2), and a
+through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons-plug-2), and a
 review of plug-in work checks them ([independent review](workflow.md#independent-review)).
 Changing a rule is an owner's decision and goes in its own pull request.
 Compatibility and numerical correctness take priority over CPU-specific
 optimization in every adapter.
 
 Contents: [loading and failure](#loading-and-failure) ·
-[failure reasons](#failure-reasons) ·
 [scope of each change](#scope-of-each-change) ·
 [initial restoration and live replacement](#initial-restoration-and-live-replacement) ·
 [bypass](#bypass) · [settings](#settings) · [channel layouts](#channel-layouts) ·
-[replacement and threads](#replacement-and-threads) · [host state](#host-state) ·
-[preset files](#preset-files) · [format notes](#format-notes)
+[replacement and threads](#replacement-and-threads) · [format notes](#format-notes).
+Failure reasons and what the Status and the log say are in
+[plug-in diagnostics](plugin-diagnostics.md); saved state and preset files
+in [plug-in state and preset files](plugin-state-format.md).
 
 ## Loading and failure
 
@@ -87,7 +90,7 @@ sections and the tests' expected answers follow it. Three rules shape it:
 A refusal is returned to the host where the format allows it (VST3's
 `setState` returns `kResultFalse`; [format notes](#format-notes)), Status
 shows Load failed and the Convolver log explains
-([status and log](#status-and-log)). The rest of this section says when a
+([status and log](plugin-diagnostics.md#status-and-log)). The rest of this section says when a
 request is checked against the host, and so whether it is refused or kept.
 
 The control side of these rules is shared code in the host layer, so every
@@ -368,7 +371,7 @@ processor playing (`native.host` `unrecorded_failures`).
 Each row gives the state after the event, from each starting state. Tests
 are named as CTest runs them: lifecycle operations (`vst3.lifecycle`,
 `au.lifecycle`, `lv2.lifecycle`, `native.host_lifecycle`), PLUG-2 harness
-cases ([testing](testing.md#plug-in-format-tests)) and the adapters' and the
+cases ([testing](plugin-testing.md#plug-in-format-tests)) and the adapters' and the
 host layer's own tests.
 
 | Event | From Empty | From Active | From Kept | From Failed | Tests |
@@ -392,7 +395,7 @@ Only an accepted filter or empty state moves an instance out of Failed;
 a refused request or another saved failure leaves it there. Bypass, Mix
 and faults never change the state, so they never change the filter or
 failure that is saved (VST3 saves its bypass and settings beside it, as
-[host state](#host-state) says).
+[host state](plugin-state-format.md#host-state) says).
 
 **Which message Status shows** (`host_status_value()` in
 [`host.cpp`](../../portable/host.cpp), which `host_status()`, the window's
@@ -416,526 +419,7 @@ first match wins:
 6. No filter.
 
 What the line says when no filter is heard, Mix's dry share and bypass
-included, is in [status and log](#status-and-log).
-
-## Failure reasons
-
-Added 22 October 2026 from jrp's
-[release-readiness guidance](../review-2026-10/release-readiness-guidance-2026-10-22.md);
-PLUG-8 implements it. Silence can be correct processing and still confuse the
-user, so every failure in the [state table](#states-and-transitions) keeps a structured reason; where it
-is shown is in [status and log](#status-and-log) (DIAG-1):
-
-- **What failed:** a missing or unreadable filter file, unreadable or
-  malformed state, a newer state version, the sample rate, the channel counts
-  or layout, a filter too large to save (PLUG-12), preparation, or activation
-  (DIAG-1's table, which predates the size check).
-- **The request it belongs to:** where the filter came from (preset, saved
-  state, file path), its rate and channel counts, and a request number, so a
-  later request's success or failure is never confused with it.
-- **The outcome:** a working filter kept, or silence.
-- **The explanatory message,** written as the CLI writes its diagnostics: what
-  failed, why, and what to change. It is kept in its parts (`Advice` in
-  [`advice.hpp`](../../include/convolver/advice.hpp): problem, cause, fix,
-  note), and each surface formats it where it leaves the library: the log's
-  one line, the window's rows, the text `HostFilter::error()` gives a report
-  or a test (DIAG-4). Exceptions keep the parts too (PLUG-39 step 5b:
-  `detail::AdvisedError`, read with `detail::advice_of()` in
-  [`portable/advice.hpp`](../../portable/advice.hpp)), with `what()` the
-  same parts as text, one labelled line per part; nothing parses that text
-  back. An adapter hands a failed start's exception to
-  `HostFilter::fail_activation()`, which keeps its problem as the reason, so
-  its cause and fix never appear inside the record's own.
-
-The reason lives on the control side (in `HostFilter` or beside it) and never
-on the audio thread: the audio callback only plays what it was given. Every
-adapter records a reason on every failure path, including activation and
-worker completions, and clears it when a later request succeeds. Tests read it
-through the adapter even where the format cannot display it yet. Notices that
-are not failures use the same record unless PLUG-8 records why not.
-
-Implemented 23 October 2026 by PLUG-8 (PR #46): `HostFailure` in
-[`host.hpp`](../../include/convolver/host.hpp), returned by
-`HostFilter::failure()`. A rejected request's reason stays until a later
-request succeeds, across activations, so the "load failed" status does not
-disappear when the host restarts the plug-in. A mismatch found at activation
-belongs to the request that supplied the filter, comes first while it lasts,
-and clears at the next activation that suits the filter. Restoring a saved
-failed load is a successful request whose instance plays silence, so it keeps
-a reason of its own kind (the original reason is not saved; the state format
-is unchanged). The speaker-layout notice stays a separate record
-(`HostFilter::notice()`, an `Advice` too): it never changes what plays, and it describes the
-host as it is now rather than a request, so it is recomputed at every check
-instead of being kept until a later request succeeds. Adapters log
-`HostFilter::rejection()`, the newest request's own reason, when a load is
-rejected, so a failure found at activation never hides why the new preset was
-refused. A host format that the adapter refuses before any filter is
-involved (an Audio Unit asked for different input and output sample rates)
-is returned to the host as an error and logged, but not recorded: the unit
-does not start, and no filter request failed.
-
-## Status and log
-
-Decided by jrp (DIAG-1, brought forward before the first
-named-host smoke tests): adapters without a host log interface show why they
-are silent or refused a load in two places, with the same words in every
-format.
-
-- **A read-only Status parameter** whose value is a `HostStatus` (Active, No
-  filter, Load failed, Waiting, Fault, Bypassed; PLUG-22 renamed
-  Playing to Active and added Bypassed as the last value, so saved automation
-  of other parameters is unaffected; DOC-9 renamed Not checked yet to Waiting,
-  the value unchanged) and whose text for the current value
-  is `host_status()`'s one line of at most 127 ASCII characters
-  ([`host.hpp`](../../include/convolver/host.hpp)). The status follows
-  `HostFilter::failure()`, so a refused replacement shows Load failed while
-  the previous filter plays, as LV2's status port does. Before the host's
-  configuration is known it is Waiting and names the filter's rate and
-  channels ("waiting for audio settings from the host"). Adapters with [settings](#settings) pass them, so that the
-  line says what is heard when no filter plays (jrp's review of 0.5.5): the
-  input at the level Gain and Mix give it when no filter is loaded, and only
-  the dry signal, not "Silent", when a kept filter does not suit the host at
-  a Mix below 1 and there is a dry signal ([bypass](#bypass)). While
-  bypassed it keeps a failure visible but describes what bypass plays, the
-  untouched input where there is a dry signal, never silence or attenuation
-  that is not happening (jrp, 20 November 2026, PLUG-36): a kept filter that
-  does not suit the host reads "Bypass is on: only the dry signal plays.
-  Waiting for 44100 Hz: the host runs at 48000 Hz." (PLUG-44; "Load
-  failed. Bypass is on: only the dry signal plays. The filter is for 44100
-  Hz, …" while a refused request is shown, with no room for the log's
-  pointer), and an instance with no filter
-  reads "No filter. Bypass is on: audio passes unchanged." whatever Gain and
-  Mix are. Where bypass plays silence the line says "Silent" as before: a
-  failed load with no filter kept, a filter or host with unequal counts,
-  and an activation whose processor could not be built. The window's report
-  says the same ("Bypass is on: only the dry signal plays.";
-  `native.host` `status_lines`, `native.host_report` `cases`). Since
-  PLUG-39 step 4 every other text follows bypass the same way, from
-  `playing_words()`, `failure_consequence()` and `rejected_line()` in
-  [`host_log.cpp`](../../portable/host_log.cpp): the start log line
-  ("Bypass is on: the input plays unfiltered. Loaded: …"), a refused
-  replacement (the log's "The previous filter is kept. Bypass is on: the
-  input plays unfiltered."; the window's report names the kept filter
-  instead, "room.cfg is still selected. Bypass is on: …", from
-  `kept_words()` in `host_report.cpp`, which says "keeps playing" only
-  while the host runs the plug-in and, for a kept filter that does not
-  suit the host, what it will play at, explaining the refused request
-  first, PLUG-44), its log line ("the previous filter is kept (bypass is
-  on)"), the report's fault explanation ("Bypass is on: the input plays
-  unfiltered.") and VST3's line for restored state kept until the host
-  suits it never say that the filter plays while bypass is on, and a list
-  entry chosen for a wider bus "is used" rather than "plays". The start
-  line's Settings part still names what the Gain mode would play. Before the
-  host's configuration is known it cannot tell whether a dry signal will
-  play, so it says "no filter plays". DIAG-10 adds what the window's report
-  says about the settings, in short, after the line's own words: a Latency
-  chosen but not in use yet ("Latency 1024 frames not in use yet.", from
-  the latency the processor plays at, except after a load failure, a kept
-  filter's wait or a fault, which say more; with no processor, as while
-  the Audio Unit is uninitialized, the choice is selected for the next
-  start, so it is never "not in use yet", although for a moment, until the
-  Latency queue publishes it, the host may still read the previous
-  latency, AU-19), and, with a filter, Estimated chosen without an
-  estimate ("No estimate yet: Clip-safe gain plays.") or no gain figure at all ("Silent: no gain figure for this
-  filter.", or "No gain figure for this filter: only the dry signal
-  plays." where Mix's dry share plays, and nothing beyond Mix's own note at
-  Mix 0%); the gain notes come before the speaker-label and Mix 0% notes,
-  and the 127-character limit cuts what does not fit
-  (`native.host_settings` `status_names_settings`, which also checks that
-  a 3e38 tap has its estimate: a filter that fails its estimate has no
-  bound either, FFT-5). With a filter that plays and Gain mode at Estimated or
-  Clip-safe, the line ends with the gain that mode plays ("Estimated gain
-  -7.3 dB.", PLUG-44), which hosts showing only their generic controls
-  cannot see beside Gain; not where Mix lets only the dry signal through.
-  VST3's `Processor::status()` passes the same latency as its
-  report. The Status value does
-  not change for these. The Audio Unit
-  recomputes the line each time a host reads it, as Gain and Mix may have
-  changed. The parameter is not automatable and is not part of the host
-  state. VST3: parameter ID 1001 (Bypass is 1000), a list parameter with `kIsReadOnly`; the
-  controller reads the line from the processor after every load, activation,
-  pairing, `setupProcessing` and `setBusArrangements`, and asks the host to
-  reread its parameters when it changed (`restartComponent(kParamValuesChanged)`;
-  hosts may ignore it). Audio Unit: global parameter 1001, indexed, readable
-  and not writable; the line is the current value's
-  `kAudioUnitProperty_ParameterStringFromValue`, recomputed after every
-  restore, initialization, cleanup and stream format change, and a
-  parameter-change event is sent outside the control lock. A bypass switch
-  (`kAudioUnitProperty_BypassEffect`) updates it at once when the control
-  lock is free. The setter never waits for the lock: when another call
-  holds it, the Latency work's serial queue updates the Status once the
-  lock is free, so a host that reads it straight after setting bypass may
-  see the old value until the call holding the lock or the Latency work
-  updates it. The setter wakes that work with its own bit of the dispatch
-  source's data, and such a run only updates the Status: it does not
-  retry a Latency that could not be built (AU-16; [calls that do not wait
-  for the control lock](#calls-that-do-not-wait-for-the-control-lock)).
-  The line is built when read, from the diagnostics snapshot and the Gain,
-  Mix and bypass set then (PLUG-39 step 4a). Host writes to it
-  are ignored, and the value `AUBase::SaveState` writes with the other
-  parameters is ignored on restore. When the log file cannot be written
-  (`host_log_written()` is false), the text says so instead of pointing to it.
-- **The editor report** (PLUG-9, [`host_report.hpp`](../../portable/host_report.hpp)):
-  for a window and its Copy diagnostics, `host_report()` gathers the status
-  and its line (`host_status()`), DIAG-2's message in parts (the problem as a
-  sentence, what plays (`failure_consequence()` or `playing_words()`), the
-  cause, the fix, a note, and the window's action, "choose filter" or "copy
-  diagnostics"), taken from the failure's or notice's parts as they are
-  (DIAG-4), and all of it as one explanation text with `Cause:`, `Fix:`
-  and `Note:` lines ([`advice.hpp`](../../portable/advice.hpp)); then
-  the filter's name for the heading (the file's name with its extension;
-  after a restore the name saved with the project, `HostRequest::name` in
-  the Audio Unit, or VST3's controller state (which a `.vstpreset` made by
-  `convolver-preset` also holds, PLUG-31), or "Restored filter" without
-  one, which claims no origin the host did not give; PLUG-22, PLUG-31.
-  One rule in `HostFilter` (`offer_name()`, PLUG-39 step 4) shows a name
-  only while its filter plays: VST3 offers the controller state's name
-  with the filter identity saved beside it (`HostFilter::filter_identity()`,
-  a hash of every stored value, found once when the filter is accepted),
-  which state naming nothing takes when its identity matches, in whichever
-  order the host sends the two; an accepted file's own name is offered the
-  same way; and state of the filter that already plays keeps the name it
-  shows. A host sends a refused preset's controller state as well, and
-  that never renames the playing filter. The report's `filter saved name`
-  is the playing filter's name, which `Controller::getState` saves) and a
-  note when
-  the newest request was
-  refused, the filter's own values for under its name (rate, channels,
-  length and taps, speakers; PLUG-22), the Audio facts as short labelled
-  values (`HostFact`: host sample rate, host channels, routing, ring-out,
-  loudest peak from `HostFilter::filter_peak()`, host block size; each with a
-  short note, a problem flag for what does not match, and help text), the
-  settings in words, and reference lines: the filter file and request,
-  each output's routes (PLUG-51), `execution_line()` and the log. Everything a window says about the
-  filter and the audio comes from here, so the VST3 windows (VST3-11 to
-  VST3-13) show the same; the control labels, hints and tooltips are the
-  view's own. Messages passed to `HostFilter::reject()` and the other
-  failure records use the same parts; the adapters log them on one line
-  (`advice_line()`), so `host_log()` and the LV2 log only join any other
-  lines with " / ".
-  `encode_report()` gives the whole report as bytes for a format's
-  transport, which `decode_report()` reads back whole or not at all
-  (PLUG-39 step 5: one codec, so no window parses text lines back),
-  `report_text()` gives it as plain text, and `diagnostics_text()` adds
-  this instance's recent log lines (`host_log_recent()`, at most the last
-  64 KiB of the file). Built on the control side; reading the log happens
-  only when diagnostics are asked for. Audio Unit (AU-6): global custom
-  properties 64000 (`encode_report()`'s bytes as a `CFData`) and 64001
-  (the diagnostics text as a `CFString`), read-only, values released by the
-  caller, with a property-change notification for 64000 wherever the Status
-  parameter's event is sent. They are internal between the unit and its own
-  window, which ship together, so they are not permanent identities.
-  Audio Unit listeners (AU-17): the unit's own notifications of the
-  latency, the tail, 64000, and those of a file chosen in the window
-  (AU-21) reach the host's property listeners on the main thread. AUBase keeps its listeners in a vector without a lock, which
-  hosts change on their main thread, so a notice raised on any other thread
-  (the Latency queue, or a host call such as a restore, `Initialize` or a
-  format change made off the main thread) is handed to the main queue
-  through a `DISPATCH_SOURCE_TYPE_DATA_OR` source, as the JUCE Audio Unit
-  wrapper does, instead of reaching listeners during that call. Notices
-  posted before the main thread runs coalesce, and one still pending when
-  the unit closes is dropped. A host whose main thread never runs its run
-  loop is not told of those changes, and reads the latency, the tail and
-  the present preset when it asks for them; each instance it opens then
-  keeps a small record and a dispatch source until the process ends. A file
-  is chosen by setting custom property 64002, which the window does on the
-  main thread but an out-of-process host may pass on from another thread.
-  Its notices, `ClassInfo`, `PresentPreset` and AUBase's own notice that
-  64002 was set (which `Effect::PropertyChanged` intercepts), are told at
-  once on the main thread and handed over otherwise. The Audio Unit SDK's
-  notices for a host's calls to its standard properties, such as a stream
-  format, are still sent on the calling thread.
-  `kAudioUnitProperty_CocoaUI` names the window's factory class in this
-  image's own component bundle; the factory and view class names carry the
-  version. Unlike the archived editor plan's rule that the window copies reports
-  pushed to it ([threads](../archive/plans/2026-10-24-plugin-editor.md#threads),
-  rule 2), the AU window reads 64000 itself, as Audio Unit views do: twice a
-  second while its window is on screen, on the main thread. A read builds
-  the report under the unit's control lock when the lock is free, and keeps
-  a copy; while a load holds the lock (a state restore or a chosen file,
-  preparing its filter), a read returns that copy at once instead of
-  waiting; the window's next timed read shows the result. Only a read
-  before any other waits. This keeps the window prompt while the host
-  restores a state on another thread; a file chosen in the window is
-  loaded on the main thread itself, so the window waits for it. Property 64002 (read and write, a `CFString`)
-  loads a filter file chosen in the window: the unit reads it with
-  `read_chosen_file()` ([`chosen_file.hpp`](../../portable/chosen_file.hpp)):
-  a filter file through `read_filter_file()`
-  ([`filter_file.hpp`](../../portable/filter_file.hpp), the step
-  `convolver-preset` uses) and macOS's AudioToolbox rather than libsndfile
-  ([`audio_toolbox.cpp`](../../portable/audio_toolbox.cpp)), for its current
-  rate and channels, or a Convolver `.vstpreset` through the reader
-  `convolver-preset` uses for one (PLUG-26, `presets::read_vst3_preset_file()`),
-  then
-  installs it through the same `HostFilter::load` as a state restore, with
-  `HostRequest{HostFilterSource::file, path}`, so the failure rules,
-  replacement and saving are unchanged and the saved state is the one the
-  tool writes. A chosen `.vstpreset` that holds settings also sets Gain, Mix
-  and Latency, as a restored state's do (applied once the filter is
-  accepted, the Latency at once, and parameter listeners told); one without
-  them (from `convolver-preset`, or saved at the default settings before
-  PLUG-35 made the state record them) leaves them; one saved at the defaults
-  since then sets them back to the defaults. Setting it returns an error when the file was not loaded;
-  reading it gives the path of this session's accepted file load. The file
-  is read outside the control lock, on the thread that set the property
-  (the host's main thread for the window); preparing the filter runs under
-  the lock there, as a restore does. A file load, accepted or refused,
-  also sends a `ClassInfo` change notification, since the saved state
-  changes either way, for hosts that mark the project changed from it. An
-  accepted file also becomes the present preset, a user preset (number -1)
-  named after the file, with a `PresentPreset` change notification:
-  GarageBand 10.4.14 marks the project changed from that, not from
-  `ClassInfo` alone. While faults
-  go on, a read takes them in (and logs them) at most every 10 seconds, once
-  Render's Fault is explained.
-- **The Convolver log** (`host_log()` in
-  [`host_log.hpp`](../../portable/host_log.hpp)): one dated line per accepted
-  load (`accepted_line()`, worded the same by the VST3 plug-in and the Audio
-  Unit, PLUG-62: what was loaded, the settings a chosen preset or restored
-  state brought, for a kept filter that does not suit the host what plays
-  meanwhile and why, and whether the host may still change its
-  configuration), start (`started_line()`: rate, channels, block size
-  and what plays, with the failure or the filter's notice (`filter_notice()`:
-  a filter that plays as silence, or the speaker notice) in full, and what Gain
-  and Mix let through when no filter is heard) and rejection
-  (`HostFilter::rejection()`'s message), tagged with the version, format,
-  instance number and host program. An instance skips a line identical to the
-  one it wrote last, as hosts restart plug-ins often; the Audio Unit also
-  compares failure lines without their request number, as GarageBand
-  restores one preset several times in a row (accepted loads are always
-  logged). Adapters write the file
-  outside their control lock. On macOS the lines also go to the unified log.
-  Control thread only. Loads and rejections are numbered by request
-  (`loaded_line()`, `rejected_line()`: `Request 3: ...`), every line names the
-  process ID, and the process's first line is `execution_line()`: version,
-  FFT backend and its version, CPU kernels, the format SDK the adapter was
-  built with (`set_host_log_sdk()`, from the build's `CONVOLVER_SDK_DESCRIPTION`;
-  [supporting libraries](build.md#supporting-libraries)), process and host
-  program. A line
-  the file does not take goes to standard error (and `OutputDebugString` on
-  Windows), after one line saying why, and `host_log_written()` turns false;
-  the file gets the execution line with its first written line. An empty
-  `CONVOLVER_LOG` turns the file off on purpose and is not a failure. Locations are in the
-  [user guide](../use/plugins.md#status-and-the-convolver-log); tests point
-  `CONVOLVER_LOG` into the build folder. Host requests the plug-in refuses
-  are logged with the reason, as the host only gets an error code: VST3's
-  `setupProcessing` (a rate that is not finite or outside 1 to 768000 Hz,
-  block size, sample size) and `setBusArrangements`
-  (only an instance's first declined layout, as hosts offer one after another,
-  worded as an offer Convolver declined rather than a failure, since REAPER
-  offers every instance 64 channels each way first),
-  and LV2's `instantiate` (through the host's `log:log`, on standard error
-  without it). A failed save (`getState`, `SaveState`, LV2 `save` when the
-  filter itself was not stored) logs `save_failure_message`.
-- **Processing faults** (jrp's review of 24 October 2026). `HostProcessor`
-  counts, per `process()` call and without locking or allocating, rejected
-  input (nonfinite or out-of-range samples, played as silence), output
-  overflow (extreme but finite input or filter values: those samples are
-  silenced and the filter restarts), processing failure (the engine threw:
-  the call is silenced and returns false) and invalid calls (more frames or
-  channels than set up: refused; only the Audio Unit reaches this, as the
-  VST3 adapter refuses such calls itself and LV2's are split to fit). `HostProcessor::faults()` reads the counts
-  from any thread. On the control side, `HostFilter::observe()` takes them and
-  returns the new ones, which adapters log with `fault_message()`;
-  `HostFilter::faults()` keeps them until an accepted load or `activate()`,
-  and `host_status()` shows them as Fault unless a load failure is shown.
-  An activation is recorded only once its processor will play (ROBUST-8):
-  `HostFilter::activation()` finds what to play and why, and changes
-  nothing. Every adapter starts its processor, at a host start and for a
-  new Latency, with `HostFilter::start()` (PLUG-61), which builds the
-  processor from it, sets its bypass, resets it, and only then calls
-  `activate()`, which cannot fail, and holds the processor's fault signal
-  while a failure is shown; handing it to the audio thread cannot fail
-  either. A new Latency whose processor cannot be built
-  (memory runs out) leaves the fault count, the filter's notice and the
-  reason a kept filter plays silence as they were, for the processor that
-  keeps playing. A host start whose processor cannot be built records that
-  failure instead (`fail_activation()`), with the count started again, as
-  no processor plays on.
-  While one is shown, the report says so (`held`), and its log text says
-  that the status shows Load failed instead of Fault.
-  One baseline serves both sides (jrp's review of 0.4.43): an adapter passes
-  its `HostProcessor` to `HostFilter::load()`, which, when it accepts the
-  filter, takes one snapshot of the counts (`HostProcessor::clear_faults()`)
-  as both the audio thread's new baseline and the point `observe()` counts
-  from. Faults from before the snapshot, the preparation window included, are
-  still returned by the next `observe()`, but no longer shown as Fault. That
-  report sets `changed`, and its log text says the faults were met around a
-  filter change and that the status shows only those after it; they are not
-  divided between the two filters (DIAG-3, jrp's simplification review of
-  5 November 2026: exact attribution near a replacement does not change the
-  audio), and the audio thread signals only faults after it
-  (`faults_since_clear()`, `fault_to_signal()`, `fault_signalled()`, once per
-  baseline). The audio thread never publishes Fault over Load failed: an
-  accepted load sets `hold_fault_signal(failure_shown())` before the
-  snapshot, and VST3 and the Audio Unit set it again after every rejection
-  and activation; LV2's status port puts Load failed first itself. When an
-  empty instance's first load fails, the processor that plays is silenced
-  with `HostProcessor::silence()` (ROBUST-3), by
-  `HostFilter::fail_request()`, which every adapter calls with that
-  processor after any request that failed (PLUG-39 step 1b), rather than
-  a new activation, which would restart the fault count; it neither allocates
-  nor fails, so the silence holds even when memory has run out. A first
-  load that runs out of memory before its failure is recorded still fails
-  (ROBUST-7): `HostFilter` marks the instance failed (`fail_request()`)
-  before it allocates anything for the record, which then keeps the kind
-  and request number but may lack the message (`failure_message()` gives
-  general advice instead, from a constant built when the library loads, so
-  that choosing the message needs no memory; VST3-20) or the path. The
-  adapters' call to `fail_request()` covers a request that throws before `HostFilter`
-  records it too: VST3 in
-  `refused()`, the Audio Unit in `fail_unrecorded()`, and LV2 in
-  `restore()`, `work()` and `record_dropped()`. The allocation-starvation
-  lifecycle tests cover restored state on all three formats; the
-  file-loading paths are checked by review only. The audio
-  thread shows a new fault at once without logging: VST3 writes Fault to the
-  Status parameter as an output parameter change, and when the host passes it
-  to the controller (`setParamNormalized`), the controller asks the
-  processor, which explains; it also explains on
-  `getState`, `setState` and `setActive` (not `setProcessing`, which hosts
-  may call on the audio thread). Each episode is logged, even if its text
-  repeats the last line. The Audio Unit's
-  Render sets the parameter's value, and the next request for its text, save,
-  restore, initialization or cleanup explains. LV2 shows Fault on its status
-  port in the same `run()` and schedules a fault report (worker request
-  generation 0, never answered; one at a time, and only for faults no
-  report covered yet), whose `work()` logs through `log:log`; without
-  a worker, the next save, restore, activation or deactivation does.
-
-LV2 keeps its own routes (the `status` port, whose values are Active, No
-filter, Load failed, Loading and Fault, and `log:log`) and does not write
-the file. An editor (HOST-2) would show the same text.
-
-VST3's controller reaches the processor of its own instance directly
-(VST3-26, [`link.hpp`](../../plugins/vst3/link.hpp)). The factory does not
-mark the processor distributable, so the SDK requires a host to keep both
-halves in one process. The processor registers a `Bridge` under a random
-key. Each time the controller connects, it starts unpaired, numbers the
-connection and asks for the key (`ConvolverPairRequest`, with the number);
-the processor answers with its key and that number in a `ConvolverPair`
-message, from `notify()`, or from its own `connect()` if the request came
-before it was connected. Each time the processor connects it also sends
-`ConvolverPairAsk`, which carries nothing, and the controller asks again for
-its current connection, so a host that dropped the request still pairs.
-Pairing therefore works in either order and through a proxy that delivers
-later, but needs the host to deliver messages in both directions, as the
-SDK's connection proxy does. The controller pairs only with an answer that
-carries its current connection's number, and with none while disconnected
-(VST3-27): a host that delivers late may pass on an earlier processor's
-answer after it connected the controller to another, and that processor's
-key stays valid while it lives, so a key alone would send the next Latency,
-Gain mode or chosen file to the wrong instance. A key that finds nothing
-(another process, a closed processor) leaves the controller unpaired: it
-shows the host's values, reports nothing and loads nothing. A pairing
-answer that arrives off the UI thread only pairs; the rest (the name and
-choices the processor has not had, then a read that takes the processor's
-Gain, Mix and Bypass, keeping automation the host set while unpaired
-after the processor's last restore) waits for the next call there, a
-restore of the controller's state included, but not one made inside
-`restartComponent` (VST3-32). That call finishes the pairing before it
-takes a restore that also arrived on another thread. Each pairing starts afresh: what the controller learned from a
-processor (its generation, the latency the host was told, what a read
-left untold) is not carried to the next, so a controller moved to another
-processor only records that one's latency, which the host reads when it
-activates it. The processor detaches the `Bridge` when
-it terminates, waiting for a call in progress; later calls refuse. Messages
-carry no settings and no answers, so one delivered late has nothing stale
-in it:
-
-- After a host call that may change what the controller shows (a restore,
-  an activation, `setupProcessing`, `setBusArrangements`, a save that
-  explained faults), the processor marks the `Bridge` and sends
-  `ConvolverChanged`, outside its control lock. The controller reads the
-  processor again (`PairView`: the editor report, which holds the Status
-  line, the log tag, the settings, Bypass, a generation and the latency) at
-  that message when it arrives on the UI thread (the thread that
-  initialized the controller, as the SDK requires), otherwise at its next
-  call there. Every host callback therefore comes on the UI thread, also
-  when an offline render restores the processor on its own thread. The
-  controller's own state also changes only there (VST3-29): a restore
-  the host makes on another thread waits, and the next call from the host
-  on the UI thread that uses the controller's state (a parameter read or
-  edit, a message, the window, a state save or restore) takes it first.
-  On either thread the controller reads only what a restored state says
-  before its filter, the settings and bypass, and reads the filter past
-  without decoding it (PLUG-58, `read_state_header()`): checking the
-  filter is the processor's, so a state whose filter is damaged but whose
-  start is sound gives the controller its settings, while the processor
-  refuses it: an unpaired controller shows them, and one restored off the
-  UI thread keeps them pending in case its processor goes before the next
-  call there. A state cut short is refused.
-  An unpaired controller then shows the state's values, so a pairing
-  answer that arrives next finds the pending Latency or Gain mode and the
-  host's Gain, Mix and Bypass edits replaced, as a restore on the UI
-  thread leaves them. A paired one reads the processor at the next of
-  those calls, a parameter read included (VST3-31: the host reads the
-  restored values straight after its restore). A parameter read asks the
-  host for nothing, as a restart inside it must not happen: the request
-  to read the parameters again and a new Latency are made at the next
-  call that may make them (a parameter edit, the
-  processor's `ConvolverChanged`, the window, a state save). A host
-  that initialized the controller on another thread would see the
-  parameters and the window stop following the processor. The controller
-  never calls `restartComponent` inside another: Ardour 8 and 9 read the
-  parameters inside it and pass changed values back to
-  `setParamNormalized`, and a second call there waits forever, so flags
-  asked for meanwhile are sent once the first returns. Ardour holds those
-  values as float, so the controller compares Latency and Gain mode by
-  their entry, not their exact value. `float_host` covers the comparison
-  in the refresh; the deferral and the comparison in `setParamNormalized`
-  are defence that no known host reaches yet. Before a window load and a
-  report the controller reads what the processor changed, since VST3-17's
-  edit, which a host without `setDirty` hands back, carries the Latency
-  it shows. The controller keeps the report
-  under its own lock, derives the Status parameter, its text and the
-  window's content from it, and asks the host to reread the parameters
-  only when one changed; Copy diagnostics joins the report's text with the
-  recent log lines (`diagnostics_text()`).
-- A window reading the report (`Controller::report()`) reads the processor
-  each time, since Gain and Mix change in `process()`, which says nothing,
-  and first asks it to explain faults at most every 10 seconds, as the
-  Audio Unit does.
-- A chosen file goes to the processor as a call (`load_chosen()`), which
-  reads it with `read_chosen_file()` for the current rate and channels
-  (macOS AudioToolbox, as the Audio Unit reads; libsndfile on Windows and
-  Linux; builds with no reader refuse it with a reason) and installs it as
-  `setState` does, or records the refusal, and returns whether it was
-  accepted. PLUG-26: a chosen Convolver `.vstpreset` is read as
-  `convolver-preset` reads it, and when it holds settings its Gain, Mix and
-  Latency apply with its filter (its bypass flag does not: the host's
-  Bypass stays); the answer then carries them, and the controller reports
-  each one that changes to the host as an edit (`beginEdit`, `performEdit`,
-  `endEdit`), so the host's parameters and saved project agree with what
-  plays, then asks for a latency restart when the latency changed. They are
-  three separate gestures: a host writing automation records them, which
-  its own preset menu never does, and undoing one in the host changes that
-  setting back, not the filter. The host hands Gain and Mix back in
-  `process()` with the values the processor already has, and Latency to
-  `setParamNormalized` as no change. A preset without settings leaves them;
-  one holding the defaults reports any that change (PLUG-35).
-  The controller then calls
-  `setDirty(true)` for an accepted file, so the host marks the project
-  changed. When `setDirty` does not succeed (a host without
-  `IComponentHandler2`, such as Audacity 4.0.2), the controller instead
-  reports one edit of Latency that keeps its value (`beginEdit`,
-  `performEdit` with the current value, `endEdit`), so that such a host
-  stores the new state (VST3-17; the Audacity reasoning is in its
-  [archived TODO text](../archive/todo/2026-11-20-open-item-history.md),
-  and jrp's [Audacity pass](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md)
-  confirms it), unless a chosen preset's settings were already reported as
-  edits. Latency is used because it is not automatable and `process()`
-  ignores it (the controller gives a new Latency to the processor only when
-  the value changes), so neither the sound nor Gain, Mix or automation
-  change. It is a narrow fix: a host whose `setDirty` succeeds sees nothing
-  new, and the general fix is the host implementing `IComponentHandler2`.
-  Reading happens on the window's thread, never in `process()`.
-- Until VST3-26 the two halves exchanged eight kinds of message, each
-  carrying settings or an answer, which a host could deliver late
-  (VST3-15) or between the two calls of a restore; each fix for an answer
-  overtaken by a later action (VST3-18, VST3-19 and the window-preset cases
-  of pull request #281) added
-  bookkeeping. JUCE's VST3 wrapper also lets its controller use the
-  processor directly, and Steinberg's simplest example is a single object.
+included, is in [status and log](plugin-diagnostics.md#status-and-log).
 
 ## Scope of each change
 
@@ -1226,7 +710,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   free-wheeling (Ardour; the specification allows either). The wait holds the adapter's control lock,
   which the callback for an earlier search may be waiting for, so it never
   waits for that callback: it waits only for the search running, and runs
-  a search still queued on the waiting thread. The estimator stops at VST3's
+  a search still queued on the waiting thread, which may itself wait for
+  another instance's search of the same filter
+  ([threads and locks](architecture.md#threads-and-locks)). The estimator stops at VST3's
   `terminate()` and destructor (once early, and again after the `Bridge`
   detaches, when no controller call can start a search, and before the
   `Bridge` goes, which its callback marks), in the Audio Unit's destructor
@@ -1292,7 +778,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
 - **Saved form:** each format's own way. The Audio Unit's parameters are
   saved by `AUBase::SaveState` in `ClassInfo` ("data"); VST3 saves them in
   host state version 3, defaults included since PLUG-35 (VST3-4,
-  [host state](#host-state)), or version 4 when the Gain mode is not Manual;
+  [host state](plugin-state-format.md#host-state)), or version 4 when the Gain mode is not Manual;
   LV2 has control ports, which the host saves (LV2-7). A preset
   `convolver-preset` makes from a filter carries the filter only (one it
   converts from a host's `.vstpreset` keeps that preset's settings), and a
@@ -1303,7 +789,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
   (1002, an index of `GainMode` with value names Manual, Estimated and
   Clip-safe, flagged `kAudioUnitParameterFlag_NonRealTime`), Mix (1003,
   percent) and Latency (1004, an index into `host_latencies` with value names
-  such as "256 frames" and "0 frames (none)", from `latency_value_text()`;
+  such as "256 frames" and "0 frames", from `latency_value_text()`;
   once initialized, `kAudioUnitProperty_ParameterStringFromValue` adds the
   time at the output rate, "256 frames (5.3 ms)", PLUG-44; also
   non-real-time), listed before Status. Render
@@ -1353,7 +839,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
 - **VST3 (VST3-4).** Parameters Gain (0, a `RangeParameter` in dB, normalized
   linearly over −100 to +24), Mix (1003, 0 to 100 %, tagged `kDryWetMix`
   through `IParameterFunctionName`), Latency (1004, a `StringListParameter`
-  "0 frames (none)" to "4096 frames", not automatable; once the processor
+  "0 frames" to "4096 frames", not automatable; once the processor
   has reported the host's rate, `getParamStringByValue` adds the time,
   "256 frames (5.3 ms)", and `getParamValueByString` takes text starting
   with one of the listed frame counts and refuses any other, PLUG-44) and, after Gain, Gain mode
@@ -1452,9 +938,10 @@ inputs, or other outputs, are refused as before. Some hosts give a plug-in as
 many inputs as outputs (REAPER does for VST3, found in HOST-1), so a 2→6
 crossover would otherwise never load there. The filter reads the first
 inputs and the rest are ignored: `HostProcessor` takes the host's input count
-and widens each prepared engine to it, the extra inputs routed nowhere, so
-every filter in one processor shares the input stride while keeping its own
-dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
+and keeps each prepared engine at its filter's inputs, giving it the host's
+first inputs for each chunk (PERF-56: no widened copy of the filter), so
+filters with different input counts can crossfade in one processor, each
+keeping its own dry rule ([bypass](#bypass) for the fade when that changes). The user is told: Status ends "plug-in inputs 3-6 ignored.",
 the loaded, playing and started log lines add "Inputs 3–6 are ignored: the
 filter reads inputs 1–2.", and the window report's Channels fact says the
 same (`ignored_inputs()`). Outputs stay exact: a filter is never cut to
@@ -1629,165 +1116,12 @@ filter stay off the audio thread (`native.host` `shared_filter`: an old
 copy stays whole after a replacement, and a refused replacement keeps the
 accepted filter).
 
-## Host state
-
-Host state uses a bounded, versioned little-endian format (64 MiB encoded
-limit), validated transactionally: state that fails decoding or its own checks
-leaves the previous state untouched. What is accepted can always be saved
-(PLUG-12): `HostFilter::load` refuses a filter whose encoding would exceed the
-limit (`encoded_host_state_size()`, counted without encoding) before
-installing it, with `HostFailureKind::too_large` and the explanation from
-`host_state_size_error()`, as a check on the state itself. The check keeps
-`host_settings_room_bytes` (4096 bytes since PLUG-70; 256 before) free for
-the settings and a preset name, counted in place of any the state holds, so
-a filter accepted at default settings still saves after a VST3 setting
-changes or a name is added, including settings added later (PLUG-13). The
-room grew before 1.0 (jrp, 27 November 2026) so later metadata fits without
-refusing filters 1.0 accepts; a state saved by an earlier version (up to 0.19) whose
-filter is within 960 samples of the old limit decodes but is refused on
-load like any filter too large to save, with the same explanation, never
-cut short; every format and `convolver-preset` use the same limit, and
-restored state is checked the same way. A `.cfg` may hold
-64 Mi samples, four times what the state holds, so a filter file can be too
-large; `convolver-preset` makes the same check. Checks against the host's configuration
-follow [loading and failure](#loading-and-failure), including state restored
-before the host is configured. Version 1 records the filter (or an empty
-instance) and the bypass setting (used by VST3 only; see [bypass](#bypass)); version 2 is written only for a saved failed
-initial load, with no filter. Version 4 (PLUG-10, VST3 only) is version 3
-followed by the Gain mode as one little-endian word (1 Estimated, 2
-Clip-safe; decoding refuses any other value), written only when the mode is
-not Manual (jrp, 12 November 2026), so other states keep their version and
-older builds refuse only a state they could not play as saved, with the
-"newer" message. Version 3 (VST3-4, VST3 only) adds the
-[settings](#settings) after the flags (Gain in dB and Mix from 0 to 1, each
-an IEEE double as two little-endian words, then Latency in frames) and is
-written whenever the state holds settings, with a filter or a failed-load
-marker as before. The VST3 component state always holds them, defaults
-included (PLUG-35; jrp, 12 November 2026), so a preset a host saved at the
-defaults is told apart from a filter-only one and resets them when chosen
-in the window; before PLUG-35 they were written only when one differed
-from its default; decoding checks each setting's range and
-refuses the state otherwise. The Audio Unit and LV2 read a version 3 state's
-filter and ignore its settings, which they save their own way: the Audio
-Unit as parameter values under `data`, plus its Latency in frames under
-`convolver-latency-frames` since PERF-2 (see [settings](#settings)).
-Version 5 (PLUG-53, every format; jrp, 26 November 2026: one shared
-field) adds a preset's own name (`HostState::preset_name`), which heads the
-[window](../use/plugins.md#convolvers-window) in place of the filter file's
-name. After the flags come the name's length in bytes and its UTF-8 bytes
-packed into little-endian words, zero-padded, then, when flag 8 is set, the
-settings as in version 3 followed by the Gain mode word (0 for Manual), then
-the filter. It is written only when the state holds a name, and only a
-`storable_preset_name()`: at most `max_preset_name_bytes` (200) bytes of
-valid UTF-8 without control characters, which `host_settings_room_bytes`
-keeps room for beside the settings; decoding refuses an empty name, a bad
-one, nonzero padding and flag 8 before version 5. `HostFilter::load` sets
-`HostRequest::preset` from it, so a filter file chosen directly, whose
-state has none, clears the name of the preset before it, and every adapter
-saves it again with the filter. Older builds refuse a version-5 state with
-the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
-projects and presets saved with a name, to be said plainly in the release
-notes. Decoders read all five; encoders write version 1 whenever nothing
-new is recorded (every state without settings or a name: the Audio Unit's
-and LV2's states for a filter that came from no named preset), so older
-builds still read those. Every published preview reads version 3, since VST3-4 came
-before the first, except that 0.12.12, from before PERF-2 added Latency 0,
-refuses a version-3 state with Latency 0 as damaged: since PLUG-35 that is
-every VST3 project and preset saved at the defaults. Version 4 (a Gain mode
-other than Manual) is read only by builds with the Gain mode. How each format stores it (the
-`.vstpreset` chunk, the AU `convolver-state` key, the LV2 state property) is in
-[preset files](#preset-files).
-
-A save (VST3 `getState`, the Audio Unit's `SaveState`, LV2 `save`) takes a
-`HostSnapshot` under the control lock (PERF-26; jrp's review of `7bd024f`):
-the accepted filter shared, not copied (`HostFilter::snapshot()`), with the
-preset name, the failed-load marker and, in VST3, the bypass and settings,
-in the Audio Unit the filter file's name and in LV2 the path of the file it
-came from, all from that one moment. It encodes and writes the state after
-releasing the lock, through `encode_host_state(HostStateView)`, which
-borrows the snapshot's parts, so a long filter's save neither copies the
-filter nor holds up the controls, a restore or LV2's worker, and a restore
-that lands meanwhile reaches only the next save (`vst3.adapter`,
-`lv2.adapter` and `au.adapter` `save_overlapping_replacement`, through
-`saving_for_tests` and LV2's `WorkerPoint::saving`). The Audio
-Unit's settings are its parameters, which `AUBase::SaveState` writes
-itself, outside the snapshot, as before.
-
-## Preset files
-
-`convolver-preset` ([user guide](../use/presets.md)) writes the same **encoded
-host state** into every format: the magic `CNVS`, state version 5 with the
-preset's own name (PLUG-53: `--name`, or the first AU or LV2 output's file
-name, or with only `.vstpreset` outputs the first one's), or version 1 for
-a name the state cannot hold, then the sample rate, channel counts, output channel mask, delays, and every filter
-path's coefficients, routes and gains, as the plug-ins save it in a host's
-project. The containers around it are fixed, so presets made today keep
-loading. These names are permanent, like the
-[plug-in identities](plugin-identities.md):
-
-- **VST3 (`.vstpreset`):** Steinberg's documented preset file: the header
-  `VST3`, format version 1, the processor class ID, then one component-state
-  chunk (`Comp`) holding a 32-bit little-endian length and the encoded state.
-  After it, a controller-state chunk (`Cont`) names the filter for the window
-  as a file chosen there does (PLUG-31): the controller state `CVCS` version
-  1 ([PLUG-22](#status-and-log), `portable/vst3_controller_state.hpp`) with the
-  name of the file the preset was made from, with its extension and without
-  its folder, and the filter's identity. Converting a `.vstpreset` keeps its
-  name only while that identity still matches the filter; a name that is
-  empty, not UTF-8 or longer than the plug-in reads is left out, never
-  refused. The tool's writer needs no SDK; `vst3.preset_format` checks that
-  its output, with and without the name, is byte-identical to the SDK's
-  `PresetFile::savePreset`.
-- **AU (`.aupreset`):** an XML property list, the dictionary that Audio Units
-  save as `ClassInfo`. It has Apple's standard keys (`version` 0, `type`,
-  `subtype` and `manufacturer` as the numbers of `aufx`, `Conv` and `CONV`,
-  `name`) and an empty `data`, so the AudioUnitSDK's own checks accept it
-  and the unit's [settings](#settings) keep their values when it is loaded.
-  The encoded state is under the key `convolver-state`. The name of the file
-  the filter came from, as the window's file details show it, is under
-  `convolver-filter-name` (PLUG-53), which the unit's own `ClassInfo` also
-  saves; it is left out when empty or not storable. Without it, a state
-  with no preset name of its own (saved before PLUG-53) takes the filter's
-  name from `name` unless that is AUBase's "Untitled"; a state with its own
-  name has no filter file name (VST3-31: `name` is then a name the host
-  gave the preset).
-- **LV2 (`NAME.preset.lv2/`):** a preset bundle with `manifest.ttl` and
-  `preset.ttl`. The preset is a `pset:Preset` that applies to the plug-in URI
-  for the filter's channel counts, with one state property, the LV2 base URI
-  followed by `state`, holding the encoded state as an `atom:Chunk` (base64 in
-  Turtle). No file path is stored, so the preset does not depend on where the
-  filter files were.
-
-The AU key, the LV2 state property and the bare state inside them (without the
-VST3 length prefix) were decided by jrp
-([decisions log](../project/decisions.md#identities-and-file-formats)).
-
-Compatibility rules for presets:
-
-- Presets hold host state version 1, or version 5 when they carry the
-  preset's own name, which records channel counts and an
-  advisory output channel mask but no layout. Plug-ins must load every
-  version-1 preset whose rate and counts fit; a stricter layout check never
-  rejects one ([old presets](plugin-identities.md#presets-without-a-layout)).
-- Host state version 2 only marks a plug-in saved after its first filter failed
-  to load; it holds no filter. The tool never writes it and refuses to convert a
-  `.vstpreset` that holds it. VST3 builds before VST3-7 reject version 2, so a
-  fresh instance there plays as an empty instance.
-- If a later version records more (for example an input layout), the tool must
-  keep writing the oldest version that holds what a preset needs, so older
-  plug-in builds can still read every preset they could play as made. The
-  preset's own name is the exception jrp accepted (PLUG-53, 26 November
-  2026): every named preset is version 5, so bundled and user-made presets
-  head the window the same way, and previews up to 0.18.29 refuse them.
-- Presets without a `Cont` chunk, as the older `convolver-vst3-preset` wrote
-  them until IO-18 removed it, still load, without a filter name.
-
 ## Format notes
 
 How each adapter meets the contract where its format differs:
 
 - **VST3:** reports a rejected `setState` as `kResultFalse`; the Status
-  parameter and the Convolver log ([status and log](#status-and-log)) say why,
+  parameter and the Convolver log ([status and log](plugin-diagnostics.md#status-and-log)) say why,
   including for a mismatch found at activation, and the log carries the
   [speaker check](../use/plugins.md#channels) notice (`HostFilter::notice()`). The adapter handles
   variable block sizes, in-place host buffers, calls with no audio and inactive
@@ -1971,3 +1305,13 @@ How each adapter meets the contract where its format differs:
   Convolver opens one file at a time; that lock does not cover the host or
   other plug-ins using libsndfile at the same moment, which at worst report
   each other's error message.
+
+## Moved sections
+
+These sections moved to their own pages on 30 November 2026;
+the anchors below keep older links working.
+
+- <a id="failure-reasons"></a>[Failure reasons](plugin-diagnostics.md#failure-reasons), in plug-in diagnostics
+- <a id="status-and-log"></a>[Status and log](plugin-diagnostics.md#status-and-log), in plug-in diagnostics
+- <a id="host-state"></a>[Host state](plugin-state-format.md#host-state), in plug-in state and preset files
+- <a id="preset-files"></a>[Preset files](plugin-state-format.md#preset-files), in plug-in state and preset files

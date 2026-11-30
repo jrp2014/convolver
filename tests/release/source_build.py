@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/release'))
 from build_dependencies import add_jobs_option, parallel
 from build_dependencies import build as build_dependencies
-from contract import load_policy, sha256, system_formats, with_records
+from contract import load_policy, sha256, system_formats, used_dependencies, with_records
 from sources import extract
 
 
@@ -25,6 +25,7 @@ def run(
     *,
     exclude_validator=False,
     license_dir=None,
+    pffft_source=None,
     au_sdk=None,
     lv2_sdk=None,
     jobs=None,
@@ -46,6 +47,8 @@ def run(
             '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
             '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0',
         ]
+        if pffft_source:
+            configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft_source))
         if au_sdk:
             # AU-5: the macOS packages hold the Audio Unit too.
             configure += ['-DCONVOLVER_BUILD_AU=ON', '-DCONVOLVER_AU_SDK=' + str(au_sdk)]
@@ -89,6 +92,7 @@ if __name__ == '__main__':
         default='AUTO',
         help='CONVOLVER_FFT_BACKEND; AUTO is PFFFT, or Accelerate on macOS, for plug-in builds',
     )
+    parser.add_argument('--pffft-source', type=Path, help='Stamped PFFFT source directory for a local build')
     parser.add_argument('--au-sdk', type=Path, help='AudioUnitSDK, to build the Audio Unit too (macOS)')
     parser.add_argument('--lv2-sdk', type=Path, help='lv2 source release, to build the LV2 plug-in too (Linux)')
     parser.add_argument('--cmake', default='cmake')
@@ -126,6 +130,9 @@ if __name__ == '__main__':
                 formats=formats,
                 jobs=args.jobs,
             )
+            pffft_source = None
+            if 'pffft' in used_dependencies(policy, formats, args.backend):
+                pffft_source = work / 'sources' / policy['dependencies']['pffft']['directory']
             au_sdk = work / 'sources' / policy['dependencies']['audiounitsdk']['directory'] if 'au' in formats else None
             lv2_sdk = work / 'sources' / policy['dependencies']['lv2']['directory'] if 'lv2' in formats else None
             run(
@@ -136,6 +143,7 @@ if __name__ == '__main__':
                 args.cmake,
                 exclude_validator=args.exclude_validator,
                 license_dir=work / 'licenses',
+                pffft_source=pffft_source,
                 au_sdk=au_sdk,
                 lv2_sdk=lv2_sdk,
                 jobs=args.jobs,
@@ -150,6 +158,7 @@ if __name__ == '__main__':
             args.backend,
             args.cmake,
             exclude_validator=args.exclude_validator,
+            pffft_source=args.pffft_source,
             au_sdk=args.au_sdk,
             lv2_sdk=args.lv2_sdk,
             jobs=args.jobs,

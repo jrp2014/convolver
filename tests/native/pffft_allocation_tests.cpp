@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Running out of memory while PFFFT prepares a transform must fail the
-// preparation with std::bad_alloc, never crash the host (FFT-2, the local
-// change in portable/third_party/pffft/README.md). This test links its own
-// copy of PFFFT whose malloc calls come here (pffft_allocation/), fails the
+// preparation with std::bad_alloc, never crash the host (FFT-2). The test
+// links a copy of PFFFT whose malloc calls come here (pffft_allocation/), fails the
 // first, second, ... allocation in turn while a RealFft is made, and checks
 // that each attempt throws until one has nothing left to fail.
 #include "fft.hpp"
@@ -45,8 +44,9 @@ int main() {
             ++failed;
         }
     }
-    // Four aligned buffers, then PFFFT's setup and its twiddles.
-    if (failed < 6) {
+    // Only PFFFT's malloc calls are intercepted. The C++ scratch buffers
+    // use aligned operator new. Exercise both the setup and its twiddles.
+    if (failed < 2) {
         std::cerr << "only " << failed << " allocations were failed; expected PFFFT's setup too\n";
         return 1;
     }

@@ -87,9 +87,11 @@ def universal(*slices):
     return out + b'\0' * (offset - len(out)) + body
 
 
-def pe(guid, age, pdb_path):
-    """A minimal PE32+ file whose debug directory holds a CodeView (RSDS) record."""
-    optional_size = 112 + 16 * 8
+def pe(guid, age, pdb_path, *, pe32=False):
+    """A minimal PE32+ file (or, for 32-bit x86, PE32) whose debug directory
+    holds a CodeView (RSDS) record."""
+    directories_at = 96 if pe32 else 112
+    optional_size = directories_at + 16 * 8
     sections_at = 0x40 + 24 + optional_size
     raw = 0x200
     record = b'RSDS' + guid + struct.pack('<I', age) + pdb_path.encode() + b'\0'
@@ -98,8 +100,8 @@ def pe(guid, age, pdb_path):
     directories = [(0, 0)] * 16
     directories[6] = (0x1000, 28)
     optional = (
-        struct.pack('<H', 0x20B)
-        + b'\0' * 106
+        struct.pack('<H', 0x10B if pe32 else 0x20B)
+        + b'\0' * (directories_at - 6)
         + struct.pack('<I', 16)
         + b''.join(struct.pack('<II', *d) for d in directories)
     )
@@ -107,7 +109,7 @@ def pe(guid, age, pdb_path):
     head[0:2] = b'MZ'
     head[0x3C:0x40] = struct.pack('<I', 0x40)
     head[0x40:0x44] = b'PE\0\0'
-    head[0x44:0x58] = struct.pack('<HHIIIHH', 0x8664, 1, 0, 0, 0, optional_size, 0x22)
+    head[0x44:0x58] = struct.pack('<HHIIIHH', 0x14C if pe32 else 0x8664, 1, 0, 0, 0, optional_size, 0x22)
     head[0x58 : 0x58 + optional_size] = optional
     head[sections_at : sections_at + 40] = struct.pack(
         '<8sIIIIIIHHI', b'.rdata', len(section_data), 0x1000, len(section_data), raw, 0, 0, 0, 0, 0x40000040
@@ -293,14 +295,21 @@ class SymbolTests(unittest.TestCase):
 
     # Windows
 
-    def windows(self):
+    def windows(self, folder='x86_64-win', *, pe32=False):
         for i, (name, pattern) in enumerate(symbols.TARGETS['Windows']):
             guid = bytes([0x40 + i]) * 16
-            self.write(self.stage / pattern.replace('*', 'x86_64-win'), pe(guid, 1, 'D:\\a\\build\\symbols\\' + name))
+            binary = pe(guid, 1, 'D:\\a\\build\\symbols\\' + name, pe32=pe32)
+            self.write(self.stage / pattern.replace('*', folder), binary)
             self.write(self.kept / 'Release' / name, pdb(guid, 1))
 
     def test_windows_matching(self):
         self.windows()
+        found = symbols.check(self.kept, self.stage, 'Windows')
+        self.assertEqual(found['Convolver.pdb'], 'PDB signature {40404040-4040-4040-4040-404040404040}, age 1')
+
+    def test_windows_32_bit_matching(self):
+        # REL-28: the 32-bit package's PE32 files, in Contents/x86-win.
+        self.windows('x86-win', pe32=True)
         found = symbols.check(self.kept, self.stage, 'Windows')
         self.assertEqual(found['Convolver.pdb'], 'PDB signature {40404040-4040-4040-4040-404040404040}, age 1')
 

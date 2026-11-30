@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.10 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), a
-developer preview. Its notes say which downloads are signed;
-[install](docs/use/install.md) says where each part goes and how to open
-an unsigned one.
+**Download:** [Convolver 0.22.33 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.33).
+On Mac, choose the signed and notarized installer for Apple silicon or Intel.
+Windows downloads are unsigned. See the [installation guide](docs/use/install.md).
 
 Convolver applies finite impulse response (FIR) filters to multichannel audio:
 digital room correction, crossovers, convolution reverb, and routing or mixing
@@ -34,6 +33,8 @@ a configuration list naming several of them.
 
 <img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
 
+The screenshot shows a source build in REAPER.
+
 ## What sets it apart
 
 Convolver's niche is playing a filter faithfully, to within float
@@ -46,22 +47,37 @@ tried.
 
 - **Accurate.** Automated tests on Linux, macOS and Windows compare the
   engine's output with a double-precision convolution written independently
-  of it. The recorded results for the current engine are a worst difference
-  of 5.2e-7 of the output's peak (about −126 dB) in those tests
-  ([changelog](CHANGELOG.md#0132---2026-11-09)), and within 4e-6 (about
-  −108 dB) in long stress and soak runs
+  of it. With each FFT library the plug-ins use, the worst difference
+  recorded for the current engine is 3.1e-7 to 4.1e-7 of the output's peak,
+  about −128 to −130 dB, on Linux and on an Apple M5 Max
+  ([Linux](docs/develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux),
+  [Mac](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)),
+  and within 4e-6 (about −108 dB) in long stress and soak runs
   ([testing](docs/develop/testing.md#native-production-tests)). Each
   plug-in format gives the command-line tool's samples for the bundled
   examples, and `convolver --compare` checks a host's render against the
   expected file ([check a stereo filter in a host](docs/use/check-a-stereo-filter.md)).
 - **Light on the system.** By default Convolver adds no processing delay:
   it sums a filter's first taps directly and spreads the work of its larger
-  blocks over the callbacks in between
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)). Measured on
-  four machines (Linux, Windows and Apple M1) with no added delay, a room
-  correction, a crossover or a 30-second stereo reverb took at most 4% of
-  one processor core at 48 kHz, the highest figure on any of them
-  ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
+  blocks over the audio buffers in between, so no buffer has to carry a
+  large block's work at once
+  ([latency and tail](docs/use/plugins.md#latency-and-tail)). On jrp's
+  Apple M5 Max a stereo room correction took 0.35% of one processor core
+  and a 30-second stereo reverb 0.9%, and on every machine measured the
+  slowest buffers stayed far inside their time
+  ([measured load](#measured-load)). A Latency of 256 frames
+  (5.3 ms at 48 kHz) uses about 20 to 40% less processor time for room
+  correction and crossovers, and up to about 20% less for long reverbs,
+  when you are not monitoring live. Once the input has been silent for
+  longer than the filter's tail, an instance costs 93 to 99% less
+  ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
+  A reverb fading into the tiny numbers (subnormals) that slow some
+  processors costs the same whether or not the host flushes them
+  ([measurements](docs/develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+  Gain mode Estimated finds a filter's level in the background, never on
+  the audio thread: on the M5 Max about 17 ms for a stereo room correction
+  and 0.4 s for a 30-second reverb
+  ([settings](docs/use/plugins.md#settings)).
   In jrp's November 2026 measurements on an Apple silicon Mac, each at a
   Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
   processor time for 30-second filters than the first preview's
@@ -70,13 +86,11 @@ tried.
   65,536-tap stereo room correction 3.4 times as fast as the 2006
   Convolver did with FFTW
   ([then and now](docs/develop/fft-measurements.md#performance-then-and-now)).
-  The Latency setting trades delay for processor time when you are not
-  monitoring live.
 - **Robust.** Every plug-in format is held to the same lifecycle tests:
   loading before and after the host starts, restoring saved projects,
   replacing and refusing filters, bypass, reset, variable buffer sizes and
   input that is not a finite number
-  ([plug-in comparisons](docs/develop/testing.md#plug-in-comparisons-plug-2)).
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2)).
   A first filter that cannot be loaded plays silence, not your unfiltered
   audio, and a replacement that does not fit leaves the playing filter in
   place. For filters with different input and output counts, such as a
@@ -127,6 +141,36 @@ you bring the filter. To try a reverb,
 [free impulse responses](docs/use/free-impulse-responses.md) lists free
 collections to download, what their files hold and how to play each.
 
+### Measured load
+
+One plug-in instance's processing, measured on 29 November 2026 (0.22.17)
+at 48 kHz with no added delay (Latency 0) in 64-sample audio buffers, a
+demanding setting. **Apple M5 Max** is jrp's Mac, with Accelerate, the FFT
+the Mac plug-ins use. **Test machines** are GitHub's shared servers: Linux
+and Windows with 4 virtual processors on AMD EPYC servers, with PFFFT, and
+macOS on an Apple M1 virtual machine with 3; each of their figures is the
+highest of the three. The slowest buffers are the slowest 1 in 100, as a
+share of the buffer's time, over Latency 0 and 256 and buffers of 64 and
+512 samples. Preparing is the time to get a loaded filter ready to play.
+Memory is what the filter adds while it plays, on the Windows test
+machine; it about doubles for a moment while a newly chosen filter
+replaces it.
+
+| Filter | Core, Apple M5 Max | Core, test machines | Slowest buffers, test machines | Preparing, test machines | Memory, Windows test machine |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stereo room correction (1.4 s) | 0.35% | 0.5% | 1% | 2 ms | Under 10 MiB |
+| 2→6 crossover (1.4 s per output) | 0.75% | 1.4% | 3% | 4 ms | Under 10 MiB |
+| 7.1 room correction (1.4 s per channel) | 1.3% | 2.0% | 4% | 7 ms | 9 MiB |
+| 30 s stereo reverb | 0.9% | 1.6% | 4% | 26 ms | 54 MiB |
+| 30 s true-stereo reverb | 1.6% | 2.8% | 9% | 85 ms | 87 MiB |
+| 60 s stereo reverb | 1.4% | 2.6% | 8% | 53 ms | 109 MiB |
+
+Your computer, host and other plug-ins differ, so treat these as a guide.
+[Limits](docs/use/limits.md#filter-length-channels-and-processor-load)
+gives 96 kHz, the larger multichannel filters and what does not fit, and
+the [measurements](docs/develop/fft-measurements.md#again-at-02217-with-pffft)
+give every figure.
+
 ## What to expect
 
 Typically you compare a few filters while setting up, then leave one
@@ -136,7 +180,7 @@ playing for hours with the window closed. Convolver is built for that:
   REW or Audiolense wrote, with its routing, gains and per-driver delays, up
   to 8 inputs and 8 outputs in a plug-in. On the measured machines, a
   correction or crossover with a 1.4-second filter per output took at most
-  4% of one core at 48 kHz (9% at 96 kHz), with no added delay
+  2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
   ([processor load](docs/use/limits.md#filter-length-channels-and-processor-load)).
   The window (in the Audio Unit, and in VST3 on macOS and Windows) shows
   the filter that plays, its rate and channels, and which
@@ -164,9 +208,9 @@ playing for hours with the window closed. Convolver is built for that:
   left, left to right, right to left, right to right); a `.cfg` routes any
   other layout
   ([mono and true-stereo IR files](docs/use/configuration.md#mono-and-true-stereo-ir-files)). A reverb of up
-  to 30 seconds took at most 4% of one core at 48 kHz with no added delay,
+  to 30 seconds took under 4% of one core at 48 kHz with no added delay,
   and once the input has been silent for longer than the tail, an instance
-  costs 93 to 99% less, measured on Linux
+  costs 93 to 99% less
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
   Choose the Gain mode **Estimated**: **Clip-safe** plays a long reverb far
   more quietly than music needs ([settings](docs/use/plugins.md#settings)).
@@ -177,10 +221,10 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Preview status
 
-Convolver is a developer preview: the latest, [0.22.10](https://github.com/jrp2014/convolver/releases/tag/v0.22.10), is a
-pre-release for macOS, Windows and Linux, and its notes say which downloads
-are signed. jrp has run builds of earlier previews on macOS in REAPER, Audacity and
-GarageBand; later changes are checked by automated tests. Nobody has yet
+[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) is the latest developer preview.
+The signed VST3 passed playback, render and project-reopen checks in REAPER on
+Apple silicon. Earlier previews have also been tried in Audacity and GarageBand.
+Nobody has yet
 tried the Windows window or the packaged LV2 plug-in in a host, listened
 for clicks during live changes, or followed these guides as an independent
 user. The [status page](docs/project/status.md) says what each check found
@@ -193,7 +237,7 @@ lists what Convolver does not do.
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
-| Download the preview (macOS, Windows, Linux) | [0.22.10 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.10) |
+| Download the preview (macOS, Windows, Linux) | [0.22.33 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Find any page | [Documentation index](docs/README.md) |

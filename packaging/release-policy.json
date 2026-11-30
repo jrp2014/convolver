@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "channel": "developer-preview",
   "base_commit": "0bf77d003870bba9a72244f68efa9eb288010d7b",
   "dependencies": {
@@ -85,6 +85,15 @@
       "formats": [
         "au"
       ]
+    },
+    "pffft": {
+      "upstream": "https://github.com/marton78/pffft",
+      "tag_prefix": "v",
+      "url": "https://codeload.github.com/marton78/pffft/tar.gz/{revision}",
+      "archive": "pffft.tar.gz",
+      "directory": "pffft",
+      "license": "FFTPACK and BSD-style notices",
+      "notice": "LICENSE.txt"
     },
     "fftw": {
       "upstream": "https://github.com/FFTW/fftw3",
@@ -189,6 +198,26 @@
       "max_glibc": "2.35",
       "max_glibcxx": "3.4.30",
       "max_cxxabi": "1.3.13"
+    },
+    {
+      "id": "windows-x86",
+      "os": "Windows",
+      "architecture": "x86",
+      "backend": "PFFFT",
+      "formats": [
+        "vst3"
+      ],
+      "baseline_candidate": "Windows 11",
+      "status": "unverified",
+      "evidence": [],
+      "production": {
+        "signed": false,
+        "unverified": [
+          "host"
+        ]
+      },
+      "artifact": "Convolver-{version}-windows-x86.zip",
+      "max_glibc": null
     }
   ],
   "required_production_evidence": [

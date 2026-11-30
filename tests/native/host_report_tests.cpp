@@ -226,8 +226,8 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::bypassed,
-         {"The input plays unfiltered. Turn bypass off to hear the filter."},
-         {"silent", "Fix:"}},
+         {},
+         {"The input plays unfiltered", "silent", "Fix:"}},
         {"bypassed, unequal counts",
          [&] {
              const HostLayout two_to_four{44100, 2, 4, 0, 0};
@@ -243,6 +243,17 @@ void cases() {
          HostStatus::bypassed,
          {"The outputs are silent: with 2 in, 4 out, the filter has no unfiltered signal"},
          {"plays unfiltered"}},
+        {"bypassed, host unknown",
+         [&] {
+             HostFilter f(8);
+             f.load(HostState{filter(44100, 2)}, std::nullopt, [](const HostPlayback&) {});
+             auto bypassed = facts(std::nullopt);
+             bypassed.bypassed = true;
+             return host_report(f, bypassed);
+         },
+         HostStatus::bypassed,
+         {"No filter is applied while bypassed. Turn bypass off to hear the filter."},
+         {"silent", "Fix:"}},
         {"bypassed without a filter",
          [&] {
              auto bypassed = facts(stereo);
@@ -437,6 +448,22 @@ void cases() {
          HostStatus::load_failed,
          {"The previous filter is still selected. Bypass is on: the input plays unfiltered."},
          {"keeps playing"}},
+        {"refused replacement after activation failed, bypassed",
+         [&] {
+             HostFilter f(8);
+             f.load(
+                 HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
+                 HostRequest{HostFilterSource::file, "room.wav"});
+             f.fail_activation("no memory");
+             f.reject(HostFailureKind::state_unreadable, {"Unreadable preset."});
+             auto bypassed = facts(mono);
+             bypassed.running = false;
+             bypassed.bypassed = true;
+             return host_report(f, bypassed);
+         },
+         HostStatus::load_failed,
+         {"Unreadable preset. The filter “room.wav” is still selected. Convolver plays silence."},
+         {"input plays unfiltered", "keeps playing"}},
     };
     for (const auto& c : all) {
         const auto r = c.make();
@@ -462,6 +489,45 @@ void cases() {
         // PLUG-39 step 5: every field survives the transport's encoding.
         require(decode_report(encode_report(r)) == r, name + ": the encoded report differs");
         std::cout << name << ": " << r.status_name << ". " << r.explanation << "\n";
+    }
+
+    // PLUG-76: ordinary dry-path bypass collapses the window's message box
+    // (Status and copied diagnostics still say what plays), while crossover
+    // bypass and unknown-host bypass keep their visible explanation.
+    {
+        HostFilter dry(8);
+        dry.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        auto b = facts(stereo);
+        b.bypassed = true;
+        const auto dry_report = host_report(dry, b);
+        const auto dry_content = view::window_content(&dry_report, true);
+        require(!dry_content.message_shown() && dry_report.plays.empty() &&
+                    dry_report.status.text == "Bypassed: the input plays unfiltered." &&
+                    contains(diagnostics_text(dry_report, ""),
+                             "Status: Bypassed. Bypassed: the input plays unfiltered."),
+                "ordinary dry bypass: " + dry_report.plays + " | " + dry_report.status.text);
+
+        const HostLayout two_to_four{44100, 2, 4, 0, 0};
+        Configuration xover{44100, 2, 4, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 4; ++i)
+            xover.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
+        HostFilter silent_filter(8);
+        silent_filter.load(HostState{xover}, two_to_four, [](const HostPlayback&) {});
+        auto xb = facts(two_to_four);
+        xb.bypassed = true;
+        const auto xover_report = host_report(silent_filter, xb);
+        require(view::window_content(&xover_report, true).message_shown() &&
+                    contains(xover_report.plays, "The outputs are silent"),
+                "crossover bypass message: " + xover_report.plays);
+
+        HostFilter unknown(8);
+        unknown.load(HostState{filter(44100, 2)}, std::nullopt, [](const HostPlayback&) {});
+        auto ub = facts(std::nullopt);
+        ub.bypassed = true;
+        const auto unknown_report = host_report(unknown, ub);
+        require(view::window_content(&unknown_report, true).message_shown() &&
+                    contains(unknown_report.plays, "No filter is applied while bypassed."),
+                "unknown-host bypass message: " + unknown_report.plays);
     }
 
     // The Audio facts, in plain words, and the reference lines.
@@ -529,7 +595,7 @@ void cases() {
     // The identity paths have peak 1.75 (1 + .5 + .25): +4.9 dB. Gain
     // scales only the filtered path, which Mix then adds to the dry input:
     // at Gain -6 dB and Mix 25%, .25 * .501 * 1.75 + .75 = .97.
-    check(fact(r, "Worst-case peak"), "+4.9 dB", "(won't clip at this Gain and Mix)");
+    check(fact(r, "Worst-case peak"), "up to +4.9 dB", "(won't clip at this Gain and Mix)");
     // PLUG-52 (jrp, 26 November 2026): the host's block size is a reference
     // line, so its milliseconds are not read beside Latency as added delay.
     require(!has_fact(r, "Host block size") &&
@@ -620,14 +686,14 @@ void cases() {
     require(r.audio.front().label == "Host" && r.audio.back().label == "Worst-case peak",
             "Audio order");
     const auto loud = host_report(f, facts(stereo));
-    require(fact(loud, "Worst-case peak").note == "(Gain −4.9 dB or lower rules out clipping)",
+    require(fact(loud, "Worst-case peak").note == "(set Manual gain to −4.9 dB or lower)",
             "loudest peak at 0 dB: " + fact(loud, "Worst-case peak").note);
     // The Gain that rules out clipping does not depend on Mix (above 0):
     // at Mix 50% and Gain -3 dB, .5 * .708 * 1.75 + .5 = 1.12 can clip, and
     // at Mix 25% it still takes -4.9 dB. At Mix 0 nothing can clip.
     for (const HostSettings s : {HostSettings{-3, .5}, HostSettings{0, .25}})
         require(fact(host_report(f, facts(stereo, s)), "Worst-case peak").note ==
-                    "(Gain −4.9 dB or lower rules out clipping)",
+                    "(set Manual gain to −4.9 dB or lower)",
                 "loudest peak at gain " + std::to_string(s.gain_db) + ", mix " +
                     std::to_string(s.mix));
     require(fact(host_report(f, facts(stereo, {24, 0})), "Worst-case peak").note ==
@@ -689,8 +755,8 @@ void cases() {
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
         // In Manual no estimate is found yet: the note says to try it.
         const auto untried = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
-        require(untried == "(rarely reached by music: try Gain mode Estimated; Gain −36.1 dB or "
-                           "lower rules out clipping)",
+        require(untried == "(rarely reached by music: try Gain mode Estimated; set Manual gain "
+                           "to −36.2 dB or lower)",
                 "far bound in Manual before an estimate: " + untried);
         require(long_filter.estimate(true), "the reverb's estimate");
         const auto estimate = long_filter.gains().estimate_db;
@@ -702,7 +768,7 @@ void cases() {
             played.replace(0, 1, "−");
         const auto set_note = fact(host_report(long_filter, facts(stereo)), "Worst-case peak").note;
         require(set_note == "(rarely reached by music: Gain mode Estimated plays " + played +
-                                "; Gain −36.1 dB or lower rules out clipping)",
+                                "; set Manual gain to −36.2 dB or lower)",
                 "far bound in Manual: " + set_note);
         const auto estimate_mode =
             fact(host_report(long_filter, facts(stereo, {0, 1, 0, GainMode::estimate})),
@@ -745,7 +811,7 @@ void cases() {
                 "title: " + r.title);
     }
     // PLUG-44: the Latency values hosts' own controls show.
-    require(latency_value_text(0, 48000) == "0 frames (none)" &&
+    require(latency_value_text(0, 48000) == "0 frames" &&
                 latency_value_text(256, 48000) == "256 frames (5.3 ms)" &&
                 latency_value_text(1024, 0) == "1024 frames",
             "Latency value text: " + latency_value_text(256, 48000));
@@ -795,9 +861,36 @@ void cases() {
     require(fact(rr, "Host sample rate").problem &&
                 fact(rr, "Host sample rate").note == "the refused file is for 48000 Hz",
             "refused rate: " + fact(rr, "Host sample rate").note);
+    const auto window = view::window_content(&rr, true);
+    require(rr.status.status == HostStatus::load_failed && window.status_name == "Active" &&
+                window.problem == "Choose a filter made for 44100 Hz." && window.cause.empty() &&
+                window.plays == rr.plays && window.filter_note == rr.filter_note &&
+                window.reference.front().value == rr.explanation &&
+                window.tone == view::StatusTone::positive &&
+                window.message_tone() == view::StatusTone::failure,
+            "the badge, refusal and first remedy: " + window.status_name + " / " + window.problem);
+    const auto new_rate = host_report(refused, facts(HostLayout{48000, 2, 2}));
+    require(view::window_content(&new_rate, true).problem.find("Try the filter again") !=
+                std::string::npos,
+            "the refused rate now fits");
+    const auto new_buses = host_report(refused, facts(HostLayout{48000, 1, 1}));
+    require(view::window_content(&new_buses, true).problem == "Choose a filter for 1 in, 1 out.",
+            new_buses.refusal_advice);
+    HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
+    other_file.preset = "Stereo echo";
+    refused.reject(HostFailureKind::state_unreadable, {"Unreadable preset."}, other_file);
+    require(host_report(refused, facts(stereo)).filter_note ==
+                "Could not load “Alternative.vstpreset”.",
+            "the refusal must name the file that was chosen");
+    const auto unknown = host_report(refused, facts(std::nullopt));
+    const auto waiting_badge = view::window_content(&unknown, true);
+    require(waiting_badge.status_name == "Waiting" &&
+                waiting_badge.tone == view::StatusTone::plain &&
+                waiting_badge.message_tone() == view::StatusTone::failure,
+            "a refusal tinted the badge before the host supplied settings");
     // PLUG-44: the note names the refused file; the message says once what
     // becomes of the kept filter.
-    require(rr.filter_note == "room-48k.cfg was refused." &&
+    require(rr.filter_note == "Could not load “room-48k.cfg”." &&
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg, request 2",
             "refused file: " + rr.filter_note);
@@ -821,13 +914,24 @@ void cases() {
         stopped.running = false;
         auto bypassed = facts(stereo);
         bypassed.bypassed = true;
+        require(host_report(unreadable, stopped).plays ==
+                    "The filter “room.cfg” is still selected.",
+                "stopped after refusal");
+        const auto rb = host_report(unreadable, bypassed);
+        require(view::window_content(&rb, true).status_name == "Bypassed",
+                "refused while bypassed");
+        unreadable.fail_activation("no memory");
+        const auto silent = host_report(unreadable, bypassed);
+        require(view::window_content(&silent, true).status_name == "Silent" &&
+                    contains(silent.plays, "plays silence"),
+                "the retained filter cannot start");
         require(has_fact(ru, "Host") && !has_fact(ru, "Host sample rate") &&
-                    ru.filter_note == "broken.wav was refused." &&
+                    ru.filter_note == "Could not load “broken.wav”." &&
                     ru.problem.rfind("broken.wav could not be read", 0) == 0 &&
-                    ru.plays == "room.cfg keeps playing." &&
-                    host_report(unreadable, stopped).plays == "room.cfg is still selected." &&
-                    host_report(unreadable, bypassed).plays ==
-                        "room.cfg is still selected. Bypass is on: the input plays unfiltered.",
+                    ru.plays == "The filter “room.cfg” keeps playing." &&
+
+                    rb.plays == "The filter “room.cfg” is still selected. Bypass is on: the input "
+                                "plays unfiltered.",
                 "unreadable refusal: " + ru.filter_note + " | " + ru.problem + " | " + ru.plays);
     }
     // VST3-11: the window's Reload and its watch on the files take the
@@ -891,7 +995,7 @@ void cases() {
         require(rk.filter_name == "Stereo echo" &&
                     reference(rk, "Filter file") ==
                         "impulse.wav, from /presets/Stereo echo.vstpreset, request 7" &&
-                    contains(rk.plays, "Stereo echo keeps playing"),
+                    contains(rk.plays, "The filter “Stereo echo” keeps playing"),
                 "chosen preset, then refused: " + rk.filter_name + " | " +
                     reference(rk, "Filter file") + " | " + rk.plays);
         HostRequest direct{HostFilterSource::file, "/filters/room.wav", 9};
@@ -1212,8 +1316,10 @@ void wider_inputs() {
     HostFilter failed(8);
     failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
     const auto rf = host_report(failed, facts(six, {0, .5}));
-    require(rf.mix_note == "A load failed and no filter is kept, so there is no dry signal: Mix "
-                           "has no effect, and bypass plays silence." &&
+    require(view::window_content(&rf, true).status_name == "Silent" &&
+                rf.mix_note ==
+                    "A load failed and no filter is kept, so there is no dry signal: Mix "
+                    "has no effect, and bypass plays silence." &&
                 contains(rf.settings, "mix 100% wet (a load failed and no filter is kept"),
             "a failed load with no filter kept: " + rf.mix_note + " | " + rf.settings);
     // The same before the host has started the instance, and on a mono
@@ -1295,21 +1401,25 @@ void awaiting_validation() {
                     HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
-    require(r.filter_note == "broken.wav was refused." &&
+    require(view::window_content(&r, true).status_name == "Waiting" &&
+                r.filter_note == "Could not load “broken.wav”." &&
                 reference(r, "Refused file") == "/filters/broken.wav, request 2" &&
                 s.status == HostStatus::load_failed &&
                 contains(s.text, "the filter is for 48000 Hz, the host runs at 44100 Hz"),
             "a file refused while a kept filter waits: " + r.filter_note + " | " + s.text);
+    const auto partial = host_report(restored, facts(placeholder, {0, .5}));
+    require(contains(partial.plays, "only the dry signal plays"), partial.plays);
     // jrp's review of 735b0af: the chosen room.cfg (48 kHz) waits in a 44.1
     // kHz host, then broken.wav is refused. The message explains broken.wav,
-    // the latest action, and says room.cfg is still selected and what it
+    // the latest action, and says the filter is still selected and what it
     // plays at, rather than telling the user to change the rate as the fix.
     f.reject(HostFailureKind::filter_file, {"/filters/broken.wav could not be read."},
              HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(f, facts(placeholder));
     require(r.problem.rfind("broken.wav could not be read", 0) == 0 &&
-                r.plays == "room.cfg is still selected and will play at 48000 Hz." &&
-                !contains(r.fix, "48000 Hz") && r.filter_note == "broken.wav was refused.",
+                r.plays == "The filter “room.cfg” is still selected and will play at 48000 Hz. "
+                           "Convolver plays silence." &&
+                !contains(r.fix, "48000 Hz") && r.filter_note == "Could not load “broken.wav”.",
             "a file refused while a chosen filter waits: " + r.problem + " | " + r.plays + " | " +
                 r.fix);
 }
@@ -1357,8 +1467,8 @@ void unsettled_list() {
                 r.fix == now_known && !contains(r.cause, "not known yet") &&
                 !contains(r.explanation, "Play audio once"),
             "once they are known: " + s.text + " | " + r.explanation);
-    require(r.filter_note == "rates.txt was refused." &&
-                view::window_content(&r, true).filter_note == "rates.txt was refused.",
+    require(r.filter_note == "Could not load “rates.txt”." &&
+                view::window_content(&r, true).filter_note == "Could not load “rates.txt”.",
             "a drop hint beside the refusal: " + view::window_content(&r, true).filter_note);
     require(f.take_unsettled_list() == "/filters/rates.txt" && f.take_unsettled_list().empty(),
             "the refused list is not given once to read again");
@@ -1578,13 +1688,156 @@ void output_routes() {
     require(outputs_of(host_report(HostFilter(8), facts(six))).empty(), "outputs without a filter");
 }
 
+// DIAG-15: the one-decimal Manual setting the report recommends must keep a
+// full-scale sample within full scale, including at the bottom of Gain's range.
+void manual_gain_advice() {
+    const HostLayout mono{48000, 1, 1};
+    struct Limit {
+        float tap;
+        double db;
+        const char* text;
+    };
+    for (const Limit limit : {Limit{2, -6.1, "−6.1"}, Limit{.5f, 6.0, "+6.0"},
+                              Limit{10, -20.0, "−20.0"}, Limit{100000, -100.0, "−100.0"}}) {
+        HostFilter f(8);
+        f.load(
+            HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{limit.tap}, {{0, 1}}, {{0, 1}}}}}},
+            mono);
+        HostSettings s{max_gain_db, 1};
+        const auto note = [&](const HostSettings& settings) {
+            return fact(host_report(f, facts(mono, settings)), "Worst-case peak").note;
+        };
+        require(contains(note(s), std::string("set Manual gain to ") + limit.text + " dB or lower"),
+                "Manual limit for tap " + std::to_string(limit.tap) + ": " + note(s));
+        // The peak shown is the bound rounded up, the mirror of the Manual
+        // gain: "up to +6.1 dB" beside "set Manual gain to −6.1 dB".
+        const std::string peak = limit.text[0] == '+'
+                                     ? std::string("−") + (limit.text + 1)
+                                     : std::string("+") + (limit.text + 3); // After UTF-8 "−".
+        const auto shown = fact(host_report(f, facts(mono, s)), "Worst-case peak").value;
+        require(shown == "up to " + peak + " dB",
+                "peak shown for tap " + std::to_string(limit.tap) + ": " + shown);
+        s.gain_db = limit.db;
+        require(contains(note(s), "won't clip"), "recommended gain: " + note(s));
+        auto processor = f.start(mono, 1, s, false);
+        const float input = 1.f;
+        float output = 0.f;
+        const float* in = &input;
+        float* out = &output;
+        require(processor->process({&in, 1}, {&out, 1}, 1) && output > .98f && output <= 1.f,
+                "output at recommended Manual gain: " + std::to_string(output));
+    }
+    HostFilter loud(8);
+    loud.load(HostState{Configuration{48000, 1, 1, 0, {}, {}, {{{100001}, {{0, 1}}, {{0, 1}}}}}},
+              mono);
+    const auto r = host_report(loud, facts(mono, {min_gain_db, 1}));
+    require(contains(fact(r, "Worst-case peak").note, "Gain mode Clip-safe"),
+            "Manual cannot go low enough: " + fact(r, "Worst-case peak").note);
+
+    // A bound beyond the float range has no Clip-safe gain at all.
+    const float largest = std::numeric_limits<float>::max();
+    HostFilter beyond(8);
+    beyond.load(HostState{Configuration{
+                    48000, 1, 1, 0, {}, {}, {{{largest, largest}, {{0, 1}}, {{0, 1}}}}}},
+                mono);
+    const auto too_loud = host_report(beyond, facts(mono));
+    require(contains(fact(too_loud, "Worst-case peak").note, "Clip-safe plays silence"),
+            "no Clip-safe figure: " + fact(too_loud, "Worst-case peak").note);
+}
+
+// DIAG-17 (beside DIAG-16, jrp's report of 29 November 2026): the Bypass
+// button's and the status word's tooltips named the input whatever played,
+// so with a crossover, a failed first load or a filter that could not
+// start they said bypass let the audio through while Status and the log
+// said the outputs were silent. They now follow what Status says, and still
+// name the input where it plays.
+void bypass_follows_status() {
+    const HostLayout stereo{44100, 2, 2};
+    struct Case {
+        const char* name;
+        HostReport report;
+        bool silent;
+    };
+    std::vector<Case> all;
+    const auto bypassed = [](const HostLayout& host, HostSettings s = {}) {
+        auto f = facts(host, s);
+        f.bypassed = true;
+        return f;
+    };
+    {
+        // A crossover: no dry signal, so bypass fades to silence.
+        const HostLayout two_to_four{44100, 2, 4, 0, 0};
+        Configuration c{44100, 2, 4, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 4; ++i)
+            c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
+        HostFilter f(8);
+        f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
+        all.push_back({"crossover", host_report(f, bypassed(two_to_four)), true});
+    }
+    {
+        // A failed first load keeps no filter, so nothing plays.
+        HostFilter f(8);
+        f.reject(HostFailureKind::state_unreadable, {"The saved state could not be read."});
+        all.push_back({"failed first load", host_report(f, bypassed(stereo, {0, .5})), true});
+    }
+    {
+        // A filter the plug-in could not start has no processor.
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo);
+        f.fail_activation("no memory");
+        all.push_back({"activation failure", host_report(f, bypassed(stereo)), true});
+        // A first start that fails never records the host's layout.
+        auto unknown = facts(std::nullopt);
+        all.push_back({"activation failure, layout unknown", host_report(f, unknown), true});
+        unknown.bypassed = true;
+        all.push_back(
+            {"activation failure, layout unknown, bypassed", host_report(f, unknown), true});
+    }
+    {
+        // No filter on a track whose inputs and outputs differ.
+        HostFilter empty(8);
+        all.push_back({"no filter, 2 in and 4 out",
+                       host_report(empty, bypassed(HostLayout{44100, 2, 4, 0, 0})), true});
+    }
+    {
+        HostFilter f(8);
+        f.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        all.push_back({"equal counts", host_report(f, bypassed(stereo)), false});
+        HostFilter empty(8);
+        all.push_back({"no filter", host_report(empty, bypassed(stereo)), false});
+    }
+    for (const auto& [name, report, silent] : all) {
+        const auto c = view::window_content(&report, true);
+        const auto status = report.status.text;
+        const bool status_silent = contains(status, "ilent") || contains(report.plays, "silence") ||
+                                   contains(report.plays, "silent");
+        require(status_silent == silent,
+                std::string(name) + ": Status " + status + " | " + report.plays);
+        require(contains(c.bypass_help, "the outputs are then silent, as ") == silent &&
+                    contains(c.bypass_help, "Lets the audio through") == !silent,
+                std::string(name) + ": Bypass tooltip " + c.bypass_help);
+        require(!silent || (!contains(c.status_help, "passes") &&
+                            !contains(c.status_help, "plays unfiltered")),
+                std::string(name) + ": status tooltip " + c.status_help);
+        // The statuses whose tooltip says what plays say silence by name.
+        const bool says_plays = report.status.status == HostStatus::bypassed ||
+                                report.status.status == HostStatus::no_filter;
+        require(!says_plays || contains(c.status_help, "the outputs are silent, as ") == silent,
+                std::string(name) + ": status tooltip " + c.status_help);
+        require(decode_report(encode_report(report)) == report,
+                std::string(name) + ": the encoded report differs");
+    }
+}
+
 int main() {
     if (convolver::test::run_cases({
+            {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},
+            {"manual_gain_advice", manual_gain_advice},
             {"log_agrees", log_agrees},
             {"diagnostics", diagnostics},
             {"wider_inputs", wider_inputs},

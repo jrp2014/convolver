@@ -81,6 +81,10 @@ pages help only if each sentence can be understood on its own.
    after it, such as "truncated host state", may name the state), and a **CMake preset** or
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
+8. Describe other programs neutrally: say what they do, or what their users
+   reported, with the source and date, and never disparage them. Name a
+   source about another product by its title and date, or a repository by
+   its owner, name and commit, without a link.
 
 On pages in `docs/use/`:
 
@@ -95,6 +99,8 @@ On pages in `docs/use/`:
   it links its evidence ([current claims](#current-claims-and-dated-evidence)).
 - End each how-to with how to tell it worked and where to look if it did not.
 - Aim for fewer than about 150 lines; a longer page is usually two tasks.
+- Name another program only where Convolver works with it, such as the
+  programs that read `.cfg` files, and do not link to competing plug-ins.
 
 On pages in `docs/develop/`, TODO IDs, source paths and test names are welcome,
 because this reader acts on them. Contracts (what must stay true) live in
@@ -141,9 +147,12 @@ can act on it without a separate copy of the rules:
 | Building from source, every target and format, CMake presets | [Build from source](build.md) | `CMakeLists.txt`, `CMakePresets.json`, the CI workflows |
 | Installing the plug-ins | [Install](../use/install.md) | Packaging, installers, each format's bundle layout |
 | How the plug-ins behave for users, and what each way of loading a filter reads | [How the plug-ins behave](../use/plugins.md), the inputs in its [loading a filter](../use/plugins.md#loading-a-filter) table | The adapter contract, adapter and harness tests |
+| What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |
+| Why a plug-in failed or plays silence, and the words each surface shows | [Plug-in diagnostics](plugin-diagnostics.md) | `host.hpp` (`HostFailure`, `HostStatus`), `host_log.cpp`, `host_report.cpp`, `advice.hpp` |
+| What a plug-in saves and what a preset file holds | [Plug-in state and preset files](plugin-state-format.md) | `state.cpp`, `presets.cpp`, `native.state`, `native.presets` |
 | Plug-in identities and channel layouts | [Plug-in identities](plugin-identities.md) | `plugins/identities.json`, `tests/identities_tests.py`, `vst3.identities` |
-| Plug-in presets, the preset tool and the host preset folders | [Plug-in presets](../use/presets.md), the folders in its [preset folders](../use/presets.md#preset-folders) table; file formats in the [contract](plugin-contract.md#preset-files) | `portable/presets.*`, `portable/preset_main.cpp`, `native.presets`, `plugins.presets`, `vst3.preset_format` |
+| Plug-in presets, the preset tool and the host preset folders | [Plug-in presets](../use/presets.md), the folders in its [preset folders](../use/presets.md#preset-folders) table; file formats in the [plug-in state format](plugin-state-format.md#preset-files) | `portable/presets.*`, `portable/preset_main.cpp`, `native.presets`, `plugins.presets`, `vst3.preset_format` |
 | System-wide filtering on Windows | [Equalizer APO export](../use/equalizer-apo.md) | `portable/equalizer_apo*.cpp`, `export.equalizer_apo` and its model of Equalizer APO |
 | System-wide filtering on Linux | [System-wide filtering with PipeWire](../use/pipewire.md) | The LV2 adapter's restore of a bare path (`lv2.adapter`); the PipeWire results in [host testing](host-testing.md#lv2-hosts) |
 | Plug-in downloads and release gates | [Install](../use/install.md), [releasing](releasing.md), [build from source](build.md#preview-recipe), [host testing](host-testing.md) | `packaging/release-policy.json`, `scripts/release/`, `tests/release/`, candidate workflow |
@@ -151,7 +160,8 @@ can act on it without a separate copy of the rules:
 | jrp's decisions | [Decisions](../project/decisions.md), with the details on the page each row links to; other pages state decisions as plain fact ([rule](workflow.md#while-working)). New ones arrive through [change fragments](workflow.md#change-fragments) | TODO, the guides and pull requests that describe the work |
 | Dependency choices: which FFT and sound-file library each build uses, and how to change it | [Build from source](build.md#which-libraries-each-build-uses); the reasons in the [implementation map](architecture.md#dependency-choices) | `CMakeLists.txt`, the release policy |
 | FFT selection and performance evidence | [FFT guide](fft-backends.md); the dated records on [FFT and engine measurements](fft-measurements.md) | Adapter contract; dated measurement artifacts |
-| Verification | [Testing](testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, workflow matrix, actual run results |
+| Verification | [Testing](testing.md), [plug-in tests](plugin-testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, actual run results |
+| When CI runs what, and what to do when it fails | [CI](ci.md) | The workflow files and their `scope` jobs, `scripts/ci_scope.py`, `scripts/ci_evidence.py` |
 | Open work | [TODO](../../TODO.md) | Current source and linked issues/plans |
 | Claiming, handing over and reviewing work | [Workflow](workflow.md) | Pull request template, repository checks, `.claude/skills/` (pointers only) |
 | How documentation is organised and written | This page | The index, the link and repository checks |
@@ -245,7 +255,8 @@ request, TODO and the changelog. Put contributor navigation here, rather
 than adding large instruction blocks to implementation files.
 
 External references should point to primary specifications, project repositories
-or upstream documentation. Record the exact release/hash when adopting code.
+or upstream documentation, except sources about other products, which
+[rule 8](#writing-rules) names without links. Record the exact release/hash when adopting code.
 An upstream link alone is not a licence audit, performance result or proof that
 our vendored copy is current.
 
@@ -277,7 +288,7 @@ examples marked `<!-- executable-example -->` or `<!-- refused-example -->`
 (above) run from the staged package in the candidates workflow: on every push
 to `main`, and on a pull request that changes a page with such an example or
 anything else the packages are built from
-([when pull requests build the candidates](testing.md#when-pull-requests-build-the-candidates)). Other examples
+([when pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates)). Other examples
 name files a reader has, so they are not run.
 
 The [repository checks](workflow.md#automated-checks) add the structural rules:

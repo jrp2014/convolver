@@ -8,8 +8,9 @@
 - These are dated records, each with its machine, build, workload and raw
   data; they explain the choices in the [FFT guide](fft-backends.md), which
   states the conclusions.
-- In the uniform-engine measurements, long filters spent most of their time
-  in the per-partition multiply-accumulate. That finding does not establish
+- In the archived uniform-engine measurements of October 2026, long filters
+  spent most of their time in the per-partition multiply-accumulate
+  ([October 2026](#october-2026-uniform-engine)). That finding does not establish
   the FFT share of the nonuniform engine (PERF-2).
 - The supported workloads (PERF-3, 21 November 2026): every filter that
   fits the plug-ins' saved state, except a full 7.1 matrix at 96 kHz,
@@ -17,7 +18,11 @@
   ([supported workloads](#supported-workloads)). Stereo room correction
   and the 2-to-6 crossover stay within the everyday budget of 3% of one
   core, checked before each preview
-  ([the everyday budget](#the-everyday-budget)).
+  ([the everyday budget](#the-everyday-budget)). Measured again at 0.22.17
+  (29 November 2026), with PFFFT the full 7.1 matrix at 96 kHz is also
+  within the ceiling on the Linux and Windows runners, and room correction
+  costs about half as much as on 21 November, on runners with other CPUs
+  ([again at 0.22.17](#again-at-02217-with-pffft)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
   filter in large blocks, the historical 4.3 and current engines both ran
   at about 1,540 times real time, against 40 times for 2.19 on a 2006
@@ -30,13 +35,26 @@
   overflowed inside the convolution with every plan tried. The noise
   estimate no longer depends on either
   ([extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan)).
+- PFFFT against Accelerate (FFT-6, 29 November 2026, jrp's M5 Max): in one
+  paired run PFFFT cost 10 to 28% less CPU than Accelerate on every
+  real-time workload and prepared every filter faster, with the same oracle
+  accuracy; jrp kept Accelerate as the Mac default
+  ([on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon)).
+- Partition layout (29 November 2026, jrp's M5 Max): on a 30 s reverb a
+  largest block of 16,384 frames cost 33% less CPU than the shipped 8,192
+  with peaks still small there, larger ones little more for much larger
+  peaks, and 1.4 s filters never reach the cap; no user setting
+  ([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
 Dated measurements behind the choices in the [FFT guide](fft-backends.md):
-FFT libraries, FFTW builds and planning, spectrum layout, shared transforms,
-overlap-add against overlap-save, compiler flags and the AVX2 kernels, and the
-cost of starting, resetting and replacing a filter. Each section names its
+FFT libraries and their planning with the current engine, the cost of
+starting, resetting and replacing a filter, long reverbs, the supported
+workloads and the commands to measure again. The October 2026 measurements of
+the uniform engine (FFTW builds, spectrum layout, shared transforms,
+overlap-add against overlap-save, compiler flags and the AVX2 kernels) are
+archived ([October 2026](#october-2026-uniform-engine)). Each section names its
 machine, build and workload, and links its raw data in
 [`docs/benchmarks/`](../benchmarks/). They are records, not a ranking that
 holds on every machine: later engine changes and other machines need new
@@ -49,10 +67,8 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
 [PFFFT experiment](#pffft-ordered-transform-experiment) ·
 [PFFFT, Ooura and FFTW on Linux](#pffft-ooura-and-fftw-on-linux) ·
-[processing benchmark](#processing-benchmark) ·
-[x86-64 FFTW tuning and split spectra](#fftw-tuning-on-x86-64-and-split-spectra) ·
-[overlap-add and overlap-save](#overlap-add-and-overlap-save) ·
-[compiler flags and AVX2 kernels](#compiler-flags-and-avx2-kernels) ·
+[PFFFT, Accelerate and Ooura on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon) ·
+[October 2026, uniform engine](#october-2026-uniform-engine) ·
 [startup, reset and filter loading](#startup-reset-and-filter-loading) ·
 [long reverbs and zero latency](#long-reverbs-and-zero-latency) ·
 [the non-uniform engine](#the-non-uniform-engine) ·
@@ -69,7 +85,7 @@ Separate a change of FFT library from a change of convolution engine:
 
 | Record | What changed | What it establishes |
 | --- | --- | --- |
-| [18 October backend comparison](#processing-benchmark) | Accelerate versus FFTW 3.3.11 with NEON, using the same uniform engine | Processing and preparation costs for those builds and workloads; not a prediction for the nonuniform engine |
+| [18 October backend comparison](../archive/reviews/2026-10-18-uniform-engine-measurements.md#processing-benchmark) | Accelerate versus FFTW 3.3.11 with NEON, using the same uniform engine | Processing and preparation costs for those builds and workloads; not a prediction for the nonuniform engine |
 | [8 November PERF-2 Mac results](https://github.com/jrp2014/convolver/pull/139#issuecomment-6727945108) | v0.12.12 (`7451d76`) versus candidate `6cf7260`, both using Accelerate | The engine improvement at latency 256, and the candidate's extra CPU cost at latency 0; not an Accelerate-versus-FFTW comparison |
 | [8 November backend and wisdom comparison](#perf-2-backend-and-wisdom-comparison) | Accelerate, FFTW estimation and FFTW with saved patient wisdom, all at PERF-2 candidate `c607fe9` | Backend and planning differences within the new engine, with corrected timing after warm-up |
 
@@ -409,518 +425,136 @@ time for no measured gain. Not measured: Windows, ARM (the
 [Mac trial](#pffft-ordered-transform-experiment) measured NEON), and GCC
 or MSVC builds; CI runs PFFFT's tests with GCC, Clang and MSVC.
 
-## Processing benchmark
-
-The following is the 18 October Apple FFTW/Accelerate measurement record,
-measured on an M5 Max, 128 GiB RAM, macOS 27.0.1 (26A434). Later engine
-changes and other machines require new measurements.
-
-This measures the full in-memory Engine processing loop, including routing,
-partition accumulation and FFT layout conversion. It excludes file I/O, CLI
-startup and filter preparation. It is not an isolated FFT microbenchmark.
-
-Those two Convolver builds used AppleClang 21.0.0, `-O3 -DNDEBUG`, no fast-math or
-sanitizers. FFTW is official 3.3.11, built with `--enable-float --enable-neon
---enable-shared --disable-fortran`; configure chose `-O3 -fomit-frame-pointer
--mtune=native -fstrict-aliasing`. It reports `fftw-3.3.11-neon`. Plans use
-`FFTW_ESTIMATE`, without persisted wisdom. Accelerate is the macOS system
-framework (reported framework version 4.0.0). Both CLI tests use libsndfile 1.2.2.
-
-Each workload warms the complete partition history before timing. Seven separate
-process repetitions per backend/case run for at least 0.35 seconds each, in
-64-block batches. Backend order alternates by repetition and case. No builds,
-tests or other benchmarks ran concurrently. The figures below are medians; lower
-ns/frame is better. A frame includes all configured channels. The final column
-is FFTW time divided by Accelerate time; above 1 favours Accelerate.
-
-| Case | FFTW ns/frame | Accelerate ns/frame | FFTW/Accelerate |
-| --- | ---: | ---: | ---: |
-| mono_short | 5.6 | 6.0 | 0.94× |
-| mono_room | 9.4 | 8.8 | 1.07× |
-| stereo_low_latency | 78.2 | 76.2 | 1.03× |
-| stereo_long | 145.4 | 167.2 | 0.87× |
-| matrix_short | 51.5 | 48.1 | 1.07× |
-| matrix_long | 293.5 | 360.4 | 0.81× |
-| stereo_large_block | 44.1 | 44.1 | 1.00× |
-| stereo_odd_size | 31.9 | 56.3 | 0.57× |
-
-For example, matrix_long takes about 1.41% of one core's time at 48 kHz with FFTW
-and 1.73% with Accelerate in this benchmark. This is average throughput, not a
-real-time deadline guarantee. Threads are not pinned and this was an interactive
-Mac, so OS scheduling and background work can affect results.
-
-Accelerate's long-filter measurements varied: stereo_long ranged 144.3–182.6
-ns/frame (FFTW 145.4–150.4); matrix_long ranged 291.8–365.9 (FFTW 290.9–294.4).
-Do not read these medians as a universal library ranking. The awkward B=192 case
-uses N=384 for FFTW versus N=512 for Accelerate, increasing both FFT and partition
-accumulation work. Power-of-two blocks avoid that padding penalty.
-
-The conclusion drawn on 18 October was to keep FFTW as the default and offer
-Accelerate as an option: it removes the separate FFT dependency, prepares
-filters faster in these cases, and is competitive in several processing
-workloads. Since FFT-3 (30 October 2026) Accelerate is the macOS default and
-FFTW the option ([Accelerate by default](fft-backends.md#accelerate-by-default-on-macos)).
-Benchmark the intended routing, IR lengths and latency on the target machine
-before choosing either for speed.
-
-Setup medians include plan construction and all filter spectra, separately timed:
-
-| Case | B | IR frames | Paths | FFTW setup ms | Accelerate setup ms |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| mono_short | 64 | 256 | 1 | 0.260 | 0.026 |
-| mono_room | 256 | 4096 | 1 | 0.486 | 0.054 |
-| stereo_low_latency | 128 | 16384 | 2 | 0.495 | 0.093 |
-| stereo_long | 256 | 65536 | 2 | 0.788 | 0.477 |
-| matrix_short | 128 | 4096 | 4 | 0.471 | 0.069 |
-| matrix_long | 256 | 65536 | 4 | 1.056 | 0.917 |
-| stereo_large_block | 1024 | 65536 | 2 | 1.088 | 0.396 |
-| stereo_odd_size | 192 | 8192 | 2 | 0.879 | 0.116 |
-
-[Raw measurements](../benchmarks/2026-10-18-m5-max.csv) preserve every repetition,
-setup time, processed-frame count, checksum and separately sampled p99 block time.
-The p99 measurements are descriptive samples of 512 calls, not deadline guarantees.
-
-### FFTW implementation and planning comparisons
-
-On the same M5 Max, seven alternating rounds of at least 0.2 seconds per case
-compared scalar and NEON builds of FFTW 3.3.11 with the same configure-selected
-compiler flags. NEON improved full-engine throughput by approximately 2–24%
-across these eight workloads. [Scalar/NEON measurements](../benchmarks/2026-10-18-fftw-scalar-neon.csv).
-This supports keeping the native NEON build as the Mac baseline; it does not
-establish an optimal FFT implementation for every machine or workload.
-
-A separate five-round, 0.2-second comparison changed only FFTW planning from
-ESTIMATE to MEASURE in a temporary backend source copy, using the same optimized
-engine and benchmark. Several workloads gained about 2–6%, while the others
-changed little; measured setup medians ranged approximately 4–26 ms.
-[ESTIMATE/MEASURE measurements](../benchmarks/2026-10-18-fftw-estimate-measure.csv).
-These numbers precede the new public planning API; the temporary measured build
-also passed the native engine oracle. They are a planning experiment, not a
-benchmark of wisdom loading or patient planning. Saved wisdom support is now
-tested independently through fresh CLI processes, and FFT/engine oracles run
-estimate, measure and patient plans. See [the tuning workflow](../use/command-line.md#fftw-plan-tuning).
-
-## FFTW tuning on x86-64 and split spectra
-
-Measured 18 October 2026 on a 4-vCPU Intel Xeon cloud VM at 2.1 GHz (AVX-512),
-Ubuntu 24.04, Clang 18, `-O3 -DNDEBUG`. It is a shared virtual machine, so
-differences under about 5% are noise. FFTW 3.3.11 was built from the
-[FFTW/fftw3](https://github.com/FFTW/fftw3) `fftw-3.3.11` tag in three variants:
-scalar, `--enable-sse2 --enable-avx --enable-avx2`, and the same plus
-`--enable-avx512`. Ubuntu's packaged library (`fftw-3.3.10-sse2-avx`) was also
-measured. The M5 Max figures above predate the split-spectrum change below.
-
-### Where the time goes
-
-[`fft_breakdown.cpp`](../../tests/native/benchmarks/fft_breakdown.cpp) times one path's
-forward FFT, partition multiply-accumulate and inverse FFT separately
-([raw data](../benchmarks/2026-10-18-x86-fftw-builds.csv)). With the AVX2 build and
-MEASURE plans, the two FFTs are about 50% of per-block work for a 256-frame IR
-at B=64, 20% for 4096 frames at B=256, and under 4% for 16384 frames or more at
-B=128–256. Long
-filters spend almost all their time in the multiply-accumulate, so FFTW tuning
-alone cannot speed them up much.
-
-### FFTW build and planner findings
-
-| FFT pair time (forward + inverse), N=512 | ESTIMATE | MEASURE |
-| --- | ---: | ---: |
-| FFTW 3.3.11 scalar | 2.39 µs | 2.22 µs |
-| Ubuntu 3.3.10 SSE2/AVX | 1.26 µs | 0.94 µs |
-| FFTW 3.3.11 SSE2/AVX/AVX2 | 1.03 µs | 0.59 µs |
-| FFTW 3.3.11 + AVX-512 | 0.86 µs | 0.52 µs |
-
-- **SIMD codelets matter most**: AVX2 is 2–4× faster than scalar FFTW. FFTW
-  detects CPU features at run time, so enabling SSE2/AVX/AVX2 is safe on older
-  x86-64 CPUs.
-- **MEASURE plans** are another 1.2–1.8× on the FFT, at 0.1–0.5 s planning per
-  block size. Use `--tune-fft` once per machine and load the wisdom.
-- **PATIENT** matched MEASURE within noise while taking 2–5× longer to plan.
-- **AVX-512** added about 10% over AVX2 on the FFT. Not worth a custom build.
-- **`FFTW_DESTROY_INPUT`** on the out-of-place forward plan made no difference.
-- **FFTW's split-format guru plans** (`fftwf_plan_guru_split_dft_r2c`) were
-  about 2× slower than interleaved plans, so the engine keeps interleaved FFTs
-  and converts layout itself.
-
-Packaging, from the FFTW 3.3.11 sources, the
-[Homebrew formula](https://github.com/Homebrew/homebrew-core/blob/master/Formula/f/fftw.rb)
-and the [vcpkg port](https://github.com/microsoft/vcpkg/tree/master/ports/fftw3):
-
-- Homebrew on Apple Silicon does **not** pass `--enable-neon`, so `brew install
-  fftw` there is scalar (`--version` reports plain `fftw-3.3.11`). Homebrew on
-  Intel enables SSE2/AVX/AVX2. Build FFTW yourself with `--enable-neon` on an ARM
-  Mac, as in the reproduction steps below.
-- vcpkg's `fftw3` has no SIMD unless features are requested. Windows CI now
-  installs `fftw3[core,sse2,avx,avx2]`. vcpkg's `neon` feature is limited to
-  Linux/Android ARM, so an arm64 macOS vcpkg build is scalar.
-- FFTW's own CMake build (used by vcpkg) only knows SSE/SSE2/AVX/AVX2 and NEON
-  (by vcpkg patch). AVX-512, SVE and generic SIMD need the autotools build.
-- FFTW 3.3.11 has cycle counters for Apple ARM and Linux AArch64 by default, so
-  MEASURE planning works there without extra configure flags.
-
-### Split spectrum storage
-
-The engine previously stored filter and history spectra as interleaved complex
-pairs. Each partition's multiply-accumulate then needed shuffles on x86. Spectra
-are now stored per partition as all real parts followed by all imaginary parts;
-the forward spectrum is split once per block and the sum is re-interleaved once
-before the inverse FFT. Arithmetic per bin is unchanged.
-[`spectrum_layout.cpp`](../../tests/native/benchmarks/spectrum_layout.cpp) measured the
-multiply-accumulate alone at 1.4–1.8× faster with identical results
-([raw data](../benchmarks/2026-10-18-x86-mac-layout.csv)).
-
-Full engine benchmark, seven alternating rounds of 0.3 s, median ns/frame, FFTW
-ESTIMATE plans ([raw data](../benchmarks/2026-10-18-x86-split-spectra.csv)):
-
-| Case | Scalar FFTW, before | Scalar FFTW, after | AVX2 FFTW, before | AVX2 FFTW, after | Layout gain (AVX2) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| mono_short | 18.7 | 18.2 | 12.8 | 12.4 | 1.04× |
-| mono_room | 26.9 | 24.4 | 20.6 | 21.2 | 0.97× |
-| stereo_low_latency | 195.1 | 147.9 | 183.6 | 138.6 | 1.32× |
-| stereo_long | 456.3 | 381.0 | 411.2 | 335.2 | 1.23× |
-| matrix_short | 137.3 | 118.0 | 124.0 | 96.9 | 1.28× |
-| matrix_long | 901.6 | 838.6 | 952.9 | 814.1 | 1.17× |
-| stereo_large_block | 121.3 | 105.8 | 106.4 | 92.2 | 1.15× |
-| stereo_odd_size | 93.2 | 80.0 | 71.4 | 57.4 | 1.24× |
-
-On ARM, NEON's `ld2` de-interleaving loads make the old layout cheaper than on
-x86, so the gain there may be smaller; rerun `benchmark_backends.py` on the Mac
-to confirm. Larger gains for long filters need fewer multiply-accumulates rather
-than faster FFTs. Sharing forward FFTs between paths with the same input mix is
-now implemented ([below](#shared-forward-transforms)); inverse-transform sharing
-and non-uniform partitioning remain open as **PERF-2** in
-[TODO](../../TODO.md#fft-libraries-and-performance).
-
-The [24 October M5 Max vDSP experiment](../archive/reviews/2026-10-24-apple-vdsp.md)
-compared these kernels with Accelerate complex multiply-add without changing
-layout. It found no substantial whole-engine gain and exceeded existing
-numerical-divergence limits, so the current kernels stayed. After 0.8.10 the
-vDSP kernels and their scripts were removed (FFT-4); the timing program stays
-as `convolver_kernel_benchmark`
-([`kernels.cpp`](../../tests/native/benchmarks/kernels.cpp)).
-
-### Shared forward transforms
-
-Paths whose ordered input routes are identical (same channels, same order,
-bit-identical gains) mix the same block, so the engine now runs one forward FFT
-per distinct mix and keeps one spectrum history ring for it, sized for the
-longest member path. Paths still multiply, inverse-transform and accumulate in
-their configured order, so output is bit-identical to the previous engine; this
-was checked on 20 randomized 3×3 configurations with delays and mixed inputs,
-comparing the old and new libraries byte for byte. Memory falls by one history
-ring per shared path.
-
-Release builds, FFTW 3.3.10 (Ubuntu, AVX2), GCC 13.3, Intel Xeon @ 2.10 GHz on a
-shared cloud VM, so differences under about 7% are noise (`stereo_long` shares
-nothing yet reads 0.93×). Five alternating rounds of 0.4 s per case, medians;
-p99 is over 4096 single-block calls after the throughput run; RSS is the whole
-process peak. `matrix6_short` and `matrix6_long` are new 6×6 matrix cases (36
-paths, 6 distinct mixes):
-
-| Case | Paths | Before ns/frame | After ns/frame | Speed-up | Before p99 µs | After p99 µs | Before RSS KiB | After RSS KiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| mono_short | 1 | 15.5 | 15.1 | 1.03× | 1.8 | 1.4 | 12448 | 12448 |
-| mono_room | 1 | 21.1 | 21.3 | 0.99× | 9.3 | 10.1 | 12448 | 12448 |
-| stereo_low_latency | 2 | 159.2 | 154.1 | 1.03× | 42.8 | 33.6 | 12448 | 12448 |
-| stereo_long | 2 | 362.1 | 388.2 | 0.93× | 159.7 | 169.5 | 12448 | 12448 |
-| matrix_short | 4 | 100.7 | 100.7 | 1.00× | 26.5 | 25.2 | 12448 | 12448 |
-| matrix_long | 4 | 940.2 | 789.3 | 1.19× | 329.6 | 315.5 | 12448 | 12448 |
-| stereo_large_block | 2 | 115.8 | 106.6 | 1.09× | 181.7 | 173.6 | 12448 | 12448 |
-| stereo_odd_size | 2 | 70.5 | 68.9 | 1.02× | 26.8 | 24.5 | 12448 | 12448 |
-| matrix6_short | 36 | 451.6 | 329.2 | 1.37× | 98.9 | 72.9 | 12448 | 12448 |
-| matrix6_long | 36 | 2345.6 | 1767.3 | 1.33× | 866.6 | 673.9 | 18196 | 14232 |
-
-Gains appear only where several paths read one mix: dense matrices (1.2–1.4×,
-with p99 callback time falling by about the same factor). Diagonal stereo and
-mono have one path per mix and are unchanged.
-
-Inverse-transform sharing was evaluated but not implemented. Paths with identical
-ordered output routes could sum their spectra and run one inverse FFT and one
-overlap buffer, which would save the inverse FFT for every extra path into the
-same outputs (30 of 36 inverses in the 6×6 cases). Unlike forward sharing it
-changes summation order (frequency domain instead of time domain after the
-inverse), so output would no longer be bit-identical, only within the oracle
-tolerance. It also needs care with output delays and the per-path output gains.
-It is a reasonable next step for dense matrices, as a separate, separately
-measured change.
-
-## Overlap-add and overlap-save
-
-The historical engine uses uniformly partitioned overlap-save: each block's input
-spectrum is multiplied by every filter partition and accumulated into a ring of
-future output spectra (`historical/convolution/convolution.cpp`,
-`doPartitionedConvolution`). The portable engine uses overlap-add with a ring of
-past input spectra (`portable/engine.cpp`). The portable engine was written this
-way from its first commit (`fa8ca77`); no reason for the change is recorded. It
-was not made for speed.
-
-Per block and path both schemes do one forward FFT of size 2B, P
-multiply-accumulates and one inverse FFT. The only differences are memory traffic
-and bookkeeping. Overlap-save reads and writes back P output spectra. Overlap-add
-reads P history spectra into a single accumulator, and pads its input with zeros
-and adds the overlap afterwards.
-
-[`overlap_schemes.cpp`](../../tests/native/benchmarks/overlap_schemes.cpp) times both on one
-path with the same FFTW MEASURE plans and the same split-spectrum MAC loop, so
-only the scheme differs. Both agree with a direct double-precision convolution
-to within 1e-5. Measured 19 October 2026 on a 4-vCPU Intel Xeon cloud VM at
-2.8 GHz, Ubuntu 24.04, GCC 13.3 `-O3`, Ubuntu's FFTW 3.3.10. Each case ran seven
-alternating rounds of 0.2 s, and the whole benchmark ran three times. The table
-shows medians across the three runs and each run's ratio
-([raw data](../benchmarks/2026-10-19-x86-overlap-schemes.csv)). A ratio below 1
-means overlap-save was faster.
-
-| IR frames | B | Partitions | Overlap-add µs/block | Overlap-save µs/block | Save/add (each run) |
-| ---: | ---: | ---: | ---: | ---: | --- |
-| 4096 | 64 | 64 | 3.2 | 3.0 | 0.92, 0.93, 1.00 |
-| 4096 | 256 | 16 | 3.9 | 3.8 | 1.00, 0.96, 0.95 |
-| 4096 | 1024 | 4 | 9.4 | 10.6 | 1.28, 1.20, 1.01 |
-| 4096 | 4096 | 1 | 35.2 | 35.5 | 1.02, 0.97, 1.01 |
-| 65536 | 64 | 1024 | 46.9 | 42.7 | 0.94, 0.89, 0.90 |
-| 65536 | 256 | 256 | 45.2 | 46.7 | 1.03, 1.05, 0.92 |
-| 65536 | 1024 | 64 | 48.5 | 52.2 | 1.04, 1.16, 1.08 |
-| 65536 | 4096 | 16 | 89.5 | 94.8 | 1.10, 1.01, 1.06 |
-| 262144 | 64 | 4096 | 215.0 | 184.7 | 0.85, 0.86, 0.88 |
-| 262144 | 256 | 1024 | 246.2 | 234.1 | 0.95, 0.91, 0.88 |
-| 262144 | 1024 | 256 | 217.1 | 206.3 | 1.03, 0.93, 1.05 |
-| 262144 | 4096 | 64 | 234.8 | 242.3 | 1.02, 1.03, 1.05 |
-| 1048576 | 64 | 16384 | 1213.1 | 833.2 | 0.86, 0.69, 0.86 |
-| 1048576 | 256 | 4096 | 1872.8 | 1045.2 | 0.66, 0.56, 0.70 |
-| 1048576 | 1024 | 1024 | 1407.9 | 1337.8 | 0.95, 1.07, 0.89 |
-| 1048576 | 4096 | 256 | 1250.3 | 1169.3 | 0.85, 1.00, 0.91 |
-
-Overlap-save was consistently faster at B = 64, by 7–15% up to 256k taps. With
-1M taps at B = 64–256 it was 1.2–1.8× faster, where the spectra no longer fit in
-cache. At B = 1024–4096 the two were within shared-VM noise up to 256k taps, with
-overlap-add sometimes ahead. The cause has not been profiled; ARM is unmeasured.
-
-The layout also decides which transform sharing is natural. Input-spectrum
-history lets paths with the same input mix share one forward FFT and history
-ring (implemented above). Output-spectrum accumulation would instead let paths
-with the same output routes share one inverse FFT. Any switch to overlap-save
-must keep the engine's latency, tail, oracle and allocation tests.
-
-## Compiler flags and AVX2 kernels
-
-Measured 23–24 October 2026 (PERF-4) on a 4-vCPU Intel Xeon cloud VM at
-2.80 GHz (AVX2 and AVX-512), Ubuntu 24.04, Clang 18.1.3 and GCC 13.3.0, Ubuntu
-FFTW 3.3.10 (SSE2/AVX, estimate plans) and the built-in Ooura FFT. It is a
-shared virtual machine: treat differences under about 5% as noise. Each variant
-was a separate Release build of the core with `CMAKE_CXX_FLAGS_RELEASE`
-replaced; the benchmark was pinned to one core, variants ran in a shuffled order
-within each case, and the tables give medians of 5 rounds of 0.3 s each. All
-workloads use B = 256 at 48 kHz, the plug-in and CLI default. Raw data:
-[flags](../benchmarks/2026-10-24-x86-compiler-flags.csv),
-[kernels without FMA](../benchmarks/2026-10-24-x86-avx2-kernels.csv),
-[kernels with FMA](../benchmarks/2026-10-24-x86-avx2-fma-kernels.csv) (a later,
-different VM; see [AVX2 kernels](fft-backends.md#avx2-kernels-chosen-at-run-time)).
-
-Both kernel tables were made with
-[`compiler_flags.py`](../../tests/native/benchmarks/compiler_flags.py) and
-`convolver_benchmark` as committed, and their CSVs are the script's output (the
-commands are under [Reproduce](#compiler-flags-1)). The flag table, the FFT shares
-and the PGO and per-file builds came first, from a one-off harness that ran the
-same nine workload sizes and layouts and also timed the FFTs on their own; it was
-not kept. Its CSV has the columns `variant` (compiler, backend and flags),
-`round` (from 0), `case`, `taps`, `paths`, `ns_per_frame`, the block-time
-percentiles, `fft_pair_ns` (one forward plus one inverse transform) and
-`fft_share` (the FFTs' share of the block time). `compiler_flags.py` can rerun
-the flag rows other than PGO and the per-file builds with `--variant`, but does
-not time the FFTs.
-
-The primary workloads are room-correction filters. REW exports filters of
-[131,072 samples](https://www.roomeqwizard.com/help/help/html/file.html), a
-[Roon community guide](https://community.roonlabs.com/t/a-guide-to-advanced-room-correction-with-rew-and-rephase-using-convolution-filters/90990)
-recommends 65,536 taps at 44.1 and 48 kHz, and Audiolense users report 32k–65k
-filters, 130k for long ones. So: stereo at 32k, 64k and 128k taps, true stereo
-(a 2×2 matrix) at 64k, and a stereo 3-way crossover (2 inputs, 6 outputs, one
-path each) at 32k and 64k. A 16k crossover, 4k stereo and a 512k-tap stereo
-reverb are secondary checks. They are cases 10 to 18 of `convolver_benchmark`.
-
-### Where the time goes
-
-At these lengths almost all of the time is the per-partition multiply-accumulate.
-The FFTs (one forward per input, one inverse per path, timed separately at
-N = 512) are this share of the -O3 block time:
-
-| | 32k stereo | 64k stereo | 128k stereo | 64k true stereo | 64k crossover | 4k stereo |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| FFTW | 5–7% | 2–3% | 1% | 2% | 2% | 25–27% |
-| Ooura | 14–15% | 6% | 3% | 4–5% | 4% | 41–48% |
-
-That is why the flags used to build the FFT library matter little here: building
-Ooura's code alone for AVX2 changed nothing measurable (0.96–1.03×), while
-building only `engine.cpp` for AVX2 gave the whole AVX2 gain. For FFTW, a SIMD
-build is still worth having for short filters ([above](#fftw-build-and-planner-findings)).
-The preview recipe builds FFTW without SIMD, but no preview package uses
-FFTW; enable FFTW's SSE2/AVX/AVX2 (chosen at run time by FFTW) if one ever does.
-
-### Compiler flags
-
-Speedup over `-O3 -DNDEBUG` (CMake's Release default), geometric mean of the six
-primary workloads; above 1 is faster. "v2", "v3" and "v4" are
-`-march=x86-64-v2` (SSE4.2), `-march=x86-64-v3` (AVX2, FMA) and
-`-march=x86-64-v4` (AVX-512).
-
-| Flags | Clang, FFTW | Clang, Ooura | GCC, FFTW | GCC, Ooura |
-| --- | ---: | ---: | ---: | ---: |
-| `-O2` | 0.97 | 0.99 | **0.54** | **0.55** |
-| `-O3` (current) | 1.00 | 1.00 | 1.00 | 1.00 |
-| LTO (`CMAKE_INTERPROCEDURAL_OPTIMIZATION`) | 1.00 | 1.03 | 0.99 | 0.97 |
-| PGO, trained on the benchmark | 0.99 | 0.98 | 1.03 | 1.02 |
-| `-funroll-loops` | 0.98 | 1.02 | 0.95 | 0.96 |
-| `-fno-math-errno` | 0.97 | 1.01 | 0.98 | 1.00 |
-| `-ffast-math` | 0.97 | 1.01 | 0.97 | 0.96 |
-| v2 | 0.98 | 1.03 | 0.96 | 0.99 |
-| v3 | **1.39** | **1.34** | **1.39** | **1.34** |
-| v3, `-ffp-contract=off` (no FMA) | 1.35 | 1.29 | 1.37 | 1.27 |
-| v3, `-ffp-contract=fast` | 1.39 | 1.33 | 1.44 | 1.33 |
-| v3 + LTO | 1.40 | 1.36 | 1.32 | 1.34 |
-| v3 + `-ffast-math` | 1.44 | 1.38 | 1.35 | 1.32 |
-| v4 | 1.36 | 1.35 | 1.05 | 0.97 |
-| v3 for `engine.cpp` only | 1.40 | 1.32 | 1.41 | 1.32 |
-| v3 for Ooura's files only | | 0.98 | | 0.99 |
-
-- **Keep `-O3`.** With GCC, `-O2` (the `RelWithDebInfo` default) is 1.8 times
-  slower: GCC 13 at `-O2` emitted no packed multiplies in `engine.cpp`, so the
-  loops run one value at a time. Clang vectorizes them at both levels. Release builds and packages must stay `Release`.
-- **Only the vector width matters.** AVX2 makes the multiply-accumulate about
-  1.3–1.4 times faster for every primary workload. AVX-512 adds nothing with
-  Clang and loses the gain with GCC. FMA adds about 2–7% and changes the output
-  in the last bits (up to 1.5e-5 absolute on a 51-peak render, 3e-7 relative).
-- **The rest is noise.** LTO, PGO, unrolling, `-fno-math-errno`,
-  `-ffast-math` and v2 stay within ±5%. The hot loops call no library
-  functions and cross no file boundaries that LTO could remove.
-- **`-ffast-math` is unsafe here.** Its `-ffinite-math-only` lets the compiler
-  remove `std::isfinite`, so the Clang build failed six test suites (engine,
-  host, state, I/O, CLI and inspection): non-finite input, filters and state
-  were accepted. With `-fno-finite-math-only` added (GCC) the tests pass, but it
-  gives no speedup.
-- **Clang was up to 20% faster than GCC** on these workloads (median 1.1× at
-  `-O3` and with the AVX2 kernels below, for both FFT libraries).
-- `-march=native` and plain v3 cannot be used for distributed binaries: they
-  would fail on older or budget x86-64 CPUs and, for the x86-64 macOS package,
-  under Rosetta 2 before macOS 15, which has
-  [no AVX2](https://www.macg.co/macos/2024/06/rosetta-2-va-etre-plus-efficace-avec-macos-sequoia-et-cest-important-pour-les-jeux-144245).
-  The release check rejects `-march=native` and `/arch:AVX`.
-
-### AVX2 kernel measurements
-
-How the kernels are built and chosen is in the
-[FFT guide](fft-backends.md#avx2-kernels-chosen-at-run-time).
-
-#### Divergence
-
-`native.kernel_divergence` renders each workload with both sets at B = 256 and
-compares them sample by sample, and both with a direct double-precision
-convolution at 256 frames per output where the whole filter is engaged. The
-filters are synthetic room corrections (a central peak in decaying noise) or,
-for the crossover, Blackman-windowed bands at 10–250–2500–24k Hz. The input is
-scaled so that the full-level signal's output peaks at -0.1 dBFS; the quiet
-inputs are that level less 120 dB, or 1e-35 of it (output peaking near 1e-35).
-Before PERF-15 about a quarter of that case's output samples were subnormal,
-below `FLT_MIN`, and the test required subnormal output and some differing
-samples there, so the case could not pass vacuously. Since PERF-15 the engine
-flushes subnormals to zero on x86-64 and AArch64
-([numerical policy](architecture.md#subnormal-numbers)), so there the case has
-no subnormal output and loses the products below `FLT_MIN`: the sets differ by
-about 0.3 of its peak and each is about 0.66 of the peak from the oracle
-(1.9e-36 and 4.7e-36 on x86-64 with FFTW, 5 November 2026). That loss is a
-few hundred `FLT_MIN` at any level, so at 1e-35 the case cannot check the
-kernels' rounding (the -120 dB case does). It checks the flushing instead: no
-subnormal output from either set, each set's output keeping at least a quarter
-of the oracle's peak (so neither vanished), and both sets within 1000
-`FLT_MIN` (1.2e-35, about -699 dBFS) of each other and of the oracle, which an
-inverted output would break. Where nothing flushes, the earlier checks still apply.
-The table below predates PERF-15.
-Measured 24 October 2026 with the Ooura FFT, Release builds, GCC 13.3 and
-Clang 18.1.3 giving identical figures; "relative" is to the output's peak, dBFS
-to full scale (1.0):
-
-| Workload | FMA vs baseline, max abs | relative | dBFS | baseline vs oracle | FMA vs oracle |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 64k stereo, white noise | 1.8e-7 | 1.8e-7 | -135.0 | 2.8e-7 | 2.6e-7 |
-| 64k stereo, full-scale 997 Hz sine | 4.8e-7 | 4.8e-7 | -126.4 | 8.1e-7 | 8.7e-7 |
-| 64k stereo, noise at -120 dB | 1.5e-13 | 1.5e-7 | -256.5 | 2.2e-13 | 2.2e-13 |
-| 64k stereo, noise at subnormal level | 1.4e-42 | 1.5e-7 | | 2.7e-42 | 2.7e-42 |
-| 64k 2→6 crossover, white noise | 2.4e-7 | 2.4e-7 | -132.5 | 3.6e-7 | 3.6e-7 |
-| 128k stereo, white noise | 1.8e-7 | 1.8e-7 | -135.0 | 3.0e-7 | 3.5e-7 |
-| 256k stereo, white noise | 1.8e-7 | 1.8e-7 | -135.0 | 3.6e-7 | 3.9e-7 |
-| 512k stereo, white noise | 2.1e-7 | 2.1e-7 | -133.6 | 4.4e-7 | 4.6e-7 |
-| 512k stereo, full-scale sine | 7.5e-7 | 7.5e-7 | -122.6 | 2.4e-6 | 2.4e-6 |
-
-The two sets differ by 1.8e-7 to 7.5e-7 of the output's peak (3 to 12 float
-rounding steps of the largest samples), the same size as each set's own error
-against the oracle, and at most -122.6 dBFS. That is 1.5 to 6 steps of 24-bit output
-(a 24-bit step is 2^-23 ≈ 1.2e-7 of full scale, -138.5 dBFS), so 24-bit
-renders can differ in their lowest bits between CPUs with and without
-AVX2+FMA; 16-bit output (step 3.1e-5) differs only where a sample lies that
-close to a rounding boundary. It is below the noise of any converter, so not
-audible. For scale, changing the block size from 256 to 512 with the baseline
-set changes a 64k sine render by as much (up to 1.5e-6 at some frequencies,
--116.5 dBFS). The test fails if the sets differ by more than 1e-6 of the peak
-or -120 dBFS, if either leaves the oracle tolerance, or if the FMA set's
-oracle error exceeds 1.5 times the baseline's (except the flushed 1e-35 case
-above); those limits are not to be widened without investigating the cause. In Debug builds it runs the 64k
-workloads only. `native.engine` also checks every kernel against the standard
-floating-point error bound of a double-precision sum, on random values of
-every magnitude.
-
-#### Speed
-
-Speedup of the AVX2 kernels **without FMA** (the set before 24 October) over
-the same `-O3` build without them (`-DCONVOLVER_AVX2_KERNELS=OFF`), median of
-5 rounds, on the 4-vCPU VM described above
-([CSV](../benchmarks/2026-10-24-x86-avx2-kernels.csv)); above 1 is faster:
-
-| | 32k stereo | 64k stereo | 128k stereo | 64k true stereo | 64k crossover | 32k crossover | 16k crossover | 4k stereo | 512k reverb |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Clang, FFTW | 1.35 | 1.25 | 1.33 | 1.44 | 1.55 | 1.37 | 1.30 | 1.11 | 1.37 |
-| Clang, Ooura | 1.31 | 1.11 | 1.20 | 1.15 | 1.18 | 1.26 | 1.16 | 1.08 | 1.33 |
-| GCC, FFTW | 1.43 | 1.38 | 1.43 | 1.41 | 1.44 | 1.47 | 1.36 | 1.14 | 1.39 |
-| GCC, Ooura | 1.20 | 1.25 | 1.32 | 1.30 | 1.23 | 1.18 | 1.19 | 0.98 | 1.32 |
-
-Over the six primary workloads (the first six columns) that is 1.38 (Clang,
-FFTW), 1.20 (Clang, Ooura), 1.43 (GCC, FFTW) and 1.25 (GCC, Ooura) as a
-geometric mean. Without the kernels a 64k stereo filter took 410–475 ns per
-frame (about 2.0–2.3% of one core at 48 kHz) and a 64k 2→6 crossover
-1090–1380 ns (about 5–7%). The 99th percentile block time fell by similar
-amounts (Clang, Ooura: 184 to 150 µs for 64k stereo, 419 to 360 µs for the 64k
-crossover). The same runs built the whole engine for v3 with FMA and without
-the kernels: 1.42, 1.32, 1.42 and 1.34 times the baseline (same order), no
-faster than these kernels without FMA with FFTW and 7–10% faster with Ooura.
-
-Speedup **with FMA** (the kernels as now), measured on 24 October 2026 on a
-different, smaller VM: 2 vCPUs of an Intel Xeon at 2.70 GHz (AVX2, FMA and
-AVX-512), 7 GiB, Ubuntu 24.04, the same compilers, the Ooura FFT only (FFTW was
-not installed there), another session sharing the machine. Three builds ran in
-a shuffled order per case, pinned to one core, 15 rounds of 0.5 s
-([CSV](../benchmarks/2026-10-24-x86-avx2-fma-kernels.csv), Ooura rows only): without the
-kernels, with the earlier AVX2 kernels without FMA (commit 356a707) and with
-the AVX2+FMA kernels. Speedup over the build without the kernels, median of
-the 15 rounds:
-
-| | 32k stereo | 64k stereo | 128k stereo | 64k true stereo | 64k crossover | 32k crossover | 16k crossover | 4k stereo | 512k reverb |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Clang, Ooura, AVX2 | 1.08 | 1.36 | 1.33 | 1.35 | 1.28 | 1.31 | 1.08 | 1.02 | 1.19 |
-| Clang, Ooura, AVX2+FMA | 1.10 | 1.47 | 1.27 | 1.44 | 1.34 | 1.32 | 1.09 | 1.03 | 1.39 |
-| GCC, Ooura, AVX2 | 1.10 | 1.33 | 1.47 | 1.44 | 1.44 | 1.26 | 1.08 | 1.01 | 1.36 |
-| GCC, Ooura, AVX2+FMA | 1.16 | 1.43 | 1.62 | 1.52 | 1.51 | 1.33 | 1.13 | 1.04 | 1.43 |
-
-Over the six primary workloads that is 1.32 (Clang) and 1.42 (GCC) for
-AVX2+FMA, against 1.28 and 1.33 without FMA on the same machine: FMA itself is
-worth 1.03 (Clang) and 1.06 (GCC), consistent with the 2–7% the whole-engine v3
-builds showed on the first VM. The 99th percentile block time with Clang went
-from 139 µs (no kernels) through 107 (AVX2) to 103 µs (AVX2+FMA) for 64k
-stereo, and from 396 through 317 to 302 µs for the 64k crossover. FMA with FFTW
-was not re-measured; on the first VM the whole-engine v3 build with FMA was no
-faster than the kernels without it there. The two VMs' absolute times and
-per-case speedups differ (the second machine's baseline was faster for 32k,
-slower for 64k), so compare ratios within one table only.
-
-Not measured here: Apple Silicon (AppleClang, Accelerate), where Clang's
-default target is already the M1 and NEON is always used, and MSVC on Windows.
-Rerun cases 10 to 18 there before choosing other flags for those builds (PERF-3).
+## PFFFT, Accelerate and Ooura on Apple silicon
+
+FFT-6's paired run, by jrp on his Mac on 29 November 2026: the three
+backends a Mac build can use, built from the same source and measured in
+one session, so that the comparison the [PFFFT experiment](#pffft-ordered-transform-experiment)
+could only make across sessions is direct. PFFFT cost 10 to 28% less CPU
+than Accelerate on every real-time workload measured and prepared every
+filter faster; Accelerate was faster only in the noise estimate for long
+reverbs. jrp kept Accelerate as the Mac default ("Don't change Accelerate
+as the default FFT library for the Mac";
+[FFT guide](fft-backends.md#accelerate-by-default-on-macos)). PFFFT stays a
+Mac build option (FFT-7).
+
+**Source and machine.** `main` at `4656486` (0.22.17), three Release builds
+(`-O3 -DNDEBUG`): PFFFT 1.3.1 with NEON, Accelerate (vDSP) and Ooura
+(`fftsg`). Apple M5 Max (arm64), macOS 27.2.0, Apple Clang 21.0.0. The
+workloads, the [supported workloads](#supported-workloads)' room
+correction, crossover, matrix and reverb filters, ran through
+`HostProcessor`, single-threaded, as the plug-ins drive the engine. Three rounds,
+the three builds in rotated order in each; 3,456 to 453,632 timed callbacks
+per workload per round. The tables give medians over the rounds. jrp's
+driver script and raw CSVs stay on his Mac until they are added beside the
+other [benchmark data](../benchmarks/); the figures below are his summary.
+
+**Accuracy.** Each build passed the double-precision oracle
+(`convolver_engine_tests`) and the 16-case CLI comparison
+(`backend_equivalence.py`, 213,324 samples). Worst error relative to the
+output peak: PFFFT 3.14e-7 (2.63 float epsilons, −130.1 dB), Accelerate
+3.61e-7 (3.03 epsilons, −128.9 dB), Ooura 3.14e-7 (−130.1 dB). PFFFT and
+Accelerate agreed within 9.54e-7 (−120.4 dB), RMS 8.54e-8 (−141.4 dB).
+
+**CPU and preparation.** Mean processing time as a percentage of one core
+at 48 kHz (96 kHz where stated), 64-frame callbacks (1,333 µs at 48 kHz),
+Latency 0; how much less PFFFT cost than Accelerate at Latency 0 and at
+Latency 256; and preparation, the forward transform of every partition:
+
+| Workload | PFFFT | Accelerate | Ooura | PFFFT against Accelerate, Latency 0 | Latency 256 | Preparation ms, PFFFT / Accelerate / Ooura |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Stereo correction, 65,536 taps | 0.254 | 0.351 | 0.368 | 27.7% less | 26.9% less | 0.49 / 1.13 / 0.72 |
+| 2-to-6 crossover, 65,536 taps | 0.596 | 0.746 | 0.819 | 20.1% | 28.1% | 1.21 / 2.00 / 1.97 |
+| 5.1 correction, 65,536 taps | 0.802 | 0.986 | 1.174 | 18.6% | 22.5% | 1.36 / 2.17 / 2.19 |
+| 7.1 correction, 65,536 taps | 1.089 | 1.279 | 1.536 | 14.8% | 24.0% | 1.87 / 2.61 / 2.76 |
+| 7.1 matrix (64 paths), 65,536 taps | 5.726 | 6.435 | 8.159 | 11.0% | 20.8% | 12.16 / 13.94 / 19.90 |
+| 7.1 matrix (64 paths), 96 kHz | 13.966 | 15.648 | 18.794 | 10.7% | 19.5% | 23.55 / 27.10 / 40.05 |
+| Stereo reverb 10 s | 0.421 | 0.527 | 0.573 | 20.1% | 22.3% | 3.52 / 4.90 / 5.20 |
+| Stereo reverb 30 s | 0.758 | 0.889 | 0.901 | 14.8% | 16.1% | 9.47 / 11.74 / 15.19 |
+| True-stereo reverb 30 s | 1.425 | 1.613 | 1.667 | 11.6% | 15.4% | 18.22 / 20.46 / 29.48 |
+| Stereo reverb 60 s | 1.292 | 1.427 | 1.445 | 9.5% | 12.1% | 21.10 / 21.80 / 31.07 |
+| 7.1 reverb 10 s | 1.704 | 2.009 | 2.312 | 15.1% | 21.8% | 13.29 / 15.34 / 20.61 |
+
+PFFFT also cost 11 to 32% less than Ooura at Latency 0 (jrp's summary
+gave 15 to 32%; the table's long reverbs are the lower end). Accelerate was
+cheaper than Ooura everywhere, by little for the long reverbs, where the
+multiply-accumulate rather than the transforms takes the time. The builds
+alternated in every round, so the comparison holds better than the
+absolute figures, as on Linux.
+
+**What a PFFFT instance costs on this Mac.** The same run, PFFFT, Latency 0,
+64-frame callbacks: the 99th-percentile callback, preparation, and the
+process's peak resident memory while playing and during a live replacement
+(both filters and engines held over the 5.3 ms crossfade), including about
+7 MiB for the empty benchmark process:
+
+| Workload | CPU, % of one core | p99 callback, µs (% of period) | Preparation, ms | Peak memory, MiB, playing → replacing |
+| --- | ---: | ---: | ---: | --- |
+| Stereo correction, 48 kHz | 0.25 | 8.2 (0.6%) | 0.5 | 6 → 9 |
+| Stereo correction, 96 kHz | 0.62 | 10.6 (1.6%) | 0.8 | 8 → 14 |
+| 2-to-6 crossover, 48 kHz | 0.60 | 12.2 (0.9%) | 1.2 | 9 → 16 |
+| 5.1 correction, 48 kHz | 0.80 | 21.5 (1.6%) | 1.4 | 11 → 20 |
+| 7.1 correction, 48 kHz | 1.09 | 27.0 (2.0%) | 1.9 | 14 → 26 |
+| 7.1 matrix, 48 kHz | 5.73 | 126.5 (9.5%) | 12.2 | 58 → 114 |
+| 7.1 matrix, 96 kHz | 13.97 | 141.7 (21.3%) | 23.6 | 111 → 219 |
+| Stereo reverb 10 s, 48 kHz | 0.42 | 20.2 (1.5%) | 3.5 | 23 → 42 |
+| Stereo reverb 30 s, 48 kHz | 0.76 | 21.7 (1.6%) | 9.5 | 59 → 116 |
+| True-stereo reverb 30 s, 48 kHz | 1.43 | 27.8 (2.1%) | 18.2 | 92 → 182 |
+| Stereo reverb 60 s, 48 kHz | 1.29 | 27.6 (2.1%) | 21.1 | 114 → 226 |
+| True-stereo reverb 60 s, 48 kHz | 2.61 | 66.6 (5.0%) | 37.3 | 180 → 358 |
+| 7.1 reverb 10 s, 48 kHz | 1.70 | 35.9 (2.7%) | 13.3 | 80 → 157 |
+
+The 5.1 and 7.1 memory pairs were reported together (11–14 → 20–26 MiB),
+as were the two 60 s reverbs'; the table assigns the smaller figures to the
+smaller workload.
+
+**Latency 0 against 256.** Raising Latency from 0 to 256 frames cut PFFFT's
+CPU by 30 to 40% for room correction, the crossover and the 7.1 matrix
+(stereo correction 0.25 → 0.18%, crossover 0.60 → 0.38%, 7.1 matrix at
+96 kHz 13.97 → 8.81%); the 30 and 60 s reverbs cost 5 to 20% more at
+Latency 0 than at 256.
+
+**Idle after the tail on Apple silicon.** `convolver_benchmark` with and
+without `--silent` ([idle after the tail](#idle-after-the-tail)), PFFFT:
+stereo correction (65,536 taps) 0.149 → 0.0061% of a core (96% less), true
+stereo (65,536 taps) 0.236 → 0.0062% (97%), the 2-to-6 crossover 0.339 →
+0.0068% (98%) and a 10.7 s stereo reverb (512k taps) 0.304 → 0.0061% (98%).
+
+**Subnormals.** A 30 s reverb filter of noise decaying into the subnormal
+range (`convolver_callback_benchmark --filter decaying`, Latency 0, 64-frame
+callbacks), with the calling thread set to flush subnormals and to keep
+IEEE gradual underflow (`--thread-denormals`), as a host might leave it
+(PERF-15): PFFFT 152.5 and 152.7 ns per frame (p99 20.8 µs both),
+Accelerate 186.0 and 186.6 ns (p99 24.1 and 24.3 µs).
+
+**The noise estimate** behind Gain mode Estimated
+(`convolver_estimate_benchmark`), off the audio and user-interface threads:
+PFFFT / Accelerate / Ooura, 1.4 s stereo correction 13.2 / 16.6 / 19.8 ms;
+10 s stereo reverb 110.5 / 101.0 / 157.2 ms; 30 s stereo 435 / 397 / 574 ms;
+30 s true stereo 701 / 642 / 916 ms. Accelerate's large offline transforms
+(65,536 points) were about 9% faster than PFFFT's for the 10 to 30 s
+reverbs. The estimate's figure (`noise_attenuation_db`) agreed across the
+backends within 2.4e-6 dB.
+
+## October 2026, uniform engine
+
+The first measurements, made with the uniformly partitioned engine between
+18 and 24 October 2026, are archived as
+[uniform-engine measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md).
+The [FFT guide](fft-backends.md) keeps their conclusions; the commands to
+repeat them are under [reproduce](#reproduce).
+
+- <a id="processing-benchmark"></a>[Processing benchmark](../archive/reviews/2026-10-18-uniform-engine-measurements.md#processing-benchmark),
+  with <a id="fftw-implementation-and-planning-comparisons"></a>[FFTW implementation and planning comparisons](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-implementation-and-planning-comparisons)
+- <a id="fftw-tuning-on-x86-64-and-split-spectra"></a>[FFTW tuning on x86-64 and split spectra](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-tuning-on-x86-64-and-split-spectra),
+  with <a id="where-the-time-goes"></a>[where the time goes](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes),
+  <a id="fftw-build-and-planner-findings"></a>[FFTW build and planner findings](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-build-and-planner-findings),
+  <a id="split-spectrum-storage"></a>[split spectrum storage](../archive/reviews/2026-10-18-uniform-engine-measurements.md#split-spectrum-storage)
+  and <a id="shared-forward-transforms"></a>[shared forward transforms](../archive/reviews/2026-10-18-uniform-engine-measurements.md#shared-forward-transforms)
+- [Overlap-add and overlap-save](../archive/reviews/2026-10-18-uniform-engine-measurements.md#overlap-add-and-overlap-save)
+- <a id="compiler-flags-and-avx2-kernels"></a>[Compiler flags and AVX2 kernels](../archive/reviews/2026-10-18-uniform-engine-measurements.md#compiler-flags-and-avx2-kernels),
+  with <a id="where-the-time-goes-1"></a>[where the time goes](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes-1)
+  and <a id="avx2-kernel-measurements"></a><a id="speed"></a><a id="divergence"></a>[AVX2 kernel measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#avx2-kernel-measurements)
 
 ## Startup, reset and filter loading
 
@@ -1105,8 +739,10 @@ in ms at 64 / 256 frames; the full rows are in the raw data):
 | 32768 | 1.5–1.6%; 0.86 / 0.98 | 1.2–1.4%; 0.65 / 1.01 |
 
 Larger final blocks cost less on average but make larger single transforms,
-which no schedule can split; 8192 with growth 4 balances the two here, and
-the right value may differ on Apple silicon.
+which no schedule can split; 8192 with growth 4 balances the two here.
+jrp's sweep on Apple silicon (29 November 2026) found the same balance and
+one step worth testing, 16,384
+([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
 
 ## The non-uniform engine
 
@@ -1255,6 +891,94 @@ spreading cases and 200 trials, worst error 5.07e-7 of the peak) and
 offline, four paths of 480,000 taps; worst error 1.39e-6 and 3.76e-6 of the
 callback peak, limit 1e-5; finite output and exact silence held).
 
+### Largest block and Latency on Apple silicon
+
+jrp's sweep of the engine's partition layout (29 November 2026), recorded
+so that the question is not reopened: the
+[layout tuning](#long-reverbs-and-zero-latency) above chose a largest block
+of 8,192 frames and growth 4 on the Linux VM and left open whether Apple
+silicon wants another value. Machine and build as in
+[FFT-6](#pffft-accelerate-and-ooura-on-apple-silicon): Apple M5 Max,
+`main` at 0.22.17, Release `-O3`, PFFFT 1.3.1 with NEON. Workloads: a 30 s
+stereo reverb (1,440,000 taps of decaying noise at 48 kHz, two paths) and a
+1.4 s stereo room correction (65,536 taps), through `HostProcessor` in
+64-frame callbacks (period 1,333 µs), each layout forced with
+`detail::force_partition_layout()`. jrp's sweep program and raw output stay
+on his Mac; the figures are his summary.
+
+**Uniform partitions, for comparison.** One block size `P` for the whole
+30 s filter, so the latency is at least `P` and every `P / 64`th callback
+does a whole block's transforms and multiply-adds at once:
+
+| Block `P` | Latency at least | Partitions | CPU, % of one core | p99 callback, µs | p99.9 / longest, µs |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 256 | 5.3 ms | 5,625 | 11.00 | 614 | 636 / 690 |
+| 1,024 | 21.3 ms | 1,407 | 3.22 | 693 | 749 / 1,079 |
+| 4,096 | 85.3 ms | 352 | 0.89 | 691 | 792 / 1,013 |
+| 8,192 | 170.7 ms | 176 | 0.53 | 2.7 | 875 / 2,629 |
+| 16,384 | 341.3 ms | 88 | 0.31 | 1.0 | 899 / 1,388 |
+| 65,536 | 1,365.3 ms | 22 | 0.15 | 1.0 | 18 / 1,496 |
+
+From 8,192 frames up, the callback that carries the block takes longer than
+the period: a dropout, as well as 171 ms or more of delay.
+
+**The engine's layout.** Non-uniform blocks from 64 frames growing by 4 to a
+largest block, the first 64 taps summed directly at Latency 0, every larger
+block's work spread over the callbacks of its slack (the shipped layout is
+the 8,192 row). CPU at five Latency settings; the 99th, 99.9th percentile
+and longest callback at Latency 0; preparation; the engine's buffers; and
+the number of partitions at Latency 0:
+
+| Largest block | Latency 0 | 64 | 256 | 1,024 | 4,096 | p99 / p99.9 / longest at Latency 0, µs | Preparation, ms | Buffers, MiB | Partitions |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 256 | 12.37 | 12.31 | 11.15 | — | — | 206 / 296 / 349 | 5.0 | 44.1 | 5,630 |
+| 1,024 | 3.42 | 3.44 | 3.25 | 3.26 | — | 62 / 116 / 162 | 5.5 | 44.1 | 1,418 |
+| 4,096 | 1.14 | 1.06 | 1.02 | 0.97 | 0.90 | 24 / 55 / 129 | 6.8 | 44.5 | 369 |
+| 8,192 (shipped) | 0.76 | 0.69 | 0.61 | 0.63 | 0.60 | 20.5 / 26.2 / 43.0 | 7.5 | 45.0 | 195 |
+| 16,384 | 0.51 | 0.47 | 0.42 | 0.39 | 0.36 | 42.8 / 47.6 / 69.4 | 8.9 | 45.8 | 111 |
+| 32,768 | 0.44 | 0.39 | 0.35 | 0.33 | 0.29 | 51.5 / 118.5 / 140.9 | 9.1 | 48.0 | 69 |
+| 65,536 | 0.39 | 0.36 | 0.32 | 0.29 | 0.25 | 38.7 / 191.5 / 230.2 | 9.9 | 51.0 | 51 |
+
+At a largest block of 4,096 and Latency 4,096 every partition fell into one
+whole-block stage (p99 700 µs); at 8,192 and Latency 4,096 the tail stayed
+spread (p99 28.6 µs).
+
+What the sweep shows:
+
+- **A larger largest block lowers the mean and raises the peak.** One
+  transform of twice the largest block cannot be split across callbacks, so
+  the p99.9 callback rose from 26 µs at 8,192 to 48, 119 and 192 µs at
+  16,384, 32,768 and 65,536. From 4,096 to 8,192 both improved (33% less
+  CPU, p99.9 55 → 26 µs).
+- **16,384 is the one step worth testing.** From 8,192 it cost 33% less CPU
+  on the 30 s reverb (0.76 → 0.51% at Latency 0, 0.61 → 0.42% at 256) for
+  0.8 MiB more and 1.4 ms more preparation, with a p99.9 of 48 µs, 3.6% of
+  the period on this Mac. The next steps saved only 14 and 11% while the
+  p99.9 rose 2.5 and 1.6 times. A slower x86-64 machine at 96 kHz in
+  64-frame callbacks (667 µs) has a much smaller margin for one large
+  transform, so PERF-49 measures there before any change.
+- **Shorter filters do not reach the cap.** For the 1.4 s room correction
+  the planner chose the same stages (direct 64, then blocks of 64, 256,
+  1,024 and 4,096 frames) for every largest block from 4,096 to 32,768:
+  0.26% of a core at Latency 0, 0.18% at 256, 0.15% at 1,024.
+- **Growth 4 stays.** It cost less than growth 2 at every largest
+  block (0.76 against 0.81% at 8,192; 0.51 against 0.58% at 16,384), as on
+  the Linux VM: fewer intermediate stages, fewer transforms.
+- **What Latency saves.** The tail uses the large blocks at every Latency,
+  so raising it removes only the small early stages: 30 to 40% less CPU on
+  the 1.4 s room correction (0.26 → 0.15%) and about 20% on the 30 s
+  reverb (0.76 → 0.61% at 256), with little more beyond 256.
+- **No partition setting and no measurement at load** (jrp's
+  [decision](../project/decisions.md#plug-in-behaviour)): the planner
+  (`Planner::best` in `portable/partitions.cpp`) already chooses the
+  cheapest stages for each filter length and Latency at every load, and the
+  offline engine already uses 65,536-frame blocks, having no callback
+  deadline; the balance between mean cost and the largest callback depends
+  on the host's buffer, rate, processor and other plug-ins, which neither
+  the planner nor the noise estimate knows, and timing at load would vary
+  with the machine's load and between sessions. Latency is the user's
+  setting for this trade-off.
+
 ## Idle after the tail
 
 EDGE-11's first candidate (18 November 2026): once silent input has
@@ -1267,7 +991,9 @@ asked for 50% less CPU on silent input with no p99 regression on music.
 Kept: silent input after the tail costs 93 to 99% less, and music is
 unchanged within the run-to-run spread. The saving is for silence after the
 tail has ended only; normal playback costs what it did. These figures are
-from Linux; Apple silicon and Windows are not yet measured.
+from Linux; on jrp's M5 Max (29 November 2026) silence after the tail cost
+96 to 98% less ([FFT-6](#pffft-accelerate-and-ooura-on-apple-silicon)).
+Windows is not yet measured.
 
 Baseline: `main` at `b08fe37`. Candidate: the EDGE-11 branch after its
 independent review. Both were built with the branch's `convolver_benchmark`
@@ -1493,7 +1219,14 @@ the Linux runner's. Below about 10 MiB the figure is lost in the empty
 process's own pages. The figure includes the filter's samples, which a
 plug-in also keeps, and the benchmark's record of its callback times (8
 bytes a callback), which raises the empty process's figure on the macOS and
-Windows runners when many short callbacks are timed:
+Windows runners when many short callbacks are timed. Correction (29
+November 2026): on Linux the measured peak includes the pages of the Python
+script that starts each run, about 19 MiB, because the peak a process
+reports carries over when it starts another program; the Linux figures
+below therefore understate what a large filter adds by roughly that much,
+and the claim that the four machines agree does not hold. The Windows
+runner, whose empty run is about 6 MiB, gives the better figure
+([again at 0.22.17](#again-at-02217-with-pffft)):
 
 | Workload | Filter samples | Playing | Replacing |
 | --- | ---: | ---: | ---: |
@@ -1682,6 +1415,152 @@ rounds) and 1.95% for the crossover (1.86 to 2.38). The workflow's budget
 run the same day (45656957150, on `4f286bc`) gave 0.79 and 1.65% on the
 Linux runner (AMD EPYC 7763) and 1.02 and 2.19% on the Windows runner;
 the macOS runner's job passed, so both were within the budget there too.
+
+### Again at 0.22.17, with PFFFT
+
+The same measurement repeated on 29 November 2026 after the Linux and
+Windows plug-ins changed from Ooura to PFFFT (FFT-2): the
+[Workload measurements](../../.github/workflows/workloads.yml) run
+46208651129 on `main` at `4656486` (0.22.17), three rounds, each runner
+with the FFT library its plug-ins ship. The runners drew different CPUs
+from 21 November, so the change since then mixes the FFT library, the
+engine changes in between and the machine; the three columns of this run
+are comparable with each other only as far as their CPUs are.
+[Raw data](../benchmarks/2026-11-29-workloads-0.22.17.csv), in the same
+columns as the first run's.
+
+| Machine (`run` in the raw data) | CPU | System | Compiler | FFT, kernels |
+| --- | --- | --- | --- | --- |
+| Linux runner (`linux-runner`) | AMD EPYC 9V74, 4 vCPUs | Ubuntu 26.04 image 20261122.9.1 | GCC 15.2.0 | PFFFT, AVX2+FMA |
+| macOS runner (`macos-runner`) | Apple M1 (Virtual), 3 vCPUs | macOS 26 arm64 image 20261123.0526.1 | AppleClang (Xcode 26.6) | Accelerate, baseline |
+| Windows runner (`windows-runner`) | AMD EPYC 9V45, 4 vCPUs | Windows Server 2025 image 20261123.321.1 | MSVC 19.52 | PFFFT, AVX2+FMA |
+
+Mean processing time as a percentage of one core, Latency 0, 64-frame
+callbacks, with the 21 November figures for the Linux and Windows runners
+(Ooura then) beside them:
+
+| Workload | Linux | macOS | Windows | Linux, 21 Nov | Windows, 21 Nov |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 0.34 | 0.51 | 0.39 | 0.6 | 1.0 |
+| stereo correction, 96 kHz | 0.78 | 1.2 | 0.88 | 1.4 | 2.1 |
+| 2-to-6 crossover, 48 kHz | 0.79 | 1.4 | 0.89 | 1.3 | 2.1 |
+| 2-to-6 crossover, 96 kHz | 1.9 | 2.9 | 2.0 | 3.2 | 4.6 |
+| 5.1 correction, 48 kHz | 1.0 | 1.5 | 1.1 | 1.8 | 2.9 |
+| 5.1 correction, 96 kHz | 2.3 | 3.3 | 2.6 | 4.2 | 6.1 |
+| 7.1 correction, 48 kHz | 1.3 | 2.0 | 1.5 | 2.4 | 3.8 |
+| 7.1 correction, 96 kHz | 3.1 | 5.0 | 3.8 | 5.6 | 8.2 |
+| 7.1 matrix, 48 kHz | 8.2 | 9.9 | 9.6 | 12.2 | 18.6 |
+| 7.1 matrix, 96 kHz | 22.5 | 29.7 | 23.4 | 31.5 | 40.4 |
+| stereo reverb 10 s, 48 kHz | 0.58 | 0.89 | 0.64 | 1.0 | 1.4 |
+| stereo reverb 10 s, 96 kHz | 2.0 | 2.4 | 2.2 | 2.6 | 3.3 |
+| stereo reverb 30 s, 48 kHz | 1.5 | 1.6 | 1.4 | 1.6 | 2.0 |
+| stereo reverb 30 s, 96 kHz | 5.3 | 4.9 | 4.6 | 5.3 | 5.5 |
+| stereo reverb 60 s, 48 kHz | 2.6 | 2.3 | 2.4 | 2.7 | 2.7 |
+| stereo reverb 60 s, 96 kHz | 9.9 | 9.0 | 8.8 | 10.8 | 9.1 |
+| true stereo reverb 10 s, 48 kHz | 1.1 | 1.5 | 1.2 | 1.6 | 2.2 |
+| true stereo reverb 10 s, 96 kHz | 3.9 | 4.3 | 3.5 | 4.7 | 5.3 |
+| true stereo reverb 30 s, 48 kHz | 2.7 | 2.8 | 2.4 | 2.9 | 3.2 |
+| true stereo reverb 30 s, 96 kHz | 10.3 | 9.9 | 8.8 | 10.3 | 10.5 |
+| true stereo reverb 60 s, 48 kHz | 5.1 | 4.9 | 4.4 | 5.2 | 5.2 |
+| true stereo reverb 60 s, 96 kHz | 19.4 | 16.1 | 16.4 | 22.8 | 17.2 |
+| 7.1 reverb 10 s, 48 kHz | 2.9 | 3.1 | 3.0 | 4.0 | 5.9 |
+| 7.1 reverb 10 s, 96 kHz | 9.1 | 9.4 | 8.6 | 11.4 | 15.0 |
+
+The 99th-percentile callback as a percentage of its period, the highest
+over the four settings:
+
+| Workload | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 1 | 1 | 1 |
+| stereo correction, 96 kHz | 2 | 3 | 3 |
+| 2-to-6 crossover, 48 kHz | 1 | 3 | 2 |
+| 2-to-6 crossover, 96 kHz | 3 | 5 | 4 |
+| 5.1 correction, 48 kHz | 2 | 2 | 2 |
+| 5.1 correction, 96 kHz | 4 | 6 | 5 |
+| 7.1 correction, 48 kHz | 2 | 4 | 3 |
+| 7.1 correction, 96 kHz | 5 | 11 | 7 |
+| 7.1 matrix, 48 kHz | 10 | 13 | 13 |
+| 7.1 matrix, 96 kHz | 28 | 57 | 34 |
+| stereo reverb 10 s, 48 kHz | 2 | 3 | 3 |
+| stereo reverb 10 s, 96 kHz | 5 | 6 | 7 |
+| stereo reverb 30 s, 48 kHz | 3 | 4 | 3 |
+| stereo reverb 30 s, 96 kHz | 8 | 15 | 8 |
+| stereo reverb 60 s, 48 kHz | 4 | 8 | 6 |
+| stereo reverb 60 s, 96 kHz | 13 | 20 | 14 |
+| true stereo reverb 10 s, 48 kHz | 3 | 6 | 3 |
+| true stereo reverb 10 s, 96 kHz | 7 | 10 | 7 |
+| true stereo reverb 30 s, 48 kHz | 4 | 9 | 4 |
+| true stereo reverb 30 s, 96 kHz | 13 | 19 | 13 |
+| true stereo reverb 60 s, 48 kHz | 7 | 9 | 11 |
+| true stereo reverb 60 s, 96 kHz | 23 | 36 | 22 |
+| 7.1 reverb 10 s, 48 kHz | 4 | 5 | 5 |
+| 7.1 reverb 10 s, 96 kHz | 12 | 14 | 19 |
+
+Preparation in ms (startup, Latency 0, 512-frame callbacks):
+
+| Workload | Linux | macOS | Windows |
+| --- | ---: | ---: | ---: |
+| stereo correction, 48 kHz | 1 | 2 | 1 |
+| stereo correction, 96 kHz | 3 | 4 | 2 |
+| 2-to-6 crossover, 48 kHz | 3 | 4 | 2 |
+| 7.1 correction, 96 kHz | 10 | 13 | 6 |
+| 7.1 matrix, 96 kHz | 52 | 80 | 41 |
+| stereo reverb 10 s, 48 kHz | 9 | 15 | 6 |
+| stereo reverb 30 s, 48 kHz | 26 | 23 | 16 |
+| stereo reverb 60 s, 96 kHz | 104 | 81 | 59 |
+| true stereo reverb 30 s, 48 kHz | 44 | 85 | 29 |
+| true stereo reverb 60 s, 96 kHz | 168 | 137 | 109 |
+| 7.1 reverb 10 s, 96 kHz | 70 | 48 | 44 |
+
+What changed:
+
+- **Every workload that fits the saved-state limit is now within the
+  ceiling on the Linux and Windows runners, the full 7.1 matrix at 96 kHz
+  included** (18.6 to 23.6% of a core over the four settings, p99 at most
+  34% of the period). On the virtual M1, with Accelerate, the matrix at
+  96 kHz is still over: 29.7% of a core at Latency 0 in 64-frame callbacks
+  and a p99 of 57% of the period.
+- **On the Linux and Windows runners room correction and crossovers cost
+  39 to 61% less than on 21 November** (the 7.1 matrix 29 to 48% less),
+  where the transforms take much of the time; the 10 s reverbs 17 to 54%
+  less, and the 30 and 60 s reverbs, where the multiply-accumulate takes
+  most of it, 0 to 30% less. The everyday budget's two workloads used 0.34
+  to 0.51% (stereo correction) and 0.79 to 1.36% (crossover) of a core on
+  the three runners, against 0.6 to 1.0% and 1.3 to 2.1% on 21 November.
+- **Memory, from the Windows runner.** On Linux the peak a run reports
+  includes the starting Python script's 19 MiB or so, so the Windows runner
+  (an empty run, 512-frame callbacks: 6 MiB) gives what a filter adds. The
+  30 s stereo filter at 48 kHz added 54 MiB playing and 110 MiB during a
+  replacement, the 30 s true-stereo filter 87 and 176 MiB, the 7.1 matrix
+  51 and 104 MiB; the M5 Max's figures (FFT-6, less its 7 MiB empty
+  process) agree within a few MiB. The memory does not depend on the FFT
+  library.
+- **Preparation is faster on the x86 runners:** a 30 s stereo filter at
+  48 kHz prepared in 26 ms on Linux and 16 ms on Windows, against 38 and
+  41 ms, and every filter that fits in at most 104 ms on every runner.
+
+### 32-bit x86 against x86-64
+
+For the 32-bit Windows package (REL-28), the budget's two workloads on
+30 November 2026, on the 4-core Linux cloud VM (Intel Xeon @ 2.10 GHz,
+Ubuntu 24.04, GCC 13.3.0, Release, PFFFT 1.3.2, `main` at `420dbc2` with
+the REL-28 branch's documentation only), `workloads.py --budget`, five
+rounds each, the three builds one after another. The 32-bit build is the
+same source with `-m32 -msse2 -mfpmath=sse` and a 32-bit static
+libsndfile; GitHub's Windows runners have not measured a 32-bit build yet.
+[Raw data](../benchmarks/2026-11-30-x86-32-bit-budget.csv), with a `run`
+column naming the build.
+
+| Build (`run`) | Kernels | Stereo correction, % of one core [rounds] | 2-to-6 crossover, % [rounds] |
+| --- | --- | ---: | ---: |
+| x86-64 (`x86-64`) | AVX2+FMA | 0.66 [0.60 to 0.67] | 1.62 [1.41 to 1.81] |
+| x86-64, AVX2 kernels off (`x86-64-baseline`) | baseline | 0.78 [0.67 to 0.89] | 1.69 [1.47 to 1.94] |
+| 32-bit x86 (`x86-32`) | baseline | 0.83 [0.78 to 1.12] | 1.75 [1.68 to 2.21] |
+
+The 32-bit build took 26% more than x86-64 for stereo correction and 8%
+more for the crossover; switching off the AVX2 kernels alone accounts for
+most of it. The rounds overlap, so the differences are indicative, and
+all three stay far within the 3% budget.
 
 ## Performance then and now
 
@@ -1927,7 +1806,8 @@ durable installation. Convolver's tests passed against that temporary build;
 
 [`compiler_flags.py`](../../tests/native/benchmarks/compiler_flags.py) builds the core
 and benchmark once per flag set and alternates them over the room-correction
-cases. The first kernel table came from this, once per compiler and FFT
+cases. The first kernel table in the
+[archived record](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed) came from this, once per compiler and FFT
 library (`|baseline` builds without the AVX2 kernels):
 
 ```sh
@@ -1937,7 +1817,7 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
     --work /tmp/convolver-flags --output kernels.csv
 ```
 
-The FMA table came from this, once per compiler, with the commit before FMA
+The [FMA table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed) came from this, once per compiler, with the commit before FMA
 exported to a folder (`|source=` builds another source tree):
 
 ```sh
@@ -1949,7 +1829,7 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
     --work /tmp/convolver-fma --output fma-kernels.csv
 ```
 
-The divergence table is the output of `native.kernel_divergence` in a Release
+The [divergence table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence) is the output of `native.kernel_divergence` in a Release
 build (`ctest -R kernel_divergence -V`, or run `convolver_kernel_divergence_tests`).
 
 Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA.

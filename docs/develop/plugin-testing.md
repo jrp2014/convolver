@@ -1,0 +1,1093 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Plug-in tests
+
+[Documentation index](../README.md) · [Tests](testing.md) · [Plug-in adapter contract](plugin-contract.md)
+
+For contributors changing a plug-in adapter: what the plug-in tests
+establish and their limits. The native tests, the historical tests,
+fuzzing and the release checks are in [tests and their boundaries](testing.md);
+when CI runs which of them is in [CI](ci.md).
+
+**In short:**
+
+- The PLUG-2 harness runs every format on the same filters and compares
+  each with the command-line tool; the lifecycle sequences drive each
+  adapter through the host calls that restore, replace and stop it.
+- Each format also has its own tests, validators (pluginval, `auval`,
+  `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour). None of them proves
+  a named commercial host works; that is [host testing](host-testing.md).
+
+Contents: [plug-in comparisons](#plug-in-comparisons-plug-2) ·
+[lifecycle sequences](#lifecycle-sequences-plug-7) ·
+[load timing](#load-timing-perf-9) ·
+[plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
+[pluginval](#pluginval), [Audio Unit](#audio-unit-tests),
+[AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
+[Ardour, headless](#ardour-headless)
+
+## Plug-in comparisons (PLUG-2)
+
+Every plug-in adapter is held to the same rules by one harness,
+[`tests/plugins/harness.hpp`](../../tests/plugins/harness.hpp). Each format's test
+implements its small `Adapter` interface by driving the format's own host API
+(VST3 in [`tests/vst3/harness_tests.cpp`](../../tests/vst3/harness_tests.cpp), LV2 hosted
+by lilv in [`tests/lv2/harness_tests.cpp`](../../tests/lv2/harness_tests.cpp));
+the harness owns the cases and the criteria.
+
+**Fixtures.** The [first-use examples](../../examples/first-use/README.md) are the
+shared fixtures: a mono IR file, a stereo `.cfg` with cross-feed, a fractional
+route gain and an output delay, and a 2→6 crossover with level trims and
+delays. Every route has a different response, so a swapped channel fails.
+[`tests/plugins/fixtures.py`](../../tests/plugins/fixtures.py) writes them from
+integer arithmetic and a seeded generator, and holds the Python WAV, noise and
+oracle helpers that the pluginval acceptance test and the release example
+generator also use.
+
+- `examples.fixtures`: the committed fixtures are byte for byte what the
+  generator writes. After changing the generator, regenerate them with
+  `python3 tests/plugins/fixtures.py write examples/first-use`.
+- `examples.first_use`: runs the commands marked `<!-- first-use-example -->` in
+  the README, the examples README and
+  [your first filter](../use/first-filter.md) exactly as written, with the CLI just
+  built, and compares every render with the fixture's `expected.wav` (the
+  oracle) within 1e-5. Every fixture must have a documented render. The renders
+  stay in `BUILD/first-use/` as the CLI reference for the adapters.
+
+**Two references.** The independent double-precision oracle
+([`tests/native/oracle.hpp`](../../tests/native/oracle.hpp), shared with
+`native.engine`) is the authority: at most 1e-5 absolute. The CLI render shows
+that the adapter is wired to the engine as the CLI is: a fresh instance must
+reproduce it exactly, sample for sample, once the 256-frame latency is allowed
+for. Both run the same engine, so the CLI alone could hide a shared defect.
+
+**Cases**, for each fixture (case names as printed, for example
+`bypass[crossover]`):
+
+| Case | Requirement |
+| --- | --- |
+| `initial` | A filter loaded before activation: latency exactly 256, the exact tail, oracle and CLI agreement from the first frame; blocks of 1, 61, 300 and the host maximum (1024), each with separate and shared (in-place) buffers, and a variable block pattern |
+| `restore-after-activation` | A filter loaded after activation but before audio is installed directly, without a crossfade |
+| `restore-before-setup` | State restored before the host negotiates rate and layout (VST3, AU) is installed directly at activation; skipped for formats that always know their configuration first (LV2) |
+| `restore-before-setup-mismatch` | Well-formed state for another rate, restored before setup, is kept as the saved state; activation plays exact silence; correcting the rate brings the filter back |
+| `live-replacement` | A replacement starts with fresh history; the old filter plays on for 256 frames, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate); two loads before the next callback coalesce to the newest |
+| `tail-after-replacement` | Replacing long with short keeps reporting the long tail; reactivation reports the short tail exactly and plays the short filter afresh; replacing short with long raises it again |
+| `same-filter-restore` | During playback, state holding the filter already playing (made 2000 frames longer, so the tail outlasts the crossfade) is restored after the input stops: the tail rings on as if nothing arrived, at the same latency ([scope of each change](plugin-contract.md#scope-of-each-change)); after a reset, the same filter arriving again plays silence. A known deviation in every format from 12 to 13 November 2026, until PLUG-38 |
+| `same-filter-new-latency` | During playback, state holding the filter already playing (lengthened as above) with Latency 256 and Gain −6 dB builds a new processor, as the Latency row of the [scope of each change](plugin-contract.md#scope-of-each-change) says: the host is told 256 frames at once, the tail is the filter's, and from the next frame the filter plays at the new latency and the state's Gain with fresh history, nothing of the earlier audio or its tail (PLUG-39 step 0). Skipped where restored settings are not applied within the restore: the Audio Unit applies a restored Latency later, on its own queue (`au.adapter`'s `latency_parameter` checks the reported latency and the delay for this case), and LV2's host sets its ports |
+| `failed-replacement` | A filter at the wrong rate, input count or output count is rejected while active; the running filter plays on uninterrupted and stays the saved state |
+| `failed-replacement-inactive` | The same while inactive: rejected at once, and reactivation plays the last valid filter |
+| `failed-initial-load` | A first filter that cannot be used is rejected, nothing is saved, and the instance plays exact silence, never its input; a valid filter loads afterwards. VST3 and the Audio Unit keep a wrong-rate first filter instead (PLUG-42: nothing plays that a refusal would protect), save it as the filter, and play the same silence |
+| `empty-instance` | Nothing loaded: identity for equal counts, exact silence for unequal counts |
+| `bypass` | A 1.33 ms ramp (64 frames at 48 kHz) to the input delayed by 256 frames (input *c* to output *c*), and back. With unequal counts the ramp goes to silence on every output instead |
+| `reset` | Exact silence after a reset, then the filter plays as if fresh |
+| `silence-flags` | Input flagged silent does not cut the tail short; outputs flagged silent are silent |
+| `nonfinite-input` | NaN and infinite input samples count as silence; output stays finite |
+
+Every render continues two blocks past the end of the filter tail, where the
+output must be within tolerance of zero.
+
+These follow the [shared adapter contract](plugin-contract.md).
+A format that does not yet meet part of it lists those cases as **known
+deviations**, each with the text its failure must contain and the TODO item
+that fixes it. The run prints them and still passes, but a listed case that
+fails in any other way, or starts passing, fails the run, so the list can
+neither hide a new defect nor go stale. A listed case stops at its first
+failure, so its later checks run only once it is fixed. No format lists
+any now: PLUG-38 removed the last, `same-filter-restore` for each format's
+three fixtures (listed from 12 to 13 November 2026), and VST3's earlier 13
+were removed by [VST3-7](../../TODO.md#done). Its driver
+counts an instance as configured once it has been activated with the setup,
+because a VST3 host commits to its rate and buses at activation (JUCE-based
+hosts call `setupProcessing` with placeholder values before restoring state).
+The harness prints the worst error against the oracle; 1.8e-7 with Ooura on
+Linux on 22 October 2026.
+
+LV2 lists none either. Its two restore-before-setup cases are skipped (LV2
+knows its rate and channels from instantiation), and the tail checks are
+skipped because LV2 core cannot report a tail: its driver's
+`Adapter::reports_tail()` returns false, and every other check of those cases,
+the audio included, still runs. LV2 has no separate reset, so the driver's
+reset is deactivate and activate, and it reads the latency port after a
+zero-frame `run()`, as hosts do before audio. [LV2 tests](#lv2-tests)
+lists its other tests.
+
+`au.harness` (macOS, `CONVOLVER_BUILD_AU=ON`) drives the Audio Unit through the
+Audio Unit API with the unit registered in the test process; it loads filters
+as `.aupreset` dictionaries, converts latency and tail from seconds, and lists
+no known deviations.
+
+`vst3.harness`, `lv2.harness` and `au.harness` need their plug-in builds, the
+CLI and the native targets; CTest runs `examples.first_use` first. A new format adds a driver beside its other tests
+and a CTest entry with `FIXTURES_REQUIRED first_use_renders`, as in
+[`plugins/vst3/CMakeLists.txt`](../../plugins/vst3/CMakeLists.txt). Status ports
+and host error messages are format-specific; LV2 and AU check them in their
+own tests.
+
+## Lifecycle sequences (PLUG-7)
+
+A host does many things to an instance in turn: it loads filters, plays,
+resets, bypasses, stops and starts it, changes the rate or the channels, saves
+and reopens the session. Each is tested on its own above; the defects found in
+jrp's reviews of 0.4.19 and 0.4.30 came from combinations. The runner in
+[`tests/plugins/lifecycle.hpp`](../../tests/plugins/lifecycle.hpp) holds a small
+reference model of the [shared adapter contract](plugin-contract.md): plain
+data and one function per operation, each rule citing the contract clause or
+the format's specification it comes from, never the implementation.
+
+**Sequences.** Each format's driver says which operations it supports. The
+runner enumerates every allowed sequence up to a length after each start:
+a negotiated empty instance, one already playing filter A, and one created
+before the host negotiated anything (LV2, which fixes the rate and channels at
+instantiation, starts instead with filter A's file queued for the worker).
+Then it runs fixed sequences (the defects found so far) and eight seeded
+sequences of 40 operations. Every
+sequence starts on a new instance.
+
+**Checks.** After the last operation of an enumerated sequence, and after every
+operation of a fixed or seeded one, it compares with the model:
+
+- the saved filter, the "load failed" flag and (VST3) the saved bypass;
+- the failure record: its kind, its request number and whether it is silent;
+- LV2's saved filter path and status port;
+- the Gain and Latency the instance would save (VST3's state, the Audio
+  Unit's parameters) and the latency it reports to the host, which is the
+  one that plays, or the chosen one while inactive (PLUG-39 step 0);
+- what is audible. A burst of noise must come out as the double-precision
+  oracle of the filter the model says plays, at the model's Gain and
+  Latency, or as the dry input delayed by the latency, or as exact silence.
+  After a new Latency while active the model does not describe the new
+  processor's first frames, so it listens once they have settled. With no
+  audio since the last activation or reset, the filter must play from the
+  first frame (direct installation); otherwise silence is played first until
+  every ramp and crossfade is over. Every prefix of an enumerated sequence is
+  enumerated too, so this covers the audible filter after every operation
+  without listening in between, which would change the sequence;
+- that no audio-thread call allocates, frees or locks: each callback, and since PLUG-39 step 0 also the
+  audio-thread calls each operation makes outside them (a VST3 callback
+  with only parameter changes, `setProcessing`, LV2's `run()` that
+  delivers a chosen file). The guard counts `operator new` and `delete`
+  (aligned forms included) and, on Linux, `pthread_mutex_lock`.
+  [`tests/plugins/audio_guard.hpp`](../../tests/plugins/audio_guard.hpp)
+  replaces them in the test executable and checks at start that it sees
+  allocations and locks, including the LV2 plug-in library's own (linked
+  with `ENABLE_EXPORTS`). It does not see `malloc`, `fftwf_malloc`, try-locks
+  or read-write locks.
+
+**Running out of memory.** As `native.host` does for `HostFilter` alone
+(`allocation_failures`), fixed sequences load filter B with the plug-in's
+allocations failing from the first onwards, then from the second, and so on
+until it loads (`state-B-starved`), and again with only one allocation failing
+each time (`state-B-shortage`). After each failed attempt the saved filter
+must be unchanged and, while active, what plays must still be what the model
+expects. `state-malformed-starved` (ROBUST-3) restores malformed state with
+the allocations failing from each one in turn until the failure is recorded:
+an empty active instance must play silence from the attempt that records it,
+which caught LV2 playing the input and VST3 letting an exception escape when
+memory ran out just after the record. Only allocations made during the plug-in's own call fail: for Audio
+Units that call goes through the Audio Unit SDK's dispatch, whose C++
+allocations fail too, while Core Foundation's never do (they do not go
+through `operator new`).
+These are fixed sequences only, at the start of a session, as a replacement,
+while inactive and before the host is configured, because each one restores
+the state some fifty times.
+
+**Settings.** `gain` toggles Gain between 0 and −6 dB while active, as host
+automation does; `latency` toggles Latency between 0 and 64 frames, at any
+time; `state-A-settings` restores filter A with Gain −12 dB and Latency 128
+frames in the state. Accepted VST3 state sets the settings it holds, or the
+defaults when it holds none; in the other formats a restore leaves them as
+the host set them, and a reopen brings them back in every format. The host
+layer's driver and VST3 take all three operations. LV2 and the Audio Unit
+take `gain` only: both apply a new Latency on queues of their own (LV2's
+worker, the Audio Unit's Latency queue), which the model does not follow, so
+their Latency is covered by `lv2.adapter` (`settings_ports`) and
+`au.adapter` (`latency_parameter`, which also restores the playing filter
+with another Latency). Output ports are read after one refresh per check,
+LV2's two `run()` calls of no frames while active, so that reading the
+status and the latency adds no processing to the sequence. VST3's saved
+settings are read from the state the check has already saved.
+
+A failure prints the sequence, for example
+`start state-A play state-empty file-refused listen`, and the check that
+failed; `lifecycle::parse` turns it into a fixed regression.
+
+| Test | Driver | Operations beyond loading state, playing, bypass, reset, stop, start and reopen |
+| --- | --- | --- |
+| `native.host_lifecycle` | `HostFilter` and `HostProcessor` with only what the contract asks of an adapter ([`host_lifecycle_tests.cpp`](../../tests/native/host_lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, Gain and Latency |
+| `vst3.lifecycle` | The processor through its SDK interfaces ([`lifecycle_tests.cpp`](../../tests/vst3/lifecycle_tests.cpp)) | The same, bypass and the settings saved with the state, and state holding settings |
+| `au.lifecycle` | The unit through the Audio Unit API, macOS only ([`lifecycle_tests.cpp`](../../tests/au/lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, and Gain; formats bind once the unit has rendered |
+| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker |
+
+**Length.** `CONVOLVER_LIFECYCLE_LENGTH` sets how many operations are enumerated
+after each start: 4, or 3 in sanitizer builds, where a sequence is ten to
+twenty times slower. LV2, with about twice as many operations, uses one fewer
+(`CONVOLVER_LV2_LIFECYCLE_LENGTH`). Each executable also takes the length as
+its last argument. On one machine in October 2026, `vst3.lifecycle` (Debug,
+no sanitizers) ran 31,170 sequences per layout (31,152 enumerated, the rest
+fixed and seeded), for both layouts in about 30 seconds. Sequences holding a
+settings operation (PLUG-39 step 0, November 2026) are enumerated up to
+three operations only (`Options::settings_length`), so builds without
+sanitizers enumerate them no further than sanitizer builds do. At every
+length they made 73,065 sequences per layout, and Windows CI's
+`vst3.lifecycle` went from 84 seconds to its 300-second timeout. Limited,
+`vst3.lifecycle` runs 33,877 sequences per layout against 31,174 just
+before step 0: 10.8 seconds for both layouts in a Release build on the
+cloud machine, against 10 seconds. The Intel macOS candidate's Release run
+took 124 to 221 seconds in ten passing runs on 20 and 21 November 2026 and
+exceeded its 300-second limit on a slow runner, so `vst3.lifecycle` has the
+600 seconds `au.lifecycle` and `lv2.lifecycle` have (CI-50).
+
+## Load timing (PERF-9)
+
+`vst3.load_timing`, `au.load_timing` and `lv2.load_timing` (label `timing`)
+measure how long each format's load entry points hold the caller's thread
+while a filter of 1, 10 or 30 seconds loads, is replaced and is reset, and
+whether audio callbacks on another thread finish in time meanwhile. They
+judge only optimised builds without sanitizers; elsewhere, or when a quiet
+baseline shows the machine was busy, they report "not qualified" and CTest
+shows them as skipped, never as passed. `native.load_timing_harness` tests
+the verdict rules without timing. The method, the limits, the verdict rules
+and the JSON records are on [load timing](load-timing.md).
+
+## Plug-in format tests
+
+What each plug-in format's own tests cover, beyond the shared
+[comparisons](#plug-in-comparisons-plug-2). How the plug-ins behave for users
+is in [how the plug-ins behave](../use/plugins.md).
+
+### VST3 tests
+
+Tests cover direct numerical results, planar and in-place float and double
+buffers, callback sizes crossing partition boundaries, silence and tails,
+output silence flags with 32- and 64-bit buffers (set exactly when a call left
+a channel all zero, so never during a tail; VST3-10), bypass automation, reset, concurrent replacement, C++ allocation and
+deallocation guards, corrupted state, and presets after their source files are
+deleted. The SDK validator loads the actual bundle; separate tests call the
+real processor and controller SDK interfaces. `vst3.harness` runs the PLUG-2
+comparisons; the adapter lists no known deviations (VST3-7 and PLUG-38
+removed them).
+`vst3.upgrade` restores each preset kept from a published release
+(COMPAT-1) in the bundle, loaded from its file as a host loads it, and
+compares the render with the audio that release rendered, by the rule
+`upgrade.cli` uses; it runs where `vst3.validator` runs.
+
+`vst3.adapter` also checks the settings (VST3-4): the parameters' order,
+flags, ranges, value text and `kDryWetMix`, Gain and Mix in the audio,
+saving them as host state version 3 (at the defaults too, PLUG-35) and
+restoring them in a second instance, an older state resetting them to
+their defaults, 0 dB from a host that
+keeps normalized values as float, and the Latency (VST3-16): a choice
+while active is the one `getLatencySamples()` reports when the host is asked
+to restart (the test reads it then, as REAPER does) and delays an impulse by
+exactly the chosen frames at once, in both directions, after quick
+successive choices and after a restart; a choice whose processor cannot be
+built (a test hook) keeps the running latency, is logged and is built at
+the next activation, and one made after a load has cleared a fault leaves
+Status Active (ROBUST-8, in `status_and_log()`); a choice while inactive waits for the activation; and
+a restored state with another Latency plays it at once.
+`bypassed_log_lines()` (PLUG-39 step 4) checks that with bypass on the log
+says what bypass plays: a refused replacement, a start, and restored state
+saved bypassed and kept until it suits the host.
+`latency_while_playing()` changes the Latency 24 times and replaces the
+filter 8 times while another thread calls `process()`, waiting for a block
+between changes, then checks the last filter at the last Latency; the
+sanitizer build reports a use after free if the control side frees a
+processor `process()` is still using. `latency_handover_does_not_wait()`
+does the same step by step (PLUG-39 step 3): it holds `process()` inside a
+block through a test hook while another thread chooses a Latency, and
+checks that the choice returns while the block is held, that the new
+latency is reported at once, that the old processor is not freed while the
+block holds it, even after `setProcessing()`, the other reader, has held and
+let go of the new one, or by a later control call
+(`freeing_processor_for_tests`, with AddressSanitizer as a second check),
+that the next control call frees it, and that the next blocks play the new
+processor (an impulse comes out 1024 frames later). And a filter at the
+saved-state limit (PLUG-13) that is restored, given Gain −6 dB, saved and
+restored in a second instance, with one sample more refused. And the window's messages
+(VST3-3): the decoded report, a fresh report on request after a Gain
+change, no request for the host to reread the parameters while the
+Status line stays the same, a chosen WAV accepted (the project marked changed, the status
+Active, the filter named and saved) or refused for its rate, and an empty
+path. PLUG-26's `chosen_preset()`, with a host that offers `setDirty` and one
+that does not (Audacity 4.0.2): a chosen `.vstpreset` plays its filter and
+its Gain, Mix and Latency, the controller's parameters agree, each changed
+setting is reported as one `beginEdit`/`performEdit`/`endEdit` gesture with
+one latency restart, the saved state is the preset's, and the values the host
+hands back change nothing; choosing it again reports no settings edit (only
+VST3-17's Latency edit for a host without `setDirty`); a preset without
+settings leaves them; one a processor saved at the default settings resets
+them, reporting each as an edit, with a latency restart (PLUG-35); another plug-in's preset, a damaged one, one with no
+filter, a missing file and a preset for another rate are refused, changing
+neither the filter nor the settings. `chosen_preset_before_activation()`
+chooses one before the host activates the plug-in: the settings are stored
+and reported, and the first activation plays its Latency. The components also connect
+through a forwarding proxy and a deferring one, as a host may connect them
+(VST3-15), which only delays pairing (VST3-26): the report, a new Latency
+(the host asked to restart only once the processor has it, and three quick
+changes each read as it plays) and a chosen file accepted and refused (the
+project marked changed only for the accepted one, and the refusal answered
+at once). `pairing_follows_connection()` (VST3-27, jrp's review of
+`33971caf`) moves one controller from processor A to processor B through
+delaying proxies and delivers A's answer late, while the controller is
+connected to nothing, before B's answer and after it. A's halves connect
+processor first, controller first, or controller first with the request
+dropped (A then asks for it again); the controller has either paired with
+A, and A's answer is delivered a second time, or not yet received it. In
+each of the 18 variants at least one late answer from A arrives, the
+controller keeps showing B's Latency, a later choice reaches B, and A saves
+what it had. Last, one pair is disconnected and connected again controller
+first, with the request dropped: it pairs again.
+`pending_choice_follows_connection()` (VST3-28, jrp's review of `777299f3`)
+chooses a Latency or a Gain mode while the controller is connected to A but
+A's answer is held, then moves the controller to B: B saves and shows its
+own setting, and A saves its own too, also once A's held answer arrives. A
+choice made before any connection, or while the controller is connected to
+nothing, reaches B. Reconnected to A itself, the controller drops the
+choice and shows A's Latency. `edits_follow_connection()` (VST3-29, jrp's
+review of `main` since `v0.18.16`) does the same with Gain, Mix and Bypass
+set by the host: set on A's connection, the controller shows B's value after
+pairing; set before any connection or between two, the host's value stays.
+`component_state_off_ui_thread()` restores the controller 200 times on
+another thread, unpaired and paired, while the UI thread edits, reads and
+reports; under ThreadSanitizer nothing races, and the UI thread then shows
+the last restore. `restore_elsewhere_before_pairing()` (VST3-29's
+independent review) chooses a Latency or sets Gain while the processor's
+answer is held, restores the controller on another thread, then delivers
+the answer: the processor keeps its restored Latency and the controller
+shows the restore. The plug-in reads the files with AudioToolbox on
+macOS and libsndfile on Linux and Windows (VST3-12). PLUG-22's
+`saved_filter_name()` checks the controller state: its format read back,
+and damaged, newer, over-long or empty-field states read as no name; an
+instance with no file saving an empty state; a file's name saved,
+restored in a second instance in host order (component state, then the
+controller's) and shown with no file path, in the Copy Diagnostics text
+too, kept when saved again, and dropped for a preset of another filter.
+PLUG-53's `preset_name_heading()`: a named preset chosen in the window
+heads it with its own name and keeps the filter file's name in the file
+line, after reopening and saving again too; a WAV chosen afterwards shows
+its own name and saves no preset name; the same preset from the host's
+menu (`PresetFile::loadPreset`) shows its name, and an older preset its
+file's or "Restored filter";
+and Bypass set through the controller reading Bypassed, then Active, at
+once.
+
+On macOS `vst3.editor` opens the window (VST3-11) as a host does:
+`createView("editor")` (and nothing for another name), NSView only, not
+resizable, its size, attached to an off-screen window's content view, the
+shared view with VST3's own class name, the status and title, the two
+sliders and the Latency menu, a Gain the host set shown in the window, a
+reset that is one `beginEdit`, `performEdit`, `endEdit`, a Latency choice
+that is one edit, plays at once and asks the host to restart (the row
+showing the time it adds), and one whose processor cannot be built (the row
+saying it is not in use yet until the next activation), the Bypass checkbox (one
+edit per click, and following the host), a chosen WAV loaded and the
+project marked changed, the Gain mode menu leading the Gain row (the Gain
+slider and box disabled outside Manual, with the note under the row), the
+Choose Filter menu's items with the file under Recent, its Reload (named
+for the file), a change to the file reloaded on the second check (not with
+Reload When the File Changes unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
+lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
+(PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
+it over three refreshes, while Gain stays enabled, and that Host channels
+names the ignored inputs. Both windows' tests take that case's host side,
+the six-channel track with the saved crossover restored and activated, from
+`SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
+own view and checks its own controls and note. PLUG-67: the secondary text
+follows the appearance it is drawn in rather than the one it was made in,
+and the filter facts' headings have tooltips only while a filter is loaded.
+
+On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
+the Win32 window the same way, attached to a host window on the desktop, and
+works it through its controls as a user would: HWND only, not resizable,
+twice the width at a content scale of 2, the status and title, the trackbars
+and the Latency list, a Gain the host set, a typed value with a decimal
+comma and a key on the trackbar each one edit, the Gain mode list leading
+the Gain row (Gain's trackbar and box disabled outside Manual, with the note
+under the row), a Latency choice, Bypass, a dropped WAV loaded and the
+project marked changed, the Choose Filter menu's commands (sent as
+`WM_COMMAND`, so the menu need not open): Reload, a change reloaded on the
+second check (not with the automatic reload unticked, nor afterwards) and a
+recent file loaded, Copy
+Diagnostics on the clipboard, the names UI Automation gives the controls
+(what Narrator and NVDA read), Tab from control to control, a resize request
+when the folded lines open, a refused file shown in its box with Choose
+Filter drawn as the fix, the tooltips of the filter's name, its length (the
+taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
+check as on macOS.
+PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
+it, Ctrl-click puts the default back as one edit, the window keeps its
+height and Choose Filter its place after a shorter message, and the reload
+note shows after the window is attached again. PLUG-67: the status word's
+tooltip follows the status; Ctrl-click resets with one edit while a value
+typed in the box was not set; and a window closed on a refusal whose filter
+was fixed meanwhile opens without the refusal's height. PLUG-68: a plain
+click on the Gain track after typing without Return sets nothing for the
+typing: the only edit is the click's own, when the trackbar pages for a sent
+click, and the box then shows the setting.
+It keeps two pictures of the window, `vst3-editor.bmp` and
+`vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
+workflow keeps with the run. Under Wine, where a Linux session can run it
+cross-compiled with MinGW, it skips the UI Automation names, which Wine does
+not give.
+
+The SDK validator runs in default and extensive (`-e`) modes. Extensive mode
+pairs 15 speaker arrangements (the adapter must accept or refuse each cleanly)
+and adds automation patterns. The validator does not create three tests that
+its suite contains: Check Tail processing, Process Input Overwriting and
+Parameter Function Name. Patched in by hand during the
+[VST3 audit](../review-2026-10/vst3-api-audit-2026-10-23.md), the last two
+pass; since VST3-8 Check Tail fails only on FFT rounding residue just after
+the reported tail (up to 1.9e-7 for ±1 noise, against its absolute 1e-7
+limit, about −134 dB), not on a cut tail. `vst3.adapter` checks the tail with
+a margin instead. The validator, the adapter tests and the plug-in
+all use Steinberg's SDK code, so CI also loads the bundle in an independent
+host, pluginval.
+
+`vst3.sync` (VST3-25, [`sync_tests.cpp`](../../tests/vst3/sync_tests.cpp))
+generates sequences of what a host and a user do to one processor and
+controller pair: Latency and Gain mode choices, Gain, Mix and Bypass
+automation, a preset and a missing file chosen in the window, and an
+accepted and a refused restore. It runs every sequence of one and two steps
+in every variant, and 300 seeded random sequences of three to five steps,
+which may also choose a preset without settings, Latency 64 (the refused
+state's) and a second accepted restore, and a host without `setDirty` that
+hands every edit straight back to `setParamNormalized` (Audacity 4.0.2,
+VST3-17). It also runs the 44 rows of pull request #281's
+`latest_action_wins`, the sequences jrp's reviews since VST3-19
+found, in every variant with both hosts.
+The variants are the connection (direct, a proxy that forwards at once, one
+that delivers later, with what it delivers after each step and whether it
+delivers between the two calls of a restore), the restore order, whether
+the host plays a block after each step, and, for a stopped host without
+the delaying proxy, whether automation queued before a restore reaches the
+processor before it or after it (only in sequences whose restores are
+refused: late automation over an accepted restore is the host's mistake).
+Once the host has
+delivered everything, one oracle judges each sequence: the controller's
+parameters, the host's view of them, the window's settings line, what the
+processor plays (its settings, its latency and its impulse response
+against a fresh processor restored from the expected state), the latency
+the host last read, the saved state and what a processor restored from it
+plays must all match the latest step that succeeded, and every host
+callback must come on the UI thread, none inside another
+`restartComponent`. Gain, Mix and Bypass are judged only
+after the host has delivered them in `process()`. Named cases cover two
+instances at once and closing one, a processor with no controller, a
+restore on another thread in an offline render, a save between a Gain
+edit and its delivery, a Latency or Gain mode chosen before the halves
+pair, and a host that holds values as float and passes them back to the
+controller when it reads them (Ardour 8 and 9). A failure prints the sequence and its variant, for
+example `delaying proxy, processor first, playing: W [none] G`;
+`--tsv FILE` writes every result, and `--random`, `--seed` and `--length`
+change the random part (run `build/plugins/vst3/convolver_vst3_sync` with
+them). Before VST3-26 the messages between the halves failed 722 of the
+6,248 sequences.
+
+The [VST3 workflow](../../.github/workflows/vst3.yml) runs these tests in
+Release builds on Linux (PFFFT), macOS and Windows, with the validator and
+pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
+(`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the same tests
+without pluginval, whose Windows release is a 64-bit program that cannot
+load a 32-bit plug-in; no package is built for 32-bit Windows. The
+workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
+Linux side by side: every `vst3.*` test the build can run with ASan and
+UBSan and the FFTW backend (the validator and pluginval cannot load an
+instrumented bundle, so they do not run there, and `vst3.load_timing` skips
+itself; no job loads an FFTW bundle in them, since FFTW plug-ins are not
+distributed), and `vst3.adapter` alone under ThreadSanitizer with the shipped
+PFFFT backend, where `latency_while_playing()` and
+`latency_handover_does_not_wait()` replace the processor while another
+thread calls `process()`. Every report is printed and any report fails the test; a step
+first checks that the test program links the ThreadSanitizer runtime and
+that the adapter's compiled code calls into it, so an uninstrumented build
+cannot pass.
+
+### pluginval
+
+[pluginval](https://github.com/Tracktion/pluginval) (Tracktion, GPL-3.0) is a
+JUCE-based host that runs headless. It is downloaded separately, never linked
+into Convolver. Configure with `-DCONVOLVER_PLUGINVAL=/path/to/pluginval` to
+add:
+
+- `vst3.pluginval`: pluginval's validation at `--strictness-level 10`
+  (`pluginval validate` in pluginval 2, `--validate` in pluginval 1). Open
+  and close, state save and restore, bus layouts, parameter fuzzing and
+  thread safety, allocations during processing and oversized blocks, at
+  several sample rates and block sizes. On macOS and Windows its editor
+  tests also open Convolver's window (VST3-11, VST3-12) and change
+  parameters while it is open; on Linux, with no window yet, the test passes
+  `--skip-gui-tests`. `CONVOLVER_PLUGINVAL_ARGS`
+  adds options; CI adds `--rtcheck;relaxed` on macOS with pluginval 2, which
+  can flag real-time-unsafe calls in process callbacks.
+- `vst3.pluginval.acceptance`: makes presets from a stereo impulse WAV (block
+  size 300) and a cross-feed `.cfg` (block size 61), loads each through the
+  host's state call, renders noise with `pluginval test`, and compares the
+  output with a direct double-precision convolution delayed by 256 samples
+  (tolerance 1e-5). A second render must match the first exactly. It needs
+  pluginval 2's `test` command and skips itself with pluginval 1.
+
+[`tests/vst3/pluginval_tests.py`](../../tests/vst3/pluginval_tests.py) runs
+both. On Linux it uses `xvfb-run` when there is no display (JUCE needs an X
+server). JUCE's host only accepts state in its own wrapper (an XML document
+holding the component state in JUCE's base64 variant), so the script converts
+the preset's component chunk; given raw component state, JUCE leaves the
+plug-in empty and it passes delayed dry audio, which the acceptance comparison
+would catch. CI's formal run uses the newest full pluginval release (1.0.4 in
+October 2026) and records its version and checksum in the job summary. A
+newer pre-release (2.0.0-beta3) then runs both tests again: its validation
+findings are warnings, but the acceptance test must pass, because no full
+release can run it yet
+([pre-releases](build.md#pre-releases-and-newer-upstream-versions)). A pull
+request runs only that acceptance test with the pre-release; the advisory
+validation runs on pushes to `main`, the weekly and manual runs (CI-38). The VST3 CI matrix runs
+on Linux, Windows and macOS. None of this proves hard real-time deadlines or
+compatibility with every DAW; see [host testing](host-testing.md).
+
+The Audio Unit and LV2 plug-ins get the same validation at the same
+strictness, 10, the highest, as steps of their workflows rather than CTest
+tests, because pluginval must load a Release build: the Audio Unit as
+installed for the runner's user (AU-3), and every LV2 plug-in in the
+Release bundle (LV2-3). Both go through
+[`tests/plugins/pluginval.py`](../../tests/plugins/pluginval.py), which
+holds the shared command line; the VST3 script uses it too. Given a bundle,
+pluginval tests only the first LV2 plug-in it lists, so
+[`tests/lv2/pluginval_tests.py`](../../tests/lv2/pluginval_tests.py) copies
+each plug-in into a bundle of its own and validates each. To run them
+locally:
+
+```sh
+python3 tests/lv2/pluginval_tests.py /path/to/pluginval build/lv2/convolver.lv2
+python3 tests/plugins/pluginval.py validate /path/to/pluginval \
+  ~/Library/Audio/Plug-Ins/Components/Convolver.component
+```
+
+Both workflows use the newest full release for the formal result and run
+the newest pre-release afterwards as a warning only, on pushes to `main`,
+the weekly and manual runs but not for pull requests (CI-38); on macOS the
+pre-release adds `--rtcheck relaxed`. These runs load the plug-ins without a
+filter; audio with a filter loaded is checked by the PLUG-2 harnesses, the
+VST3 acceptance test and the Audio Unit's [AVAudioEngine render](#avaudioengine-render).
+
+### Audio Unit tests
+
+Five CTest tests run when the adapter is built (label `au`):
+
+- `au.harness`: the PLUG-2 comparisons through the Audio Unit API, with
+  filters loaded as `.aupreset` dictionaries and latency and tail converted
+  from seconds.
+- `au.adapter`: what is specific to Audio Units: the channel pairs offered,
+  rejected formats, latency and tail in seconds with change notifications, the
+  `ClassInfo` keys, foreign, damaged, newer and failed presets with the failure
+  record each leaves (read through a custom property, 64800, that exists for
+  the tests only), an initialization that cannot build its processor, the
+  log with bypass on (a refused replacement and a start say what bypass
+  plays, `bypassed_log_lines`, PLUG-39 step 4), bypass
+  switched from another thread while rendering, the output silence flag, no
+  C++ allocation while rendering, and the settings (AU-7): parameter info,
+  defaults and clamping, Gain and Mix in the audio, and saving and restoring
+  them with `ClassInfo`, including a preset without settings, one whose
+  Convolver state carries a VST3 state's settings (ignored, PLUG-39 step
+  1b), malformed parameter data and a rejected preset, and the Status text and start line
+  with them (no filter at Gain −20 dB, a refused first load at Mix 50%).
+  Latency (PLUG-10): its parameter info and value names, rounding and
+  clamping, the reported latency and its notification when chosen
+  uninitialized, an impulse delayed by exactly the chosen frames, a choice
+  made while initialized applied with its notification and log line, one
+  set from a pre-render notification on a new audio thread (no allocation
+  on that thread) and one set from the input callback during a render on
+  the main thread (no deadlock), a choice applied while a render waits in
+  its input callback (PLUG-39 step 3c: the new latency is reported without
+  waiting for the render, the old processor is not freed while the render
+  holds it, even by a save meanwhile, the next save frees it
+  (`freeing_processor_for_tests`), and an impulse after it comes out 1024
+  frames later), choices from two threads at once while
+  rendering (afterwards the reported latency is the last choice and the
+  audio has it; the sanitizer job runs it under ASan and UBSan, which catch
+  a freed processor only if the timing hits it), out of memory at each
+  allocation the worker makes for a change (the reported latency always
+  matches the audio, and a change that plays is never logged as failed),
+  a change whose processor cannot be built after a load has cleared a fault
+  (ROBUST-8: `latency_preparation_for_tests` makes it fail; the latency,
+  the log line and Status, still Active, show it changed nothing else),
+  and saving and restoring it, also after the unit has started
+  (GarageBand's order). PLUG-26's `chosen_preset()`: a `.vstpreset` chosen
+  through the window's property 64002 sets its filter and its Gain, Mix and
+  Latency, one without settings leaves them, and another plug-in's preset, a
+  damaged one and one with no filter are refused with a Fix, changing
+  neither. PLUG-53's `preset_name_heading()`: a named `.aupreset` from the
+  menu heads the window with its own name and the filter file's name in
+  the file details, `ClassInfo` keeps both and a second unit restores
+  them, a WAV chosen afterwards shows its own name and clears the preset
+  name, a named `.vstpreset` from Choose Filter shows its name and an older
+  one its file's, and an older `.aupreset` its saved name. Where a check needs the Latency work to have
+  finished (no second notification for an unchanged choice; the log line
+  after an allocation failure), it waits for a completion witness rather
+  than a fixed time (AU-14, from jrp's reviews of `db54160` and `5f47ecb`):
+  each unit numbers its requests, and each run of its work, once it has
+  logged and told the host, reports the number it had seen when it began,
+  with the unit (`latency_progress_for_tests` in `plugins/au/effect.hpp`;
+  a lock-free increment per request in the component). The test waits for
+  the unit it changed; a second unit's finished work does not count, which
+  a two-unit case checks with the first unit's run held. The wait's 10 s
+  deadline only catches a deadlock. Closing the unit is also tested at
+  chosen stages (PLUG-21): a run of the Latency work is held at its start
+  through `latency_started_for_tests`, alone and with another change queued
+  behind it, while another thread closes the unit; the run is released only
+  once closing has cancelled the work and is about to wait for it
+  (`latency_closing_for_tests`), so closing must wait and the queued run
+  never starts. A 60 s watchdog names a step that does not finish. A run
+  is also held at the end of the part that holds the control lock, after
+  it has looked for a bypass change (`latency_locked_for_tests`), while the
+  host switches bypass on and then off: the setter must return without
+  waiting, and only a later run, which the setter must ask for, can show
+  the change, so the check needs both halves of the fix (AU-16, the
+  intermittent "bypass not shown" failure made deterministic). The same
+  hold with no filter, behind a Gain mode run that has nothing of its own to
+  tell, must still notify the report listener and leave the Status text
+  saying whether bypass is on, though the Status value stays No filter
+  (`bypass_without_filter_while_latency_work_holds_lock`, AU-20). With a run
+  held the same way after a load, the report must come back within 10 s
+  saying Active at 48000 Hz, and Bypassed once the host switches bypass on,
+  without waiting for the lock (`report_while_latency_work_holds_lock`,
+  PLUG-30: the report is built from the diagnostics snapshot). The test
+  sets these hooks once, before any unit exists, and publishes each hold
+  through an atomic pointer only once the hold is complete (AU-3); leaving
+  a test, even on a failed check, releases a held run, so that closing the
+  unit then cannot wait for it for ever.
+  ThreadSanitizer does not treat the dispatch source's wake-up
+  (`dispatch_source_merge_data`) as ordering the waker's writes before the
+  run, so a hook or hold set just before a wake was reported as a race
+  (four reports at `3c57325`, all in the test). The component does not rely
+  on that ordering: the Latency work reads what the host thread wrote under
+  the control lock or from atomics. A new test that hands data to the
+  Latency work must do the same.
+- `au.log_evidence`: the adapter test's Convolver log, the file CTest
+  names in the build folder (`convolver-adapter-tests.log`), reaches the
+  [CI evidence](ci.md#evidence-from-failed-ci-runs) after the test aborts, as a
+  sanitizer report does, and after it is killed (CI-27). Each run starts
+  with a log past 1 MiB, so the line it writes rotates the earlier text to
+  `.old`, and both files must be collected.
+- `au.editor`: the window (AU-6). The report and diagnostics properties
+  (types, read-only, change notifications; the report decodes whole) for a stereo preset on a mono
+  track (and a preset restored again and again, whose identical failure is
+  logged once), then the view the factory makes, attached to an off-screen
+  window: its size fitted to the content whatever size the host offers
+  (between 300 and 680 points high), the message (problem, what plays, and
+  the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
+  second button in the message), the note's row, the Audio facts, and Copy Diagnostics and
+  Show Log at the right of the disclosure row, in that order, the view
+  ending just under that row, the folded file, software and log lines making it taller
+  when opened and closing back to the same height, the Audio facts (the mono track's Channels line marked
+  as a problem in words), the heading (the filter's name and status), the Gain and Mix sliders (ranges,
+  a slider setting its parameter, a value typed through the field editor
+  setting it and keeping the box's focus after Return, clamped at the
+  range's end, text that is not a number changing nothing, the reset that
+  Option-click does, a reset or a slider move dropping a value half typed
+  in its own field so that leaving it changes nothing, while the other
+  slider leaves it alone, typing again after Return, a box left unchanged
+  setting nothing (neither its rounded text nor a value older than a host
+  change), a host change moving the slider), the window following the
+  host window's light and dark appearance, the Gain mode menu leading the
+  Gain row (a choice setting the parameter, the Gain slider dimmed while
+  its box or the note under the row says what plays, Manual and a host change
+  bringing Gain back), the Latency menu
+  (its choices, the time it adds, a choice setting the parameter and the
+  Latency row showing the new latency in use, a host change moving
+  the menu), its status and
+  text before and after the fix, Copy Diagnostics (onto a
+  private pasteboard), the accessibility names (AppKit sets the buttons'
+  roles itself and need not report them on a runner), and that a closed
+  window stops reading the unit. Then filter files: the Choose Filter
+  pull-down is shown with Choose File… and a dimmed Reload, and the window
+  accepts dropped file URLs (neither the
+  file dialog nor a drag is driven: a headless runner has no user to answer
+  them), then the view's load step, which both use: a stereo WAV plays, the
+  heading, the reference lines and the load property name it, and the saved state equals
+  `filter_file_state()`'s with the same reader; the accepted file sends
+  `ClassInfo` and `PresentPreset` notifications and becomes the present
+  preset, whose name the saved state carries and a restore in another unit
+  brings back; a mono WAV and a missing file are refused with the file
+  named (the note under the heading names the refused file), the stereo filter still playing and saved and the preset name
+  kept; on an empty unit a refused first file leaves it silent. PLUG-52:
+  a slider drag, a typed value and Option-click each send one begin and
+  one end change gesture, the Gain slider follows the taper, the window
+  keeps its height and Choose Filter its place after a shorter message,
+  the reload note names the watched file, the refusal names the file in
+  the message and its path in the reference lines, Host block size is a
+  reference line, and the Latency row says "No added delay" at 0 frames. The
+  dialog's answer is driven in two steps (`startChoosing`,
+  `finishChoosing:URL:`), without a dialog or the mouse: only the pending
+  request loads, once, while the view is in an open window; a request
+  replaced by a newer one, a cancelled dialog, and an answer arriving after
+  the host closed the window (keeping the view in it) load nothing. Then
+  responsiveness, without timing: a restore on another thread is held open
+  while it holds the control lock (the adapter's `load_started_for_tests`
+  hook, null in the component), and a report read must return within 10 s
+  with the report of what plays until then, from the diagnostics snapshot
+  ("No filter"); once the load is released the report
+  says Active within 10 s (the restore also wakes the Latency worker, which
+  may hold the lock a moment longer). A file chosen in the window is read on
+  the main thread, so this does not cover it. Then faults: invalid input rendered, the
+  report says Fault and keeps Render's Fault value, and repeated reads, as an
+  open window makes, log the faults once. The AU workflow's `auval -strict`
+  step also requires `Cocoa Views Available: 1`.
+- `au.bundle`: the bundle's codes and version against the
+  [identity registry](plugin-identities.md), a single exported symbol
+  (`ConvolverAUFactory`), only macOS's own libraries linked (`otool -L`; a
+  sanitizer build's runtime aside; a build with a fallback library only
+  lists them), the licence files and the signature.
+
+The tests register the unit inside the test process with
+`AudioComponentRegister`, so they need no installation. The
+[Audio Unit workflow](../../.github/workflows/au.yml) runs them on macOS, then
+installs the component for the runner's user and runs `auval -strict` and
+[pluginval](#pluginval). The same job then runs two Debug builds, each in a
+folder of its own and even when a Release step failed (CI-51; they were two
+more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
+(`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that
+they keep working, and `au.adapter` alone under ThreadSanitizer (AU-3), built
+with the defaults the packages use. There it switches bypass from another
+thread while rendering, sets the Latency from audio threads and holds the
+Latency work's lock while bypass changes. Every report is printed and any
+report fails the test; a step first checks that the test program links the
+ThreadSanitizer runtime, so an uninstrumented build cannot pass. Last, a
+Release build with `-DCONVOLVER_FFT_BACKEND=PFFFT`, the Mac's alternative to
+Accelerate (FFT-7), runs every AU test except load timing, among them
+`au.bundle`, which checks that PFFFT's and Ooura's notices are inside the
+component. Named host results (Logic, GarageBand, SoundSource, Live, REAPER, FL Studio) are
+AU-4.
+
+### AVAudioEngine render
+
+After installing the component, the Audio Unit workflow plays the
+[first-use fixtures](#plug-in-comparisons-plug-2) through it with Apple's own
+hosting stack (AU-15): AVAudioEngine in offline manual rendering mode, with
+the unit as an `AVAudioUnitEffect`. This shares no code with Convolver's
+tests or with pluginval. It is a workflow step, not a CTest test, because it
+needs the component installed for the runner's user, as pluginval does.
+[`tests/au/avaudioengine_render.swift`](../../tests/au/avaudioengine_render.swift)
+applies an `.aupreset` from `convolver-preset` through `ClassInfo`, then
+feeds the input through the engine's input node and renders. Each case uses
+a block size that is not a multiple of the engine's 64-frame first block.
+The first three restore the preset before the engine starts, as a host
+restores a project, at the default Latency (AU-15): mono (1 in, 1 out) at
+61 frames, the stereo cross-feed (2 in, 2 out) at 300 and the crossover
+(2 in, 6 out, discrete channels) at 1000. The others follow the hosts'
+other orders of events (AU-18):
+
+| Case | Order of events | Latency |
+| --- | --- | --- |
+| Mono at 44.1 kHz, 509-frame blocks | GarageBand's: the engine starts the unit at its defaults and renders, then the preset is restored on the running unit, at GarageBand's fixed rate on a mono track (the fixture's samples, filter included, labelled 44.1 kHz) | 0 |
+| Stereo, 300 | GarageBand's, then Latency chosen through its parameter while the engine runs | 1024 |
+| Crossover, 1000 | Restored before starting, then Latency chosen while the engine runs | 256 |
+| Stereo, 250 | A project's round trip: one unit takes the preset and Latency, and a second, restored from the first one's `ClassInfo`, plays | 512 |
+
+After a change made while the engine runs, the renderer renders silence and
+runs the main queue until the Status parameter reads Active and the unit
+reports the new latency, at most 30 seconds. Both change when the
+replacement is accepted, before the audio thread has filled its latency and
+finished the 5.33 ms crossfade of a
+[live replacement](plugin-contract.md#initial-restoration-and-live-replacement),
+so silence renders on for the latency and 50 ms more before the input
+starts: the test checks the filter that plays after the change, not the
+crossfade, which `tests/plugins/lifecycle.cpp` and
+`native.host_settings` check against the oracle.
+[`tests/au/avaudioengine_tests.py`](../../tests/au/avaudioengine_tests.py)
+checks that the unit reports the case's latency and that nothing comes out
+before it; for a Latency chosen while running, that the host's property
+listener was called after the change while the unit reported the new
+latency (AU-17's notices on the main thread), not just at initialization. After the
+latency, the output must match the fixture's `expected.wav` from the direct
+double-precision oracle within 1e-5. It prints the worst error: on CI's
+macOS 26 runner at `07ad81f` (21 November 2026), 5.96e-8 to 8.94e-8 for the
+AU-15 cases and 7.45e-8 (GarageBand's order), 1.79e-7 (then Latency 1024),
+5.96e-8 (Latency 256) and 1.94e-7 (round trip) for AU-18's. To run it on
+a Mac with the component installed and Xcode's command-line tools:
+
+```sh
+python3 tests/au/avaudioengine_tests.py build-au/convolver-preset
+```
+
+The next step restores, with the same renderer, the `ClassInfo` each
+published preview's Audio Unit saved (COMPAT-1,
+[files kept from releases](../../tests/upgrade/README.md)):
+`run_upgrade.py --au-render` gives each kept state to the renderer as its
+preset, in blocks of the size `au.json` records, and requires the latency
+the release reported, silence before it (every sample finite and within
+the bound) and the expected audio within `upgrade.cli`'s bound after it.
+[`harness_tests.py`](../../tests/upgrade/harness_tests.py) (in pre-commit)
+checks, without macOS, that a NaN, an infinity or sound before the latency
+fails that comparison. The renderer's `--parameter ID=VALUE` and
+`--save PATH`, with `--round-trip`, are what
+[`capture_au.py`](../../tests/upgrade/capture_au.py) used to make those
+states from the release's own unit.
+
+### LV2 tests
+
+`ctest -L lv2` runs:
+
+- `lv2.harness`: the PLUG-2 comparisons with the plug-in hosted by lilv. All
+  cases pass; the restore-before-setup cases and the tail checks are skipped,
+  as described above.
+- `lv2.adapter`: the bundle's plug-ins and ports through lilv; instantiation
+  refusals; the status port, log messages, saved state and failure record after
+  good and bad loads (a refused replacement with bypass on is logged as
+  what bypass plays, PLUG-39 step 4; the record through an unadvertised
+  extension that exists
+  for the tests only); presets written by `convolver-preset` and lilv's own
+  state round trip; long `run()` calls; filter files through the worker, run
+  on a thread, synchronously (as when a host free-wheels) and with answers
+  delivered inside `run()`, without a worker, and with scheduling that fails;
+  failed files of every kind; a file chosen again while its filter plays,
+  whose tail rings on exactly as without it, and the same name with changed
+  contents, which loads, and state carrying a VST3 state's settings, which
+  plays exactly as state without them (PLUG-39 step 1b); a filter file too large to save (PLUG-12: two
+  paths of 8,388,608 samples, refused with the original kept, playing and
+  saved, or as a silent failed first load); rapid choices; the two preparation-window cases,
+  with `work()` paused (through a second test-only extension) after
+  preparation and after its last check while a newer request arrives, and a
+  failed read overtaken the same way; restore with an answer outstanding;
+  teardown with work queued; the Gain, Mix and Latency ports (LV2-7: their
+  ranges, the sound at each, a new Latency through each kind of worker and
+  without one, one Latency request queued at a time, a value chosen again
+  after the worker read a newer one, a first load refused while a new
+  Latency is built, and teardown before a worker that, like JUCE's, still
+  runs a queued Latency or Gain mode request, or fault report: LV2-9);
+  deactivation and teardown at each pause point
+  (PLUG-21: `work()` held after reading, after preparation and after its
+  last check while another thread deactivates, and released only once
+  `deactivate()` has signalled, through the same test-only extension, that
+  it found `work()` holding the lock and is waiting; reactivated,
+  the new filter plays and is reported and saved; closed, with a newer
+  request queued, nothing is used after it is freed; a 60 s watchdog names
+  a stage that never finishes); a request a host drops at deactivation;
+  state with a path (mapped, PipeWire's bare value,
+  an unusable embedded copy, lilv's own state files); and lifecycle
+  sequences, one scripted and several seeded (loads, file loads, failed
+  loads, audio, bypass, reset, reopening a saved session, an empty state
+  map). Cases taken from the shared contract and the LV2 specification
+  rather than from the implementation: a first file refused by `run()` is
+  silent within 64 frames with no control call, and an empty state map resets
+  to an empty instance (over a filter, a file, a failure, and with loads
+  outstanding). PLUG-53 (`preset_name_state`): a restored state's preset
+  name is saved again, also after a restart, and a file chosen afterwards
+  saves none. A small model checks the saved state, status, latency and
+  failure record after every step, and the exact output at every reset and at
+  the end; the transitions during audio (crossfades, a rejection while
+  playing) are the harness's cases.
+- `lv2.upgrade`: each LV2 state kept from a published release (COMPAT-1)
+  restored through lilv, ports included, as a host reopens a session, in the
+  bundle loaded from its folder ([`lv2_render.cpp`](../../tests/upgrade/lv2_render.cpp));
+  the latency port must report what the release reported, and the render
+  must match the release's own by the rule `upgrade.cli` uses.
+- `lv2.exports` and `lv2.fft_symbols`: the library exports only
+  `lv2_descriptor` and does not use a shared FFTW.
+
+The [LV2 workflow](../../.github/workflows/lv2.yml) runs these under ASan and
+UBSan, runs `lv2.adapter` again under ThreadSanitizer for the worker's threads,
+and runs `lv2lint` and [pluginval](#pluginval) on every plug-in in the
+Release bundle, with the newest [packages](build.md#supporting-libraries). The three run as
+separate jobs side by side; the sanitizer jobs build only what their tests run
+(the `convolver_lv2_tests` target, or the adapter test and the preset tool).
+lilv's `lv2apply` cannot host Convolver: it offers plug-ins no features, and
+Convolver needs `urid:map` for its state (lv2apply 0.24.22 then crashes rather
+than reporting the refusal).
+
+### Ardour, headless
+
+A job of the LV2 workflow and one of the VST3 workflow play the plug-in in
+Ardour, a full DAW whose LV2 and VST3 hosts are its own code rather than
+lilv's, Steinberg's or JUCE's (HOST-5, HOST-9). Each is a job of its own,
+not a CTest test, because it needs Ardour, a large package that the other
+jobs do not install.
+[`tests/plugins/ardour_tests.py`](../../tests/plugins/ardour_tests.py) uses Ardour's
+headless tools from Ubuntu's `ardour` package (Ardour 9 on Ubuntu 26.04
+in CI; it also finds Ardour 8's tools, which CI used until 20 November
+2026); the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses
+the format. Its cases are [first-use fixtures](#plug-in-comparisons-plug-2)
+at a Latency:
+
+| Format | Cases |
+| --- | --- |
+| LV2 | Mono (1 in, 1 out) at Latency 0 on both kinds of track; the stereo cross-feed (2 in, 2 out) at Latency 0 on a Strict-I/O track; the crossover (2 in, 6 out) at Latency 0; the stereo cross-feed at 1024 and the crossover at 256 |
+| VST3 | The stereo cross-feed at Latency 0 on a Strict-I/O track and at 1024; mono at Latency 0 on a Strict-I/O track, on a Flexible-I/O track as Ardour sets it up (Convolver's 2 in, 2 out, the mono filter on each channel; EDGE-3), and with the plug-in's channels set by hand, outputs only and outputs with input pins |
+
+A track the script adds is Flexible-I/O unless the case asks for
+Strict-I/O (`Route::set_strict_io`), which is what Ardour's window gives a
+new track by default (the `strict-io` preference) and which keeps the
+track's channel count through its plug-ins. On a Strict-I/O track, both
+formats play mono and stereo as they are: for the VST3, Ardour then gives
+the plug-in as many outputs as the track has channels (`enable_io`, which
+does not mask the request). On a mono track the Convolver log said 1 in,
+1 out on Ardour 8.4. On 9.0 it first said "Refused the host's channel
+layout: it has 0 input and 0 output channels", from the masked
+`request_bus_layout` described below, which 9.0 makes on every kind of
+track before `enable_io`; then 2 in, 1 out, the second input ignored
+([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)
+at `28dec71`, which prints those lines for every case). The Strict-I/O cases played on
+Ardour 8.4 locally and on 9.0 in the Ardour jobs at `3627960` on
+21 November 2026: the VST3's stereo within 2.6e-8 and mono within 2.05e-8
+of the oracle ([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
+the LV2's stereo within 2.9e-8 and mono within 2.06e-8
+([run 44928692781](https://github.com/jrp2014/convolver/actions/runs/44928692781)).
+A crossover cannot play on one in
+either format, since the insert keeps 2 outputs (tried on Ardour 8.4: both
+exports differed from the oracle by about the output peak), so the
+crossover cases run on Flexible-I/O tracks. On a Flexible-I/O track, with
+its automatic pin configuration, Ardour runs Convolver's VST3 with 2 in
+and 2 out (HOST-10): on a mono track it feeds the one input to both, so a
+crossover filter plays silence, and a mono filter plays on each of the two
+channels (EDGE-3; the `mono` case without a Pin Mode checks it). Ardour 8 keeps a VST3 plug-in's
+default buses. Ardour 9 asks for the track's inputs and, unless they are set
+by hand, as many outputs (`request_bus_layout` in its `vst3_plugin.cc`, which
+8.12 lacks), but 9.0 masks each request with the bus's default width, 2 for
+Convolver (the function is unchanged in 9.1, 9.5 and 9.10 and on Ardour's
+master branch, read on 21 November 2026): a mono request (`kMono`, bit 19) arrives as an arrangement with
+no channels, which Convolver refuses, and a wider one as stereo. The Ardour
+job showed the mono case so at `4a7d4f0` on 21 November 2026
+([run 44910071468](https://github.com/jrp2014/convolver/actions/runs/44910071468)):
+"it has 0 input and 0 output channels" in the Convolver log, then 2 in, 2 out
+and silence. Set by hand, as the Pin Connections window's Manual Config
+does (`Route::customize_plugin_insert`, which the script calls for the two
+mono VST3 cases), Ardour gives the plug-in a mono output and the mono
+example plays. Ardour 8's window can set only the outputs for a VST3 (its
+"Audio Input Pins" setting is for plug-ins whose inputs can change, which
+9.0 extends to VST3), so one case sets the outputs to 1 and leaves the
+input pins as Ardour has them (2), and the other sets the input pins to 1
+as well. Ardour 8.4 restarts the plug-in with the new outputs a little
+after `customize_plugin_insert` returns, and runs it with the old ones
+meanwhile. Until PLUG-42, a preset loaded in between was judged against
+2 in, 2 out and refused (the log said "Not loaded"); it was not tried again
+when the plug-in restarted at 2 in, 1 out, so the session saved the refusal
+and the export was silent. Before the script waited for the restart, this
+happened locally on 21 November 2026:
+
+- in 5 of 9 runs with the input pins set as well;
+- in 2 of 3 runs with the outputs only, on this branch at `d7a217b`
+  (main at `e71e77f` merged in);
+- in 2 of 4 runs with the outputs only, with #252's changes (`4ba9673`).
+
+A user sees the change in the window before choosing a filter. So the
+script now waits, after setting the channels, until the Convolver log says
+the plug-in started with the new outputs (by the first 50 ms poll each
+time on 8.4). With the
+wait, both cases played within 2.6e-8 of the oracle, locally on 8.4:
+
+- in five runs on `d7a217b`'s VST3;
+- in three runs of every VST3 case with #252's changes (`4ba9673`).
+
+The log said 2 in, 1 out with the second input ignored (outputs only), or
+1 in, 1 out. The guide asks only for the outputs: that is all Ardour 8's
+window can set for a VST3, and on Ardour 9 the input pins make no
+difference to what plays. On Ardour 9.0 both played, within 2.1e-8 (outputs only)
+and 1.9e-8 (input pins as well) in the Ardour job at `75b615b`
+([run 44915756335](https://github.com/jrp2014/convolver/actions/runs/44915756335))
+and within 2.14e-8 and 2.05e-8 at `3627960`
+([run 44928692792](https://github.com/jrp2014/convolver/actions/runs/44928692792)),
+and again at `28dec71`
+([run 44931897154](https://github.com/jrp2014/convolver/actions/runs/44931897154)),
+whose log lines show, in both, the refused request, then 2 in, 2 out, then
+1 in, 1 out.
+
+PLUG-42 keeps such a preset when no other filter plays, and plays it at
+the restart. To check that, the wait was switched off in a local copy of
+the script and the whole VST3 test run four times on 8.4 with PLUG-42's
+VST3 (`42c2f2a`, 21 November 2026): every case of every run matched the
+oracle (worst 5.96e-8; the two hand-set mono cases within 2.75e-8). In
+one run the outputs-only case met the race: the log says "Request 1:
+Loaded a filter for 48000 Hz, 1 in, 1 out. It does not suit the host's
+present configuration, so it is kept until it does", then "Started at
+48000 Hz, 2 in, 1 out ... Playing a filter for 48000 Hz, 1 in, 1 out",
+and the export matched within 2.17e-8. The script keeps the wait, since a
+user sees the change before choosing a filter.
+The crossover set by hand (2 in, 6 out) still got 2 outputs on Ardour 8.4
+and played silence, so the VST3 crossover is not run; for Ardour 9 that
+it gets 2 outputs too comes from reading `request_bus_layout`, not from a
+run. The script prints
+Ardour's natural streams, its count of the plug-in's pins (2 in, 2 out in
+every VST3 case, even when the plug-in runs 2 in, 1 out), and the insert's
+channels on the track side, for the record; the export, checked against
+the oracle, is what the test asserts. For every case it prints the layout
+lines the Convolver log gained while recording and while exporting (`Started at`, and any
+declined offer, `The host offered ...`), which say what the plug-in was given, and the whole log
+when the export fails. Ardour, 8.4 and 9.0 alike, names every VST3
+parameter that cannot be automated (Gain mode and Latency) "hidden" and
+leaves it out of its generic controls, while its LV2 host lists all four
+settings by name; the script prints each input parameter's name, and finds
+the VST3 Latency parameter by its shape: the one input with as many entries
+as the Latency menu. For each case:
+
+1. `convolver-preset` makes a preset from the fixture's filter: an LV2
+   preset bundle on `LV2_PATH`, or a `.vstpreset` in
+   `~/.vst3/presets/Convolver/Convolver/`, where Ardour lists VST3 presets
+   (`HOME` is a temporary folder). For VST3, Ardour's
+   `ardour-vst3-scanner` first indexes the bundle in `~/.vst3`, as Ardour's
+   window does when it finds a new one; the headless tools list only
+   indexed plug-ins, and only while the module is older than the index in
+   whole seconds, so the test dates its copy of the bundle a minute back
+   (a bundle built in the same second as the scan was listed as nothing,
+   intermittently, in CI). `ardour9-new_session` makes a session whose master bus
+   has one channel per plug-in output.
+2. [`ardour_session.lua`](../../tests/plugins/ardour_session.lua), run by
+   `ardour9-lua` on Ardour's Dummy backend, adds a track with the plug-in,
+   loads the preset from Ardour's preset list and sets the case's Latency
+   through Ardour's parameter; within 10 seconds Ardour must report that
+   latency for the plug-in, without the session being reopened. It records
+   the backend's white noise onto the track, turns off the region's fades
+   and bypasses the panners. It then starts the take 9600 frames into the
+   session, after the ramp Ardour's gain stages make at the start of an
+   export (0.3 % low after 1000 frames), and saves the session.
+3. [`ardour_reopen.lua`](../../tests/plugins/ardour_reopen.lua), a second
+   `ardour9-lua` process, reopens the session: the restored plug-in must
+   report the Latency the session was saved with. At Latency 0, the
+   default, this shows nothing; the 256 and 1024 cases test the restore.
+4. `ardour9-export`, a third process, restores the session, plug-in state
+   and Latency included, and exports it offline with Ardour's latency
+   compensation.
+5. The export must match the direct double-precision oracle applied to the
+   recorded take within 1e-5, with no offset (Ardour compensates the latency
+   the restored plug-in reports, so a session saved at Latency 1024 plays in
+   time) and with the whole tail.
+
+The worst error was 4.7e-8 when the test was written (Linux, Ardour 8.4)
+and at most 3.42e-8 in three runs with Ardour 9.0 on 20 November 2026. With
+the Latency cases and the VST3, in CI with Ardour 9.0 on 21 November 2026
+(`9fe6333`), it was 5.05e-8 for LV2 and 4.68e-8 for VST3.
+
+Ardour 9 takes the new track's route group as an empty `ARDOUR.RouteGroup()`,
+as its own scripts pass, where Ardour 8 took `nil`; given `nil`, Ardour 9's
+Lua tool crashed (HOST-7), so the script passes each version its form. Ardour
+9.0's `new_session` writes the session and then aborts as it exits ("FATAL:
+exception not rethrown") before Convolver is loaded: for 7 of 11 sessions
+in five CI runs on 20 November 2026. The test accepts that abort, with a
+warning, only on Ardour 9.0 (from `ardourN-lua --version`), with exactly
+that message after `new_session` has said it created the session, and with
+the session file present; any other abort fails. The Lua script then opens
+the session, so a damaged one fails there.
+[`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py) (in
+pre-commit) checks that rule both ways. HOST-8 drops it once a fixed Ardour
+ships.
+
+Ardour 8.4's export sometimes corrupts its heap and aborts at the end
+("double free or corruption") when a track has a plug-in, whichever plug-in
+it is. On 2026-11-06, with the mono session, this happened in 4 of 40
+exports with Convolver, 3 of 30 with Ardour's own a-delay plug-in instead
+and 3 of 30 with Convolver and no filter loaded, and in none of 40 with no
+plug-in; valgrind found no error in Convolver. The corrupted heap can also
+leave the export hung (once in about 100 exports). So an export that Ardour
+kills by a signal, or that has not finished after 2 minutes, is tried again,
+up to three attempts in all, and each retry is a warning in the log and, in
+CI, an annotation on the run. Any other failure, and any difference from the
+oracle, fails at once. A failing comparison prints the shift at which the
+export matches best and the region's position in the session file; one
+local export came out 16 frames early, unexplained so far (HOST-6).
+
+Ardour's configuration and home folder go to a temporary folder;
+`CONVOLVER_ARDOUR_KEEP=DIR` keeps the sessions and exports in `DIR`, a new
+or empty folder, to inspect. To run it on the LV2 bundle, then on the VST3
+bundle of a [VST3 build](build.md#vst3):
+
+```sh
+sudo apt-get install --no-install-recommends ardour
+python3 tests/plugins/ardour_tests.py build/lv2/convolver.lv2 build/convolver-preset
+python3 tests/plugins/ardour_tests.py build-vst3/VST3/Release/Convolver.vst3 build-vst3/convolver-preset
+```

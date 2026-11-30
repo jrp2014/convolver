@@ -132,8 +132,7 @@ if(CONVOLVER_BUILD_NATIVE)
         # Resolve the framework against the consumer's selected SDK at link time.
         set(fft_library "-framework Accelerate")
     elseif(fft_backend STREQUAL "PFFFT")
-        # PFFFT v1.3.1, vendored C (portable/third_party/pffft/README.md):
-        # no FFT library dependency. Compiled as its own CMake build does by
+        # Compile the upstream single-precision C as its own build does by
         # default: SSE without FMA on x86, NEON (which fuses) on 64-bit ARM, static.
         # The C compiler that matches the C++ one, unless one was chosen
         # (CMAKE_C_COMPILER or CC): CMake's own default is cc, often GCC
@@ -149,12 +148,15 @@ if(CONVOLVER_BUILD_NATIVE)
         endif()
         enable_language(C)
         convolver_debug_information(C)
-        set(pffft_dir portable/third_party/pffft)
+        include(cmake/ConvolverPffft.cmake)
         set(pffft_c_source ${pffft_dir}/src/pffft.c ${pffft_dir}/src/pffft_common.c)
+        set_source_files_properties(portable/fft_pffft.cpp PROPERTIES
+            INCLUDE_DIRECTORIES "${pffft_dir}/include"
+            COMPILE_DEFINITIONS "CONVOLVER_PFFFT_VERSION=\"${pffft_version}\"")
         set(fft_source portable/fft_pffft.cpp ${ooura_source} ${pffft_c_source})
         set(fft_library "")
         set_source_files_properties(${pffft_c_source} PROPERTIES
-            INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/${pffft_dir}/include/pffft;${CMAKE_CURRENT_SOURCE_DIR}/${pffft_dir}/src"
+            INCLUDE_DIRECTORIES "${pffft_dir}/include/pffft;${pffft_dir}/src"
             COMPILE_DEFINITIONS "_USE_MATH_DEFINES;$<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>"
             COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
         set_source_files_properties(${ooura_source} PROPERTIES
@@ -168,6 +170,9 @@ if(CONVOLVER_BUILD_NATIVE)
             COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
     else()
         message(FATAL_ERROR "CONVOLVER_FFT_BACKEND must be AUTO, FFTW, ACCELERATE, PFFFT or OOURA.")
+    endif()
+    if(NOT fft_backend STREQUAL "FFTW")
+        list(APPEND fft_source portable/fft_estimate_only.cpp)
     endif()
     message(STATUS "Convolver FFT backend: ${fft_backend} (CONVOLVER_FFT_BACKEND=${CONVOLVER_FFT_BACKEND})")
     find_package(Threads REQUIRED)
@@ -406,12 +411,13 @@ if(CONVOLVER_BUILD_NATIVE)
             # own PFFFT whose malloc calls it can fail (pffft_allocation/).
             set(pffft_test_c tests/native/pffft_allocation/pffft.c tests/native/pffft_allocation/pffft_common.c)
             convolver_native_test(native.pffft_allocation convolver_pffft_allocation_tests
-                SOURCES tests/native/pffft_allocation_tests.cpp portable/fft_pffft.cpp ${ooura_source} ${pffft_test_c})
+                SOURCES tests/native/pffft_allocation_tests.cpp portable/fft_pffft.cpp portable/fft_estimate_only.cpp
+                    ${ooura_source} ${pffft_test_c})
             target_include_directories(convolver_pffft_allocation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
             target_compile_definitions(convolver_pffft_allocation_tests PRIVATE PFFFT_STATIC_DEFINE)
             target_compile_features(convolver_pffft_allocation_tests PRIVATE cxx_std_20)
             set_source_files_properties(${pffft_test_c} PROPERTIES
-                INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/${pffft_dir}/include/pffft"
+                INCLUDE_DIRECTORIES "${pffft_dir}/include/pffft;${pffft_dir}/src"
                 COMPILE_DEFINITIONS "_USE_MATH_DEFINES;$<$<C_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>"
                 COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
         endif()
@@ -581,7 +587,7 @@ if(CONVOLVER_BUILD_NATIVE)
         install(FILES portable/third_party/ooura/README.md DESTINATION ${license_dir} RENAME Ooura.txt)
     endif()
     if(fft_backend STREQUAL "PFFFT")
-        install(FILES portable/third_party/pffft/NOTICE.txt DESTINATION ${license_dir} RENAME PFFFT.txt)
+        install(FILES "${pffft_dir}/PFFFT.txt" DESTINATION ${license_dir} RENAME PFFFT.txt)
     endif()
     # IO-19: the package records whether this build installed Convolver::io.
     if(CONVOLVER_BUILD_IO)

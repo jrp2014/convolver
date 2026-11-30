@@ -100,6 +100,17 @@ def used_records(policy, archive, candidate):
     return {name: dep for name, dep in resolved['dependencies'].items() if name in used}
 
 
+def check_pffft_build(root, dependencies, build):
+    """Check the compiled PFFFT release and the installed copy of its notice."""
+    if 'pffft' in dependencies:
+        record = dependencies['pffft']
+        if build.get('pffft_revision') != record['revision'] or build.get('pffft_version') != record['version']:
+            raise ValueError('compiled PFFFT does not match the corresponding source archive')
+        notice = root / 'licenses/PFFFT.txt'
+        if not notice.is_file() or sha256(notice) != build.get('pffft_notice_sha256'):
+            raise ValueError('packaged PFFFT notice differs from the build')
+
+
 def output(command):
     return subprocess.check_output(command, text=True, errors='replace')
 
@@ -139,7 +150,9 @@ def inspect_binary(path, candidate, policy):
         record['cxxabi_versions'] = check_symbol_versions(versions, candidate['max_cxxabi'], 'CXXABI')
     elif system == 'Windows':
         headers = output(['dumpbin', '/headers', str(path)])
-        if arch != 'x86_64' or not re.search(r'8664 machine', headers, re.IGNORECASE):
+        # REL-28: 64-bit packages hold x64 (8664) code and 32-bit ones x86 (14C).
+        machine = {'x86_64': r'8664 machine', 'x86': r'14C machine \(x86\)'}.get(arch)
+        if not machine or not re.search(machine, headers, re.IGNORECASE):
             raise ValueError(f'incorrect PE architecture: {path.name}')
         libraries = re.findall(
             r'^\s+([\w.\-]+\.dll)\s*$', output(['dumpbin', '/dependents', str(path)]), re.MULTILINE | re.IGNORECASE
@@ -196,6 +209,10 @@ def verify(root, manifest, policy, source_archive):
         raise ValueError('source archive differs from artifact manifest')
     if manifest['source']['source_commit'] != manifest['source_commit']:
         raise ValueError('source commit mismatch')
+    dependencies = used_records(policy, source_archive, candidate)
+    if manifest['dependencies'] != dependencies:
+        raise ValueError('artifact dependencies differ from the corresponding source archive')
+    check_pffft_build(root, dependencies, manifest['build'])
     verify_files(root, manifest['files'])
     if inspect(root, candidate, policy) != manifest['binaries']:
         raise ValueError('runtime binary inventory mismatch')
@@ -285,6 +302,8 @@ def main():
         ):
             if not (root / required).is_file():
                 raise ValueError(f'missing release content: {required}')
+        dependencies = used_records(policy, args.source_archive, candidate)
+        check_pffft_build(root, dependencies, build)
         manifest = {
             'schema': 1,
             'version': policy['version'],
@@ -297,7 +316,7 @@ def main():
             'source': source,
             'build': build,
             'build_os': platform.platform(),
-            'dependencies': used_records(policy, args.source_archive, candidate),
+            'dependencies': dependencies,
             'binaries': inspect(root, candidate, policy),
             'files': inventory(root),
         }

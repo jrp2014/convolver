@@ -39,7 +39,8 @@ Start with the selection table and contract. The figures quoted here are
 **dated measurements**, not a ranking of current libraries on every machine;
 each is summarised under [measurements](#measurements), and the full records,
 with their machines and raw data, are on
-[FFT and engine measurements](fft-measurements.md).
+[FFT and engine measurements](fft-measurements.md) and, for October 2026,
+in its [archived record](../archive/reviews/2026-10-18-uniform-engine-measurements.md).
 
 Contents: [selection and contract](#selection-and-contract),
 [PFFFT](#pffft-on-linux-and-windows), [Ooura](#ooura-no-fft-library),
@@ -57,7 +58,7 @@ Contents: [selection and contract](#selection-and-contract),
 | --- | --- | --- | --- |
 | FFTW (default on Linux and Windows, except plug-ins) | Supported macOS/Linux/Windows builds | Single-precision FFTW | Estimate, measured modes and saved wisdom |
 | Accelerate (default on macOS) | Apple targets | System framework | Prepared setup; no FFTW wisdom/measured modes |
-| PFFFT (default for Linux and Windows plug-ins) | Built into portable source (vendored C) | None | Prepared setup; estimate mode only |
+| PFFFT (default for Linux and Windows plug-ins) | Upstream C compiled into the core | None | Prepared setup; estimate mode only |
 | Ooura | Built into portable source | None | Prepared tables; estimate mode only |
 
 See [build commands](build.md#fft-backend) and [FFTW plan tuning](../use/command-line.md#fftw-plan-tuning). Primary references:
@@ -65,7 +66,7 @@ See [build commands](build.md#fft-backend) and [FFTW plan tuning](../use/command
 [Apple vDSP](https://developer.apple.com/documentation/accelerate/vdsp),
 [PFFFT](https://github.com/marton78/pffft) and
 [Ooura packages](https://www.kurims.kyoto-u.ac.jp/~ooura/fft.html).
-The vendored-copy records describe [PFFFT's](../../portable/third_party/pffft/README.md)
+The source records describe [PFFFT's](../../portable/third_party/pffft/README.md)
 release and build and the local [Ooura](../../portable/third_party/ooura/README.md) modifications. Its freshness was checked on 21 October 2026 (FFT-1, complete).
 
 ## Selection and contract
@@ -105,6 +106,19 @@ ships none, and the plug-ins avoid FFTW's shared planner (below). Its results
 agree with FFTW's within the tested tolerance
 ([correctness evidence](#correctness-evidence)), and it prepares filters faster
 ([setup times](#processing-benchmark)).
+
+PFFFT is faster on Apple silicon. In FFT-6's paired run on jrp's M5 Max
+(29 November 2026, 0.22.17), PFFFT with NEON cost 10 to 28% less CPU than
+Accelerate on every real-time workload measured, from stereo room
+correction to 60 s reverbs and the full 7.1 matrix, prepared every filter
+faster (0.49 against 1.13 ms for stereo correction, 9.5 against 11.7 ms
+for a 30 s stereo reverb) and matched Accelerate's oracle accuracy (3.1e-7
+and 3.6e-7 of the peak). Accelerate was faster only in the noise estimate
+for 10 to 30 s reverbs, by about 9%
+([measurements](fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
+jrp kept Accelerate as the Mac default all the same ("Don't change
+Accelerate as the default FFT library for the Mac"); PFFFT is a Mac build
+option ([below](#pffft-on-linux-and-windows)).
 
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what
@@ -154,14 +168,15 @@ defaults (`packaging/release-policy.json`).
 `-DCONVOLVER_FFT_BACKEND=PFFFT`, the plug-ins' choice on Linux and Windows,
 builds Julien Pommier's PFFFT ("a Pretty Fast FFT", a SIMD version of
 FFTPACK) into the core, from the [maintained fork](https://github.com/marton78/pffft)
-at release v1.3.1, vendored in `portable/third_party/pffft/` with one
-local change ([record](../../portable/third_party/pffft/README.md)). It needs no FFT
+at its newest stable release in a fresh build
+([build instructions](build.md#fft-backend)). It needs no FFT
 library. jrp chose it on 28 November 2026 from the
 [measurements](fft-measurements.md#pffft-ooura-and-fftw-on-linux) below
 ([decision](../project/decisions.md#licences-and-dependencies)).
 
 - **Instructions:** SSE on x86-64, which every x86-64 processor has, so no
-  choice at run time is needed; NEON on 64-bit ARM, including Windows and
+  choice at run time is needed, and on 32-bit x86 compiled for SSE
+  ([32-bit x86](#32-bit-x86)); NEON on 64-bit ARM, including Windows and
   Linux on ARM, where Ooura has no SIMD at all; portable scalar code
   anywhere else. On x86-64 it is compiled without FMA, as its own build does
   by default: an FMA copy measured no faster end to end and would need a
@@ -170,7 +185,7 @@ library. jrp chose it on 28 November 2026 from the
   upstream ships it; every 64-bit ARM processor has them, and no package
   ships a PFFFT build for ARM yet.
   `convolver --version` names the instructions, for example
-  `FFT backend: PFFFT / 1.3.1, SSE1`.
+  `FFT backend: PFFFT / 1.3.2, SSE1`.
 - **Adapter:** `portable/fft_pffft.cpp` uses PFFFT's ordered real
   transforms behind `RealFft`, with aligned buffers and a work buffer of its
   own for each transform, all made when the engine is prepared. The ordered
@@ -189,9 +204,8 @@ library. jrp chose it on 28 November 2026 from the
   transform given its work buffer allocates nothing, and the library keeps
   no mutable global state, so instances and other plug-ins with their own
   PFFFT cannot interfere.
-- **Out of memory:** upstream's `pffft_new_setup` writes through its
-  allocations without checking them; the local change makes it return
-  `NULL`, which the adapter turns into `std::bad_alloc`, so a filter that
+- **Out of memory:** upstream's `pffft_new_setup` frees a partial setup
+  and returns `NULL` when allocation fails, which the adapter turns into `std::bad_alloc`, so a filter that
   cannot be prepared fails as any other does instead of crashing the host.
   `native.pffft_allocation` fails each allocation in turn.
 - **Licence:** FFTPACK's NCAR licence and its authors' BSD-style notices,
@@ -214,24 +228,56 @@ Release, AVX2+FMA kernels), PFFFT against Ooura and an SSE/AVX FFTW 3.3.10:
 Its output differs from Ooura's by float rounding (under 7e-7 in the
 paired CLI comparison), as any change of backend does. A stereo
 room-correction instance at 48 kHz falls from about 0.85% to 0.54% of a core
-there. Windows and ARM have no measurement of their own yet; the runners'
+there. Windows has no paired measurement yet; the runners'
 [workload budget](fft-measurements.md#supported-workloads) measures the
-shipped build before each preview. On the Mac, PFFFT with NEON took 12–36%
-less time than Ooura, which was itself level with Accelerate, but in separate
-sessions, so Mac builds keep Accelerate until a paired comparison
-([PFFFT experiment](fft-measurements.md#pffft-ordered-transform-experiment)).
+shipped build before each preview. On Apple silicon, with NEON, PFFFT cost
+10 to 28% less than Accelerate and 11 to 32% less than Ooura in one paired
+run ([FFT-6](fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)),
+and Mac builds keep Accelerate by jrp's choice
+([Accelerate by default](#accelerate-by-default-on-macos)).
 
 CI builds and tests PFFFT in every native Linux and macOS job (Clang with
 sanitizers, GCC, and Apple Clang with NEON) and compares its CLI output with
 FFTW's; the VST3 and LV2 jobs build it into the plug-ins on Linux and
-Windows (MSVC), as the release candidates do.
+Windows (MSVC, x64 and 32-bit x86), as the release candidates do.
 
 On the Mac, PFFFT is a build option beside Accelerate, the default (FFT-7):
 `-DCONVOLVER_FFT_BACKEND=PFFFT` builds it into the CLI and every plug-in,
 NEON on Apple silicon and SSE on Intel, and the Audio Unit carries its
 notices inside the component as well as in `licenses/`. The Audio Unit
 workflow builds and tests the component that way; the Mac packages stay on
-Accelerate (`packaging/release-policy.json`) until FFT-6 compares the two.
+Accelerate (`packaging/release-policy.json`), which jrp kept after FFT-6
+measured PFFFT as the cheaper of the two
+([Accelerate by default](#accelerate-by-default-on-macos)).
+
+### 32-bit x86
+
+The 32-bit Windows package (REL-28), for 32-bit hosts, uses PFFFT like the
+x64 one. What each backend does in a 32-bit x86 build:
+
+| Backend | On 32-bit x86 |
+| --- | --- |
+| PFFFT | The same 4-wide SSE code as on x86-64, when the compiler targets SSE: `cl.exe` does by default for 32-bit code (`_M_IX86_FP` 2), GCC and Clang with `-msse2` (`__SSE__`). Without it, PFFFT's scalar code. The Win32 VST3 job in CI builds and tests it (CI-71) |
+| Ooura | Plain C++, the same as everywhere; every PFFFT build compiles it in for short lengths |
+| FFTW | vcpkg offers it for 32-bit (`fftw3:x86-windows`), but no 32-bit build with FFTW has been tried, and none is shipped |
+| Accelerate | Apple only, with no 32-bit target |
+
+The engine's own multiply-add is where the 32-bit build loses most: its
+[AVX2 kernels](#avx2-kernels-chosen-at-run-time) are compiled for x86-64
+only, so a 32-bit build always runs the baseline kernels, with half the
+vector registers of x86-64. On the 4-core Linux cloud VM on 30 November
+2026 (Intel Xeon @ 2.10 GHz, GCC 13.3, Release, PFFFT 1.3.2,
+`workloads.py --budget`, medians of five rounds), the same source built
+with `-m32 -msse2 -mfpmath=sse` took 0.83% of one core for stereo room
+correction and 1.75% for the 2-to-6 crossover, against 0.66% and 1.62%
+for x86-64 with the AVX2 kernels and 0.78% and 1.69% for x86-64 with the
+baseline ones. That is 8 to 26% more than x86-64, most of it from the
+kernels, and well within the [everyday
+budget](fft-measurements.md#the-everyday-budget) of 3%. The rounds
+overlapped (0.60 to 1.12% for stereo correction across the three builds),
+so the differences are indicative
+([record](fft-measurements.md#32-bit-x86-against-x86-64)). No 32-bit
+Windows build has been measured yet.
 
 ## Ooura (no FFT library)
 
@@ -375,7 +421,9 @@ The preceding FFTW implementation passed all platforms at `f78c22b`.
 
 The dated measurements behind these choices, with their machines, builds and
 raw data, and the steps to reproduce them, are in
-[FFT and engine measurements](fft-measurements.md). The sections below keep
+[FFT and engine measurements](fft-measurements.md); the October 2026
+uniform-engine records are
+[archived](../archive/reviews/2026-10-18-uniform-engine-measurements.md). The sections below keep
 each conclusion and its old link. Benchmark the intended routing, filter
 lengths and latency on the target machine before choosing a backend or flags
 for speed.
@@ -388,7 +436,7 @@ at B = 256 and was 1.8 times faster at B = 192, where Accelerate pads to a
 power of two, while Accelerate was up to 7% faster in some 4096-tap cases and
 prepared filters faster (9–10 times for the shortest filters, 1.2–2.7 times
 for 65,536-tap ones)
-([measurements](fft-measurements.md#processing-benchmark)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#processing-benchmark)).
 
 #### FFTW implementation and planning comparisons
 
@@ -397,7 +445,7 @@ for 65,536-tap ones)
 On the same Mac a NEON build of FFTW 3.3.11 was 2–24% faster than a scalar
 one (Homebrew's is scalar), and MEASURE planning gained about 2–6% over
 ESTIMATE in several workloads
-([measurements](fft-measurements.md#fftw-implementation-and-planning-comparisons);
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-implementation-and-planning-comparisons);
 [building FFTW with NEON](fft-measurements.md#building-fftw-for-this-apple-silicon-mac)).
 
 ### FFTW tuning on x86-64 and split spectra
@@ -414,14 +462,14 @@ build), and FFTW's split-format plans were about 2 times slower. vcpkg's
 `fftw3[core,sse2,avx,avx2]`. The engine stores each partition's spectra
 split (all real parts, then all imaginary parts), which made the
 multiply-accumulate 1.4–1.8 times faster on x86 with identical results
-([measurements](fft-measurements.md#fftw-tuning-on-x86-64-and-split-spectra)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#fftw-tuning-on-x86-64-and-split-spectra)).
 
 #### Where the time goes
 
 For filters of 16,384 frames or more the two FFTs are under 4% of the block
 time; nearly all of it is the per-partition multiply-accumulate, so tuning
 the FFT library speeds long filters up very little
-([measurements](fft-measurements.md#where-the-time-goes)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#where-the-time-goes)).
 
 #### Shared forward transforms
 
@@ -431,7 +479,7 @@ per distinct mix and keeps one spectrum history ring for it, sized for the
 longest member path. Output is bit-identical to running each path alone.
 Dense matrices gain 1.2–1.4 times; mono and diagonal stereo are unchanged.
 Inverse-transform sharing would change summation order and is open as
-PERF-2 ([measurements](fft-measurements.md#shared-forward-transforms)).
+PERF-2 ([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#shared-forward-transforms)).
 
 ### Overlap-add and overlap-save
 
@@ -441,7 +489,7 @@ The portable engine uses overlap-add over a ring of past input spectra; the
 historical engine used overlap-save. On x86-64 overlap-save was 7–15% faster
 at B = 64 and up to 1.8 times faster with a million taps, and within noise at
 larger blocks; the engine has not been switched
-([measurements](fft-measurements.md#overlap-add-and-overlap-save)).
+([measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#overlap-add-and-overlap-save)).
 
 ### Compiler flags and AVX2 kernels
 
@@ -450,7 +498,7 @@ larger blocks; the engine has not been switched
 <a id="compiler-flags-1"></a>
 
 Measured on x86-64 in October 2026 (PERF-4,
-[measurements](fft-measurements.md#compiler-flags-and-avx2-kernels)):
+[measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#compiler-flags-and-avx2-kernels)):
 
 - Keep `-O3`: GCC at `-O2` (the `RelWithDebInfo` default) is 1.8 times
   slower. Release builds and packages must stay `Release`.
@@ -489,7 +537,7 @@ built. `-DCONVOLVER_AVX2_KERNELS=OFF` leaves the AVX2 copy out;
 `convolver_benchmark` prints which set ran (`AVX2+FMA` or `baseline`).
 
 Before PERF-4 adopted FMA, the AVX2 set had no FMA and gave bit-identical
-output to the baseline ([speed](fft-measurements.md#speed)). With FMA ("add FMA, but keep an
+output to the baseline ([speed](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed)). With FMA ("add FMA, but keep an
 eye out for significant output divergences";
 [decisions log](../project/decisions.md#configuration-and-sound)), **output
 differs between CPUs with and without AVX2+FMA at float-rounding level**. The accumulation stays a separate add: fusing both
@@ -501,9 +549,9 @@ frequencies, worst 1.67); the form used is 1.00.
 The two sets differ by 1.8e-7 to 7.5e-7 of the output's peak, at most
 -122.6 dBFS, which is not audible; `native.kernel_divergence` fails if they
 differ by more than 1e-6 of the peak or -120 dBFS
-([divergence](fft-measurements.md#divergence)). With FMA the kernels are
+([divergence](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence)). With FMA the kernels are
 1.32 (Clang) and 1.42 (GCC) times faster over the six room-correction
-workloads ([speed](fft-measurements.md#speed)).
+workloads ([speed](../archive/reviews/2026-10-18-uniform-engine-measurements.md#speed)).
 
 ### Startup, reset and filter loading
 

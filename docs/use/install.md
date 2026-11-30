@@ -11,6 +11,9 @@ package or from your own build. Afterwards, follow
   folder your host scans, then ask the host to rescan.
 - Preview packages contain the VST® 3 plug-in on macOS, Windows and Linux,
   the Audio Unit on macOS and the LV2 plug-in on Linux.
+- On Windows, take the x64 package (`windows-x86_64`) unless your host is
+  a 32-bit program; the `windows-x86` package is for
+  [32-bit hosts](#32-bit-windows-hosts).
 - For Mac packages identified as signed and notarized in the release notes,
   open the installer normally or copy the bundles from the ZIP. For unsigned
   Mac previews, allow the installer once in
@@ -25,13 +28,18 @@ on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `
 and `convolver-equalizer-apo`), example filters and their presets in `presets/`, the first-use
 examples with presets made from them in `examples/first-use/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. Check the package's
-SHA-256 checksum against the one published with it before going further.
+SHA-256 checksum against the one published with it before going further:
+`shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
+`Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
+prints must equal the published one (case does not matter); if it does not,
+download the package again.
 
 The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
 
-Windows needs the Microsoft Visual C++ 2015–2022 x64 runtime. The plug-in has
+Windows needs the Microsoft Visual C++ 2015–2022 x64 runtime, or the x86
+runtime for the [32-bit package](#32-bit-windows-hosts). The plug-in has
 its own FFT code and needs no other library.
 
 ## Where each plug-in goes
@@ -78,6 +86,38 @@ see; Convolver appears once per channel layout
 ([LV2 layouts](plugins.md#lv2-channel-layouts)). To filter everything the
 computer plays, continue with [PipeWire](pipewire.md).
 
+## 32-bit Windows hosts
+
+From the first preview after 0.22.33, the Windows downloads also include a
+32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
+`Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
+that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit
+host cannot load the x64 package. Task Manager shows "(32 bit)" after the
+name of a 32-bit program.
+
+- It holds the same VST3 plug-in, tools, examples and guides as the x64
+  package, built from the same source. The plug-in has the same identity,
+  so projects and presets made with one open with the other.
+- It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
+  (`vc_redist.x86.exe` from Microsoft), even on a computer that already has
+  the x64 one.
+- Copy `VST3\Convolver.vst3` from the ZIP to
+  `%CommonProgramFiles(x86)%\VST3\` (`C:\Program Files (x86)\Common Files\VST3`),
+  where 32-bit hosts look. The installer puts it there and the tools in
+  `C:\Program Files (x86)\Convolver`. Windows lists it as
+  **Convolver (32-bit)**, apart from the x64 installation, so both can be
+  installed at once; each installer upgrades and removes only its own, and
+  refuses the other's tools folder.
+- It gives the same output as the x64 plug-in within float rounding but
+  uses more processor time, because 32-bit code cannot use the x64 build's
+  faster processing code: in one test on Linux, 8 to 26% more for room
+  correction and crossovers, still under 1% and 2% of one core
+  ([measurements](../develop/fft-backends.md#32-bit-x86)).
+- A 32-bit host has at most 4 GB of memory for itself and all its
+  plug-ins, so very long or many-channel filters may fail to load there
+  when they would load in a 64-bit host.
+- It has been checked only automatically, on Windows CI machines, so far.
+
 ## Unsigned previews
 
 Use these steps when the release notes identify your download as unsigned.
@@ -113,13 +153,28 @@ Use these steps when the release notes identify your download as unsigned.
 Preview installers are also made for macOS and Windows; Linux has the ZIP
 archive only. They have not yet been tried by a person on a clean computer. The Windows installer puts the plug-in in the
 all-users VST3 folder and the tools in the Convolver folder you choose;
-upgrading removes the previous version's files first. The macOS package
-installs into `/Library/Audio/Plug-Ins/VST3`,
-`/Library/Audio/Plug-Ins/Components` (the Audio Unit) and
-`/Library/Application Support/Convolver`, which holds `uninstall.sh`; its
-**Customize** button lets you leave out the VST3 plug-in, the Audio Unit or the
-tools. Run `uninstall.sh` with administrator rights only to remove Convolver:
-it removes itself too, and the folder unless you kept files of your own there.
+upgrading removes the previous version's files first.
+
+On macOS, choose the installer for your Mac's processor. In **Destination
+Select**, choose **Install for me only** for your home folder's `~/Library`
+or **Install for all users of this computer** for `/Library`. The installer
+shows existing Convolver versions in both locations before you choose. To
+update an existing copy, choose its location. The 0.22.27 installer offered
+only the all-users location.
+
+Both plug-ins and the tools are selected by default. **Customize** shows the
+version and destination of each item and lets you leave items out. Inside the
+selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
+`Audio/Plug-Ins/Components` and the tools in `Application Support/Convolver`.
+An update leaves copies in the other Library in place. A host may find those
+copies too.
+
+To remove a per-user installation with the tools, close your host and run
+`sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
+all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
+The script removes the shipped files in its own Library and leaves your
+own presets and files. If you installed just a plug-in, remove its bundle
+from the matching Library.
 After installing, refresh the Audio Unit list as above.
 
 ## Replace or remove
