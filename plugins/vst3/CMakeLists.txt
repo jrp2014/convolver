@@ -73,8 +73,7 @@ endif()
 # on Windows a Win32 view (editor_win.cpp) with its Common Controls 6
 # manifest, which MSVC merges into the DLL's own (resource 2) and MinGW
 # builds take from a resource script. No window on Linux yet (VST3-13).
-# Every target that compiles the adapter (vst3_adapter_sources) takes these
-# sources (convolver_vst3_editor below).
+# The bundle and convolver_vst3_test_adapter (below) compile these sources.
 # The .mm files compile as CXX, as the SDK's own .mm files do: enabling
 # OBJCXX here would turn the SDK's .mm files, in a directory added before,
 # into a language that directory has no rules for.
@@ -102,14 +101,6 @@ endif()
 # VST3-14: the processor and the edit controller, each in its own file.
 set(vst3_adapter_sources "${CMAKE_CURRENT_SOURCE_DIR}/processor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/controller.cpp")
-function(convolver_vst3_editor target)
-    target_sources(${target} PRIVATE ${vst3_editor_sources})
-    if(APPLE)
-        target_link_libraries(${target} PRIVATE "-framework AppKit")
-    elseif(WIN32)
-        target_link_libraries(${target} PRIVATE ${vst3_editor_libraries})
-    endif()
-endfunction()
 smtg_add_vst3plugin(convolver_vst3 PACKAGE_NAME Convolver SOURCES_LIST ${vst3_adapter_sources} factory.cpp
     ${vst3_editor_sources})
 if(CONVOLVER_SDK_STRIP)
@@ -149,48 +140,51 @@ if(APPLE)
     set_target_properties(convolver_vst3 PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
 endif()
+# CI-61: the adapter, its window and the SDK's memory stream, compiled once
+# for every program that tests, probes or measures them, as the Audio Unit's
+# convolver_au_adapter is, rather than once for each. It takes the warnings
+# and, in sanitizer builds, the instrumentation the tests have (below); the
+# bundle compiles its own sources and stays uninstrumented. The window's
+# resources (the Windows manifest or resource script) go into each program,
+# since a linker takes nothing from a library's resources.
 if(CONVOLVER_BUILD_TESTS)
-    add_executable(convolver_vst3_tests "${PROJECT_SOURCE_DIR}/tests/vst3/adapter_tests.cpp"
-        ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-    target_include_directories(convolver_vst3_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/portable"
-        "${Convolver_BINARY_DIR}/generated")
-    target_link_libraries(convolver_vst3_tests PRIVATE Convolver::host sdk sdk_hosting
-        ${vst3_file_libraries})
-    convolver_vst3_editor(convolver_vst3_tests)
+    set(vst3_window_code ${vst3_editor_sources})
+    list(FILTER vst3_window_code EXCLUDE REGEX "\\.(manifest|rc)$")
+    set(vst3_window_resources ${vst3_editor_sources})
+    list(FILTER vst3_window_resources INCLUDE REGEX "\\.(manifest|rc)$")
+    add_library(convolver_vst3_test_adapter STATIC ${vst3_adapter_sources}
+        "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp" ${vst3_window_code})
+    target_include_directories(convolver_vst3_test_adapter PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
+    target_link_libraries(convolver_vst3_test_adapter PUBLIC Convolver::host sdk
+        ${vst3_file_libraries} ${vst3_editor_libraries})
     if(APPLE)
-        target_link_libraries(convolver_vst3_tests PRIVATE "-framework Cocoa")
+        target_link_libraries(convolver_vst3_test_adapter PUBLIC "-framework AppKit"
+            "-framework Cocoa")
     endif()
+    add_dependencies(convolver_vst3_test_adapter convolver_build_version)
+    function(convolver_vst3_test_program target)
+        add_executable(${target} ${ARGN} ${vst3_window_resources})
+        target_link_libraries(${target} PRIVATE convolver_vst3_test_adapter)
+    endfunction()
+endif()
+if(CONVOLVER_BUILD_TESTS)
+    convolver_vst3_test_program(convolver_vst3_tests "${PROJECT_SOURCE_DIR}/tests/vst3/adapter_tests.cpp")
+    target_link_libraries(convolver_vst3_tests PRIVATE sdk_hosting)
     add_dependencies(convolver_vst3 validator)
     add_test(NAME vst3.adapter COMMAND convolver_vst3_tests)
     # VST3-25: generated sequences judged by one oracle: the two halves, the
     # host and the save agree with the latest successful action.
-    add_executable(convolver_vst3_sync "${PROJECT_SOURCE_DIR}/tests/vst3/sync_tests.cpp"
-        ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-    target_include_directories(convolver_vst3_sync PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-        "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-    target_link_libraries(convolver_vst3_sync PRIVATE Convolver::host convolver_presets sdk
-        sdk_hosting ${vst3_file_libraries})
-    convolver_vst3_editor(convolver_vst3_sync)
-    if(APPLE)
-        target_link_libraries(convolver_vst3_sync PRIVATE "-framework Cocoa")
-    endif()
+    convolver_vst3_test_program(convolver_vst3_sync "${PROJECT_SOURCE_DIR}/tests/vst3/sync_tests.cpp")
+    target_link_libraries(convolver_vst3_sync PRIVATE convolver_presets sdk_hosting)
     add_test(NAME vst3.sync COMMAND convolver_vst3_sync)
     set_tests_properties(vst3.sync PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 600)
     if(CONVOLVER_BUILD_BENCHMARKS)
         # PERF-22: a host's playback start timed step by step, a fresh pair
         # per trial as Audacity 4 makes; a measurement tool, not a test.
-        add_executable(convolver_vst3_restore_benchmark
-            "${PROJECT_SOURCE_DIR}/tests/vst3/restore_benchmark.cpp"
-            ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-        target_include_directories(convolver_vst3_restore_benchmark PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/portable"
-            "${Convolver_BINARY_DIR}/generated")
-        target_link_libraries(convolver_vst3_restore_benchmark PRIVATE Convolver::host sdk
-            sdk_hosting ${vst3_file_libraries})
-        convolver_vst3_editor(convolver_vst3_restore_benchmark)
-        if(APPLE)
-            target_link_libraries(convolver_vst3_restore_benchmark PRIVATE "-framework Cocoa")
-        endif()
+        convolver_vst3_test_program(convolver_vst3_restore_benchmark
+            "${PROJECT_SOURCE_DIR}/tests/vst3/restore_benchmark.cpp")
+        target_link_libraries(convolver_vst3_restore_benchmark PRIVATE sdk_hosting)
     endif()
     get_target_property(bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
     if(APPLE)
@@ -199,31 +193,22 @@ if(CONVOLVER_BUILD_TESTS)
         set_tests_properties(vst3.signature PROPERTIES LABELS "vst3;real-libraries")
         # VST3-11: the window, created, attached to an off-screen window and
         # removed as a host does.
-        add_executable(convolver_vst3_editor_tests "${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm"
-            ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
+        convolver_vst3_test_program(convolver_vst3_editor_tests
+            "${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm")
         set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm" PROPERTIES
             COMPILE_OPTIONS "-fobjc-arc"
             COMPILE_DEFINITIONS "${vst3_view_classes}"
             INCLUDE_DIRECTORIES "${mac_editor}")
-        target_include_directories(convolver_vst3_editor_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-            "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-        target_link_libraries(convolver_vst3_editor_tests PRIVATE Convolver::host sdk sdk_hosting
-            ${vst3_file_libraries} "-framework Cocoa")
-        convolver_vst3_editor(convolver_vst3_editor_tests)
+        target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     elseif(WIN32)
         # VST3-12: the window, attached to a host's window on the desktop,
         # read and pressed through its controls and UI Automation, and kept
         # as a picture (vst3-editor.bmp in the build folder) for CI to keep.
-        add_executable(convolver_vst3_editor_tests
-            "${PROJECT_SOURCE_DIR}/tests/vst3/editor_win_tests.cpp" ${vst3_adapter_sources}
-            "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-        target_include_directories(convolver_vst3_editor_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-            "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-        target_link_libraries(convolver_vst3_editor_tests PRIVATE Convolver::host sdk sdk_hosting
-            ${vst3_file_libraries} gdi32 user32)
-        convolver_vst3_editor(convolver_vst3_editor_tests)
+        convolver_vst3_test_program(convolver_vst3_editor_tests
+            "${PROJECT_SOURCE_DIR}/tests/vst3/editor_win_tests.cpp")
+        target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting gdi32 user32)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
             "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
@@ -299,15 +284,9 @@ if(CONVOLVER_BUILD_IO)
     if(CONVOLVER_BUILD_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         # The SDK-free writer against Steinberg's PresetFile, both directions.
-        add_executable(convolver_vst3_preset_format "${PROJECT_SOURCE_DIR}/tests/vst3/preset_format_tests.cpp"
-            ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-        target_include_directories(convolver_vst3_preset_format PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-        target_link_libraries(convolver_vst3_preset_format PRIVATE convolver_presets sdk
-            ${vst3_file_libraries})
-        convolver_vst3_editor(convolver_vst3_preset_format)
-        if(APPLE)
-            target_link_libraries(convolver_vst3_preset_format PRIVATE "-framework Cocoa")
-        endif()
+        convolver_vst3_test_program(convolver_vst3_preset_format
+            "${PROJECT_SOURCE_DIR}/tests/vst3/preset_format_tests.cpp")
+        target_link_libraries(convolver_vst3_preset_format PRIVATE convolver_presets)
         add_test(NAME vst3.preset_format COMMAND convolver_vst3_preset_format)
         set_tests_properties(vst3.preset_format PROPERTIES LABELS "vst3;real-libraries")
         add_dependencies(check convolver_vst3_preset_format)
@@ -330,36 +309,22 @@ if(CONVOLVER_BUILD_IO)
         # PLUG-2: the shared harness, comparing with the oracle and the CLI renders
         # that examples.first_use leaves behind.
         if(TARGET convolver_cli AND CONVOLVER_BUILD_NATIVE)
-            add_executable(convolver_vst3_harness "${PROJECT_SOURCE_DIR}/tests/vst3/harness_tests.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/harness.cpp" ${vst3_adapter_sources}
-                "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-            target_include_directories(convolver_vst3_harness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-                "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-            target_link_libraries(convolver_vst3_harness PRIVATE Convolver::host Convolver::io sdk sdk_hosting
-                ${vst3_file_libraries})
-            convolver_vst3_editor(convolver_vst3_harness)
-            if(APPLE)
-                target_link_libraries(convolver_vst3_harness PRIVATE "-framework Cocoa")
-            endif()
+            convolver_vst3_test_program(convolver_vst3_harness
+                "${PROJECT_SOURCE_DIR}/tests/vst3/harness_tests.cpp"
+                "${PROJECT_SOURCE_DIR}/tests/plugins/harness.cpp")
+            target_link_libraries(convolver_vst3_harness PRIVATE Convolver::io sdk_hosting)
             add_test(NAME vst3.harness COMMAND convolver_vst3_harness
                 "${PROJECT_BINARY_DIR}/first-use/fixtures.txt")
             set_tests_properties(vst3.harness PROPERTIES LABELS "vst3;real-libraries;plug2"
                 TIMEOUT 300 FIXTURES_REQUIRED first_use_renders)
             add_dependencies(check convolver_vst3_harness)
             # PLUG-7: lifecycle sequences against the reference model.
-            add_executable(convolver_vst3_lifecycle "${PROJECT_SOURCE_DIR}/tests/vst3/lifecycle_tests.cpp"
+            convolver_vst3_test_program(convolver_vst3_lifecycle
+                "${PROJECT_SOURCE_DIR}/tests/vst3/lifecycle_tests.cpp"
                 "${PROJECT_SOURCE_DIR}/tests/plugins/lifecycle.cpp"
                 "${PROJECT_SOURCE_DIR}/tests/plugins/load_timing.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/audio_guard.cpp" ${vst3_adapter_sources}
-                "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-            target_include_directories(convolver_vst3_lifecycle PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
-                "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-            target_link_libraries(convolver_vst3_lifecycle PRIVATE Convolver::host sdk sdk_hosting
-                ${vst3_file_libraries} ${CMAKE_DL_LIBS})
-            convolver_vst3_editor(convolver_vst3_lifecycle)
-            if(APPLE)
-                target_link_libraries(convolver_vst3_lifecycle PRIVATE "-framework Cocoa")
-            endif()
+                "${PROJECT_SOURCE_DIR}/tests/plugins/audio_guard.cpp")
+            target_link_libraries(convolver_vst3_lifecycle PRIVATE sdk_hosting ${CMAKE_DL_LIBS})
             add_test(NAME vst3.lifecycle COMMAND convolver_vst3_lifecycle ${CONVOLVER_LIFECYCLE_LENGTH})
             # COST: about 100 s on Windows CI, so ctest --parallel starts it first (CI-9).
             # TIMEOUT as au.lifecycle and lv2.lifecycle have: the Intel macOS candidate
@@ -410,16 +375,9 @@ if(CONVOLVER_BUILD_TESTS)
 endif()
 
 if(CONVOLVER_BUILD_TESTS AND CONVOLVER_PACKAGE_PLUGINS)
-    add_executable(convolver_vst3_package_probe "${PROJECT_SOURCE_DIR}/tests/vst3/package_probe.cpp"
-        ${vst3_adapter_sources} "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
-    target_include_directories(convolver_vst3_package_probe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/portable"
-        "${Convolver_BINARY_DIR}/generated")
-    target_link_libraries(convolver_vst3_package_probe PRIVATE Convolver::host sdk sdk_hosting
-        ${vst3_file_libraries})
-    convolver_vst3_editor(convolver_vst3_package_probe)
-    if(APPLE)
-        target_link_libraries(convolver_vst3_package_probe PRIVATE "-framework Cocoa")
-    endif()
+    convolver_vst3_test_program(convolver_vst3_package_probe
+        "${PROJECT_SOURCE_DIR}/tests/vst3/package_probe.cpp")
+    target_link_libraries(convolver_vst3_package_probe PRIVATE sdk_hosting)
 endif()
 
 # The plug-in's credits (PLUG-5): NOTICE.txt in the bundle's resources, with
@@ -473,9 +431,10 @@ endif()
 # SDK's directory is SYSTEM and its headers are included as system headers
 # (SDK_ROOT below), so its warnings stay its own
 # (docs/develop/build.md#compilers-and-ci-machines).
-foreach(target IN ITEMS convolver_vst3 convolver_vst3_tests convolver_vst3_sync
-        convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
-        convolver_vst3_render convolver_vst3_package_probe convolver_vst3_editor_tests)
+foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst3_tests
+        convolver_vst3_sync convolver_vst3_preset_format convolver_vst3_harness
+        convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_package_probe
+        convolver_vst3_editor_tests convolver_vst3_restore_benchmark)
     if(TARGET ${target})
         target_include_directories(${target} SYSTEM PRIVATE "${SDK_ROOT}")
         if(MSVC)
@@ -490,6 +449,6 @@ endforeach()
 # sources and the SDK's libraries are not compiled with the sanitizers: the
 # SDK's tools (validator, moduleinfotool) link those libraries without the
 # runtimes. The bundle still links the instrumented core.
-convolver_sanitize(convolver_vst3_tests convolver_vst3_sync
+convolver_sanitize(convolver_vst3_test_adapter convolver_vst3_tests convolver_vst3_sync
     convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
     convolver_vst3_package_probe convolver_vst3_editor_tests)
