@@ -18,5 +18,5 @@
 
 ## Done
 
-- [x] **PERF-45 — Quicker command-line tools.** 1 December 2026, PR #PR
+- [x] **PERF-45 — Quicker command-line tools.** 1 December 2026, PR #476
   ([command line](../docs/use/command-line.md)).
