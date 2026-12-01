@@ -114,19 +114,26 @@ void multiply_accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT
     }
 }
 #endif
-// One path's spectrum for this block: the sum over partitions p of input
-// spectrum (head - p) times filter partition p, in increasing p. history is a
-// ring of ring_size spectra; each spectrum and filter partition is 2 * bins floats.
+// Part of one path's spectrum for this block: the sum over partitions p in
+// [from, to) of input spectrum (head - p) times filter partition p, in
+// increasing p, assigned to re and im when from is 0 and added to them
+// otherwise. So any split of [0, P) into ranges, taken in order, gives the
+// whole sum bit for bit (PERF-60). history is a ring of ring_size spectra;
+// each spectrum and filter partition is 2 * bins floats, and filters points at
+// partition 0.
 void accumulate(float* CONVOLVER_RESTRICT re, float* CONVOLVER_RESTRICT im,
                 const float* CONVOLVER_RESTRICT history, std::size_t head, std::size_t ring_size,
-                const float* CONVOLVER_RESTRICT filters, std::size_t partitions,
+                const float* CONVOLVER_RESTRICT filters, std::size_t from, std::size_t to,
                 std::size_t bins) noexcept {
     const std::size_t stride = 2 * bins;
-    multiply(re, im, history + head * stride, filters, bins);
-    std::size_t slot = head;
-    for (std::size_t p = 1; p < partitions; ++p) {
+    std::size_t slot = (head + ring_size - from % ring_size) % ring_size;
+    for (std::size_t p = from; p < to; ++p) {
+        const float* x = history + slot * stride;
+        if (p == 0)
+            multiply(re, im, x, filters, bins);
+        else
+            multiply_accumulate(re, im, x, filters + p * stride, bins);
         slot = slot == 0 ? ring_size - 1 : slot - 1;
-        multiply_accumulate(re, im, history + slot * stride, filters + p * stride, bins);
     }
 }
 // PERF-2: the direct sum of a filter's first taps, out[t] = sum over j of
