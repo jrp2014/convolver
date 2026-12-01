@@ -54,9 +54,10 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   and each case: the preset, the filter the CLI is given, the input, rate and
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
-  (0.14.0, 0.18.29, 0.19.21 and 0.22.10 so far): one folder per case, each
-  a session the release's own LV2 plug-in saved through lilv (`state.ttl` and `manifest.ttl`, as Jalv and
-  other lilv hosts save one), with a copy of the case's filter files, which
+  (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33 and 0.22.41 so far):
+  one folder per case, each a session the release's own LV2 plug-in saved
+  through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
+  save one), with a copy of the case's filter files, which
   the plug-in chose through its filter parameter as a host's file chooser
   does, so the state holds the filter's path relative to the folder. Each
   case at the default settings, and the first-use stereo and crossover
@@ -68,8 +69,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   CLI's file where the release's plug-in, restoring the state, rendered the
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
-- `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21 and 0.22.10 so
-  far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
+- `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27,
+  0.22.33 and 0.22.41 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
   parameters, as a host saves a project (`NAME.plist`, an XML property list
@@ -94,7 +95,11 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   a scratch branch, from which they were fetched; every file matched the
   SHA-256 the runner printed and the ones `au.json` records, each unit fell
   at most 1.5% of the bound from the expected audio, and 0.22.10's state
-  matches 0.19.21's byte for byte.
+  matches 0.19.21's byte for byte. 0.22.27's, 0.22.33's and 0.22.41's were
+  made the same way on macOS 26 (run 46613911730); every file matched the
+  SHA-256 `au.json` records, each unit fell at most 1.34e-7 (1.3% of the
+  bound) from the expected audio, and their state matches 0.22.10's byte
+  for byte.
 
 ## The checks
 
@@ -127,12 +132,17 @@ For each case, `run_upgrade.py`:
   peak when it is louder than full scale, since float rounding grows with the
   level. A newer compiler may change the samples within it (jrp's
   [decision](../../docs/project/decisions.md#releases)).
-- requires identical samples only when this build compiles and runs as the
-  capture did: the same compiler and version, configuration, compiler flags
-  (as the package manifest records them), FFT backend and CPU kernels
-  (PERF-4); the block sizes always are. CTest passes the compiler,
-  configuration and flags; run by hand without all three, the check uses the
-  bound. Each run prints which rule applies.
+- requires identical samples only when this build is the captured
+  release's own version (its CLI's `Convolver portable X.Y.Z` line, as a
+  build from the release's source archive reports it; a Git checkout adds
+  `+g<commit>` to the version and is held to the bound) and compiles and
+  runs as the capture did: the same compiler and version, configuration,
+  compiler flags (as the package manifest records them), FFT backend and
+  CPU kernels (PERF-4); the block sizes always are. A later version's engine may round
+  differently within the bound, as PERF-52 did between 0.22.27 and 0.22.33
+  (jrp, 1 December 2026). CTest passes the compiler, configuration and
+  flags; run by hand without all three, the check uses the bound. Each run
+  prints which rule applies.
 - prints, for each check that is not identical, the first differing sample,
   the largest difference as a share of the bound and in float epsilons of the
   peak, and at the end the largest share of any check, so a drift towards
@@ -153,12 +163,19 @@ build with Ooura reproduced every 0.18.29 render sample for sample.
 their `.vstpreset` files and Audio Unit state differ, since from 0.19.21 a
 preset carries its own name (state version 5, and a `convolver-filter-name`
 key in the ClassInfo). 0.22.10's files match 0.19.21's byte for byte.
+0.22.27's, 0.22.33's and 0.22.41's presets and LV2 state match 0.22.10's
+byte for byte. Their Linux packages use PFFFT instead of Ooura (FFT-2), so
+20 of 26 renders differ from 0.22.10's in the last bits, within the bound;
+0.22.33's first-use stereo render differs from 0.22.27's too, since 0.22.33
+trims a filter's trailing silent partitions (PERF-52), and 0.22.41's renders
+match 0.22.33's byte for byte. A GCC 13.3 Release build of `main` with Ooura
+reproduced them within 1.8% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
 capture without the check knowing (a different libm, which computes Ooura's
-twiddle factors, or a per-target flag), or the DSP changed; the message says
-so.
+twiddle factors, or a per-target flag), or the build's source is not the
+release's; the message says so.
 
 ## Rules
 
@@ -170,17 +187,17 @@ so.
   ([CI triggers](../../docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
   A deliberate incompatibility is jrp's decision, recorded in the
   [decisions log](../../docs/project/decisions.md), and the check it breaks is
-  changed in the same pull request, not the file. So is a deliberate
-  numerical change that stays within the bound (an optimisation, say) but
-  breaks an identical-samples check.
+  changed in the same pull request, not the file. A numerical change that
+  stays within the bound (an optimisation, say) needs neither: later versions
+  are held to the bound.
 - Capture each published preview once, after publication, with
   [`capture.py`](capture.py) on Linux x86-64 from that release's Linux ZIP
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)),
   then its LV2 state with [`capture_lv2.py`](capture_lv2.py) from the same
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
-  installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's and
-  0.22.10's were
+  installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
+  0.22.10's, 0.22.27's, 0.22.33's and 0.22.41's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   Their docstrings give the commands; each refuses to write files it would
   replace.
@@ -192,4 +209,5 @@ so.
   restore it through the adapters (COMPAT-1 in [TODO](../../TODO.md)).
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
-  only those of 0.14.0, 0.18.29, 0.19.21 and 0.22.10 are kept.
+  only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33 and
+  0.22.41 are kept.

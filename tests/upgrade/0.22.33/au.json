@@ -1,0 +1,448 @@
+{
+  "schema": 1,
+  "version": "0.22.33",
+  "package": {
+    "Convolver-0.22.33-macos-arm64.zip": "7d930910b1eea970693574f54450852fbe571cc2c8ff6cd43cfe8f6a93ca1af7"
+  },
+  "captured": {
+    "date": "2026-12-01",
+    "by": "tests/upgrade/capture_au.py",
+    "from": "Convolver-0.22.33-macos-arm64.zip",
+    "machine": "macOS 26.7.2, arm64",
+    "host": "AVAudioEngine offline manual rendering (avaudioengine_render.swift), Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)",
+    "build": {
+      "version": "0.22.33",
+      "source_dirty": false,
+      "source_commit": "ee90230d24fa9397b760649233f944d3a5c1866f",
+      "backend": "ACCELERATE",
+      "pffft_version": "",
+      "pffft_revision": "",
+      "pffft_notice_sha256": "",
+      "compiler": "AppleClang 21.0.0.21000101",
+      "configuration": "Release",
+      "flags": " -O3 -DNDEBUG -g",
+      "c_flags": " -O3 -DNDEBUG",
+      "runtime": "MultiThreadedDLL"
+    },
+    "block_size": 509,
+    "how": "the release's convolver-preset made an .aupreset from the filter; the release's unit restored it through ClassInfo, took the settings through its parameters (Latency as its menu index) and gave its ClassInfo, written here by plistlib; a second instance restored that ClassInfo and rendered, within the bound of the expected audio"
+  },
+  "files": {
+    "au-state/echo-44100-mono.plist": "4448e2cebf37916283e655156ed01b829693b7bedcbaa1bc1664611413ef59d3",
+    "au-state/echo-44100-stereo.plist": "2929f104d2ae29997301e473f998c236736f38d7a33c781a99d2e6773b2939b6",
+    "au-state/echo-48000-mono.plist": "56ca53d74db6f805314b44a8a5b10a2d16ddb07e4d2aff376ee3941f4f46db90",
+    "au-state/echo-48000-stereo.plist": "b408cf2affd6776bf8e8cf6225182cccc9554262d2aaa821736e71d2a323095e",
+    "au-state/echo-96000-mono.plist": "94cf8093d3e8efc6ef21b99cacecc9f15d8efc27d78d4373e84837b06462b7e5",
+    "au-state/echo-96000-stereo.plist": "fca87299864e358ba7177ec3287f39a68b081a4246279cca7cc43efa8f42101d",
+    "au-state/first-use-crossover-settings.plist": "713291d189a5ad6d54187550d5af493a1c853ebfedb1b6fa42e852fac99216b9",
+    "au-state/first-use-crossover.plist": "e049e9075a59c93f3250d5192fa9ce30e63ac62d7292574738f6fddc729807e1",
+    "au-state/first-use-mono.plist": "e9908f72ef248fe4a9f072dcf5a030e3fd0f0aacc97c2cc1775e1f5299bf090a",
+    "au-state/first-use-stereo-settings.plist": "ae9e2960514271c55338b77aab451a191906f6b60529e66225f2c0330252ae27",
+    "au-state/first-use-stereo.plist": "97ea72fcf10b49007f8eb74d57a29efea8d14d3b18b8f063b65e0a3d20429a98",
+    "au-state/identity-44100-mono.plist": "370decac6fc6a7f620ae89b5aa420bda883d33a5662a9ccc3fb46c983c11889e",
+    "au-state/identity-44100-stereo.plist": "0e9a2cb70095b790adba3c29b1bc43c2cfbf45a5e0cccf5821089b7393773f98",
+    "au-state/identity-48000-mono.plist": "fb001d052252bd1c6aea38249c64778879fd49dc6b0b25c358f0eb6f38b9d244",
+    "au-state/identity-48000-stereo.plist": "e18dc9864d99a68a78fd9bb3bcbda0b97d3ecbb2b36f2fa014c98967097a13a9",
+    "au-state/identity-96000-mono.plist": "d2857fc1a2b0119c67da821a8a118c94c28e1821e8a1a730a7226e3b5b6b9cf6",
+    "au-state/identity-96000-stereo.plist": "3786a8347cc46009d70dc2b62cc18f2f5ba76eb925551ccca2c74b266853887a",
+    "au-state/repeat-44100-mono.plist": "45d5ce0192f7fa8f259a2fa449428a118daf8279fae4383184ea245407654479",
+    "au-state/repeat-44100-stereo.plist": "b4cdf9aa049957b8456fb54b61d2175f1a66d3684af06b13d20525e10d41475c",
+    "au-state/repeat-48000-mono.plist": "12e9931fa38528aea8ab1241049ec62499ee38f31e54b9e45ca42058f741fe45",
+    "au-state/repeat-48000-stereo.plist": "e505d3cc6dfe7f094b4cb2a53b644b317e2ab46142b70cad1f37ab90b7b911c8",
+    "au-state/repeat-96000-mono.plist": "20c30fb94ba9cc4ce611b71decdc5ff87d2f14db870e9aab6a7d481176dace04",
+    "au-state/repeat-96000-stereo.plist": "b9b58f47f61a287d2fecdbd951dc3047aabdd9c389dae2b533d51228a6176d39"
+  },
+  "cases": [
+    {
+      "name": "identity-44100-mono",
+      "state": "au-state/identity-44100-mono.plist",
+      "rate": 44100,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/44100-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-44100-mono.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-44100-mono",
+      "state": "au-state/echo-44100-mono.plist",
+      "rate": 44100,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/44100-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-44100-mono.wav",
+      "release_largest_difference": 3.73e-08
+    },
+    {
+      "name": "repeat-44100-mono",
+      "state": "au-state/repeat-44100-mono.plist",
+      "rate": 44100,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/44100-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-44100-mono.wav",
+      "release_largest_difference": 6.71e-08
+    },
+    {
+      "name": "identity-44100-stereo",
+      "state": "au-state/identity-44100-stereo.plist",
+      "rate": 44100,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/44100-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-44100-stereo.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-44100-stereo",
+      "state": "au-state/echo-44100-stereo.plist",
+      "rate": 44100,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/44100-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-44100-stereo.wav",
+      "release_largest_difference": 3.73e-08
+    },
+    {
+      "name": "repeat-44100-stereo",
+      "state": "au-state/repeat-44100-stereo.plist",
+      "rate": 44100,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/44100-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-44100-stereo.wav",
+      "release_largest_difference": 6.71e-08
+    },
+    {
+      "name": "identity-48000-mono",
+      "state": "au-state/identity-48000-mono.plist",
+      "rate": 48000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/48000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-48000-mono.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-48000-mono",
+      "state": "au-state/echo-48000-mono.plist",
+      "rate": 48000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/48000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-48000-mono.wav",
+      "release_largest_difference": 3.73e-08
+    },
+    {
+      "name": "repeat-48000-mono",
+      "state": "au-state/repeat-48000-mono.plist",
+      "rate": 48000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/48000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-48000-mono.wav",
+      "release_largest_difference": 5.96e-08
+    },
+    {
+      "name": "identity-48000-stereo",
+      "state": "au-state/identity-48000-stereo.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/48000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-48000-stereo.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-48000-stereo",
+      "state": "au-state/echo-48000-stereo.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/48000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-48000-stereo.wav",
+      "release_largest_difference": 3.73e-08
+    },
+    {
+      "name": "repeat-48000-stereo",
+      "state": "au-state/repeat-48000-stereo.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/48000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-48000-stereo.wav",
+      "release_largest_difference": 5.96e-08
+    },
+    {
+      "name": "identity-96000-mono",
+      "state": "au-state/identity-96000-mono.plist",
+      "rate": 96000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/96000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-96000-mono.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-96000-mono",
+      "state": "au-state/echo-96000-mono.plist",
+      "rate": 96000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/96000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-96000-mono.wav",
+      "release_largest_difference": 4.47e-08
+    },
+    {
+      "name": "repeat-96000-mono",
+      "state": "au-state/repeat-96000-mono.plist",
+      "rate": 96000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "inputs/96000-1ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-96000-mono.wav",
+      "release_largest_difference": 4.47e-08
+    },
+    {
+      "name": "identity-96000-stereo",
+      "state": "au-state/identity-96000-stereo.plist",
+      "rate": 96000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/96000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/identity-96000-stereo.wav",
+      "release_largest_difference": 0.0
+    },
+    {
+      "name": "echo-96000-stereo",
+      "state": "au-state/echo-96000-stereo.plist",
+      "rate": 96000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/96000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/echo-96000-stereo.wav",
+      "release_largest_difference": 4.47e-08
+    },
+    {
+      "name": "repeat-96000-stereo",
+      "state": "au-state/repeat-96000-stereo.plist",
+      "rate": 96000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/96000-2ch.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/repeat-96000-stereo.wav",
+      "release_largest_difference": 5.68e-08
+    },
+    {
+      "name": "first-use-mono",
+      "state": "au-state/first-use-mono.plist",
+      "rate": 48000,
+      "inputs": 1,
+      "outputs": 1,
+      "input": "package/examples/first-use/mono/input.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/first-use-mono.wav",
+      "release_largest_difference": 5.96e-08
+    },
+    {
+      "name": "first-use-stereo",
+      "state": "au-state/first-use-stereo.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "package/examples/first-use/stereo/input.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/first-use-stereo.wav",
+      "release_largest_difference": 8.94e-08
+    },
+    {
+      "name": "first-use-stereo-settings",
+      "state": "au-state/first-use-stereo-settings.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "package/examples/first-use/stereo/input.wav",
+      "settings": {
+        "gain": -6.0,
+        "mix": 50.0,
+        "latency_frames": 256.0,
+        "gain_mode": 0.0
+      },
+      "latency": 256,
+      "expected": "expected/first-use-stereo-settings.lv2.wav",
+      "release_largest_difference": 5.96e-08
+    },
+    {
+      "name": "first-use-crossover",
+      "state": "au-state/first-use-crossover.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 6,
+      "input": "package/examples/first-use/crossover/input.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 0.0,
+        "gain_mode": 0.0
+      },
+      "latency": 0,
+      "expected": "expected/first-use-crossover.wav",
+      "release_largest_difference": 1.04e-07
+    },
+    {
+      "name": "first-use-crossover-settings",
+      "state": "au-state/first-use-crossover-settings.plist",
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 6,
+      "input": "package/examples/first-use/crossover/input.wav",
+      "settings": {
+        "gain": 0.0,
+        "mix": 100.0,
+        "latency_frames": 1024.0,
+        "gain_mode": 1.0
+      },
+      "latency": 1024,
+      "expected": "expected/first-use-crossover-settings.lv2.wav",
+      "release_largest_difference": 1.34e-07
+    }
+  ]
+}

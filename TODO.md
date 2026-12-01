@@ -375,9 +375,10 @@ upstream, or state support in FFmpeg's `lv2` filter
   read them, a `.cfg` compatibility choice recorded in the decisions log
   either way. **Done when** he has decided and, if he wants it, such names
   load with a test.
-- [ ] **COMPAT-1 — Files from released builds.** Eight previews' files are
+- [ ] **COMPAT-1 — Files from released builds.** Eleven previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21 and 0.22.10 ([upgrade tests](tests/upgrade/README.md)).
+  0.19.21, 0.22.10, 0.22.27, 0.22.33 and 0.22.41
+  ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.33. **Done when** it is kept
   and checked.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary

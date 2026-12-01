@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Tests for run_upgrade.py's Audio Unit comparison, without macOS (COMPAT-1).
+"""Tests for run_upgrade.py's checks that need no build, without macOS (COMPAT-1).
 
 The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
-check that damage in the dropped frames fails it. They run in pre-commit.
+check that damage in the dropped frames fails it. Others check that identical
+samples are asked only of the captured release's own version. They run in
+pre-commit.
 """
 
 import contextlib
@@ -88,6 +90,24 @@ class AudioUnitPrefix(unittest.TestCase):
             channels[0][self.latency + 5] = math.nan
 
         self.assertIn('sample 5 of channel 0 is nan', self.check(change) or '')
+
+
+class SameVersion(unittest.TestCase):
+    """Identical samples only from the release's own version; a later engine may round differently."""
+
+    def test_the_release_s_own_version(self):
+        lines = ['Convolver portable 0.22.41', 'FFT backend: PFFFT / 1.3.2, SSE1']
+        self.assertTrue(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
+
+    def test_a_later_version(self):
+        lines = ['Convolver portable 0.22.42', 'FFT backend: PFFFT / 1.3.2, SSE1']
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
+
+    def test_a_version_that_only_starts_the_same(self):
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.13.2'), ['Convolver portable 0.13.24']))
+
+    def test_no_version_lines(self):
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), []))
 
 
 if __name__ == '__main__':

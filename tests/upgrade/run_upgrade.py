@@ -7,9 +7,10 @@ and inputs from one published release, with the audio that release rendered
 audio after the latency it reports, within the tolerance: 1e-5 (the PLUG-2
 oracle tolerance) times the expected file's peak, or 1e-5 absolute for a file
 that peaks below full scale. A newer compiler may change the samples within
-that bound. Sample for sample is required only where this build compiles and
-runs as the capture did: the same compiler and version, configuration,
-compiler flags, FFT backend and CPU kernels.
+that bound. Sample for sample is required only where this build is the
+captured release's own version, compiled and run as the capture was: the same
+compiler and version, configuration, compiler flags, FFT backend and CPU
+kernels. A later version's engine may round differently within the bound.
 
     python3 tests/upgrade/run_upgrade.py --cli build/convolver
     python3 tests/upgrade/run_upgrade.py --vst3-render build/.../convolver_vst3_render \
@@ -144,6 +145,11 @@ def same_kernels(record, lines):
     """True when this CPU uses the multiply-accumulate kernels the capture used."""
     wanted = captured_line(record, 'CPU kernels')
     return wanted is not None and wanted in lines
+
+
+def same_version(folder, lines):
+    """True when this build is the captured release's own version, as its CLI reports it."""
+    return f'Convolver portable {folder.name}' in lines
 
 
 def same_backend(record, lines):
@@ -331,7 +337,9 @@ def main(argv=None):
         for folder in folders:
             record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
             failures += check_files(folder, record)
-            # Sample for sample only where this build compiles and runs as the
+            # Sample for sample only where this build is the release's own
+            # version (a later engine may round differently within the bound;
+            # jrp, 1 December 2026) and compiles and runs as the
             # capture did (the block sizes always are): the same compiler and
             # version (GCC 15 differs from 0.13.2's GCC 11 by up to 1.3e-7 with
             # the same backend and kernels; jrp: a newer compiler may change
@@ -346,8 +354,18 @@ def main(argv=None):
                 and args.flags is not None
                 and normal_flags(args.flags) == normal_flags(build['flags'])
             )
-            cli_exact = same_build and same_backend(record, cli_lines) and same_kernels(record, cli_lines)
-            vst3_exact = same_build and same_kernels(record, kernel_lines) and args.vst3_backend == build['backend']
+            cli_exact = (
+                same_build
+                and same_version(folder, cli_lines)
+                and same_backend(record, cli_lines)
+                and same_kernels(record, cli_lines)
+            )
+            vst3_exact = (
+                same_build
+                and same_version(folder, kernel_lines)
+                and same_kernels(record, kernel_lines)
+                and args.vst3_backend == build['backend']
+            )
             print(f'{folder.name}: captured by {build["compiler"]} {build["configuration"]}, {build["backend"]}')
             if args.cli:
                 print(f'  cli: {"identical samples required" if cli_exact else "within the bound"}')
@@ -375,6 +393,7 @@ def main(argv=None):
                     and args.configuration == lv2_build['configuration']
                     and args.flags is not None
                     and normal_flags(args.flags) == normal_flags(lv2_build['flags'])
+                    and same_version(folder, kernel_lines)
                     and same_kernels(lv2_record if 'cli_version' in lv2_record['captured'] else record, kernel_lines)
                     and args.lv2_backend == lv2_build['backend']
                 )
