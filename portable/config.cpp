@@ -738,22 +738,6 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Write the IR file's name, relative to the configuration's "
                      "folder.",
                      {}});
-            // PERF-46: a name that leads nowhere, such as a symbolic link
-            // loop, is there but cannot be followed: the system's reason,
-            // not "not found".
-            if (std::filesystem::symlink_status(resolved, ec).type() !=
-                    std::filesystem::file_type::not_found &&
-                !ec) {
-                (void)std::filesystem::status(resolved, ec);
-                if (ec)
-                    throw ConfigurationError(
-                        "unreadable", path.ir.location,
-                        {"filter '" + path.ir.spelling + "': " + ec.message(),
-                         "The name is there, but the system cannot follow it to a file.",
-                         "Correct the link on line " + std::to_string(path.ir.location.line) +
-                             ", or name the IR file itself.",
-                         {}});
-            }
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
@@ -992,6 +976,7 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto doc = parse_configuration_text(text, path);
     if (doc.kind == ParsedDocument::Kind::configuration) {
         const auto irs = sources_.size();
+        std::vector<SourceLocation> named_at;
         for (const auto& p : doc.configuration.paths) {
             std::filesystem::path ir;
             try {
@@ -1005,19 +990,28 @@ bool Resolver::visit(const std::filesystem::path& path) {
                 continue;
             }
             sources_.push_back(std::move(ir));
+            named_at.push_back(p.ir.location);
         }
         // PERF-46 (jrp, 1 December 2026): an entry passed over cannot stop
         // a load, whether its IRs are missing or cannot be resolved, so they
-        // are made canonical only once it is chosen, when decoding them has
-        // reported any that cannot be read; sources() resolves the others.
-        // One that cannot be made canonical is kept as named.
-        if (!visitor_({path, chain_, &doc, nullptr})) {
-            for (auto k = irs; k < sources_.size(); ++k)
-                unresolved_.push_back(k);
+        // are made canonical only when the visitor chooses this entry, before
+        // it decodes them (Leaf::choose), with the errors resolving them
+        // always gave; sources() resolves the others as far as it can.
+        bool resolved = false;
+        const std::function<void()> choose = [&] {
+            if (resolved)
+                return;
+            for (std::size_t k = 0; k < named_at.size(); ++k)
+                sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            resolved = true;
+        };
+        if (!visitor_({path, chain_, &doc, nullptr, &choose})) {
+            if (!resolved)
+                for (auto k = irs; k < sources_.size(); ++k)
+                    unresolved_.push_back(k);
             return false;
         }
-        for (auto k = irs; k < sources_.size(); ++k)
-            sources_[k] = canonical_or_named(sources_[k]);
+        choose();
         chosen_sources_.insert(chosen_sources_.end(), sources_.begin() + irs, sources_.end());
         return true;
     }
@@ -1150,6 +1144,8 @@ Configuration load_configuration(const std::filesystem::path& path,
             fits(false, false, parsed.sample_rate, parsed.input_channels, parsed.output_channels);
         if (!layout)
             return false;
+        if (leaf.choose)
+            (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding);

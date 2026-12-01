@@ -103,6 +103,25 @@ void canonical_errors(const fs::path& dir) {
                         errors[0].location().file == dir / "bad.cfg" &&
                         std::find(sources.begin(), sources.end(), dir / "ir.wav") != sources.end(),
                     "an IR that cannot be resolved stops the list while its entry is passed over");
+            // Chosen, it is reported at its line before its IRs are decoded.
+            std::vector<ConfigurationError> chosen_errors;
+            Resolver chooser(
+                [&](const Resolver::Leaf& leaf) {
+                    if (leaf.choose)
+                        (*leaf.choose)();
+                    return true;
+                },
+                [&](const ConfigurationError& e) {
+                    chosen_errors.push_back(e);
+                    return true;
+                },
+                {}, files);
+            chooser.run(dir / "canonical-list.txt");
+            require(chosen_errors.size() == 2 &&
+                        chosen_errors[1].location().file == dir / "good.cfg" &&
+                        chosen_errors[1].location().line == 4 &&
+                        chosen_errors[1].code() == "unreadable",
+                    "a chosen entry's IR that cannot be resolved is not reported at its line");
         }
     }
     auto files = Resolver::from(libsndfile_files());

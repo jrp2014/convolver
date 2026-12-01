@@ -272,6 +272,12 @@ class Resolver {
         const IncludeChain& chain;
         const ParsedDocument* document; // Null for a sound file.
         SoundFile* audio;               // Null for configuration text.
+        // PERF-46: for a configuration, a visitor that chooses it (or checks
+        // it) calls this before decoding its IRs, so one that cannot be
+        // resolved is reported, at its line, as it always was; for one
+        // passed over, nothing is. Called after the visitor returns true
+        // if it did not call it.
+        const std::function<void()>* choose = nullptr;
     };
     // Return true to stop traversal (first match found).
     using Visitor = std::function<bool(const Leaf&)>;
