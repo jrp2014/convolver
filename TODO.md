@@ -789,15 +789,6 @@ and the owner's decision its row names, and keeps its
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
 
-- [ ] **CI-62 — No candidate builds for evidence and notes changes.**
-  `scripts/ci_scope.py` counts `packaging/evidence/`,
-  `scripts/release/prepare_release.py` and its tests as release changes,
-  so editing them builds candidates on all four platforms (about 25
-  minutes), though `candidate.py` reads none of them and `publish.yml`'s
-  pull request dry run already tests them. From the second release audit
-  of 0.22.0. **Done when** such a change runs the dry run and lint only,
-  with `tests/ci_scope_tests.py` covering it.
-
 ## Documented limitations
 
 Constraints the guides state, some deliberate. Each guide linked owns the

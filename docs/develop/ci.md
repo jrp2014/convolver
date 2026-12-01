@@ -362,7 +362,12 @@ macOS runners. So a pull request builds the candidates only when it changes
 what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
 
 - release files: `scripts/release/`, `tests/release/`, `packaging/` and the
-  candidate workflow itself;
+  candidate workflow itself, apart from what only publishing reads (CI-62):
+  the release evidence in `packaging/evidence/`, and
+  `scripts/release/prepare_release.py` and its tests, which
+  `candidate.py` never reads. A change to the evidence or the script runs
+  lint and the publish workflow's dry run only, and one to the script's
+  tests alone runs lint only, whose pre-commit runs them;
 - packaged pages ([above](#documentation-only-pull-requests); a guide in
   `docs/use/` only when it has a marked command or shows an image, before or
   after the change, as jrp chose on 8 November 2026) and the rest of the
@@ -380,8 +385,8 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   which names every other one.
 
 Markdown in these folders is still documentation and builds nothing, apart
-from the packaged pages. The list is `CANDIDATES` and `RELEASE` in
-`ci_scope.py`, and the scope job prints which kind each changed file is.
+from the packaged pages. The list is `CANDIDATES` and `RELEASE`, less
+`PUBLISH_ONLY`, in `ci_scope.py`, and the scope job prints which kind each changed file is.
 `tests/ci_scope_tests.py` checks that it covers every source file that only a
 `CONVOLVER_PACKAGE_PLUGINS` build reads and every repository file the release
 scripts name.
