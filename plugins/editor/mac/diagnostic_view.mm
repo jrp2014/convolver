@@ -236,6 +236,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSUInteger mix_;                      // Mix's index among the settings (NSNotFound: none).
     NSTimer* timer_;
     std::optional<WindowContent> shown_; // What was last shown, so a refresh keeps a selection.
+    // The report it was made from (PERF-33): an unchanged report is not
+    // made into text or shown again.
+    std::optional<convolver::HostReport> read_;
     NSString* logPath_;
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request.
@@ -699,6 +702,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                         static_cast<void>(timer);
                                         [weakSelf tick];
                                       }];
+    // PERF-33: a tenth of the interval, as Apple suggests, so macOS can wake
+    // for this timer together with others.
+    timer_.tolerance = refresh_interval / 10;
     [[NSRunLoop mainRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
     [self refresh];
     [self fit];
@@ -764,10 +770,44 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)refresh {
     // What to show comes from the shared model (portable/window_model.hpp),
-    // so every system's window shows the same for the same report.
-    const std::optional<convolver::HostReport> report =
+    // so every system's window shows the same for the same report. PERF-33:
+    // an open window reads the report every half second, and it seldom
+    // changes; an unchanged one formats no text and sets none of the
+    // controls the report fills. The settings and Bypass are read every
+    // time, since the host changes them (automation, its own controls)
+    // without changing the report.
+    std::optional<convolver::HostReport> report =
         report_ ? report_() : std::optional<convolver::HostReport>();
-    const WindowContent c = window_content(report ? &*report : nullptr, loader_ != nil);
+    std::optional<WindowContent> changed;
+    if (!shown_ || report != read_) {
+        read_ = std::move(report);
+        changed = window_content(read_ ? &*read_ : nullptr, loader_ != nil);
+    }
+    // The settings first, so the Mix note is in place when the window fits.
+    [self readSettings:changed ? *changed : *shown_];
+    if (changed)
+        [self show:*changed];
+}
+
+// The Gain, Mix and Latency rows and Bypass, as the host has them now.
+- (void)readSettings:(const WindowContent&)c {
+    // The Latency row shows the time a choice adds at the host's rate, and
+    // whether the chosen Latency is in use yet; the Gain row, the gain
+    // Estimated or Clip-safe plays (PLUG-50).
+    [settings_ readWithSampleRate:c.sample_rate
+                     latencyWaits:c.latency_waits
+                 latencyNextStart:c.latency_next_start
+                         gainNote:ns(c.gain_note)
+                       gainPlayed:ns(c.gain_played)
+                     gainPlayedDb:c.gain_played_db.value_or(NAN)];
+    [self readBypass];
+    // Reading the settings enables every control again.
+    [self showMixNote:ns(c.mix_note)];
+}
+
+// Shows a report's content: the heading and Status, then, when anything
+// else differs from what is shown, the message, the facts and the rest.
+- (void)show:(const WindowContent&)c {
     _titleField.stringValue = ns(c.title);
     _statusField.stringValue = ns(c.status_name);
     // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
@@ -781,17 +821,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _statusSymbol.contentTintColor =
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
-    // The Latency row shows the time a choice adds at the host's rate, and
-    // whether the chosen Latency is in use yet; the Gain row, the gain
-    // Estimated or Clip-safe plays (PLUG-50).
-    [settings_ readWithSampleRate:c.sample_rate
-                     latencyWaits:c.latency_waits
-                 latencyNextStart:c.latency_next_start
-                         gainNote:ns(c.gain_note)
-                       gainPlayed:ns(c.gain_played)
-                     gainPlayedDb:c.gain_played_db.value_or(NAN)];
     _logButton.enabled = logPath_.length > 0;
-    [self readBypass];
     watch_.follow(c.filter_path, c.filter_files);
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
@@ -800,8 +830,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         _reloadItem.title = reload;
     _reloadItem.enabled = reloadable;
     _watchItem.enabled = reloadable;
-    // Every refresh: reading the settings enables every control again.
-    [self showMixNote:ns(c.mix_note)];
     [self showWatchNote];
     const BOOL noted = [self showFilterNote:c.filter_note];
     if (shown_ && *shown_ == c) {
@@ -861,9 +889,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (mix_ == NSNotFound)
         return;
     const BOOL applies = mixNote.length == 0;
-    _mixNoteField.stringValue = mixNote;
-    mixNoteRow_.hidden = applies;
-    [stack_ setCustomSpacing:applies ? 12 : 4 afterView:mixRow_]; // PLUG-77.
+    if (![_mixNoteField.stringValue isEqualToString:mixNote] || mixNoteRow_.hidden != applies) {
+        _mixNoteField.stringValue = mixNote;
+        mixNoteRow_.hidden = applies;
+        [stack_ setCustomSpacing:applies ? 12 : 4 afterView:mixRow_]; // PLUG-77.
+    }
     for (NSSlider* slider in settings_.sliders)
         if ([slider isDescendantOf:settings_.rows[mix_]])
             slider.enabled = applies;

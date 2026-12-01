@@ -63,7 +63,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
+| **PERF-64** | From PERF-33: an open window's report built and sent only when it changes | Small and bit-identical; changes neither the API, saved state nor sound |
 | **PERF-41**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -519,22 +519,15 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-33 — An idle window does nothing.** Every 500 ms an open
-  window rebuilds the whole report: VST3 takes its control lock three
-  times, AU sends all 34 report fields across processes, the decimal text
-  uses `std::ostringstream` where `std::to_chars` would do
-  (`portable/decimal_text.hpp`), and the macOS view sets its title, Status,
-  symbol and notes before it checks whether anything changed
-  (`diagnostic_view.mm`). Move those setters after the check and build the
-  report only when its inputs change. Quick win (§4.9). **Done when** an
-  unchanged report touches no control and formats no text, the window-model
-  and editor tests pass, and the decimal text is byte-identical. The
-  resource audit of 29 November 2026 adds: the macOS view's 500 ms
-  `NSTimer` sets no `tolerance`, so macOS cannot group its wakeups with
-  others'; a tolerance of about a tenth of the interval, as Apple
-  recommends, and `SetCoalescableTimer` for the Windows window's timers
-  (`plugins/vst3/editor_win.cpp`), would. The macOS view already skips the
-  report while its window is hidden or covered (`refreshIfShown`).
+- [ ] **PERF-64 — Build the window's report only when it changes.** An
+  open window still asks for the report every 500 ms: VST3's controller
+  takes its control lock three times to build it, and the Audio Unit's
+  view has all of it encoded and sent across processes, then decodes it,
+  only to find it unchanged (PERF-33 stopped the window formatting and
+  setting anything then). A count the plug-in raises when anything in the
+  report may have changed would let the window skip the rest. From PERF-33.
+  **Done when** an unchanged report is neither built nor sent, and the
+  window and editor tests pass.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
   (`portable/kernels.inc`) sweeps every bin of each partition: at an
   8,192-frame block its sums spill a typical L1 data cache, and offline at
