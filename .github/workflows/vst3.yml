@@ -79,6 +79,12 @@ jobs:
                "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
                "rep": "2",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "3",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "4",
                "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"}
             ]
         run: >-
