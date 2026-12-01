@@ -1330,7 +1330,8 @@ void decimal_text(bool c_locale) {
                             (!c_locale || std::isnan(value) ||
                              text == printf_reference(value, places, true, plus)),
                         "fixed_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(places) + ") wrote " + text);
+                            std::to_string(places) + (plus ? ", plus" : "") + ") wrote " + text +
+                            ", the stream " + stream_text(value, places, true, plus));
                 ++compared;
             }
             for (int significant = 1; significant <= 8; ++significant) {
@@ -1339,7 +1340,8 @@ void decimal_text(bool c_locale) {
                             (!c_locale || std::isnan(value) ||
                              text == printf_reference(value, significant, false, plus)),
                         "general_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(significant) + ") wrote " + text);
+                            std::to_string(significant) + (plus ? ", plus" : "") + ") wrote " +
+                            text + ", the stream " + stream_text(value, significant, false, plus));
                 ++compared;
             }
         }

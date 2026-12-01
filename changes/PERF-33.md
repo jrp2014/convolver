@@ -9,8 +9,9 @@
   window did every time. Only the settings and Bypass, which the host can
   change on its own, are read. The macOS and Windows windows' timers allow
   a tenth of their interval, so the system can wake for them with other
-  timers. Numbers in the window and the plug-ins' messages are written
-  with `std::to_chars` (about 50 ns each, against 350 ns with a string
+  timers. Numbers written for people (the window, the plug-ins' messages
+  and log, the command-line tools' times and levels) are written with
+  `std::to_chars` (about 50 ns each, against 350 ns with a string
   stream, on a Linux cloud machine), byte for byte as before. Building and sending the report while
   nothing changes is PERF-64.
 
@@ -20,9 +21,10 @@
   the string stream they replaced and with `printf` in the C locale for
   0 to 8 places and 1 to 8 significant digits, both signs, the edges (zero, -0,
   subnormals, the largest double, infinities, NaN), every tenth from -100
-  to 100 and 5,000 random values; the VST3 window tests on macOS and
-  Windows check that an unchanged report leaves the title and Status as
-  they are and a changed one shows. See the
+  to 100 and 5,000 random values; the VST3 window test on macOS checks that
+  an unchanged report leaves the title and Status as they are and a
+  changed one shows, and the Windows window test guards the same, which
+  that window already did. See the
   [plug-in contract](../docs/develop/plugin-contract.md#format-notes).
 
 ## Done

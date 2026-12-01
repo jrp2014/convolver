@@ -1232,8 +1232,9 @@ How each adapter meets the contract where its format differs:
   - The view reads the report twice a second while its window is on
     screen, on a timer allowed a tenth of that interval so macOS can wake
     for it with other timers. A report equal to the last one is not made
-    into text and sets no control; only the settings and Bypass, which the
-    host changes without changing the report, are read every time
+    into text and sets none of the controls it fills; only the settings and
+    Bypass, which the host changes without changing the report, are read
+    every time
     (PERF-33).
 - **LV2:** ports are fixed, so each channel layout is its own plug-in
   ([identities](plugin-identities.md#channel-layouts)). Bypass is the `enabled`

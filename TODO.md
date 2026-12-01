@@ -63,7 +63,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-64** | From PERF-33: an open window's report built and sent only when it changes | Small and bit-identical; just before or after 1.0 |
+| **PERF-64** | From PERF-33: an open window's report built and sent only when it changes | Small and bit-identical; changes neither the API, saved state nor sound |
 | **PERF-41**, **PERF-42**, **PERF-44**, **PERF-45**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |

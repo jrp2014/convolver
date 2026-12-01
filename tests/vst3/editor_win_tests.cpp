@@ -592,7 +592,9 @@ void window(const fs::path& picture) {
 
     // PERF-33: a refresh with the report unchanged sets no control the
     // report fills (text put in the title and Status stays), and one with
-    // a changed report shows it.
+    // a changed report shows it. The window already skipped equal content
+    // before PERF-33, so this guards against a regression. Nothing plays
+    // here, so nothing in the report changes between the refreshes.
     SetWindowTextW(item(shown, win::title), L"kept");
     SetWindowTextW(item(shown, win::status), L"kept");
     tick(shown, win::refresh_timer);

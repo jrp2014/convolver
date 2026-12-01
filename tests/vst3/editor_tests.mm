@@ -290,7 +290,9 @@ void window() {
     }
     // PERF-33: a refresh with the report unchanged sets no control the
     // report fills (text put in the title and Status stays), and one with
-    // a changed report shows it.
+    // a changed report shows it. Nothing plays here, so nothing in the
+    // report changes between the two refreshes on its own; a test host
+    // that processed audio would need its report held still.
     {
         shown.titleField.stringValue = @"kept";
         shown.statusField.stringValue = @"kept";

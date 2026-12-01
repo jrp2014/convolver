@@ -772,9 +772,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // What to show comes from the shared model (portable/window_model.hpp),
     // so every system's window shows the same for the same report. PERF-33:
     // an open window reads the report every half second, and it seldom
-    // changes; an unchanged one formats no text and sets no control. The
-    // settings and Bypass are read every time, since the host changes them
-    // (automation, its own controls) without changing the report.
+    // changes; an unchanged one formats no text and sets none of the
+    // controls the report fills. The settings and Bypass are read every
+    // time, since the host changes them (automation, its own controls)
+    // without changing the report.
     std::optional<convolver::HostReport> report =
         report_ ? report_() : std::optional<convolver::HostReport>();
     std::optional<WindowContent> changed;
