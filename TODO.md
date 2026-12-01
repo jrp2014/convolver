@@ -772,9 +772,9 @@ relevant to a convolver unless the product changes.
   besides the engine's preparation: `validate_configuration()`,
   `configuration_tail_frames()`, `detail::kernel_sums()` and
   `configuration_identity()`. For the load-timing test's 30 s stereo filter
-  on Windows CI they took about 11 ms of a 50 ms restore on x64 and 30–50 ms
-  of 56–96 ms on the 32-bit build, where the 64-bit hash in
-  `configuration_identity()` alone took 11–22 ms
+  on Windows CI, after PERF-59, they took about 10 ms of a 45 ms restore on
+  x64 and 29–37 ms of 64–73 ms on the 32-bit build, where the 64-bit hash in
+  `configuration_identity()` alone took 17–22 ms
   ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
   Fusing the passes that can share a read, or computing the identity while
   the taps are decoded, would shorten every long load. From PERF-59.

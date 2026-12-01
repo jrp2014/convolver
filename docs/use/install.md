@@ -114,8 +114,8 @@ name of a 32-bit program.
   correction and crossovers, still under 1% and 2% of one core
   ([measurements](../develop/fft-backends.md#32-bit-x86)). Loading a long
   filter takes longer too: on Windows CI machines a 30-second stereo filter
-  held a 32-bit host for up to 110 ms, up to twice as long as the x64
-  plug-in on the same machine
+  held a 32-bit host for 48 to 80 ms, up to twice as long as the x64
+  plug-in
   ([load timing](../develop/load-timing.md#32-bit-windows-perf-59)).
 - A 32-bit host has at most 4 GB of memory for itself and all its
   plug-ins, so very long or many-channel filters may fail to load there

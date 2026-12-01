@@ -161,35 +161,47 @@ or instead of `--long`) for the full-history runs above.
 On PR #454's head `c30101a` (run 46488255071, 30 November 2026), the 32-bit
 Windows VST3 job failed `vst3.load_timing`: every run of the 30 s filter
 held the host's thread 271–385 ms, over the 250 ms limit, and 204–293 ms on
-the re-run, whose audio thread woke late. The same job on `main` the same
-day held 67–84 ms. It has not happened again. On 30 November and
-1 December 2026 the 30 s filter's holds in that job were at most 60, 110 and
-83 ms in the full CI runs of PRs #459, #460 and #461, and at most 67 ms in
-four runs of the test on a branch that ran only the two Windows jobs (run
-46540588495), where the x64 job held at most 46 ms.
+the re-run. On 1 December 2026 the same job failed twice on PR #466's head
+`4c2dd4a` (runs 46552633373 and its re-run), at 246–394 ms, while the 10 s
+filter took 29–54 ms. Other runs of that job held 46–107 ms.
 
-On the same machine the 32-bit build loads a long filter about 1.1 to 2
-times as slowly as x64, and the ratio barely changes with the filter's
-length. The restore benchmark below, run in those two Windows jobs (runs
-46538970917 and 46540588495), took the 30 s filter's whole restore in 96
-and 56 ms on the 32-bit build against 50 and 49 ms on x64, and the 10 s
-filter's in 34 and 20 ms against 20 and 18 ms. The 32-bit build is slowest
-in the passes over every tap that use 64-bit integers or count samples:
-`configuration_identity()` took 11–22 ms against 4.5, `kernel_sums()` 8–11
-against 3, and `validate_configuration()` and
-`configuration_tail_frames()` 5–8 each against 1.8. The test's 30 s filter
-decays to below the smallest normal float in its last four seconds, so
-about 400,000 of its taps are subnormal; set to zero, they took 3 to 6 ms
-off the engine's preparation on both builds. (A 32-bit Linux build using
-x87 arithmetic, GCC's default for `-m32`, took 1.7 s to prepare that
-engine, twelve times as long as without the subnormal taps, but Visual
-C++ builds 32-bit code with SSE2, so Windows is not affected.)
+The cause was the processor, the build and the filter together. The
+restore benchmark below printed each runner's processor
+(experiment runs 46554914369, 46555893846, 46555897143 and 46557023567). On an
+Intel Xeon Platinum 8573C runner the 32-bit build took 373 ms over the
+30 s filter's whole restore, against 93 ms with the filter's 399,311
+subnormal taps set to zero, and each pass that checks every tap with
+`std::isfinite` took about 90 ms longer with them: `validate_configuration()`
+98 ms against 7, and the same again inside `read_state()`,
+`encode_host_state()` and the engine's preparation, which validate too.
+That is about 100 ns for each subnormal sample, with flush-to-zero on or
+off. The x64 build on the same kind of runner, and the 32-bit build on the
+AMD EPYC runners (7763, 9V45 and 9V74), showed no such cost; Windows
+runners are assigned at random, so the job failed only when it drew an
+Intel one. The test's 30 s filter decays below the smallest normal float in
+its last four seconds; the 10 s filter has no subnormal taps.
 
-So the failure is taken to be a slow or busy runner, like the Windows run
-above whose 30 s load took about 265 ms where the run before took 55 ms. A
-runner three or four times slower than usual takes the 32-bit build past
-the limit before the x64 one. Nothing found makes a 32-bit load grow
-faster than its filter's length.
+Since PERF-59, loading tests each sample's exponent bits instead
+(`detail::finite_sample()` in `portable/denormals.hpp`), which gives the
+same answer for every value. On a Xeon Platinum 8573C runner the 32-bit
+build then validated the 30 s filter in 1.3 ms and restored it in 73 ms,
+69 ms without the subnormal taps, and the load-timing test held the host
+63–80 ms; on an Intel Xeon Platinum 8370C runner 65–76 ms, and on the AMD
+runners 48–75 ms, against 31–38 ms for the x64 build on an AMD runner
+(run 46557023567).
+The validation pass is faster on every runner: 1.3 to 1.8 ms against 5 to
+8 on the 32-bit build when its processor took no extra time.
+
+What remains is the 32-bit build being slower than x64 in general: in the
+passes over every tap that use 64-bit integers or count samples,
+`configuration_identity()` took 17–22 ms against 4 and `kernel_sums()` 8–11
+against 2.5 (PERF-61), and in its multiply-adds, which have no AVX2 version
+for 32-bit x86 (the kernel benchmark took 1.7 to 2.4 times as long as the
+x64 build's AVX2 kernels on the same runners). A 32-bit Linux build using
+x87 arithmetic, GCC's default for `-m32`, took 1.7 s to prepare the 30 s
+filter's engine, twelve times as long as without the subnormal taps;
+Visual C++ builds 32-bit code with SSE2, so that does not apply to the
+Windows package.
 
 ## A host's playback start (PERF-22)
 
