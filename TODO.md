@@ -70,6 +70,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
 | **PERF-62** | Let the load-timing tests judge callbacks on Windows, whose audio thread wakes 12–15 ms late | Test-only; found by PERF-59 |
+| **PERF-46** | Resolve the IRs of entries a list passes over only if chosen, and once for both passes of a load | Changes which lists load (an entry whose IR cannot be resolved stops a load today, one whose IR is missing does not), so jrp decides first |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -635,6 +636,18 @@ relevant to a convolver unless the product changes.
   (`inspection.cpp`). From the second release audit of 0.22.0. **Done
   when** each decodes or lists once, with identical output in the CLI and
   inspection tests.
+- [ ] **PERF-46 — Resolve a list's passed-over IRs only when chosen.**
+  `Resolver::visit()` makes every IR path of every configuration a list
+  names canonical (`weakly_canonical()`), chosen or not, and a load's second
+  (default-layout) pass, and inspection's, start a new `Resolver` that does
+  it again; PR #473 resolves a path named more than once only once per
+  pass. An entry passed over whose IR cannot be resolved (a symbolic link
+  loop, say) stops the whole load, with its line, while one whose IR is
+  missing does not; `native.limits` and `native.inspection_cli`
+  (`filesystem_error_reports`) require that report. From the second release
+  audit of 0.22.0. **Done when** jrp has decided whether such an entry
+  should stop a load, and if not, its IRs are resolved only when it is
+  chosen, the tests changed to match.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
