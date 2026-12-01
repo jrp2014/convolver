@@ -226,6 +226,15 @@ RELEASE_SHARED = (
     'packaging/release-policy.json',  # contract.py reads it.
     'packaging/trademarks/vst.json',  # plugins/vst3/CMakeLists.txt reads it.
 )
+# Release files that only publishing reads (CI-62): the evidence a production
+# release is held to, and the script that prepares a release and its tests.
+# candidate.py reads none of them, so they build no candidates; publish.yml's
+# pull request dry run checks them, and lint's pre-commit runs the tests.
+PUBLISH_ONLY = (
+    'packaging/evidence/',
+    'scripts/release/prepare_release.py',
+    'tests/release/prepare_release_tests.py',
+)
 # Code for which a pull request still builds the candidates (CI-34): how the
 # packages are configured and built, what they hold besides the packaged
 # pages, and the shipped dependencies. All the release files (RELEASE),
@@ -470,7 +479,7 @@ def candidates(paths, kind_of=page_kind, commits=None):
     came from, which a changed guide is compared with (CI-69)."""
     for path in paths:
         what = kind_of(path)
-        if what == 'documentation':
+        if what == 'documentation' or matches(path, PUBLISH_ONLY):
             continue
         if what == 'packaged' and guide(path):
             if guide_needs_candidates(path, commits):

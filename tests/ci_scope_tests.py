@@ -333,6 +333,30 @@ class Classification(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(ci_scope.candidates([path]))
 
+    def test_publishing_files_build_no_candidates(self):
+        """CI-62: the release evidence and the script that prepares a release
+        run publish.yml's dry run and lint only, as candidate.py reads none
+        of them; a change beside them that the packages use still builds."""
+        for path in (
+            'packaging/evidence/1.0.0.json',
+            'scripts/release/prepare_release.py',
+            'tests/release/prepare_release_tests.py',
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(ci_scope.candidates([path]))
+                self.assertEqual(ci_scope.needed([path]), set())
+        self.assertTrue(ci_scope.candidates(['scripts/release/prepare_release.py', 'scripts/release/candidate.py']))
+        # publish.yml's dry run reads the evidence and runs the script, lint's
+        # pre-commit runs the tests, and candidate.py reads none of them.
+        workflow = (ROOT / '.github/workflows/publish.yml').read_text(encoding='utf-8')
+        hooks = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
+        packaging = (ROOT / 'scripts/release/candidate.py').read_text(encoding='utf-8')
+        self.assertIn('- packaging/evidence/**', workflow)
+        self.assertIn('- scripts/release/prepare_release.py', workflow)
+        self.assertIn('entry: python tests/release/prepare_release_tests.py', hooks)
+        for name in ('packaging/evidence', 'prepare_release'):
+            self.assertNotIn(name, packaging)
+
     def test_fuzz_targets(self):
         """A pull request runs the fuzz targets only when it changes what they
         are built from, or the fuzz workflow (CI-34)."""
