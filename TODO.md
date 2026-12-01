@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-42**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-45**, **PERF-63**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -585,14 +585,6 @@ relevant to a convolver unless the product changes.
   when** preparation time and filter memory for such filters fall by about
   the channel count, output is bit-identical, and the engine and host tests
   pass.
-- [ ] **PERF-42 — Decode raw samples in blocks.** `AudioReader::read()` for
-  raw files and `StoredSampleFile::read()` (AudioToolbox raw and extensible
-  Wave64 float) call `decode_raw()` in another translation unit for every
-  sample, branching on byte order and calling `std::ldexp()` each time, even
-  for native-order 32-bit float, which is one `memcpy`. A
-  `decode_raw_samples()` for a block would do. From the second release
-  audit of 0.22.0. **Done when** decoding is bit-identical in the I/O and
-  fuzz tests and measured faster for a long raw IR.
 - [ ] **PERF-63 — Read a single filter file once in a playing plug-in.**
   With the host's channels settled, `read_for()` in
   `portable/filter_file.cpp` reads a chosen file once for an exact match
