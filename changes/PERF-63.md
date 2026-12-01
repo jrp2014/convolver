@@ -20,4 +20,4 @@
 ## Done
 
 - [x] **PERF-63 — Read a single filter file once in a playing plug-in.** 1
-  December 2026, PR #TBD.
+  December 2026, PR #484.
