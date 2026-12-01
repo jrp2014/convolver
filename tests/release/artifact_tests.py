@@ -86,13 +86,61 @@ class ArtifactTests(unittest.TestCase):
                 )
 
     def test_nonportable_flags(self):
-        build = {'configuration': 'Release', 'flags': ' -O3 -DNDEBUG', 'c_flags': ' -O3 -DNDEBUG'}
+        kernels = 'convolver_core portable/kernels_avx2.cpp'
+        build = {
+            'configuration': 'Release',
+            'flags': ' -O3 -DNDEBUG',
+            'c_flags': ' -O3 -DNDEBUG',
+            'compile_options': {'convolver_core': '-Wall -Wextra', kernels: '-mavx2 -mfma -ffp-contract=off'},
+        }
         self.verifier.check_build_flags(build)
-        for key in ('flags', 'c_flags'):  # FFT-2: PFFFT is compiled as C.
-            with self.assertRaisesRegex(ValueError, 'nonportable'):
-                self.verifier.check_build_flags({**build, key: '-O3 -march=native'})
+        # REL-29: what the AVX2 kernels' file is given by each compiler
+        # (CMakeLists.txt), and what other builds may add without asking
+        # more of the processor.
+        for options in (
+            '-Xarch_x86_64 -mavx2 -Xarch_x86_64 -mfma -Xarch_x86_64 -ffp-contract=off',
+            '/arch:AVX2',
+            '/arch:AVX2 /clang:-mfma',
+        ):
+            self.verifier.check_build_flags({**build, 'compile_options': {kernels: options}})
+        for flags in (' -O3 -mtune=generic -msse2 -mno-avx', '/O2 /Ob2 /DNDEBUG /arch:SSE2', '-O2 -mshared'):
+            self.verifier.check_build_flags({**build, 'flags': flags})
+        nonportable = (
+            '-march=native',
+            '-mcpu=native',
+            '-march=x86-64-v3',
+            '-march=haswell',
+            '-mavx2',
+            '-mavx',
+            '-mavx512f',
+            '-mfma',
+            '-mf16c',
+            '-msse4.2',
+            '-mpopcnt',
+            '/arch:AVX',
+            '/arch:AVX2',
+            '/arch:avx512',
+            '/arch:AVX10.1',
+            '/clang:-mfma',
+            '-Xarch_x86_64 -mavx2',
+        )
+        for flag in nonportable:
+            for key in ('flags', 'c_flags'):  # FFT-2: PFFFT is compiled as C.
+                with self.subTest(flag=flag, key=key), self.assertRaisesRegex(ValueError, 'nonportable'):
+                    self.verifier.check_build_flags({**build, key: f'-O3 {flag} -DNDEBUG'})
+            # Nowhere else in the package, as a target's or a source's options.
+            for scope in ('convolver_core', 'convolver_vst3', 'convolver_core portable/kernels.cpp'):
+                with self.subTest(flag=flag, scope=scope), self.assertRaisesRegex(ValueError, 'nonportable'):
+                    self.verifier.check_build_flags({**build, 'compile_options': {scope: f'-Wall {flag}'}})
+        # The kernels' file may add AVX2 and FMA, and nothing more.
+        for flag in ('-march=native', '-march=x86-64-v3', '-mavx512f', '/arch:AVX512'):
+            with self.subTest(kernels=flag), self.assertRaisesRegex(ValueError, 'nonportable'):
+                self.verifier.check_build_flags({**build, 'compile_options': {kernels: f'-mavx2 -mfma {flag}'}})
         with self.assertRaisesRegex(ValueError, 'nonportable'):
             self.verifier.check_build_flags({**build, 'configuration': 'Debug'})
+        # A build that does not record its compile options is not sealed.
+        with self.assertRaises(KeyError):
+            self.verifier.check_build_flags({k: v for k, v in build.items() if k != 'compile_options'})
 
     def test_pffft_build_and_notice_must_match_the_recorded_source(self):
         with tempfile.TemporaryDirectory() as temporary:

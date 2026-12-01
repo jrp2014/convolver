@@ -229,6 +229,18 @@ jobs:
           else
             "${command[@]}"
           fi
+      # REL-29: the Linux package's renderer on an emulated x86-64 processor
+      # without AVX2 or FMA (QEMU user mode, which stops at any such
+      # instruction): it must choose the baseline kernels and render the
+      # first-use examples. Windows and macOS packages have the release flag
+      # check (verify_artifact.py) only.
+      - name: Run the Linux package without AVX2
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-user
+          python scripts/release/resolve.py packages qemu-user
+          python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-$CANDIDATE_PLATFORM.zip"
       # PLUG-5, AU-5: install the macOS package on this disposable runner,
       # check where each file lands, the signatures and the installed Audio
       # Unit (au.bundle's checks and auval -strict), then uninstall. An

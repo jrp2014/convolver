@@ -11,17 +11,38 @@ from pathlib import Path
 
 from contract import load_policy, platform_policy, sha256, used_dependencies, version_lines, with_records
 
+# REL-29: what a release must not ask of every processor. Any processor
+# target (-march, -mcpu), an instruction set beyond the x86-64 baseline
+# (AVX in any width, FMA and the other extensions newer processors add) and
+# MSVC's /arch:AVX*. A token starts the flags or follows a space, or the colon
+# of clang-cl's /clang: prefix.
+NONPORTABLE_FLAG = re.compile(
+    r'(?:^|(?<=[\s:]))(?:-march=|-mcpu=|/arch:AVX'
+    r'|-m(?:avx[\w.]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|sse3|ssse3|sse4[\w.]*|amx[\w-]*|xop'
+    r'|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))',
+    re.IGNORECASE,
+)
+# The AVX2 kernels' one file, compiled for AVX2 and FMA alone and chosen at
+# run time (portable/kernels.cpp, PERF-4), and the only options it may add.
+DISPATCHED_KERNELS = 'convolver_core portable/kernels_avx2.cpp'
+DISPATCHED_FLAG = re.compile(r'(?:^|(?<=\s))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=\s|$)')
+
 
 def check_build_flags(build):
     """Refuse a candidate built for one machine's processor or not as Release.
 
-    The C flags count too: the PFFFT backend's FFT is C (FFT-2).
+    The C flags count too: the PFFFT backend's FFT is C (FFT-2). So do the
+    compile options of every target in the package and of each of their
+    sources (REL-29), which the build records: only the AVX2 kernels' file
+    may add AVX2 and FMA, and nothing more.
     """
     flags = f'{build["flags"]} {build.get("c_flags", "")}'
-    if build['configuration'] != 'Release' or re.search(
-        r'(-march=native|-mcpu=native|/arch:AVX)', flags, re.IGNORECASE
-    ):
+    if build['configuration'] != 'Release' or NONPORTABLE_FLAG.search(flags):
         raise ValueError('nonportable release build flags or configuration')
+    for scope, options in build['compile_options'].items():
+        allowed = DISPATCHED_FLAG.sub(' ', options) if scope == DISPATCHED_KERNELS else options
+        if NONPORTABLE_FLAG.search(allowed):
+            raise ValueError(f'nonportable compile options on {scope}: {options}')
 
 
 def check_dependencies(system, dependencies, policy):
