@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   measure:
-    name: ${{ matrix.os }} / ${{ matrix.fft }} / largest ${{ matrix.largest }}
+    name: ${{ matrix.os }} / ${{ matrix.fft }} / largest 8192 and 16384 paired
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -37,16 +37,8 @@ jobs:
         include:
           - os: ubuntu-latest
             fft: PFFFT
-            largest: 8192
-          - os: ubuntu-latest
-            fft: PFFFT
-            largest: 16384
           - os: windows-latest
             fft: PFFFT
-            largest: 8192
-          - os: windows-latest
-            fft: PFFFT
-            largest: 16384
     env:
       ROUNDS: ${{ inputs.rounds }}
       BUDGET: ${{ inputs.budget && '--budget' || '' }}
@@ -107,21 +99,29 @@ jobs:
           PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           status=0
-          # shellcheck disable=SC2086 # BUDGET and the rounds option are empty or one word
-          "$PYTHON" tests/native/benchmarks/workloads.py "$BENCHMARK" $BUDGET ${ROUNDS:+--rounds "$ROUNDS"} \
-            --largest ${{ matrix.largest }} \
-            --label "${{ matrix.os }} runner, largest ${{ matrix.largest }}, $(date -u +%Y-%m-%d)" \
-            --csv workloads.csv > workloads.md || status=$?
-          cat workloads.md >> "$GITHUB_STEP_SUMMARY"
-          cat workloads.md
-          echo '--- raw CSV ---'
-          cat workloads.csv || true
+          step=0
+          # Both sizes on the same machine, in ABBA order, so the runner's
+          # CPU and any drift during the job affect each size alike.
+          for largest in 8192 16384 16384 8192; do
+            step=$((step + 1))
+            out="workloads-$step-$largest"
+            # shellcheck disable=SC2086 # BUDGET and the rounds option are empty or one word
+            "$PYTHON" tests/native/benchmarks/workloads.py "$BENCHMARK" $BUDGET ${ROUNDS:+--rounds "$ROUNDS"} \
+              --largest "$largest" \
+              --label "${{ matrix.os }} runner, run $step, largest $largest, $(date -u +%Y-%m-%d)" \
+              --csv "$out.csv" > "$out.md" || status=$?
+            cat "$out.md" >> "$GITHUB_STEP_SUMMARY"
+            echo "=== run $step, largest $largest ==="
+            cat "$out.md"
+            echo "--- raw CSV, run $step, largest $largest ---"
+            cat "$out.csv" || true
+          done
           exit "$status"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: workloads-${{ matrix.os }}-${{ matrix.largest }}
+          name: workloads-${{ matrix.os }}-paired
           path: |
-            workloads.md
-            workloads.csv
+            workloads-*.md
+            workloads-*.csv
           if-no-files-found: ignore
