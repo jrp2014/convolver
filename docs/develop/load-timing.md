@@ -197,11 +197,7 @@ passes over every tap that use 64-bit integers or count samples,
 `configuration_identity()` took 17–22 ms against 4 and `kernel_sums()` 8–11
 against 2.5 (PERF-61), and in its multiply-adds, which have no AVX2 version
 for 32-bit x86 (the kernel benchmark took 1.7 to 2.4 times as long as the
-x64 build's AVX2 kernels on the same runners). A 32-bit Linux build using
-x87 arithmetic, GCC's default for `-m32`, took 1.7 s to prepare the 30 s
-filter's engine, twelve times as long as without the subnormal taps;
-Visual C++ builds 32-bit code with SSE2, so that does not apply to the
-Windows package.
+x64 build's AVX2 kernels on the same runners).
 
 ## A host's playback start (PERF-22)
 

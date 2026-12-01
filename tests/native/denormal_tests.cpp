@@ -21,10 +21,12 @@
 #include <bit>
 #include <cfenv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <iostream>
 #include <limits>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -386,6 +388,11 @@ void supported_here() {
 // spread of mantissas between, with flushing on and off (std::isfinite reads
 // the value; the bit test must not care).
 void finite_sample() {
+    const auto hex = [](std::uint32_t bits) {
+        std::ostringstream s;
+        s << "0x" << std::hex << bits;
+        return s.str();
+    };
     std::mt19937 random(59);
     for (const bool flushed : {false, true}) {
         set_denormals_flushed(flushed);
@@ -397,13 +404,12 @@ void finite_sample() {
                                                    : k == 2 ? 1
                                                             : random() & 0x7fffffU;
                     const auto v = std::bit_cast<float>(sign << 31 | exponent << 23 | mantissa);
+                    const auto bits = std::bit_cast<std::uint32_t>(v);
                     require(detail::finite_sample(v) == (exponent != 255),
-                            "finite_sample is wrong for bits " +
-                                std::to_string(std::bit_cast<std::uint32_t>(v)));
-                    if (!flushed)
-                        require(detail::finite_sample(v) == std::isfinite(v),
-                                "finite_sample and std::isfinite differ for bits " +
-                                    std::to_string(std::bit_cast<std::uint32_t>(v)));
+                            "finite_sample is wrong for bits " + hex(bits));
+                    require(detail::finite_sample(v) == std::isfinite(v),
+                            "finite_sample and std::isfinite differ for bits " + hex(bits) +
+                                (flushed ? " with flushing on" : ""));
                 }
     }
     set_denormals_flushed(false);

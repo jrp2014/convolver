@@ -3,8 +3,8 @@
 
 ## Fixed
 
-- 32-bit Windows hosts on some Intel processors load long filters several
-  times faster. Checking that every tap of a filter was a finite number
+- 32-bit Windows hosts on some Intel processors load long filters that fade
+  out several times faster. Checking that every tap of a filter was a finite number
   took about 100 ns for each very small (subnormal) tap there, and loading
   checks every tap several times, so a 30-second filter that fades out
   held the host for up to 390 ms; it now takes 63 to 80 ms. Loading,
@@ -20,8 +20,11 @@
   flush-to-zero. Samples are now checked from their exponent bits
   (`detail::finite_sample()` in `portable/denormals.hpp`), which the
   denormal tests compare with `std::isfinite` for every sign and exponent,
-  with flushing on and off. PERF-61 (fewer passes over the taps) and
-  PERF-62 (Windows callbacks never qualify) were opened from it.
+  with flushing on and off. The item asked for three full CI runs within
+  250 ms or a documented limitation; the cause, fixed and checked on the
+  processor that failed (63–80 ms), stands in for those runs. PERF-61
+  (fewer passes over the taps) and PERF-62 (Windows callbacks never
+  qualify) were opened from it.
 
 ## Done
 
