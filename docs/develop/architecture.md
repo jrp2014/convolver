@@ -136,7 +136,13 @@ Test programs link what they test; `convolver_native_test()` in
    (one to two blocks) is too short to spread it, as the uniform engine
    computed every block. Any other larger stage's block (n frames) is started
    and its transforms and multiply-adds are spread over the n/64 boundaries
-   that follow, by cost, so no callback carries a whole large block. The
+   that follow, by cost, so no callback carries a whole large block. Both
+   kinds take the same steps in the same order: every forward transform, then
+   each path's partitions in increasing order and its inverse transform. A
+   whole block takes them all at its boundary (a spread block with one
+   boundary); a spread block takes those its share allows, summing each run
+   of partitions with one `accumulate` call. So the output does not depend on
+   how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
    least 2n).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
@@ -302,7 +308,7 @@ The comments beside each member say the same in the code.
 | The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors (`host`, `retiring`), the request records | The outermost |
 | `HostEstimator::mutex_` | The search wanted and its state | Never held while `ready` (the adapter's `estimate_ready()`) runs, so that callback may take the adapter's lock |
-| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
+| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search already stopped ends when it takes this lock, before it copies or prepares the filter. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
 
 Two rules follow from `estimate_ready()` taking the adapter's lock:
 

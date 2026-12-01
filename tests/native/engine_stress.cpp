@@ -318,6 +318,12 @@ void observe(const detail::StageWork& w) noexcept {
         if (w.whole) {
             if (w.block > std::max(s.first, s.latency))
                 s.failure = where + ": computed whole, though larger than the latency";
+            // PERF-60: a whole block is a spread block with one boundary,
+            // which must do all of its work there. The weights are whole
+            // numbers, so the sums are exact.
+            else if (w.cost != w.total || w.boundary != 1 || w.boundaries != 1)
+                s.failure = where + ": a whole block did " + std::to_string(w.cost) + " of " +
+                            std::to_string(w.total);
             return;
         }
         const auto bound = w.total / static_cast<double>(w.boundaries) + w.unit;

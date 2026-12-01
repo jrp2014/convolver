@@ -174,6 +174,11 @@ double worst_case_peak(const Configuration& c) {
     return detail::kernel_sums(c).peak;
 }
 namespace {
+// PLUG-75: ends a stopped estimate between the stages attenuation.hpp names.
+void check_stop(const std::atomic<bool>* stop) {
+    if (stop && stop->load(std::memory_order_relaxed))
+        throw detail::EstimateStopped();
+}
 void check_lengths(std::size_t lengths) {
     if (lengths == 0 || lengths > 1000)
         throw std::invalid_argument("attenuation noise length must be 1..1000 filter lengths");
@@ -193,15 +198,21 @@ AttenuationEstimate estimate_validated(const Configuration& c, double worst_peak
     // not depend on it beyond float rounding.
     const auto block = std::clamp<std::size_t>(std::bit_ceil(longest), 256, 65536);
     int shift = 0;
-    auto engine = detail::OfflineEngine::make(unit_scaled(c, shift), block);
+    check_stop(stop);
+    // The scaled copy lives only until the engine has prepared it.
+    auto engine = [&] {
+        const auto scaled = unit_scaled(c, shift);
+        check_stop(stop);
+        return detail::OfflineEngine::make(scaled, block);
+    }();
+    check_stop(stop);
     constexpr std::size_t chunk = 4096;
     std::vector<float> in(chunk * c.input_channels), out(chunk * c.output_channels);
     std::uint64_t state = seed;
     double peak = 0;
     bool finite_output = true;
     const auto scan = [&](std::size_t frames) {
-        if (stop && stop->load(std::memory_order_relaxed))
-            throw detail::EstimateStopped();
+        check_stop(stop);
         for (std::size_t i = 0; i < frames * c.output_channels; ++i) {
             finite_output = finite_output && std::isfinite(out[i]);
             peak = std::max(peak, static_cast<double>(std::abs(out[i])));
@@ -267,6 +278,7 @@ AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double 
                                                  std::uint64_t seed, std::size_t lengths,
                                                  const std::atomic<bool>* stop) {
     check_lengths(lengths);
+    check_stop(stop);
     validate_configuration(c);
     return estimate_validated(c, worst_peak, seed, lengths, stop);
 }
