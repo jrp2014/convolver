@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from contract import load_policy, platform_policy, sha256, used_dependencies, with_records
+from contract import load_policy, platform_policy, sha256, used_dependencies, version_lines, with_records
 
 
 def check_build_flags(build):
@@ -196,6 +196,16 @@ def inspect(root, candidate, policy):
     return records
 
 
+def check_version_text(root, version, channel):
+    """REL-26: VERSION.txt is exactly what its version and channel give."""
+    lines = (root / 'VERSION.txt').read_text(encoding='utf-8').splitlines()
+    expected = version_lines(version, channel)
+    if lines[:1] != expected[:1]:
+        raise ValueError(f'VERSION.txt does not start with "{expected[0]}"')
+    if lines != expected:
+        raise ValueError(f'VERSION.txt does not suit the release channel {channel!r}: {lines[1:]!r}')
+
+
 def verify(root, manifest, policy, source_archive):
     candidate = platform_policy(policy, manifest['platform'])
     if (
@@ -205,6 +215,14 @@ def verify(root, manifest, policy, source_archive):
         or manifest.get('formats') != candidate['formats']
     ):
         raise ValueError('artifact policy mismatch')
+    # REL-26: the package was sealed for the policy's channel, so its
+    # VERSION.txt, checked below against the manifest, says what this policy
+    # releases.
+    if manifest.get('channel') != policy['channel']:
+        raise ValueError(
+            f'the package was sealed for the release channel {manifest.get("channel")!r}, '
+            f"not the policy's {policy['channel']!r}"
+        )
     if source_record(source_archive) != manifest['source']:
         raise ValueError('source archive differs from artifact manifest')
     if manifest['source']['source_commit'] != manifest['source_commit']:
@@ -214,6 +232,7 @@ def verify(root, manifest, policy, source_archive):
         raise ValueError('artifact dependencies differ from the corresponding source archive')
     check_pffft_build(root, dependencies, manifest['build'])
     verify_files(root, manifest['files'])
+    check_version_text(root, manifest['version'], manifest['channel'])
     if inspect(root, candidate, policy) != manifest['binaries']:
         raise ValueError('runtime binary inventory mismatch')
 
@@ -302,6 +321,7 @@ def main():
         ):
             if not (root / required).is_file():
                 raise ValueError(f'missing release content: {required}')
+        check_version_text(root, policy['version'], policy['channel'])
         dependencies = used_records(policy, args.source_archive, candidate)
         check_pffft_build(root, dependencies, build)
         manifest = {
