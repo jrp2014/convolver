@@ -1165,10 +1165,25 @@ void kernels_agree() {
             for (auto& f : *v)
                 f = std::ldexp(value(random), exponent(random));
         for (std::size_t head = 0; head < 5; ++head) {
-            fast.accumulate(a.data(), a.data() + bins, ring.data(), head, 5, filters.data(), 3,
+            fast.accumulate(a.data(), a.data() + bins, ring.data(), head, 5, filters.data(), 0, 3,
                             bins);
-            base.accumulate(b.data(), b.data() + bins, ring.data(), head, 5, filters.data(), 3,
+            base.accumulate(b.data(), b.data() + bins, ring.data(), head, 5, filters.data(), 0, 3,
                             bins);
+            // PERF-60: spread blocks sum the same partitions in ranges, which
+            // must give the whole sum bit for bit.
+            for (const auto* set : {&fast, &base}) {
+                const auto& whole = set == &fast ? a : b;
+                for (std::size_t split = 1; split < 3; ++split) {
+                    std::vector<float> parts(2 * bins, 1e30f);
+                    set->accumulate(parts.data(), parts.data() + bins, ring.data(), head, 5,
+                                    filters.data(), 0, split, bins);
+                    set->accumulate(parts.data(), parts.data() + bins, ring.data(), head, 5,
+                                    filters.data(), split, split, bins);
+                    set->accumulate(parts.data(), parts.data() + bins, ring.data(), head, 5,
+                                    filters.data(), split, 3, bins);
+                    require(same(parts, whole), "partition sums in ranges differ from the whole");
+                }
+            }
             Exact sum(bins);
             for (std::size_t p = 0; p < 3; ++p)
                 sum.add(ring.data() + ((head + 5 - p) % 5) * 2 * bins,

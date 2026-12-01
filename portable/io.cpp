@@ -88,49 +88,15 @@ void validate_speakers(std::uint32_t mask, std::size_t channels, Container conta
                                     " speakers for " + std::to_string(channels) +
                                     " output channels");
 }
-// The WAVE_FORMAT_EXTENSIBLE fields a RIFF/WAVE or RF64 file declares, if it
-// has them (RF64's ds64 chunk comes before 'fmt ' like any other chunk).
-struct Extensible {
-    std::uint16_t valid_bits = 0;
-    std::uint32_t channel_mask = 0;
-    std::streamoff valid_bits_offset = 0; // File offset of wValidBitsPerSample.
-};
-std::optional<Extensible> declared_extensible(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    std::array<unsigned char, 12> head{};
-    file.read(reinterpret_cast<char*>(head.data()), head.size());
-    const std::string_view magic(reinterpret_cast<char*>(head.data()), 4);
-    if (!file || (magic != "RIFF" && magic != "RF64"))
-        return std::nullopt;
-    for (int chunk = 0; chunk < 64; ++chunk) {
-        std::array<unsigned char, 8> header{};
-        file.read(reinterpret_cast<char*>(header.data()), header.size());
-        if (!file)
-            return std::nullopt;
-        const auto length = detail::read_le32(std::as_bytes(std::span(header)).subspan(4));
-        if (std::string_view(reinterpret_cast<char*>(header.data()), 4) == "fmt ") {
-            const auto start = static_cast<std::streamoff>(file.tellg());
-            std::array<unsigned char, 24> fmt{};
-            file.read(reinterpret_cast<char*>(fmt.data()), fmt.size());
-            const auto bytes = std::as_bytes(std::span(fmt));
-            if (!file || length < 40 || detail::read_le16(bytes) != 0xfffe)
-                return std::nullopt;
-            return Extensible{detail::read_le16(bytes.subspan(18)),
-                              detail::read_le32(bytes.subspan(20)), start + 18};
-        }
-        file.seekg(static_cast<std::streamoff>(length + (length & 1u)), std::ios::cur);
-    }
-    return std::nullopt;
-}
 // libsndfile always declares every container bit valid, and labels speakers by
 // channel count when given no map. Record fewer bits and the requested mask.
 void write_extensible(const std::filesystem::path& path, unsigned bits, std::uint32_t mask) {
-    const auto format = declared_extensible(path);
+    const auto format = detail::declared_extensible(path);
     if (!format)
         throw std::runtime_error("audio output " + detail::utf8_string(path) +
                                  " has no WAVE_FORMAT_EXTENSIBLE header for its valid bits");
     std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
-    file.seekp(format->valid_bits_offset);
+    file.seekp(static_cast<std::streamoff>(format->valid_bits_offset));
     // wValidBitsPerSample, then dwChannelMask.
     std::array<char, 6> value{};
     value[0] = static_cast<char>(bits & 255);
@@ -523,7 +489,10 @@ void Quantizer::quantize(std::span<const float> in, std::span<std::int32_t> out)
         }
     }
 }
-struct AudioReader::Impl {
+namespace {
+// One file or stream read with libsndfile: AudioReader's, and the
+// loader's LibsndfileFile's, which passes the header it inspected (PERF-40).
+struct Reading {
     Handle handle;
     AudioInfo info{};
     std::optional<std::size_t> frames;
@@ -534,20 +503,21 @@ struct AudioReader::Impl {
     std::filesystem::path path;
     std::uint64_t position = 0; // Frames read so far, for messages.
     // IO-12: samples Convolver decodes itself, where libsndfile would decode
-    // them wrongly (detail::extensible_wave64_float()).
+    // them wrongly (detail::HeaderInspection::stored).
     std::unique_ptr<detail::SoundFile> stored;
 };
-AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpec> raw,
-                         RawEncoding encoding)
-    : impl_(std::make_unique<Impl>()) {
-    impl_->path = path;
+// `header`: what inspect_header() found, when the caller already looked;
+// otherwise a file read through its header is inspected here.
+void open_reading(Reading& r, const std::filesystem::path& path, std::optional<RawSpec> raw,
+                  RawEncoding encoding, const detail::HeaderInspection* header) {
+    r.path = path;
     SF_INFO sf{};
     if (raw) {
-        impl_->raw = true;
+        r.raw = true;
         detail::validate_audio_info(*raw);
-        impl_->encoding = encoding;
-        impl_->sample_bytes = detail::raw_sample_bytes(encoding.sample);
-        const auto frame_bytes = impl_->sample_bytes * raw->channels;
+        r.encoding = encoding;
+        r.sample_bytes = detail::raw_sample_bytes(encoding.sample);
+        const auto frame_bytes = r.sample_bytes * raw->channels;
         // libsndfile only opens the stream; read() decodes the bytes itself.
         // Open it as one channel of bytes: with a wider declared sample,
         // libsndfile counts frames in that width and stops reading early when
@@ -561,11 +531,14 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
             std::filesystem::file_size(path) % frame_bytes)
             throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
     } else {
-        (void)detail::validate_wave(path); // libsndfile reads an unsized WAV to its end.
-        if (const auto stored = detail::extensible_wave64_float(path)) {
-            impl_->stored = detail::open_stored_samples(path, *stored, false);
-            impl_->info = stored->info;
-            impl_->frames = static_cast<std::size_t>(stored->frames);
+        std::optional<detail::HeaderInspection> inspected;
+        if (!header)
+            header = &inspected.emplace(detail::inspect_header(path));
+        header->check(); // libsndfile reads an unsized WAV to its end.
+        if (const auto& stored = header->stored) {
+            r.stored = detail::open_stored_samples(path, *stored, false);
+            r.info = stored->info;
+            r.frames = static_cast<std::size_t>(stored->frames);
             return;
         }
     }
@@ -576,13 +549,13 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
     if (raw && path == "-") {
         if (_setmode(0, _O_BINARY) == -1)
             throw std::runtime_error("cannot set stdin to binary mode");
-        impl_->raw_stdin = true;
-        impl_->info = *raw;
+        r.raw_stdin = true;
+        r.info = *raw;
         return;
     }
 #endif
     try {
-        impl_->handle.file = open_or_throw(path, SFM_READ, sf, "cannot open audio input");
+        r.handle.file = open_or_throw(path, SFM_READ, sf, "cannot open audio input");
     } catch (const std::runtime_error& e) {
         // A libsndfile without its codec libraries only says the format is
         // unimplemented; say which codec is missing and what to do instead.
@@ -605,10 +578,9 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
         throw;
     }
     if (raw) {
-        impl_->info = *raw;
+        r.info = *raw;
         if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
-            impl_->frames =
-                static_cast<std::size_t>(sf.frames) / (impl_->sample_bytes * raw->channels);
+            r.frames = static_cast<std::size_t>(sf.frames) / (r.sample_bytes * raw->channels);
         return;
     }
     // IO-12: from a named pipe, an extensible Wave64 file's format chunk
@@ -616,7 +588,7 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
     // µ-law samples of such a file as integer PCM. Only that report is
     // ambiguous: a Wave64 file it reports as float, A-law or µ-law is what
     // it says. Standard input ("-") carries only RAW samples and never
-    // reaches here; it is named for symmetry with extensible_wave64_float().
+    // reaches here; it is named for symmetry with inspect_header().
     std::error_code regular_error;
     const auto subtype = sf.format & SF_FORMAT_SUBMASK;
     const bool integer_pcm = subtype == SF_FORMAT_PCM_U8 || subtype == SF_FORMAT_PCM_S8 ||
@@ -632,41 +604,34 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
              "integers (libsndfile 1.2.2).",
              "Save it to a file and give that file, or send WAV or RAW audio through the pipe.",
              {}});
-    impl_->info = {sf.samplerate, static_cast<std::size_t>(sf.channels)};
-    detail::validate_file_info(path, impl_->info);
+    r.info = {sf.samplerate, static_cast<std::size_t>(sf.channels)};
+    detail::validate_file_info(path, r.info);
     if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
-        impl_->frames = static_cast<std::size_t>(sf.frames);
+        r.frames = static_cast<std::size_t>(sf.frames);
 }
-AudioReader::~AudioReader() = default;
-AudioInfo AudioReader::info() const noexcept {
-    return impl_->info;
-}
-std::optional<std::size_t> AudioReader::declared_frames() const noexcept {
-    return impl_->frames;
-}
-std::size_t AudioReader::read(std::span<float> data) {
-    if (impl_->stored)
-        return impl_->stored->read(data);
-    auto* file = impl_->handle.file;
-    if (!file && !impl_->raw_stdin)
+std::size_t read_frames(Reading& r, std::span<float> data) {
+    if (r.stored)
+        return r.stored->read(data);
+    auto* file = r.handle.file;
+    if (!file && !r.raw_stdin)
         throw std::logic_error("audio reader is closed");
-    const auto count = frames(data.size(), impl_->info.channels);
+    const auto count = frames(data.size(), r.info.channels);
     if (!count)
         return 0;
     sf_count_t got;
-    if (impl_->raw) {
+    if (r.raw) {
         static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
-        const auto width = impl_->sample_bytes;
+        const auto width = r.sample_bytes;
         if (data.size() > static_cast<std::size_t>(std::numeric_limits<sf_count_t>::max()) / 8)
             throw std::length_error("RAW buffer too large");
         const auto wanted = static_cast<sf_count_t>(data.size() * width);
-        impl_->bytes.resize(data.size() * width);
-        auto* buffer = impl_->bytes.data();
+        r.bytes.resize(data.size() * width);
+        auto* buffer = r.bytes.data();
         // Reading bytes preserves incomplete frames on nonseekable inputs;
         // sf_readf_float silently drops their trailing samples/bytes.
         sf_count_t bytes = 0;
 #ifdef _WIN32
-        if (impl_->raw_stdin) {
+        if (r.raw_stdin) {
             while (bytes < wanted) {
                 const auto chunk =
                     static_cast<unsigned>(std::min<sf_count_t>(wanted - bytes, INT_MAX));
@@ -688,32 +653,51 @@ std::size_t AudioReader::read(std::span<float> data) {
             if (bytes < 0 || sf_error(file))
                 throw error("RAW audio read failed", file);
         }
-        const auto frame_bytes = static_cast<sf_count_t>(width * impl_->info.channels);
+        const auto frame_bytes = static_cast<sf_count_t>(width * r.info.channels);
         if (bytes % frame_bytes)
             throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
         for (std::size_t i = 0; i < static_cast<std::size_t>(bytes) / width; ++i)
-            data[i] = detail::decode_raw(buffer + i * width, impl_->encoding, width);
+            data[i] = detail::decode_raw(buffer + i * width, r.encoding, width);
         got = bytes / frame_bytes;
     } else {
         got = sf_readf_float(file, data.data(), count);
     }
     if (got < 0 || (file && sf_error(file)))
         throw error("audio read failed", file);
-    const auto channels = impl_->info.channels;
+    const auto channels = r.info.channels;
     for (std::size_t i = 0; i < static_cast<std::size_t>(got) * channels; ++i)
         if (!detail::finite_sample(data[i]))
             throw detail::AdvisedError<std::runtime_error>(detail::invalid_sample_message(
-                impl_->path, impl_->position + i / channels, i % channels + 1,
-                impl_->info.sample_rate,
-                impl_->raw ? std::optional(impl_->encoding) : std::nullopt));
-    impl_->position += static_cast<std::uint64_t>(got);
+                r.path, r.position + i / channels, i % channels + 1, r.info.sample_rate,
+                r.raw ? std::optional(r.encoding) : std::nullopt));
+    r.position += static_cast<std::uint64_t>(got);
     return static_cast<std::size_t>(got);
 }
+void close_reading(Reading& r) {
+    if (r.stored)
+        r.stored->close();
+    r.raw_stdin = false;
+    r.handle.close();
+}
+} // namespace
+struct AudioReader::Impl : Reading {};
+AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpec> raw,
+                         RawEncoding encoding)
+    : impl_(std::make_unique<Impl>()) {
+    open_reading(*impl_, path, raw, encoding, nullptr);
+}
+AudioReader::~AudioReader() = default;
+AudioInfo AudioReader::info() const noexcept {
+    return impl_->info;
+}
+std::optional<std::size_t> AudioReader::declared_frames() const noexcept {
+    return impl_->frames;
+}
+std::size_t AudioReader::read(std::span<float> data) {
+    return read_frames(*impl_, data);
+}
 void AudioReader::close() {
-    if (impl_->stored)
-        impl_->stored->close();
-    impl_->raw_stdin = false;
-    impl_->handle.close();
+    close_reading(*impl_);
 }
 struct AudioWriter::Impl {
     Handle handle;
@@ -907,7 +891,7 @@ void AudioWriter::close() {
     if (!impl_->speakers && !reduced)
         return;
     // Confirm the finished header carries the requested labels and valid bits.
-    const auto declared = declared_extensible(impl_->path);
+    const auto declared = detail::declared_extensible(impl_->path);
     if (!declared || declared->channel_mask != impl_->speakers)
         throw std::runtime_error("audio output " + detail::utf8_string(impl_->path) +
                                  " was written without the requested speaker mask");
@@ -920,28 +904,34 @@ namespace {
 // libsndfile's AudioReader, as the loader's SoundFile.
 class LibsndfileFile final : public SoundFile {
   public:
-    explicit LibsndfileFile(const std::filesystem::path& path)
-        : reader_(path), ambisonic_(ambisonic_b_format(path)) {}
-    LibsndfileFile(const std::filesystem::path& path, RawSpec spec, RawEncoding encoding)
-        : reader_(path, spec, encoding) {}
+    // PERF-40: the header is inspected once, here, and libsndfile opens the
+    // file a second time to decode it.
+    explicit LibsndfileFile(const std::filesystem::path& path) {
+        const auto header = inspect_header(path);
+        ambisonic_ = header.ambisonic;
+        open_reading(reading_, path, std::nullopt, {}, &header);
+    }
+    LibsndfileFile(const std::filesystem::path& path, RawSpec spec, RawEncoding encoding) {
+        open_reading(reading_, path, spec, encoding, nullptr);
+    }
     AudioInfo info() const noexcept override {
-        return reader_.info();
+        return reading_.info;
     }
     std::optional<std::size_t> declared_frames() const noexcept override {
-        return reader_.declared_frames();
+        return reading_.frames;
     }
     bool ambisonic() const noexcept override {
         return ambisonic_;
     }
     std::size_t read(std::span<float> interleaved) override {
-        return reader_.read(interleaved);
+        return read_frames(reading_, interleaved);
     }
     void close() override {
-        reader_.close();
+        close_reading(reading_);
     }
 
   private:
-    AudioReader reader_;
+    Reading reading_;
     bool ambisonic_ = false; // A headerless file has no marking.
 };
 } // namespace

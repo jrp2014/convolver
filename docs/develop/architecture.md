@@ -26,7 +26,7 @@ For the audio vocabulary, start with [concepts](../use/concepts.md).
 | Status and the Convolver log (DIAG-1) | `HostStatus`, `host_status_value` (the one status ordering, PLUG-39 step 4), `host_status`, processing faults (`HostFaults`, `HostProcessor::faults`, `HostFilter::observe`, `fault_message`) in [`host.hpp`](../../include/convolver/host.hpp); `host_log`, `host_log_written`, `execution_line`, `loaded_line`, `rejected_line`, `started_line`, `playing_words` (what plays, shared with the editor report), `no_filter_words` (what plays with no filter: the window's words, which the log puts after "No filter."), `unfiltered_sound` (what Gain and Mix let through with no filter heard), `change_gain_mode` (a new Gain mode in every format: estimate, hand-off and log line, PLUG-64), `host_log_recent` in [`host_log.hpp`](../../portable/host_log.hpp), [`host_log.cpp`](../../portable/host_log.cpp); the editor report (PLUG-9: `host_report`, `encode_report` and `decode_report` (the one transport codec, PLUG-39 step 5), `report_text`, `diagnostics_text`) in [`host_report.hpp`](../../portable/host_report.hpp), [`host_report.cpp`](../../portable/host_report.cpp) | Part of `Convolver::host`; file I/O on the control thread only; the VST3 and AU adapters show the line as a read-only Status parameter ([contract](plugin-diagnostics.md#status-and-log)) |
 | Embedded state | `HostState`, `encode_host_state`, `decode_host_state`; [`state.cpp`](../../portable/state.cpp) | Bounded wire format; control-side work |
 | Sound files, RAW streams and integer conversion | [`io.hpp`](../../include/convolver/io.hpp): `AudioReader`, `AudioWriter`, `Quantizer`, `sound_file_header`; [`io.cpp`](../../portable/io.cpp) | `Convolver::io` adds libsndfile, whose detection (plus a few container markers it does not report) decides what is a sound file |
-| How the loader reads filter files | [`sound_files.hpp`](../../portable/sound_files.hpp): `SoundFile`, `SoundFiles`, `libsndfile_files` (in [`io.cpp`](../../portable/io.cpp)), `audio_toolbox_files` ([`audio_toolbox.cpp`](../../portable/audio_toolbox.cpp), macOS only); the checks both readers share in [`sound_files.cpp`](../../portable/sound_files.cpp) | The loader links no sound-file library: the tools, inspection and LV2 hand it libsndfile; the Audio Unit hands it macOS's AudioToolbox, so the component links nothing beyond macOS. `native.audio_toolbox` compares the two readers. A WAV whose sizes were never filled in reaches AudioToolbox through callbacks that write the sizes in, since it reads such a file short by itself |
+| How the loader reads filter files | [`sound_files.hpp`](../../portable/sound_files.hpp): `SoundFile`, `SoundFiles`, `libsndfile_files` (in [`io.cpp`](../../portable/io.cpp)), `audio_toolbox_files` ([`audio_toolbox.cpp`](../../portable/audio_toolbox.cpp), macOS only); the checks both readers share in [`sound_files.cpp`](../../portable/sound_files.cpp), where `inspect_header()` reads a file's header with one open and one walk over its chunks (PERF-40), so each reader opens a file twice: once for that and once to decode it | The loader links no sound-file library: the tools, inspection and LV2 hand it libsndfile; the Audio Unit hands it macOS's AudioToolbox, so the component links nothing beyond macOS. `native.audio_toolbox` compares the two readers. A WAV whose sizes were never filled in reaches AudioToolbox through callbacks that write the sizes in, since it reads such a file short by itself |
 | Configuration grammar | [`config_parse.hpp`](../../portable/config_parse.hpp), [`config_parse.cpp`](../../portable/config_parse.cpp) | Private parser; retains tokens and source positions; no decoding |
 | Resolution, list selection and decoding | `load_configuration`, `ConfigurationSelection`; [`config.cpp`](../../portable/config.cpp): `detail::load_configuration` (with a reader), `Resolver`, `decode_impulses`, `decode_audio_filter`, `raw_filter` | Private `convolver_configuration` library with the grammar, whose objects `Convolver::io` carries inside itself (IO-20) (the public `load_configuration` there reads with libsndfile); file access and limits shared by rendering and inspection; syntax-only inspection opens no filter (`raw_filter_name` looks at the name only) |
 | Inspection API | [`inspection.hpp`](../../include/convolver/inspection.hpp): `InspectionReport`; [`inspection.cpp`](../../portable/inspection.cpp) | Reports the same grammar and selection behavior; no output audio or FFT plans. Loading and inspection take each candidate's default routing from one decision, `detail::candidate_layout()` (rate, `default_layout()`, the Ambisonics B-format exclusion), and the four true-stereo routes from one table, `detail::true_stereo_routes` in [`true_stereo.hpp`](../../portable/true_stereo.hpp), which the plug-ins' Routing line also reads (EDGE-17) |
@@ -136,7 +136,13 @@ Test programs link what they test; `convolver_native_test()` in
    (one to two blocks) is too short to spread it, as the uniform engine
    computed every block. Any other larger stage's block (n frames) is started
    and its transforms and multiply-adds are spread over the n/64 boundaries
-   that follow, by cost, so no callback carries a whole large block. The
+   that follow, by cost, so no callback carries a whole large block. Both
+   kinds take the same steps in the same order: every forward transform, then
+   each path's partitions in increasing order and its inverse transform. A
+   whole block takes them all at its boundary (a spread block with one
+   boundary); a spread block takes those its share allows, summing each run
+   of partitions with one `accumulate` call. So the output does not depend on
+   how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
    least 2n).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
@@ -302,7 +308,7 @@ The comments beside each member say the same in the code.
 | The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors (`host`, `retiring`), the request records | The outermost |
 | `HostEstimator::mutex_` | The search wanted and its state | Never held while `ready` (the adapter's `estimate_ready()`) runs, so that callback may take the adapter's lock |
-| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
+| The figure cache's lock (`figure_cache.cpp`, process-wide) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search already stopped ends when it takes this lock, before it copies or prepares the filter. A search that finds another instance searching for the same filter waits until that search releases its claim: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
 
 Two rules follow from `estimate_ready()` taking the adapter's lock:
 
@@ -385,9 +391,9 @@ float 1.0 reads as 0.49609375 (0.5 as 0.492), A-law and µ-law come out as
 8-bit PCM noise, and 64-bit float does not open. Whether a tool writes such a
 file depends on its version: FFmpeg 6.1.1 wrote extensible 32-bit float at
 48 kHz mono, while FFmpeg 9.0 wrote an ordinary header there and an
-extensible one at 96 kHz. `extensible_wave64_float()` in
-[`sound_files.cpp`](../../portable/sound_files.cpp) reads the header once
-and both readers decode the float samples themselves
+extensible one at 96 kHz. `inspect_header()` in
+[`sound_files.cpp`](../../portable/sound_files.cpp) finds them as it reads
+the header, and both readers decode the float samples themselves
 (`open_stored_samples()`); other non-PCM extensible subtypes are refused.
 From a pipe the header cannot be read first, so `AudioReader` refuses a
 Wave64 file that libsndfile reports as PCM there. The upstream report is

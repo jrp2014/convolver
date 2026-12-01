@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
         std::size_t head = 0;
         const auto step = [&] {
             k.accumulate(sum.data(), sum.data() + bins, history.data(), head, parts, filters.data(),
-                         parts, bins);
+                         0, parts, bins);
             if (++head == parts)
                 head = 0;
         };
