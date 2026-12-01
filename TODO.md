@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-41**, **PERF-42**, **PERF-44** to **PERF-46**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -864,16 +864,6 @@ and the owner's decision its row names, and keeps its
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
 
-- [ ] **CI-61 — Build the VST3 adapter once for its tests.**
-  `plugins/vst3/CMakeLists.txt` compiles the whole adapter and window
-  (about 4,000 lines: `processor.cpp`, `controller.cpp`, `memorystream.cpp`
-  and the editor files) for each of 8 test, probe and benchmark targets,
-  with about 70 lines of repeated setup; `convolver_vst3_restore_benchmark`
-  also misses the warning flags. A `convolver_vst3_test_adapter` static
-  library, as the Audio Unit has, keeps the shipped bundle uninstrumented in
-  sanitizer builds. From the second release audit of 0.22.0. **Done when**
-  the adapter is compiled once for the tests, every target has the warning
-  flags, and the VST3 jobs pass with a shorter build.
 - [ ] **CI-62 — No candidate builds for evidence and notes changes.**
   `scripts/ci_scope.py` counts `packaging/evidence/`,
   `scripts/release/prepare_release.py` and its tests as release changes,
