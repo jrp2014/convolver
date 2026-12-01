@@ -144,6 +144,8 @@ def build(archive, identifier, work, cmake, jobs=None):
         '-DCMAKE_PREFIX_PATH=' + str(prefix),
         '-DCONVOLVER_DISTRIBUTION_LICENSE_DIR=' + str(deps / 'licenses'),
         '-DCONVOLVER_FFT_BACKEND=' + candidate['backend'],
+        # REL-26: VERSION.txt names the release channel.
+        '-DCONVOLVER_RELEASE_CHANNEL=' + policy['channel'],
         '-DCONVOLVER_LEGACY_TESTS=OFF',
         '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL',
         '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0',

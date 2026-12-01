@@ -9,7 +9,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from contract import load_policy, platform_policy, sha256, used_dependencies, with_records
+from contract import PREVIEW_CHANNEL, load_policy, platform_policy, sha256, used_dependencies, with_records
 
 
 def check_build_flags(build):
@@ -196,6 +196,17 @@ def inspect(root, candidate, policy):
     return records
 
 
+def check_version_text(root, version, channel):
+    """REL-26: VERSION.txt names the version, and a developer preview's says
+    so while any other channel's does not (cmake/ConvolverVersionText.cmake)."""
+    lines = (root / 'VERSION.txt').read_text(encoding='utf-8').splitlines()
+    if not lines or lines[0] != f'Convolver {version}':
+        raise ValueError(f'VERSION.txt does not start with "Convolver {version}"')
+    preview = len(lines) > 1 and lines[1].startswith('Developer preview')
+    if preview != (channel == PREVIEW_CHANNEL):
+        raise ValueError(f'VERSION.txt does not suit the release channel {channel!r}: {lines[1:]!r}')
+
+
 def verify(root, manifest, policy, source_archive):
     candidate = platform_policy(policy, manifest['platform'])
     if (
@@ -213,6 +224,7 @@ def verify(root, manifest, policy, source_archive):
     if manifest['dependencies'] != dependencies:
         raise ValueError('artifact dependencies differ from the corresponding source archive')
     check_pffft_build(root, dependencies, manifest['build'])
+    check_version_text(root, manifest['version'], manifest['channel'])
     verify_files(root, manifest['files'])
     if inspect(root, candidate, policy) != manifest['binaries']:
         raise ValueError('runtime binary inventory mismatch')
@@ -302,6 +314,7 @@ def main():
         ):
             if not (root / required).is_file():
                 raise ValueError(f'missing release content: {required}')
+        check_version_text(root, policy['version'], policy['channel'])
         dependencies = used_records(policy, args.source_archive, candidate)
         check_pffft_build(root, dependencies, build)
         manifest = {

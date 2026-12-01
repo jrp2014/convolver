@@ -7,6 +7,9 @@ import re
 from pathlib import Path
 from platform import system
 
+# The release policy's channel for previews (REL-23): never a production one.
+PREVIEW_CHANNEL = 'developer-preview'
+
 
 def sha256(path):
     digest = hashlib.sha256()

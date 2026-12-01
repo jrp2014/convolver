@@ -2,6 +2,8 @@
 """Reject dependency leaks, incorrect architecture and changed package bytes."""
 
 import importlib.util
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +23,36 @@ class ArtifactTests(unittest.TestCase):
         cls.verifier = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.verifier)
         cls.policy = load_policy(ROOT / 'packaging/release-policy.json')
+
+    @unittest.skipUnless(shutil.which('cmake'), 'needs CMake')
+    def test_version_text_names_the_release_channel(self):
+        # REL-26: the file the packaging writes (cmake/ConvolverVersionText.cmake)
+        # says preview only for the preview channel, and the verifier holds
+        # each staged package to its policy's channel.
+        script = ROOT / 'cmake/ConvolverVersionText.cmake'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for channel, other in (('developer-preview', 'production'), ('production', 'developer-preview')):
+                subprocess.run(
+                    [
+                        'cmake',
+                        '-DVERSION=1.2.3',
+                        f'-DCHANNEL={channel}',
+                        f'-DOUTPUT={root / "VERSION.txt"}',
+                        '-P',
+                        script,
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                text = (root / 'VERSION.txt').read_text(encoding='utf-8')
+                self.assertTrue(text.startswith('Convolver 1.2.3\n'), text)
+                self.assertEqual('preview' in text.lower(), channel == 'developer-preview', text)
+                self.verifier.check_version_text(root, '1.2.3', channel)
+                with self.assertRaisesRegex(ValueError, 'does not suit the release channel'):
+                    self.verifier.check_version_text(root, '1.2.3', other)
+                with self.assertRaisesRegex(ValueError, 'does not start with'):
+                    self.verifier.check_version_text(root, '1.2.4', channel)
 
     def test_nonportable_flags(self):
         build = {'configuration': 'Release', 'flags': ' -O3 -DNDEBUG', 'c_flags': ' -O3 -DNDEBUG'}
