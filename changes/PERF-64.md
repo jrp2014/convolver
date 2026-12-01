@@ -27,5 +27,5 @@
 ## Done
 
 - [x] **PERF-64 — Build the window's report only when it changes.** 1
-  December 2026, PR #NNN
+  December 2026, PR #486
   ([plug-in contract](../docs/develop/plugin-contract.md#format-notes)).
