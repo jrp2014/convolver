@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "figure_cache.hpp"
 #include "attenuation.hpp"
+#include "denormals.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -109,13 +110,12 @@ FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path) noexce
     for (std::size_t index = 0; index < c.paths.size(); ++index) {
         const auto& path = c.paths[index];
         add64(path.impulse.size());
-        // PERF-61: whether each tap is finite, from the bits being hashed
-        // (finite_sample()), so validation need not read them again.
+        // PERF-61: whether each tap is finite, from the bits being hashed,
+        // so validation need not read them again.
         std::uint32_t nonfinite = 0;
         for (const auto sample : path.impulse) {
-            const auto word = std::bit_cast<std::uint32_t>(sample);
-            add(word);
-            nonfinite |= static_cast<std::uint32_t>((word & 0x7f800000U) == 0x7f800000U);
+            add_float(sample);
+            nonfinite |= static_cast<std::uint32_t>(!finite_sample(sample));
         }
         if (nonfinite && first_nonfinite == c.paths.size())
             first_nonfinite = index;

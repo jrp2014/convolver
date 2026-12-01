@@ -241,7 +241,11 @@ std::size_t configuration_tail_frames(const Configuration& c, std::size_t latenc
     return validate(c, latency).tail_frames;
 }
 std::size_t detail::configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path) {
-    return validate(c, 0, partition_layout(), std::min(nonfinite_path, c.paths.size())).tail_frames;
+    // A path number beyond the filter's could only be a mistake: read the
+    // taps then, so it costs a pass rather than the check.
+    return validate(c, 0, partition_layout(),
+                    nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps)
+        .tail_frames;
 }
 void validate_configuration(const Configuration& c, std::size_t latency) {
     (void)validate(c, latency);
