@@ -88,7 +88,7 @@ computer plays, continue with [PipeWire](pipewire.md).
 
 ## 32-bit Windows hosts
 
-From the first preview after 0.22.33, the Windows downloads also include a
+From 0.22.41, the Windows downloads also include a
 32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
 `Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
 that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit

@@ -5929,6 +5929,8 @@ Features that only the historical engine had:
 [0.22.41]: https://github.com/jrp2014/convolver/compare/v0.22.33...v0.22.41
 [0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
 [0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
+[0.22.10]: https://github.com/jrp2014/convolver/compare/v0.19.21...v0.22.10
+[0.19.21]: https://github.com/jrp2014/convolver/compare/v0.18.29...v0.19.21
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
 [0.18.12]: https://github.com/jrp2014/convolver/releases/tag/v0.18.12
 [0.18.10]: https://github.com/jrp2014/convolver/releases/tag/v0.18.10
