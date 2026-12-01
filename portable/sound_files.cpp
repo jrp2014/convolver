@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <fstream>
 #include <limits>
@@ -528,8 +529,8 @@ class StoredSampleFile final : public SoundFile {
             throw damaged(path_, "its audio ends with an incomplete frame");
         }
         const auto encoding = headerless_ ? std::optional(samples_.encoding) : std::nullopt;
+        decode_raw_samples(bytes_.data(), got / width_, samples_.encoding, width_, data.data());
         for (std::size_t i = 0; i < got / width_; ++i) {
-            data[i] = decode_raw(bytes_.data() + i * width_, samples_.encoding, width_);
             if (!finite_sample(data[i]))
                 throw AdvisedError<std::runtime_error>(
                     invalid_sample_message(path_, position_ + i / channels, i % channels + 1,
@@ -624,6 +625,87 @@ float decode_raw(const std::byte* p, RawEncoding e, std::size_t width) noexcept 
         return static_cast<float>(static_cast<double>(value) * std::ldexp(1.0, 1 - bits));
     }
     }
+}
+
+namespace {
+// PERF-42: one sample of W bytes as an unsigned integer, in the file's order;
+// with W known, compilers make it a load and, where needed, a byte swap.
+template <std::size_t W, bool Big> std::uint64_t assemble(const std::byte* p) noexcept {
+    std::uint64_t v = 0;
+    for (std::size_t i = 0; i < W; ++i)
+        v = (v << 8) | std::to_integer<std::uint64_t>(p[Big ? i : W - 1 - i]);
+    return v;
+}
+// Each as decode_raw() decodes it, the scale found once.
+template <std::size_t W, bool Big>
+void decode_integers(const std::byte* p, std::size_t count, float* out) noexcept {
+    constexpr int bits = static_cast<int>(8 * W);
+    constexpr int shift = 64 - bits;
+    const double scale = std::ldexp(1.0, 1 - bits);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto value = static_cast<std::int64_t>(assemble<W, Big>(p + i * W) << shift) >> shift;
+        out[i] = static_cast<float>(static_cast<double>(value) * scale);
+    }
+}
+template <bool Big>
+void decode_block(const std::byte* p, std::size_t count, SampleType sample, float* out) noexcept {
+    switch (sample) {
+    case SampleType::float32:
+        // In the machine's own order the bytes are the floats.
+        if constexpr (Big == (std::endian::native == std::endian::big))
+            std::memcpy(out, p, count * sizeof(float));
+        else
+            for (std::size_t i = 0; i < count; ++i)
+                out[i] =
+                    std::bit_cast<float>(static_cast<std::uint32_t>(assemble<4, Big>(p + 4 * i)));
+        return;
+    case SampleType::float64:
+        for (std::size_t i = 0; i < count; ++i)
+            out[i] = static_cast<float>(std::bit_cast<double>(assemble<8, Big>(p + 8 * i)));
+        return;
+    case SampleType::pcm16:
+        decode_integers<2, Big>(p, count, out);
+        return;
+    case SampleType::pcm24:
+        decode_integers<3, Big>(p, count, out);
+        return;
+    default: // pcm32; decode_raw_samples() lets nothing else here.
+        decode_integers<4, Big>(p, count, out);
+        return;
+    }
+}
+} // namespace
+
+void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding e, std::size_t width,
+                        float* out) noexcept {
+    std::size_t expected = 0;
+    switch (e.sample) {
+    case SampleType::pcm16:
+        expected = 2;
+        break;
+    case SampleType::pcm24:
+        expected = 3;
+        break;
+    case SampleType::pcm32:
+    case SampleType::float32:
+        expected = 4;
+        break;
+    case SampleType::float64:
+        expected = 8;
+        break;
+    default:
+        break;
+    }
+    if (width != expected || expected == 0) {
+        // Not a width a reader keeps (IO-14): sample by sample, as before.
+        for (std::size_t i = 0; i < count; ++i)
+            out[i] = decode_raw(p + i * width, e, width);
+        return;
+    }
+    if (e.big_endian)
+        decode_block<true>(p, count, e.sample, out);
+    else
+        decode_block<false>(p, count, e.sample, out);
 }
 } // namespace detail
 
