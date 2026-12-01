@@ -703,9 +703,8 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
 - Convolver reads both files a block at a time to find the largest
   difference, so files of any length can be compared, and for files on
   disk a rate or channel mismatch is found from the headers before any
-  samples are read (the
-  lengths it then shows are those the files declare, or none for a file
-  whose header gives no length). Silent or empty output is told so at any
+  samples are read (the lengths it then shows are those the files declare,
+  or none for a file whose header gives no length). Silent or empty output is told so at any
   length. For any other cause, it reads both files again whole, holding at
   most 67,108,864 samples of each, counting every channel: about 11 minutes
   39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.

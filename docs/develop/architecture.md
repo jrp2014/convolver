@@ -213,6 +213,13 @@ CLI's thread never does, so Convolver does not rely on the caller.
 - Work outside these calls, such as `estimate_attenuation`'s engine runs,
   gets the same flushing because it builds and runs engines; code that calls
   the FFT or kernels directly (their tests) does not.
+- Loading, which checks each tap for infinity or NaN several times, and the
+  checks on every sample the engine takes in or `AudioReader` and
+  `AudioWriter` pass, use `detail::finite_sample()`, which tests the
+  exponent bits, rather than `std::isfinite`: in a 32-bit Windows build on
+  an Intel Xeon Platinum 8573C, `std::isfinite` took about 100 ns for each
+  subnormal sample, flushing or not (PERF-59,
+  [32-bit Windows](load-timing.md#32-bit-windows-perf-59)).
 
 The FFT interface uses interleaved real/imaginary bins. The engine stores its
 partition spectra in separate real and imaginary arrays for multiply-accumulate
