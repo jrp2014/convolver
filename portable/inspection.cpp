@@ -88,9 +88,19 @@ class Inspector {
     }
 
   private:
+    // PERF-45: an error makes the report invalid, so the filters kept for
+    // the caller are no longer needed; each entry keeps its place.
+    void drop_decoded() noexcept {
+        if (decoded_)
+            for (auto& d : *decoded_)
+                d.reset();
+        verified_.reset();
+    }
     void add(Diagnostic d) {
-        if (d.severity == DiagnosticSeverity::error)
+        if (d.severity == DiagnosticSeverity::error) {
             ++errors_;
+            drop_decoded();
+        }
         if (report_.diagnostics.size() < max_diagnostics)
             report_.diagnostics.push_back(std::move(d));
         else
@@ -284,7 +294,12 @@ class Inspector {
         result.valid = errors_ == errors;
         report_.configurations.push_back(std::move(result));
         if (decoded_) {
-            decoded_->push_back(std::move(verified_));
+            // Kept only while the report can still be valid: a list that will
+            // be refused holds no filters (found by the independent review).
+            if (errors_)
+                decoded_->emplace_back();
+            else
+                decoded_->push_back(std::move(verified_));
             verified_.reset();
         }
         // Selected rendering stops at the first match; all-entry mode continues.
@@ -331,6 +346,7 @@ class Inspector {
         // Kept even past max_diagnostics: it is the one error that says why
         // the check stopped.
         ++errors_;
+        drop_decoded();
         report_.diagnostics.push_back(
             {"limit",
              DiagnosticSeverity::error,

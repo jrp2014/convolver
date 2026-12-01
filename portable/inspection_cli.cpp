@@ -559,8 +559,9 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
     j.close('}');
     return j;
 }
-} // namespace
 
+// Adds an invalid-utf8 warning to the report if any text --json would
+// write is not valid UTF-8 (and would be replaced there).
 void check_report_utf8(InspectionReport& r) {
     // PERF-45: every string the report would hold is checked without
     // writing the report. Include diagnostic strings in the encoding check.
@@ -574,11 +575,7 @@ void check_report_utf8(InspectionReport& r) {
                                  {},
                                  {}});
 }
-
-std::string report_json(InspectionReport& r, bool validate, bool warnings_as_errors) {
-    check_report_utf8(r);
-    return std::move(serialize_report(r, validate, warnings_as_errors).out);
-}
+} // namespace
 
 bool is_inspection(int argc, char** argv) {
     // Skip the values of render options, so a file named "--validate" stays a file.

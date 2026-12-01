@@ -235,7 +235,10 @@ cases.
   through their header, and a named pipe called `.raw` that syntax-only
   inspection must not open), and agreement of `analyze_configuration` with Engine latency/tail at
   odd block sizes; it also checks that inspection changes no FFTW wisdom and
-  creates no files.
+  creates no files, and that the filters it hands back beside its entries
+  (for `convolver-equalizer-apo`) are those loading each gives, with none
+  kept for a list that will be refused or stopped at its limit, or under
+  syntax-only inspection.
 - `native.inspection_cli`: `--inspect`/`--validate` modes, exit codes 0/1/2,
   rejected render options, deterministic JSON, escaping of quotes, backslashes,
   tabs and Unicode in names, invalid UTF-8 filenames on Linux, the
