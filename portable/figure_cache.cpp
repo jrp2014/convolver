@@ -51,9 +51,34 @@ Cache& cache() noexcept {
     static Cache c;
     return c;
 }
+constexpr std::uint64_t fnv_prime = 1099511628211ULL;
+constexpr std::uint64_t keyed_multiplier = 0x9E3779B97F4A7C15ULL;
+// x * k modulo 2^64 from 32-bit halves: the low product needs one widening
+// multiplication of the low halves, and the two cross products only their
+// low 32 bits. PERF-61: a 32-bit build otherwise multiplies 64-bit numbers
+// with a library call (MSVC's _allmul) or a longer sequence.
+constexpr std::uint64_t times_by_halves(std::uint64_t x, std::uint64_t k) noexcept {
+    const auto x_low = static_cast<std::uint32_t>(x), x_high = static_cast<std::uint32_t>(x >> 32);
+    const auto k_low = static_cast<std::uint32_t>(k), k_high = static_cast<std::uint32_t>(k >> 32);
+    const std::uint32_t cross = x_high * k_low + x_low * k_high;
+    return static_cast<std::uint64_t>(x_low) * k_low + (static_cast<std::uint64_t>(cross) << 32);
+}
+// Checked in every build, so a 64-bit build checks what a 32-bit one uses.
+static_assert(times_by_halves(~0ULL, fnv_prime) == ~0ULL * fnv_prime &&
+              times_by_halves(14695981039346656037ULL, fnv_prime) ==
+                  14695981039346656037ULL * fnv_prime &&
+              times_by_halves(0x8000000080000001ULL, keyed_multiplier) ==
+                  0x8000000080000001ULL * keyed_multiplier &&
+              times_by_halves(~0ULL, keyed_multiplier) == ~0ULL * keyed_multiplier);
+constexpr std::uint64_t times(std::uint64_t x, std::uint64_t k) noexcept {
+    if constexpr (sizeof(void*) >= 8)
+        return x * k;
+    else
+        return times_by_halves(x, k);
+}
 } // namespace
 
-FilterKey filter_key(const Configuration& c) noexcept {
+FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path) noexcept {
     // FNV-1a over 32-bit words (configuration_identity()), and beside it a
     // multiply-rotate hash seeded with the process key; one pass, the two
     // chains independent, so the second costs little beside the first.
@@ -62,8 +87,8 @@ FilterKey filter_key(const Configuration& c) noexcept {
     std::uint64_t keyed = seed;
     const auto add = [&](std::uint32_t word) {
         fnv ^= word;
-        fnv *= 1099511628211ULL;
-        keyed = std::rotl(keyed ^ (word + seed), 23) * 0x9E3779B97F4A7C15ULL;
+        fnv = times(fnv, fnv_prime);
+        keyed = times(std::rotl(keyed ^ (word + seed), 23), keyed_multiplier);
     };
     const auto add64 = [&](std::uint64_t value) {
         add(static_cast<std::uint32_t>(value));
@@ -80,10 +105,20 @@ FilterKey filter_key(const Configuration& c) noexcept {
             add64(static_cast<std::uint64_t>(d));
     }
     add64(c.paths.size());
-    for (const auto& path : c.paths) {
+    std::size_t first_nonfinite = c.paths.size();
+    for (std::size_t index = 0; index < c.paths.size(); ++index) {
+        const auto& path = c.paths[index];
         add64(path.impulse.size());
-        for (const auto sample : path.impulse)
-            add_float(sample);
+        // PERF-61: whether each tap is finite, from the bits being hashed
+        // (finite_sample()), so validation need not read them again.
+        std::uint32_t nonfinite = 0;
+        for (const auto sample : path.impulse) {
+            const auto word = std::bit_cast<std::uint32_t>(sample);
+            add(word);
+            nonfinite |= static_cast<std::uint32_t>((word & 0x7f800000U) == 0x7f800000U);
+        }
+        if (nonfinite && first_nonfinite == c.paths.size())
+            first_nonfinite = index;
         for (const auto* routes : {&path.inputs, &path.outputs}) {
             add64(routes->size());
             for (const auto& route : *routes) {
@@ -92,6 +127,8 @@ FilterKey filter_key(const Configuration& c) noexcept {
             }
         }
     }
+    if (nonfinite_path)
+        *nonfinite_path = first_nonfinite;
     keyed ^= keyed >> 31;
     keyed *= 0xBF58476D1CE4E5B9ULL;
     keyed ^= keyed >> 29;

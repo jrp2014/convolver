@@ -31,8 +31,10 @@ struct FilterKey {
     bool operator==(const FilterKey&) const = default;
 };
 // Both hashes in one pass over the filter; `identity` equals
-// configuration_identity(c).
-FilterKey filter_key(const Configuration& c) noexcept;
+// configuration_identity(c). PERF-61: `nonfinite_path`, when given, is set
+// to the first path holding a nonfinite tap, or c.paths.size() for none, for
+// detail::configuration_tail_frames(), which then reads no taps.
+FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path = nullptr) noexcept;
 
 struct FilterFigures {
     double peak = 0, noise = 0; // worst_case_peak and the noise gain (kernel_sums)
