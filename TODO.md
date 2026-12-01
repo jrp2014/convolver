@@ -69,7 +69,6 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
-| **PERF-62** | Let the load-timing tests judge callbacks on Windows, whose audio thread wakes 12–15 ms late | Test-only; found by PERF-59 |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -705,18 +704,6 @@ relevant to a convolver unless the product changes.
   **Done when** the restore benchmark shows the gain on x64 and 32-bit
   Windows CI, the identities, tails and sums are bit-identical, and the
   host, state and adapter tests pass.
-- [ ] **PERF-62 — Judge load-timing callbacks on Windows.** The load-timing
-  tests' audio thread sleeps until 2 ms before each callback is due
-  (`tests/plugins/load_timing.cpp`), but on the Windows runners it wakes
-  12–15 ms after the due time, so one to five callbacks in every phase are
-  late only because the thread woke late, and every Windows entry is not
-  qualified: in the full CI runs of PRs #459 to #461 on 30 November 2026,
-  0 passed and 6 not qualified in both Windows VST3 jobs. Only the hold
-  limit is judged there. The default Windows timer resolution, about
-  15.6 ms, is the likely cause; raising it for the test's audio thread
-  (`timeBeginPeriod(1)`, or a high-resolution waitable timer) should let the
-  callbacks be judged. From PERF-59. **Done when** the Windows jobs'
-  load-timing entries pass on a quiet runner and the harness tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
