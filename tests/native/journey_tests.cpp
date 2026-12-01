@@ -175,9 +175,10 @@ void long_reverb_small_buffers(const fs::path& dir) {
             compare(out[c], expected, 0, out[c].size(),
                     "the 30 s filter at " + tag + ", output " + std::to_string(c + 1));
         }
-        // Replaced 10 s in, while the first filter rings; a new impulse 1 s
-        // later meets only the second filter, through to its last tap.
-        const std::size_t replaced = 10 * rate / block * block, again = replaced + rate;
+        // Replaced 1 s in, while the first filter rings (its taps at 15 and
+        // 30 s still to come); a new impulse half a second later meets only
+        // the second filter, through to its last tap.
+        const std::size_t replaced = rate / block * block, again = replaced + rate / 2;
         const std::vector<Taps> later{{{0, 1.f}, {again, 1.f}}, {{100, 1.f}, {again + 7, -1.f}}};
         const auto swapped = play(*a.playback, host, later, again + 8 + length, block,
                                   {{replaced, [&](HostProcessor& p) { p.replace(*b.playback); }}});
