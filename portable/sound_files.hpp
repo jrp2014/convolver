@@ -63,17 +63,21 @@ const SoundFiles& audio_toolbox_files();
 // of list entries passed over. `chosen_layout` receives the routing the
 // result was laid out with (EDGE-3, default_layout()): as_is for an exact
 // match. A plug-in or preset keeps a one-channel filter as it is, and
-// chosen_layout still says each_channel. `default_layouts` false takes an
-// exact match only, so a plug-in can try PLUG-33's fewer inputs before the
-// default routings (read_filter_file()); a refusal then explains only that.
+// chosen_layout still says each_channel. `default_layouts` false takes
+// only an exact match from a list's entries, so a plug-in can try PLUG-33's
+// fewer inputs before the default routings (read_filter_file()); a file
+// that is not a list is still taken by a default routing, in the same read
+// (PERF-63), and its refusal is the same either way. `fewer_inputs` also
+// takes a file that is not a list, at the selection's rate, with its outputs
+// and fewer inputs (PLUG-33), where nothing else fits, so it is read once.
 Configuration load_configuration(const std::filesystem::path&, const ConfigurationSelection&,
                                  const SoundFiles& files,
                                  std::vector<std::filesystem::path>* source_paths = nullptr,
                                  std::vector<std::filesystem::path>* raw_filters = nullptr,
                                  bool plugin = false, bool options = false,
                                  std::vector<std::filesystem::path>* chosen_paths = nullptr,
-                                 FilterLayout* chosen_layout = nullptr,
-                                 bool default_layouts = true);
+                                 FilterLayout* chosen_layout = nullptr, bool default_layouts = true,
+                                 bool fewer_inputs = false);
 
 // Shared by the readers.
 // What the first bytes of a file say about it: a container marker no sample

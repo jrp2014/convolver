@@ -564,16 +564,6 @@ relevant to a convolver unless the product changes.
   when** preparation time and filter memory for such filters fall by about
   the channel count, output is bit-identical, and the engine and host tests
   pass.
-- [ ] **PERF-63 — Read a single filter file once in a playing plug-in.**
-  With the host's channels settled, `read_for()` in
-  `portable/filter_file.cpp` reads a chosen file once for an exact match
-  and, failing that, again for PLUG-33's fewer inputs or EDGE-3's default
-  routings, so a mono or four-channel IR file on a stereo track, or a
-  refused one, is opened twice (PERF-44 removed a third read). For a file
-  that is not a list, PLUG-33's rule and the default routings cannot both
-  fit, so it could be read once with the default routings first. Found by
-  PERF-44's review. **Done when** such a file is opened once, the same
-  layout is chosen, and a host test counts the opens.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
