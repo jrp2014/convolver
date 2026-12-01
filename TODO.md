@@ -604,13 +604,13 @@ relevant to a convolver unless the product changes.
   register-blocking faster only below about 1,025 bins, so measure first.
   After 1.0 (§4.2). **Done when** a measured gain, bit-identical output and
   the kernel divergence tests. The resource audit of 29 November 2026
-  found that at the default Latency 0 only blocks of the first size call
-  `accumulate()`: every larger block is spread
-  (`portable/partitions.cpp`), and `advance()` (`portable/engine.cpp`)
-  calls `multiply()` one partition at a time, a few partitions per 64-frame
-  boundary. Tiling therefore helps the offline engine and larger Latency
-  settings most; measure the spread blocks on their own before tiling
-  them too.
+  found that at the default Latency 0 every block larger than the first
+  size is spread (`portable/partitions.cpp`): since PERF-60, `advance()`
+  (`portable/engine.cpp`) calls `accumulate()` once for each run of
+  partitions due at a 64-frame boundary, usually a few. Tiling inside
+  `accumulate()` reaches those runs too, but each is short, so it helps the
+  offline engine and larger Latency settings most; measure the spread
+  blocks on their own.
 - [ ] **PERF-35 — One spectrum for a mono filter on each channel.** A mono
   filter played on each channel (`on_each_channel`) is copied once per
   channel, so the engine prepares and streams 2 identical spectra in stereo
