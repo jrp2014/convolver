@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published thirteen developer previews. The latest,
-[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33)
-(30 November 2026), has signed and notarized Mac downloads. Significant features come before corner and edge cases
+**In short:** jrp has published fourteen developer previews. The latest,
+[0.22.41](https://github.com/jrp2014/convolver/releases/tag/v0.22.41)
+(1 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -65,11 +65,11 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
-| **DIAG-18** | From jrp's review of 0.22.17: `--compare` naming a short render beside a level or polarity difference | It changes neither the API, saved state nor sound |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
-| **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
+| **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **PERF-59** | Find why a 30 s filter held the 32-bit Windows host's thread 204–385 ms in CI, against 22–40 ms on x64, then fix it or document it | Found during REL-28; only 32-bit hosts are affected |
+| **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
+| **PERF-62** | Let the load-timing tests judge callbacks on Windows, whose audio thread wakes 12–15 ms late | Test-only; found by PERF-59 |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -98,7 +98,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27 and 0.22.33 were built from their tags |
+| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33 and 0.22.41 were built from their tags |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
@@ -127,8 +127,8 @@ Foundation items are parked by owner decision instead.
   ([macOS signing](docs/develop/macos-signing.md)), the
   Windows packages unsigned, verified minimum versions, dependency closure and
   the final licence review. The pipeline's production path exists and
-  refuses while `production_enabled` is false. The published 0.22.27 and
-  0.22.33 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
+  refuses while `production_enabled` is false. The published 0.22.27,
+  0.22.33 and 0.22.41 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
   candidate and its evidence file. The 1.0 release notes repeat,
   under What changed, the C++ interfaces preview users of the library lose
@@ -228,22 +228,6 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-18 — `--compare` names a short render beside a level or
-  polarity difference.** The diagnosis in `portable/compare_cli.cpp`
-  reports a missing tail with a timing shift, or when the output matches as
-  far as it goes, but its level and polarity branches compare only the
-  frames both files hold. A 240-frame export 6.02 dB quieter than the first
-  240 frames of a 480-frame reference failed correctly, yet said only that
-  it would match at a different level, so a user who changed the gain would
-  still fail (jrp's review of 0.22.17, 29 November 2026). Add the
-  timing branch's short-render sentence to the level and polarity verdicts
-  when the expected file's omitted samples exceed the limit; PERF-39's
-  block-by-block rework keeps whatever these diagnoses say. **Done when**
-  that case names both the level and the short render, a short render whose
-  omitted samples are all within the limit still names only the level,
-  `tests/native/compare_cli_tests.py` covers both, and
-  [comparing two files](docs/use/command-line.md#comparing-two-files) says
-  that a verdict can name two causes.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -708,23 +692,6 @@ relevant to a convolver unless the product changes.
   without the 100 ms wait. Also: the engine is freed promptly in all three
   formats, and `lv2.lifecycle` takes about as long as before (9 s on the
   Linux candidate).
-- [ ] **PERF-53 — Save and restore state with one copy of the filter.**
-  Saving a long filter's state holds it twice: VST3's `write_state()`
-  (`plugins/vst3/processor.cpp`) encodes the whole state into a vector
-  before writing it to the host's stream, and the Audio Unit's
-  `SaveState()` (`plugins/au/effect_state.cpp`) encodes it into a vector
-  that `CFDataCreate()` then copies. Restoring in VST3 holds it twice too:
-  `read_state()` reads all the bytes, then `decode_host_state()` builds the
-  impulses beside them. That is up to 64 MiB more each time a host saves
-  or restores an instance, autosaves included. `encoded_host_state_size()`
-  already gives the exact size, so the encoder can write into the Audio
-  Unit's `CFMutableData`, or in blocks to the VST3 stream, and VST3 can
-  decode the impulses from the stream in blocks. The Audio Unit's restore
-  already reads the host's data in place. From the resource audit of 29
-  November 2026. **Done when** the largest state saves and restores with
-  one copy of the filter (peak memory measured), the saved bytes are
-  identical, the same damaged states are refused, and the state, preset
-  and adapter tests pass.
 - [ ] **PERF-54 — Estimates for many different filters at once.** Gain mode
   Estimated searches on a thread that each instance keeps from its first
   search until it closes (`portable/host_estimator.hpp`, PLUG-74). Opening
@@ -747,30 +714,32 @@ relevant to a convolver unless the product changes.
   resource audit of 29 November 2026. **Done when** the measurement is
   recorded, each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
-- [ ] **PERF-59 — Long filters held a 32-bit host's thread too long on
-  Windows CI.** On PR #454's head `c30101a`, the 32-bit Windows VST3 job
-  (`vst3 (windows-latest, AUTO, Win32)`, run 46488255071) failed
-  `vst3.load_timing`. Every one of its six runs of the 30 s filter, through
-  `setState` and the window's file, held the host's thread 271–385 ms,
-  over the 250 ms limit. The 10 s filter took 33–37 ms on the same runner.
-  The re-run of that job held 204–293 ms and was not qualified (the audio
-  thread woke late). The x64 job on the same commit held 22–40 ms. The same
-  Win32 job on `main` at `420dbc2` (run 46480822025, same runner image) held
-  67–84 ms. From 10 s to 30 s the hold grew about eightfold on this runner,
-  against about threefold elsewhere, so this looks like a 32-bit cost
-  rather than one stalled run, which
-  [load timing](docs/develop/load-timing.md) already allows for. Possible
-  causes, none checked: large allocations in a 2 GB address space,
-  committing their pages, or a copy that only the 32-bit build makes.
-  First profile a 30 s load in a 32-bit Windows build, with
-  `convolver_vst3_restore_benchmark` and the library passes it times, to
-  find which pass grows. Then fix that pass, or record the 32-bit 30 s
-  limit as a documented limitation if it cannot be met. Found during REL-28
-  (jrp, 30 November 2026). **Done when** the cause is recorded, and either
-  the Win32 job's 30 s loads stay within 250 ms in three full CI runs or
-  the limitation is in
-  [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) and
-  [documented limitations](#documented-limitations).
+- [ ] **PERF-61 — Load a long filter with fewer passes over its taps.**
+  Restoring or loading a filter reads every tap in several separate passes
+  besides the engine's preparation: `validate_configuration()`,
+  `configuration_tail_frames()`, `detail::kernel_sums()` and
+  `configuration_identity()`. For the load-timing test's 30 s stereo filter
+  on Windows CI, after PERF-59, they took about 10 ms of a 45 ms restore on
+  x64 and 29–37 ms of 64–73 ms on the 32-bit build, where the 64-bit hash in
+  `configuration_identity()` alone took 17–22 ms
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+  Fusing the passes that can share a read, or computing the identity while
+  the taps are decoded, would shorten every long load. From PERF-59.
+  **Done when** the restore benchmark shows the gain on x64 and 32-bit
+  Windows CI, the identities, tails and sums are bit-identical, and the
+  host, state and adapter tests pass.
+- [ ] **PERF-62 — Judge load-timing callbacks on Windows.** The load-timing
+  tests' audio thread sleeps until 2 ms before each callback is due
+  (`tests/plugins/load_timing.cpp`), but on the Windows runners it wakes
+  12–15 ms after the due time, so one to five callbacks in every phase are
+  late only because the thread woke late, and every Windows entry is not
+  qualified: in the full CI runs of PRs #459 to #461 on 30 November 2026,
+  0 passed and 6 not qualified in both Windows VST3 jobs. Only the hold
+  limit is judged there. The default Windows timer resolution, about
+  15.6 ms, is the likely cause; raising it for the test's audio thread
+  (`timeBeginPeriod(1)`, or a high-resolution waitable timer) should let the
+  callbacks be judged. From PERF-59. **Done when** the Windows jobs'
+  load-timing entries pass on a quiet runner and the harness tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
@@ -1004,6 +973,62 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-58 — Superseded records cleared after the signed previews.**
+  30 November 2026, PR #457, from jrp's request to clear superseded material
+  ([status: checks left](docs/project/status.md#checks-left-before-publication)).
+- [x] **DOC-47 — Archive the November macOS test results.** 29 November 2026,
+  PR #437. The [archive index](docs/archive/test-results/README.md) lists each run.
+- [x] **REL-28 — Publish a 32-bit Windows package.** 30 November 2026,
+  PR #454 ([32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts),
+  [32-bit Windows build](docs/develop/build.md#32-bit-windows),
+  [FFT on 32-bit x86](docs/develop/fft-backends.md#32-bit-x86)).
+- [x] **DOC-57 — Describe other programs neutrally and drop links to
+  competing plug-ins.** 30 November 2026, PR #453, at john's request after
+  DOC-37 ([writing rules](docs/develop/documentation.md#writing-rules)).
+- [x] **PERF-58 — Flush subnormal numbers on 32-bit x86.** 30 November 2026,
+  PR #443.
+  `portable/denormals.hpp` sets MXCSR's FTZ and DAZ bits on 32-bit x86 with
+  SSE2 float arithmetic, as on x86-64; a 32-bit Linux build passed all 18 native tests,
+  worst error 3.46e-7 of peak
+  ([subnormal numbers](docs/develop/architecture.md#subnormal-numbers)).
+- [x] **CI-71 — Build and test a 32-bit Windows VST3 in CI.** 30 November
+  2026, PR #443. A second Windows entry in the VST3 workflow's matrix
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests),
+  [Windows build](docs/develop/build.md#windows)).
+- [x] **DOC-56 — One home for each rule in AGENTS.md and CONTRIBUTING.md.**
+  30 November 2026, PR #452, from john's documentation review of 0.22.16
+  ([CONTRIBUTING](CONTRIBUTING.md)).
+- [x] **DOC-55 — Old benchmarks and host-test forensics archived.**
+  30 November 2026, PR #451, from john's documentation review of 0.22.16
+  ([archived reviews](docs/archive/reviews/README.md)).
+- [x] **DOC-54 — The plug-in adapter contract split by topic.** 30 November
+  2026, PR #450, phase 2 step 5 of the documentation review of 0.22.16
+  ([plug-in diagnostics](docs/develop/plugin-diagnostics.md)).
+- [x] **DOC-53 — The testing guide split by reader.** 30 November 2026,
+  PR #449, phase 2 step 5 of the documentation review of 0.22.16
+  ([plug-in tests](docs/develop/plugin-testing.md), [CI](docs/develop/ci.md)).
+- [x] **DOC-52 — A threading and build-target map for contributors.**
+  30 November 2026, PR #448, phase 2 step 4 of the documentation review of 0.22.16
+  ([threads and locks](docs/develop/architecture.md#threads-and-locks)).
+- [x] **DOC-51 — The plug-in guide split for reading.** 30 November 2026,
+  PR #447, phase 2 step 3 of the documentation review of 0.22.16
+  ([Convolver's window](docs/use/plugin-window.md)).
+- [x] **DOC-42 — One wet instance on an aux bus for a shared room.**
+  30 November 2026, PR #447, with the plug-in guide's reorganisation in phase 2 of
+  the documentation review of 0.22.16
+  ([settings](docs/use/plugins.md#settings)).
+- [x] **DOC-50 — The limits page lists every known hard limit.** 30 November
+  2026, PR #446, phase 2 step 2 of the documentation review of 0.22.16
+  ([limits](docs/use/limits.md)).
+- [x] **DOC-49 — Small fixes from the documentation review.** 30 November
+  2026, PR #445, phase 2 step 1 of the documentation review of 0.22.16
+  ([install](docs/use/install.md#what-a-preview-package-contains)).
+- [x] **DOC-48 — Every open item in TODO's priority tables.** 30 November
+  2026, from the status audit of 0.22.33
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- [x] **FFT-8 — Share the planning checks for Accelerate, Ooura and PFFFT.**
+  29 November 2026. The three backends use one implementation for their
+  estimate-only planning options and wisdom diagnostics.
 - [x] **PLUG-79 — One Latency phrase at 0 frames.** The AU and VST3 windows
   use the same zero-delay wording. Nonzero choices still show the duration
   at the host rate. PR #438.

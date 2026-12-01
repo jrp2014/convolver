@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +33,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -39,6 +41,63 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+// PERF-53: the bytes a thread allocated through operator new while it
+// measures, and the most at once; each allocation carries in front of it the
+// size it was counted at (0 when not measured). Other threads' allocations and
+// the SDK's MemoryStream (malloc) are not counted. Not under ThreadSanitizer,
+// whose runtime defines operator new itself.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define CONVOLVER_ADAPTER_TSAN 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define CONVOLVER_ADAPTER_TSAN 1
+#endif
+namespace {
+thread_local bool measuring = false;
+thread_local std::size_t measured_now = 0, measured_peak = 0;
+#ifdef CONVOLVER_ADAPTER_TSAN
+constexpr bool allocations_measured = false;
+#else
+constexpr bool allocations_measured = true;
+constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
+#endif
+} // namespace
+#ifndef CONVOLVER_ADAPTER_TSAN
+void* operator new(std::size_t n) {
+    if (n > static_cast<std::size_t>(-1) - size_room)
+        throw std::bad_alloc();
+    auto* p = static_cast<unsigned char*>(std::malloc(n + size_room));
+    if (!p)
+        throw std::bad_alloc();
+    const std::size_t counted = measuring ? n : 0;
+    std::memcpy(p, &counted, sizeof counted);
+    measured_now += counted;
+    measured_peak = std::max(measured_peak, measured_now);
+    return p + size_room;
+}
+// GCC warns that free() here mismatches the operator new above once this
+// delete is inlined; both use malloc's heap, so the pair matches.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+void operator delete(void* q) noexcept {
+    if (!q)
+        return;
+    auto* p = static_cast<unsigned char*>(q) - size_room;
+    std::size_t n = 0;
+    std::memcpy(&n, p, sizeof n);
+    if (measuring)
+        measured_now -= std::min(n, measured_now);
+    std::free(p);
+}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include "../native/replaced_allocation.hpp"
+#endif
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
@@ -152,6 +211,89 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     std::function<void(int32)> on_restart; // What a host does when asked to restart.
     int dirty = 0;
 };
+// PERF-53: write_state() writes the length, then the state as
+// encode_host_state() gives it, encoding into the stream; read_state()
+// decodes from the stream, and refuses a state cut short or longer than its
+// length says, as reading it whole first did. A state the encoder refuses
+// leaves the stream untouched.
+void streamed_state() {
+    using convolver::detail::read_le32;
+    using convolver::detail::write_le32;
+    convolver::HostState saved;
+    saved.configuration = convolver::Configuration{
+        48000,
+        1,
+        2,
+        0,
+        {},
+        {},
+        {{std::vector<float>(100000, 0.25f), {{0, 1}}, {{0, 1}, {1, .5f}}}}};
+    saved.settings = convolver::HostSettings{};
+    saved.preset_name = "Plate";
+    const auto bytes = convolver::encode_host_state(saved);
+    MemoryStream stream;
+    require(write_state(&stream, saved), "streamed state not written");
+    int64 size = 0;
+    stream.seek(0, IBStream::kIBSeekEnd, &size);
+    std::vector<std::byte> written(static_cast<std::size_t>(size));
+    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+    stream.read(written.data(), static_cast<int32>(size), nullptr);
+    require(written.size() == 4 + bytes.size() && read_le32(written) == bytes.size() &&
+                std::equal(written.begin() + 4, written.end(), bytes.begin(), bytes.end()),
+            "the streamed state differs from its encoding");
+    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(convolver::encode_host_state(read_state(&stream)) == bytes,
+            "the streamed state did not decode to the same state");
+    // The adapter adds no copy of the state: saving allocates little beside
+    // the host's stream, and restoring allocates the filter and little more.
+    const auto peak_of = [](const auto& step) {
+        measured_now = measured_peak = 0;
+        measuring = true;
+        step();
+        measuring = false;
+        return measured_peak;
+    };
+    const std::size_t filter_bytes = 100000 * sizeof(float);
+    MemoryStream saved_again;
+    const auto save_peak =
+        peak_of([&] { require(write_state(&saved_again, saved), "state not written again"); });
+    saved_again.seek(0, IBStream::kIBSeekSet, nullptr);
+    std::optional<convolver::HostState> restored;
+    const auto restore_peak = peak_of([&] { restored = read_state(&saved_again); });
+    if (allocations_measured) {
+        require(save_peak < bytes.size() / 64, "saving the state made a copy of it");
+        require(restore_peak < filter_bytes + bytes.size() / 4,
+                "restoring the state made a copy of it");
+    }
+    const auto refused = [](const std::vector<std::byte>& data) {
+        MemoryStream from;
+        from.write(const_cast<std::byte*>(data.data()), static_cast<int32>(data.size()), nullptr);
+        from.seek(0, IBStream::kIBSeekSet, nullptr);
+        try {
+            static_cast<void>(read_state(&from));
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    require(refused({written.begin(), written.end() - 1}), "a state cut short was read");
+    auto longer = written;
+    longer.resize(longer.size() + 4);
+    write_le32(longer, static_cast<std::uint32_t>(bytes.size() + 4));
+    require(refused(longer), "a state longer than its encoding was read");
+    auto unsaveable = saved;
+    unsaveable.failed = true; // A failed load holds no filter, so it cannot be saved.
+    MemoryStream untouched;
+    bool threw = false;
+    try {
+        static_cast<void>(write_state(&untouched, unsaveable));
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    int64 end = -1;
+    untouched.seek(0, IBStream::kIBSeekEnd, &end);
+    require(threw && end == 0, "a state the encoder refused was partly written");
+}
 void edge_cases() {
     HostApplication context;
     Processor p;
@@ -6236,6 +6378,7 @@ void processing(const std::filesystem::path& preset_path) {
 }
 int run(const std::filesystem::path& preset_path, const std::optional<std::string>& preset_name) {
     std::vector<convolver::test::Case> list{
+        {"streamed_state", streamed_state},
         {"edge_cases", edge_cases},
         {"fractional_rates", fractional_rates},
         {"controller_conversions", controller_conversions},

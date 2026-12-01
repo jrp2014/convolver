@@ -779,10 +779,12 @@ if(CONVOLVER_BUILD_TESTS)
     # test's longest time in CI, in seconds (macOS Debug with sanitizers, 25
     # October 2026; native.engine_stress, native.engine and native.host on 16
     # November 2026, CI-38; native.engine_stress again from Linux's Ooura build
-    # on 26 November 2026, CI-55; native.torture from macOS on 27 November 2026, ROBUST-10). Fixture setups still run before the tests that
+    # on 26 November 2026, CI-55; native.torture from macOS on 27 November 2026, ROBUST-10;
+    # native.fft_planning cut by the share of its time that CI-72 removed, 30
+    # November 2026). Fixture setups still run before the tests that
     # need them. A name not defined in this build is skipped, so rename tests
     # here too.
-    set(test_costs native.engine_stress 120 compatibility.corpus 45 native.fft_planning 40
+    set(test_costs native.engine_stress 120 compatibility.corpus 45 native.fft_planning 20
         native.torture 50 native.engine 40 native.host 35 native.limits 28 native.kernel_divergence 25 native.cli 22
         native.host_settings 20 native.host_lifecycle 20)
     while(test_costs)

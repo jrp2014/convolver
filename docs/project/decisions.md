@@ -309,6 +309,25 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **30 November 2026.** The signed 0.22.33 replaces the published 0.19.21
+  as the baseline for the checks left and COMPAT-1's REAPER project: they
+  run on its exact files (jrp: "yes"). Results recorded on earlier builds
+  stay as records of those builds, and 0.13.2's to 0.22.10's kept files
+  stay in COMPAT-1; this supersedes the 28 November choice of 0.19.21,
+  which moved to the
+  [superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
+  REL-3's walkthrough already starts with the newest published package.
+  See [Status: checks left](status.md#checks-left-before-publication),
+  [TODO](../../TODO.md#execution-priorities).
+- **30 November 2026.** john: publish a 32-bit Windows VST3 package, with its
+  own line in the release notes, as a niche selling point; no 32-bit Linux
+  package. The documentation says where to get it, how to build it and what
+  it lacks against x64. See
+  [32-bit Windows hosts](../use/install.md#32-bit-windows-hosts).
+- **29 November 2026.** Start the [independent walkthrough](status.md#next-milestone-an-independent-user-runs-a-preview)
+  with the newest published build. Its release tag, package filename and
+  SHA-256 identify the files used throughout that run. This replaces the
+  28 November choice of 0.19.21 for REL-3.
 - **29 November 2026.** Ship one signed installer for each Mac architecture,
   offering both Apple's per-user and all-users destinations. Select VST3 and
   Audio Unit by default and show which installed versions an update affects.
@@ -1744,3 +1763,11 @@ were recorded in the repository; this log is their first written record.
   runner-minutes spent on cancelled full runs over the following fortnight
   (CI-59), "not the number of red or cancelled entries". See
   [full CI runs](../develop/workflow.md#full-ci-runs).
+- **30 November 2026.** No links to competing plug-ins in the user guide,
+  and nothing pejorative about other apps ("lose the links. Don't say
+  anything pejorative about other apps"). See [writing
+  rules](../develop/documentation.md#writing-rules).
+- **30 November 2026.** Sources about other products are named by title
+  and date without links, in the edges plan's Sources list too (jrp
+  answered "yes" when asked whether those links should go as well). See
+  [writing rules](../develop/documentation.md#writing-rules).

@@ -687,14 +687,19 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   expected peak (-80 dB), or by two 16-bit steps (0.000061) when that is
   larger. That allows for single-precision rounding and 16-bit dither; a
   wrong filter, route or level differs by far more. A nonzero difference
-  within the limit prints a warning and still counts as a match. When the
-  difference is at least 120 dB below both full scale and the expected peak,
-  it is expected to be inaudible at normal playback levels.
+  within the limit is printed with the words "within the limit", and the
+  files match. When the difference is at least 120 dB below both full scale
+  and the expected peak, it is expected to be inaudible at normal playback
+  levels.
 - When they differ, a further line names the likely cause: silent or empty
   output (often a filter that did not load), output that would match if it
   started earlier (a host that did not make up for a plug-in's latency),
   output that ends before the filter's tail does, output at another level
   (with the difference in decibels), or output with its polarity reversed.
+  A verdict can name two causes: output that starts late, is at another
+  level or has its polarity reversed, and also ends before the expected
+  file's sound does, says both, since fixing only the first would still
+  leave the files different.
 - Each file is read whole into memory, so each may hold at most 67,108,864
   samples, counting every channel: about 11 minutes 39 seconds of stereo or
   2 minutes 55 seconds of 8 channels at 48 kHz. A longer file is refused as

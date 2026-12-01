@@ -7,7 +7,7 @@ to request a signed candidate and check the downloads.
 
 **In short:** the workflow uses two Developer ID identities and an App Store
 Connect team API key in the protected `macos-signing` environment. The
-published previews 0.22.27 and 0.22.33 were signed and notarized this way on
+published previews 0.22.27, 0.22.33 and 0.22.41 were signed and notarized this way on
 both Mac architectures.
 
 Contents: [what users get](#what-users-get), [what is signed](#what-is-signed),
