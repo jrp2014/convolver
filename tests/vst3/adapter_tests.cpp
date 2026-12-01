@@ -3369,10 +3369,15 @@ void report_and_files() {
     report = c.report();
     require(shown(report).sample_rate == 48000, "report rate after activation");
     // A window reads twice a second; the host is asked to reread the
-    // parameters only when the Status line changes.
+    // parameters only when the Status line changes. PERF-64: an unchanged
+    // report is not built again.
     handler.restarts.clear();
-    c.report();
-    c.report();
+    const auto built = convolver::host_reports_built();
+    for (int i = 0; i < 4; ++i)
+        require(c.report() == report, "an idle window's report changed");
+    require(convolver::host_reports_built() == built,
+            "an idle window's reads built " +
+                std::to_string(convolver::host_reports_built() - built) + " reports");
     require(std::none_of(handler.restarts.begin(), handler.restarts.end(),
                          [](int32 f) { return (f & kParamValuesChanged) != 0; }),
             "an unchanged report asked the host to reread the parameters");
@@ -3384,6 +3389,19 @@ void report_and_files() {
     flush.inputParameterChanges = &gain;
     require(p.process(flush) == kResultOk, "report gain");
     require(c.report() != report, "report not refreshed on request");
+    require(convolver::host_reports_built() == built + 1,
+            "the Gain change built " + std::to_string(convolver::host_reports_built() - built) +
+                " reports, not one");
+    // So does one the window made: the Latency menu, through the controller.
+    report = c.report();
+    require(c.setParamNormalized(latency_id, normalized_latency(256)) == kResultOk,
+            "report latency");
+    require(c.report() != report, "the window's Latency change not in the next report");
+    report = c.report();
+    const auto settled = convolver::host_reports_built();
+    c.report();
+    require(convolver::host_reports_built() == settled,
+            "a read after the Latency change built a report");
 
     const auto folder = private_temp("convolver-vst3-files");
     std::filesystem::create_directories(folder);

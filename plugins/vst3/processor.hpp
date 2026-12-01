@@ -180,7 +180,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
   private:
     // ProcessorLink (link.hpp), for the controller, which reaches them
     // through that interface only.
-    PairView view() override;
+    PairView view(std::uint64_t report_shown) override;
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
     LoadAnswer load_chosen(const std::string& path) override;
@@ -291,10 +291,11 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // file was refused; throws when install() refuses it, or when memory runs
     // out.
     bool install_chosen(const std::string& path, std::optional<HostSettings>& settings);
-    // VST3-3, under control_: the window's report. The window looks for
-    // unexplained faults at most every report_fault_interval, so an open
-    // window does not log a line twice a second, as in the Audio Unit.
-    HostReport report_locked() const;
+    // VST3-3, under control_: what the window's report says besides the
+    // HostFilter (view() builds it). The window looks for unexplained faults
+    // at most every report_fault_interval, so an open window does not log a
+    // line twice a second, as in the Audio Unit.
+    HostReportFacts report_facts() const;
     // PLUG-33: whether the window can choose filter files here (a reader
     // and a window on this system), for the report and the Status text.
     bool chooses_files() const noexcept;
@@ -303,6 +304,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     const detail::SoundFiles* files_ = nullptr; // The reader, or none.
     std::mutex control_;
     HostFilter filter_{max_bus_channels}; // The shared adapter contract's control side.
+    HostReportCount report_count_;        // PERF-64, under control_: view()'s.
     // PLUG-39 step 3 (VST3-16): the processor the audio side plays. The
     // control side offers a replacement and returns; process() and
     // setProcessing(), which hosts may call on different threads, each
@@ -589,6 +591,7 @@ class Controller final : public Steinberg::Vst::EditController,
     // Status text and Copy diagnostics come (PLUG-39 step 5), and its log tag.
     std::optional<HostReport> report_;
     std::string format_;
+    std::uint64_t report_count_ = 0; // PERF-64: PairView::report_count for report_.
     // PLUG-22, under status_lock_: the name and filter identity the last
     // setState brought. getState saves the name the last report gives the
     // filter that plays ("filter saved name"), and this pair only when that

@@ -25,4 +25,10 @@ inline constexpr AudioUnitPropertyID diagnostics_property = 64001;
 // file loaded in this session, empty if the filter came from saved state.
 // The caller releases what it reads.
 inline constexpr AudioUnitPropertyID load_property = 64002;
+// Read-only, global. A UInt64 that changes whenever report_property's
+// report may have changed (PERF-64, HostReportCount), so the window, which
+// reads twice a second, gets, sends and decodes the report only then.
+// Reading it does what reading the report does first: explains new faults,
+// reads a waiting list again and confirms a filter the host renders.
+inline constexpr AudioUnitPropertyID report_count_property = 64003;
 } // namespace convolver::au

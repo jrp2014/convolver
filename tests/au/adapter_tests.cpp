@@ -1773,6 +1773,45 @@ void chosen_preset() {
     std::filesystem::remove_all(folder);
 }
 
+// PERF-64: the window reads report_count_property twice a second, and the
+// report only when the count moved. It stays while nothing changes and
+// moves at once for a change from the host (Gain), a load and initialization;
+// the report read then shows the change.
+void report_count() {
+    Unit unit;
+    const auto count = [&] {
+        UInt64 value = 0;
+        UInt32 size = sizeof value;
+        check(AudioUnitGetProperty(unit.get(), au::report_count_property, kAudioUnitScope_Global, 0,
+                                   &value, &size),
+              "report count property");
+        require(size == sizeof value, "the report count is not a UInt64");
+        return value;
+    };
+    const auto idle = [&](UInt64 last, const std::string& after) {
+        for (int i = 0; i < 4; ++i)
+            require(count() == last, "the report count moved with nothing changed " + after);
+    };
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    require(latency_settled(unit), "the Latency work did not finish");
+    auto last = count();
+    require(last != 0, "a report count of 0");
+    idle(last, "while empty");
+    const auto moved = [&](const std::string& what) {
+        const auto next = count();
+        require(next != last, "the report count stayed after " + what);
+        last = next;
+        idle(last, "after " + what);
+    };
+    set_parameter(unit, au::gain_parameter, -6);
+    moved("a Gain change");
+    check(unit.load(state_of(stereo(48000))), "load");
+    require(latency_settled(unit), "the Latency work the load woke did not finish");
+    moved("a load");
+    check(unit.initialize(), "initialization");
+    require(latency_settled(unit), "the Latency work after initialization did not finish");
+    moved("initialization");
+}
 // PLUG-53 (jrp, 26 November 2026): a named preset's own name heads the
 // window, from the host's preset menu or Choose Filter, and survives saving
 // and reopening the project; the filter file's name stays in the file
@@ -2646,6 +2685,7 @@ int main(int argc, char** argv) {
             {"wider_inputs", wider_inputs},
             {"chosen_preset", chosen_preset},
             {"preset_name_heading", preset_name_heading},
+            {"report_count", report_count},
             {"save_overlapping_replacement", save_overlapping_replacement},
             {"chosen_file_kept", chosen_file_kept},
             {"chosen_file_notices", chosen_file_notices},

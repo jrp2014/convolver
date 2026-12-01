@@ -519,15 +519,6 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-64 — Build the window's report only when it changes.** An
-  open window still asks for the report every 500 ms: VST3's controller
-  takes its control lock three times to build it, and the Audio Unit's
-  view has all of it encoded and sent across processes, then decodes it,
-  only to find it unchanged (PERF-33 stopped the window formatting and
-  setting anything then). A count the plug-in raises when anything in the
-  report may have changed would let the window skip the rest. From PERF-33.
-  **Done when** an unchanged report is neither built nor sent, and the
-  window and editor tests pass.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
   (`portable/kernels.inc`) sweeps every bin of each partition: at an
   8,192-frame block its sums spill a typical L1 data cache, and offline at

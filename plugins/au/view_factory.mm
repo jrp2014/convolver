@@ -9,6 +9,8 @@
 #include "view_properties.hpp"
 #import <AudioToolbox/AudioUnitUtilities.h>
 #include <cmath>
+#include <memory>
+#include <optional>
 #if __has_include(<AudioToolbox/AUCocoaUIView.h>)
 #import <AudioToolbox/AUCocoaUIView.h>
 #else
@@ -115,14 +117,37 @@ NSDictionary<NSString*, id>* choice(AudioUnit unit, AudioUnitParameterID paramet
     if (!unit)
         return nil;
     const NSRect frame = NSZeroRect;
+    // PERF-64: the report read last and its count. The window asks twice a
+    // second; while the count stays, the report is neither built, sent nor
+    // decoded again. The count is read first, so a change while the report
+    // is read gives a new count, and the next read gets the report again.
+    struct ReadLast {
+        UInt64 count = 0;
+        std::optional<convolver::HostReport> report;
+    };
+    auto last = std::make_shared<ReadLast>();
     ConvolverReportSource report = ^std::optional<convolver::HostReport>(void) {
+        UInt64 count = 0;
+        UInt32 size = sizeof count;
+        const bool counted =
+            AudioUnitGetProperty(unit, convolver::au::report_count_property, kAudioUnitScope_Global,
+                                 0, &count, &size) == noErr &&
+            size == sizeof count;
+        if (counted && last->report && count == last->count)
+            return last->report;
+        last->report.reset();
         id value = CFBridgingRelease(property_value(unit, convolver::au::report_property));
         if (![value isKindOfClass:[NSData class]])
             return std::nullopt;
         NSData* data = value;
         try {
-            return convolver::decode_report(
+            auto read = convolver::decode_report(
                 std::string_view(static_cast<const char*>(data.bytes), data.length));
+            if (counted) {
+                last->report = read;
+                last->count = count;
+            }
+            return read;
         } catch (...) { // Out of memory: no report this time.
             return std::nullopt;
         }

@@ -230,7 +230,7 @@ HostStatusLine Effect::status_line(const Diagnostics& d) {
                        d.running ? latency_.load() : current.latency);
 }
 
-HostReport Effect::report_of(const Diagnostics& d) {
+HostReportFacts Effect::report_facts(const Diagnostics& d) {
     HostReportFacts facts;
     facts.format = tag_;
     facts.host = d.host;
@@ -249,7 +249,20 @@ HostReport Effect::report_of(const Diagnostics& d) {
 #else
     facts.file_reader = "macOS AudioToolbox";
 #endif
-    return host_report(d.filter, facts);
+    return facts;
+}
+
+std::uint64_t Effect::publish(const Diagnostics& d, HostReport* report) {
+    const auto facts = report_facts(d);
+    std::uint64_t count = 0;
+    {
+        // Not control_: the snapshot's readers do not wait for a load.
+        std::lock_guard counting(report_count_lock_);
+        count = report_count_(d.filter, facts);
+    }
+    if (report)
+        *report = host_report(d.filter, facts);
+    return count;
 }
 
 void Effect::notify_status() noexcept {
@@ -285,7 +298,8 @@ bool Effect::confirm_rendered() noexcept {
     return true;
 }
 
-HostReport Effect::report_locked(std::string& faults, bool& confirmed) {
+std::shared_ptr<const Effect::Diagnostics> Effect::report_locked(std::string& faults,
+                                                                 bool& confirmed) {
     // As for the Status text: faults Render signalled are explained here,
     // and a chosen filter the host renders is confirmed (PLUG-27). Only an
     // update that has observed new faults rewrites the Status value,
@@ -305,13 +319,23 @@ HostReport Effect::report_locked(std::string& faults, bool& confirmed) {
     confirmed = confirm_rendered();
     if (!faults.empty() && !confirmed)
         update_status();
-    return report_of(*diagnostics());
+    return diagnostics();
 }
 
 HostReport Effect::report() {
+    HostReport r;
+    poll(&r);
+    return r;
+}
+
+std::uint64_t Effect::report_count() {
+    return poll(nullptr);
+}
+
+std::uint64_t Effect::poll(HostReport* report) {
     std::string faults;
     bool confirmed = false;
-    HostReport r;
+    std::uint64_t count = 0;
     std::string list;
     {
         // A load or the Latency work holds the lock while it prepares a
@@ -322,7 +346,7 @@ HostReport Effect::report() {
         // that gets the lock.
         std::unique_lock lock(control_, std::try_to_lock);
         if (!lock.owns_lock())
-            return report_of(*diagnostics());
+            return publish(*diagnostics(), report);
         playing_.reclaim(); // As every control call does (Locked).
         // PLUG-40, as in VST3: a list refused before the host's formats
         // were known is read again, as if chosen, once the window sees the
@@ -333,7 +357,7 @@ HostReport Effect::report() {
             } catch (...) { // Out of memory: the refusal's advice stays.
             }
         if (list.empty())
-            r = report_locked(faults, confirmed);
+            count = publish(*report_locked(faults, confirmed), report);
     }
     if (!list.empty()) {
         try {
@@ -346,13 +370,13 @@ HostReport Effect::report() {
         } catch (...) {
             fail_unrecorded(); // As the load property does (ROBUST-7).
         }
-        return report();
+        return poll(report);
     }
     if (!faults.empty()) // As when a host reads the Status text.
         log_faults(faults);
     if (!faults.empty() || confirmed)
         notify_status();
-    return r;
+    return count;
 }
 
 OSStatus Effect::GetParameterList(AudioUnitScope scope, AudioUnitParameterID* list, UInt32& count) {
@@ -508,6 +532,11 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
+    if (id == report_count_property) {
+        size = sizeof(UInt64);
+        writable = false;
+        return noErr;
+    }
     if (id == load_property) {
         size = sizeof(CFStringRef);
         writable = true;
@@ -569,6 +598,16 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!value)
             return kAudioUnitErr_InvalidPropertyValue;
         std::memcpy(data, &value, sizeof value); // The caller releases it.
+        return noErr;
+    }
+    if (id == report_count_property) {
+        UInt64 count = 0;
+        try {
+            count = report_count();
+        } catch (...) { // Out of memory.
+            return kAudioUnitErr_InvalidPropertyValue;
+        }
+        std::memcpy(data, &count, sizeof count);
         return noErr;
     }
     if (id == load_property) {

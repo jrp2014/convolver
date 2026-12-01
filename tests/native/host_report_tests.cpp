@@ -1947,11 +1947,82 @@ void bypass_follows_status() {
     }
 }
 
+// PERF-64: an open window asks for the report twice a second. While nothing
+// changes, the count stays and no report is built; any change, from the
+// host, the window or the filter, gives a new count at once, and the report
+// built for it shows the change.
+void report_count() {
+    const HostLayout stereo{48000, 2, 2};
+    HostFilter f(8);
+    HostReportCount count;
+    auto given = facts(stereo);
+    const auto built = host_reports_built();
+    auto last = count(f, given);
+    require(last != 0, "a count of 0");
+    const auto idle = [&](const std::string& after) {
+        // What every read does while the window is open.
+        for (int i = 0; i < 4; ++i) {
+            f.confirm(stereo);
+            static_cast<void>(f.observe(f.faults()));
+            require(f.take_unsettled_list().empty(), "a list to read again " + after);
+            require(count(f, given) == last, "the count moved with nothing changed " + after);
+        }
+    };
+    const auto moved = [&](const std::string& what) {
+        const auto next = count(f, given);
+        require(next != last, "the count stayed after " + what);
+        last = next;
+    };
+    f.confirm(stereo); // First seen playing: played_with() changes.
+    moved("the host was first seen playing");
+    idle("while empty");
+    require(host_reports_built() == built, "counting built a report");
+    f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
+    moved("a load");
+    idle("after a load");
+    auto r = host_report(f, given);
+    require(r.status.status == HostStatus::active, "the loaded filter not reported: " + r.plays);
+    // The host's and the window's changes, which the facts carry.
+    given.settings.gain_db = -6;
+    moved("a Gain change");
+    given.bypassed = true;
+    moved("bypass");
+    r = host_report(f, given);
+    require(r.status.status == HostStatus::bypassed, "bypass not reported");
+    given.bypassed = false;
+    moved("bypass off");
+    given.host = HostLayout{44100, 2, 2};
+    moved("a new host rate");
+    given.host = stereo;
+    moved("the host rate back");
+    idle("after the settings");
+    // Faults the processor counted.
+    HostFaults totals;
+    totals.rejected_input = 3;
+    static_cast<void>(f.observe(totals));
+    moved("new faults");
+    static_cast<void>(f.observe(totals)); // The same totals: nothing new.
+    require(count(f, given) == last, "the count moved for faults already taken");
+    // A refusal.
+    f.reject(HostFailureKind::filter_file, {"/filters/x.wav: not found", {}, {}, {}});
+    moved("a refusal");
+    r = host_report(f, given);
+    require(contains(r.explanation, "not found"), "the refusal not reported: " + r.explanation);
+    idle("after a refusal");
+    // A copy of the filter, as the Audio Unit's snapshot, keeps the count;
+    // another count, as another instance or processor has, never gives it.
+    const HostFilter copy = f;
+    require(count(copy, given) == last, "a copy of the filter moved the count");
+    HostReportCount other;
+    require(other(copy, given) != last, "another instance gave the same count");
+}
+
 int main() {
     if (convolver::test::run_cases({
             {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
+            {"report_count", report_count},
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},

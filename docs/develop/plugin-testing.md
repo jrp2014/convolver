@@ -305,7 +305,9 @@ saved-state limit (PLUG-13) that is restored, given Gain −6 dB, saved and
 restored in a second instance, with one sample more refused. And the window's messages
 (VST3-3): the decoded report, a fresh report on request after a Gain
 change, no request for the host to reread the parameters while the
-Status line stays the same, a chosen WAV accepted (the project marked changed, the status
+Status line stays the same, no report built for four idle reads and one
+each for a Gain change from the host and a Latency change from the window
+(PERF-64), a chosen WAV accepted (the project marked changed, the status
 Active, the filter named and saved) or refused for its rate, and an empty
 path. PLUG-26's `chosen_preset()`, with a host that offers `setDirty` and one
 that does not (Audacity 4.0.2): a chosen `.vstpreset` plays its filter and
@@ -618,7 +620,9 @@ Five CTest tests run when the adapter is built (label `au`):
   the file details, `ClassInfo` keeps both and a second unit restores
   them, a WAV chosen afterwards shows its own name and clears the preset
   name, a named `.vstpreset` from Choose Filter shows its name and an older
-  one its file's, and an older `.aupreset` its saved name. Where a check needs the Latency work to have
+  one its file's, and an older `.aupreset` its saved name. PERF-64's
+  `report_count()`: property 64003 stays the same over idle reads and
+  moves for a Gain change, a load and initialization. Where a check needs the Latency work to have
   finished (no second notification for an unchanged choice; the log line
   after an allocation failure), it waits for a completion witness rather
   than a fixed time (AU-14, from jrp's reviews of `db54160` and `5f47ecb`):

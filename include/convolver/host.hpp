@@ -240,6 +240,7 @@ struct HostLayout {
     // pull-down rate such as 48000/1.001), else 0; sample_rate then holds
     // its whole part. Filters are made for whole hertz, so none suits it.
     double fractional_rate = 0;
+    bool operator==(const HostLayout&) const = default;
 };
 
 // Sets a layout's rate from a host's rate in hertz (finite and positive):
@@ -508,6 +509,7 @@ struct HostFaults {
     bool any() const noexcept {
         return total() != 0;
     }
+    bool operator==(const HostFaults&) const = default;
 };
 // What happened, why and what to change, for the log: one sentence per kind
 // of fault. Empty when there are none.
@@ -659,6 +661,7 @@ class HostFilter {
     // estimate, so Estimated plays the Clip-safe figure. Off (the default),
     // they find it in place. Every in-tree adapter turns it on.
     void find_estimates_later(bool on) noexcept {
+        touch();
         later_ = on;
     }
     // PLUG-74: what a search for filter()'s estimate needs, while
@@ -757,6 +760,11 @@ class HostFilter {
     // (played_with()), not one a brief start passed, such as Audacity
     // 4.0.2's FlushParameters at its placeholder 44.1 kHz.
     void confirm(const std::optional<HostLayout>& host = std::nullopt) noexcept {
+        // PERF-64: an open window confirms at every read; only a change
+        // raises revision().
+        if (!awaiting_ && (!host || heard_ == host))
+            return;
+        touch();
         awaiting_ = false;
         if (host)
             heard_ = host;
@@ -911,8 +919,18 @@ class HostFilter {
     // one. An accepted load clears faults(); the faults it leaves unreturned
     // are returned by the next call with `changed` set.
     HostFaultReport observe(const HostFaults& totals) noexcept;
+    // PERF-64: raised by every call that may change what the getters give,
+    // so an unchanged revision means an unchanged report (host_report(),
+    // HostReportCount). A call an open window makes at every read, such as
+    // confirm(), raises it only when something changed. Never 0, and never
+    // the same for two different states of any HostFilter in the process:
+    // a copy keeps its original's until either changes.
+    std::uint64_t revision() const noexcept {
+        return revision_;
+    }
 
   private:
+    void touch() noexcept;
     HostRequest numbered(HostRequest);
     [[noreturn]] void refuse(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
     void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
@@ -975,7 +993,8 @@ class HostFilter {
     // faults(); the processor's totals at the last clear (the audio side's
     // baseline too) and at the last observe().
     HostFaults faults_, cleared_, observed_;
-    bool changed_ = false; // HostFaultReport::changed for the next observe().
+    bool changed_ = false;       // HostFaultReport::changed for the next observe().
+    std::uint64_t revision_ = 1; // revision(); touch() gives every later one.
 };
 
 // DIAG-1: what a host's status display shows for an instance, for formats
