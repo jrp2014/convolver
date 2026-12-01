@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -315,6 +314,13 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     std::error_code error;
     if (const auto size = fs::file_size(path, error); !error && size > max_vst3_preset_file_bytes)
         throw std::runtime_error(name + " is too large to be a Convolver preset");
+    // PERF-41: before opening it, as each platform's library opens and reads
+    // a folder differently (found by the independent review).
+    if (fs::is_directory(path, error))
+        throw detail::AdvisedError<std::runtime_error>({"cannot read " + name,
+                                                        "It is a folder, not a preset file.",
+                                                        "Choose the .vstpreset file itself.",
+                                                        {}});
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         const bool there = fs::exists(path, error);
@@ -327,8 +333,32 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                      "case-sensitive macOS volumes).",
              {}});
     }
-    std::vector<char> text((std::istreambuf_iterator<char>(file)),
-                           std::istreambuf_iterator<char>());
+    // PERF-41: in a few large reads, never beyond the limit. A file whose
+    // size is known is read whole at once; one whose size cannot be read (a
+    // pipe or other special file) in pieces that double, stopping one byte
+    // past the limit.
+    std::vector<char> text;
+    std::size_t step = std::size_t{1} << 16;
+    if (const auto size = fs::file_size(path, error); !error)
+        step =
+            static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
+            1;
+    while (text.size() <= max_vst3_preset_file_bytes) {
+        const auto have = text.size();
+        const auto want = std::min(step, max_vst3_preset_file_bytes + 1 - have);
+        text.resize(have + want);
+        file.read(text.data() + have, static_cast<std::streamsize>(want));
+        text.resize(have + static_cast<std::size_t>(file.gcount()));
+        if (file.bad())
+            throw detail::AdvisedError<std::runtime_error>(
+                {"cannot read " + name,
+                 "Reading the file failed part-way through.",
+                 "Check the disk or network share it is on, then try again.",
+                 {}});
+        if (!file)
+            break; // The end of the file.
+        step = text.size();
+    }
     if (text.size() > max_vst3_preset_file_bytes)
         throw std::runtime_error(name + " is too large to be a Convolver preset");
     const std::span bytes(reinterpret_cast<const std::byte*>(text.data()), text.size());
@@ -342,26 +372,51 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     return result;
 }
 
-std::string base64(std::span<const std::byte> data) {
-    std::string out;
-    out.reserve((data.size() + 2) / 3 * 4);
+namespace {
+// PERF-41: base64 appended to `out`, which the caller has reserved, with
+// `before` and `after` around every `line` digits when `line` is not 0, so a
+// wrapped document needs no copy of the digits.
+void append_base64(std::string& out, std::span<const std::byte> data, std::size_t line = 0,
+                   std::string_view before = {}, std::string_view after = {}) {
+    std::size_t column = 0;
+    const auto digit = [&](char c) {
+        if (line && column == 0)
+            out += before;
+        out.push_back(c);
+        if (line && ++column == line) {
+            out += after;
+            column = 0;
+        }
+    };
     std::size_t i = 0;
     for (; i + 3 <= data.size(); i += 3) {
         const auto v = std::to_integer<std::uint32_t>(data[i]) << 16 |
                        std::to_integer<std::uint32_t>(data[i + 1]) << 8 |
                        std::to_integer<std::uint32_t>(data[i + 2]);
         for (int shift = 18; shift >= 0; shift -= 6)
-            out.push_back(base64_digits[(v >> shift) & 63]);
+            digit(base64_digits[(v >> shift) & 63]);
     }
     if (const auto left = data.size() - i) {
         auto v = std::to_integer<std::uint32_t>(data[i]) << 16;
         if (left == 2)
             v |= std::to_integer<std::uint32_t>(data[i + 1]) << 8;
-        out.push_back(base64_digits[(v >> 18) & 63]);
-        out.push_back(base64_digits[(v >> 12) & 63]);
-        out.push_back(left == 2 ? base64_digits[(v >> 6) & 63] : '=');
-        out.push_back('=');
+        digit(base64_digits[(v >> 18) & 63]);
+        digit(base64_digits[(v >> 12) & 63]);
+        digit(left == 2 ? base64_digits[(v >> 6) & 63] : '=');
+        digit('=');
     }
+    if (line && column)
+        out += after;
+}
+std::size_t base64_size(std::size_t bytes) noexcept {
+    return (bytes + 2) / 3 * 4;
+}
+} // namespace
+
+std::string base64(std::span<const std::byte> data) {
+    std::string out;
+    out.reserve(base64_size(data.size()));
+    append_base64(out, data);
     return out;
 }
 
@@ -375,54 +430,60 @@ std::string au_text(std::span<const std::byte> encoded, std::string_view name,
                            // VST3-31: DEL too, as every other name check here.
                            return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
                        });
-    const auto text = base64(encoded);
-    std::string data;
-    for (std::size_t i = 0; i < text.size(); i += 68) {
-        data += '\t';
-        data.append(text, i, 68);
-        data += '\n';
-    }
     auto code = [](std::string_view four) {
         return std::to_string(static_cast<std::int32_t>(identity::four_char(four)));
     };
+    // PERF-41: one string, reserved for the wrapped data, which goes
+    // straight into it: lines of 68 digits, each a tab before and a newline
+    // after.
+    const auto digits = base64_size(encoded.size());
+    std::string out;
+    out.reserve(digits + (digits + 67) / 68 * 2 + 1024 + name.size() * 6 +
+                (named ? filter_file_name.size() * 6 : 0));
     // Keys in the order Core Foundation writes them (sorted). The standard
     // keys match AUBase::SaveState for an AU without parameters.
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    out += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
            "<plist version=\"1.0\">\n"
-           "<dict>\n" +
-           (named ? "\t<key>" + std::string(au_filter_name_key) + "</key>\n\t<string>" +
-                        xml_text(filter_file_name) + "</string>\n"
-                  : std::string()) +
-           "\t<key>" + std::string(au_state_key) +
-           "</key>\n"
-           "\t<data>\n" +
-           data +
-           "\t</data>\n"
+           "<dict>\n";
+    if (named) {
+        out += "\t<key>";
+        out += au_filter_name_key;
+        out += "</key>\n\t<string>";
+        out += xml_text(filter_file_name);
+        out += "</string>\n";
+    }
+    out += "\t<key>";
+    out += au_state_key;
+    out += "</key>\n"
+           "\t<data>\n";
+    append_base64(out, encoded, 68, "\t", "\n");
+    out += "\t</data>\n"
            "\t<key>data</key>\n"
            "\t<data>\n"
            "\t</data>\n"
            "\t<key>manufacturer</key>\n"
-           "\t<integer>" +
-           code(identity::au_manufacturer) +
-           "</integer>\n"
+           "\t<integer>";
+    out += code(identity::au_manufacturer);
+    out += "</integer>\n"
            "\t<key>name</key>\n"
-           "\t<string>" +
-           xml_text(name) +
-           "</string>\n"
+           "\t<string>";
+    out += xml_text(name);
+    out += "</string>\n"
            "\t<key>subtype</key>\n"
-           "\t<integer>" +
-           code(identity::au_subtype) +
-           "</integer>\n"
+           "\t<integer>";
+    out += code(identity::au_subtype);
+    out += "</integer>\n"
            "\t<key>type</key>\n"
-           "\t<integer>" +
-           code(identity::au_type) +
-           "</integer>\n"
+           "\t<integer>";
+    out += code(identity::au_type);
+    out += "</integer>\n"
            "\t<key>version</key>\n"
            "\t<integer>0</integer>\n"
            "</dict>\n"
            "</plist>\n";
+    return out;
 }
 } // namespace
 
@@ -457,25 +518,31 @@ Lv2Preset lv2_text(const identity::Layout& layout, std::span<const std::byte> en
                       preset.plugin_uri +
                       "> ;\n"
                       "\trdfs:seeAlso <preset.ttl> .\n";
-    preset.preset = "@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n"
-                    "@prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n"
-                    "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
-                    "@prefix state: <http://lv2plug.in/ns/ext/state#> .\n"
-                    "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n"
-                    "\n"
-                    "<>\n"
-                    "\ta pset:Preset ;\n"
-                    "\tlv2:appliesTo <" +
-                    preset.plugin_uri +
-                    "> ;\n"
-                    "\trdfs:label " +
-                    turtle_string(name) +
-                    " ;\n"
-                    "\tstate:state [\n"
-                    "\t\t<" +
-                    lv2_state_uri() + "> \"" + base64(encoded) +
-                    "\"^^xsd:base64Binary\n"
-                    "\t] .\n";
+    // PERF-41: reserved for the state's digits, which go straight into it.
+    const auto label = turtle_string(name);
+    auto& text = preset.preset;
+    text.reserve(base64_size(encoded.size()) + 512 + preset.plugin_uri.size() + label.size());
+    text += "@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n"
+            "@prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n"
+            "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
+            "@prefix state: <http://lv2plug.in/ns/ext/state#> .\n"
+            "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n"
+            "\n"
+            "<>\n"
+            "\ta pset:Preset ;\n"
+            "\tlv2:appliesTo <";
+    text += preset.plugin_uri;
+    text += "> ;\n"
+            "\trdfs:label ";
+    text += label;
+    text += " ;\n"
+            "\tstate:state [\n"
+            "\t\t<";
+    text += lv2_state_uri();
+    text += "> \"";
+    append_base64(text, encoded);
+    text += "\"^^xsd:base64Binary\n"
+            "\t] .\n";
     return preset;
 }
 } // namespace

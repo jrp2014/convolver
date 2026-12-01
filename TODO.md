@@ -571,17 +571,6 @@ relevant to a convolver unless the product changes.
   when** preparation time and filter memory for such filters fall by about
   the channel count, output is bit-identical, and the engine and host tests
   pass.
-- [ ] **PERF-41 — Read and write presets with less memory.**
-  `read_vst3_preset_file()` (`portable/presets.cpp`) reads up to 64 MiB a
-  byte at a time through `istreambuf_iterator`, about 26 reallocations,
-  without checking `bad()` or bounding a special file whose size cannot be
-  read. The AU and LV2 writers (`au_text()`, `lv2_text()`) hold the base64
-  text, its wrapped copy and the joined document at once, about 350 MiB
-  for a 64 MiB preset. A bounded `read()` and output reserved up front
-  would cut peak memory two to three times. From the release audits of
-  0.22.0; the VST3 writer's extra copy is fixed separately. **Done when** reading is bounded
-  and checked, peak memory for the largest preset is measured lower, and
-  the presets are byte-identical in `tests/plugins/preset_tests.py`.
 - [ ] **PERF-63 — Read a single filter file once in a playing plug-in.**
   With the host's channels settled, `read_for()` in
   `portable/filter_file.cpp` reads a chosen file once for an exact match
@@ -592,16 +581,6 @@ relevant to a convolver unless the product changes.
   fit, so it could be read once with the default routings first. Found by
   PERF-44's review. **Done when** such a file is opened once, the same
   layout is chosen, and a host test counts the opens.
-- [ ] **PERF-45 — Quicker command-line tools.** `convolver-equalizer-apo`
-  decodes every IR twice (`inspect_configuration()`, then
-  `load_configuration()` for each entry), which also lets a file change
-  between the two; `--inspect` and `--validate` build the whole JSON report
-  without `--json` only to find invalid UTF-8 (`inspection_cli.cpp`), and
-  twice when there is some; `--profile portable-paths` opens a new
-  directory listing for each path component and reopens raw files
-  (`inspection.cpp`). From the second release audit of 0.22.0. **Done
-  when** each decodes or lists once, with identical output in the CLI and
-  inspection tests.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
@@ -809,12 +788,6 @@ and the owner's decision its row names, and keeps its
   [rules](docs/develop/workflow.md#full-ci-runs). Count minutes, not red
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
-
-- [ ] **CI-63 — One vcpkg cache step.** The Windows vcpkg binary-cache
-  setup is repeated in `regression.yml`, `vst3.yml` and `workloads.yml`;
-  a shared `.github/actions/vcpkg-cache` action would hold it once. From
-  the second release audit of 0.22.0. **Done when** the three workflows use
-  it and their Windows jobs still restore the cache.
 
 ## Documented limitations
 

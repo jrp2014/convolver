@@ -563,8 +563,11 @@ the release workflow sets up the MSVC developer environment with `vswhere` and
 
 CI caches pre-commit environments by operating system, architecture, exact Python
 and Node versions, and `.pre-commit-config.yaml`. Windows jobs cache vcpkg binary
-archives separately for dynamic and static triplets. Their keys include the runner
-image, vcpkg revision and workflow dependency recipe; fallback archives are still
+archives separately for each triplet, through the local
+[`vcpkg-cache`](../../.github/actions/vcpkg-cache/action.yml) action, which the
+native, VST3 and workload workflows share (CI-63). Their keys include the runner
+image, vcpkg revision and the calling workflow's file, which holds its install
+command; fallback archives are still
 checked by vcpkg's ABI matching before reuse. Only dependency archives are cached,
 not installed trees, Convolver builds or test results. Dependency installation,
 lint and every build/test step run even on a cache hit.

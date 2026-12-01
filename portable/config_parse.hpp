@@ -343,6 +343,12 @@ struct InspectionLimits {
     std::size_t paths = max_inspected_paths;
     std::size_t routes = max_inspected_routes;
 };
-InspectionReport inspect_configuration(const std::filesystem::path&, const InspectionOptions&,
-                                       InspectionLimits);
+// PERF-45: `decoded`, when given, receives each reported configuration's
+// filter as it was verified (the layout applied), or nothing where it was
+// not, so a caller need not decode the IRs again. A report that is not valid
+// keeps none, so a list that will be refused never holds every entry's
+// filters at once.
+InspectionReport
+inspect_configuration(const std::filesystem::path&, const InspectionOptions&, InspectionLimits,
+                      std::vector<std::optional<Configuration>>* decoded = nullptr);
 } // namespace convolver::detail

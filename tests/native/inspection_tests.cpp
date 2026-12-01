@@ -16,6 +16,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -301,6 +302,67 @@ void run(const fs::path& dir) {
         require(all.diagnostics[0].include_chain.size() == 1 &&
                     all.diagnostics[0].include_chain[0].line == 1,
                 "leaf failures carry the include chain");
+        {
+            // PERF-45: the filters inspection decoded, beside its entries,
+            // are those loading each gives (signed-zero gains included), so
+            // convolver-equalizer-apo need not decode them again. A list that
+            // will be refused keeps none, and --syntax-only decodes none.
+            const auto same = [](const Configuration& x, const Configuration& y) {
+                const auto routes = [](const std::vector<Route>& p, const std::vector<Route>& q) {
+                    return std::equal(p.begin(), p.end(), q.begin(), q.end(),
+                                      [](const Route& m, const Route& n) {
+                                          return m.channel == n.channel &&
+                                                 std::bit_cast<std::uint32_t>(m.gain) ==
+                                                     std::bit_cast<std::uint32_t>(n.gain);
+                                      });
+                };
+                return x.sample_rate == y.sample_rate && x.input_channels == y.input_channels &&
+                       x.output_channels == y.output_channels && x.channel_mask == y.channel_mask &&
+                       x.input_delays == y.input_delays && x.output_delays == y.output_delays &&
+                       std::equal(x.paths.begin(), x.paths.end(), y.paths.begin(), y.paths.end(),
+                                  [&](const FilterPath& m, const FilterPath& n) {
+                                      return m.impulse == n.impulse && routes(m.inputs, n.inputs) &&
+                                             routes(m.outputs, n.outputs);
+                                  });
+            };
+            text_file(dir / "valid.txt", "ir44.wav\nroom.cfg\n");
+            std::vector<std::optional<Configuration>> decoded;
+            const auto kept =
+                detail::inspect_configuration(dir / "valid.txt", options, {}, &decoded);
+            require(kept.valid && decoded.size() == 2 && decoded[0] && decoded[1] &&
+                        same(*decoded[0], load_configuration(kept.configurations[0].file)) &&
+                        same(*decoded[1], load_configuration(kept.configurations[1].file)),
+                    "the filters inspection decoded are not those a load gives");
+            // The failing entry first, and after one already decoded.
+            text_file(dir / "late.txt", "room.cfg\nunrelated.cfg\n");
+            for (const auto* list : {"list.txt", "late.txt"}) {
+                decoded.clear();
+                const auto refused =
+                    detail::inspect_configuration(dir / list, options, {}, &decoded);
+                require(!refused.valid && decoded.size() == refused.configurations.size() &&
+                            std::none_of(decoded.begin(), decoded.end(),
+                                         [](const auto& d) { return d.has_value(); }),
+                        "a refused list keeps no decoded filters");
+            }
+            fs::remove(dir / "late.txt");
+            decoded.clear();
+            detail::InspectionLimits one_entry;
+            one_entry.samples = 1; // ROBUST-2: stops before the second entry.
+            const auto stopped =
+                detail::inspect_configuration(dir / "valid.txt", options, one_entry, &decoded);
+            require(!stopped.valid && stopped.configurations.size() == 1 && decoded.size() == 1 &&
+                        !decoded[0],
+                    "a list stopped at the sample limit keeps no decoded filters");
+            decoded.clear();
+            auto syntax = options;
+            syntax.all_configurations = false;
+            syntax.syntax_only = true;
+            const auto text = detail::inspect_configuration(dir / "room.cfg", syntax, {}, &decoded);
+            require(decoded.size() == text.configurations.size() && decoded.size() == 1 &&
+                        !decoded[0],
+                    "--syntax-only decodes no filters");
+            fs::remove(dir / "valid.txt");
+        }
         text_file(dir / "cyclic.txt", "room.cfg\ncyclic.txt\nbroken.txt\n");
         text_file(dir / "broken.txt", "48000 1\n");
         const auto cyclic = inspect_configuration(dir / "cyclic.txt", options);
