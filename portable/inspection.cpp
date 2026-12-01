@@ -221,11 +221,28 @@ class Inspector {
             }
             if (!options_.all_configurations) {
                 step.outcome = mismatch(rate, inputs, outputs, options_);
-                if (!step.outcome.empty()) {
+                // PERF-44: a file that is not a list is the only entry either
+                // pass visits, so it is taken now as the second pass would
+                // take it, and the file is read once.
+                const auto fits = step.outcome.empty() || !l.chain.empty() || !second_pass_allowed()
+                                      ? std::nullopt
+                                      : detail::candidate_layout(
+                                            l.audio != nullptr, l.audio && l.audio->ambisonic(),
+                                            rate, inputs, outputs, options_.expected_rate,
+                                            options_.expected_inputs, options_.expected_outputs);
+                if (!step.outcome.empty() && !fits) {
                     // As in rendering, an unselected entry's IRs are not opened.
                     leaf_steps_.push_back(report_.traversal.size());
                     report_.traversal.push_back(std::move(step));
                     return false;
+                }
+                if (fits) {
+                    defaults_ = true;
+                    layout = *fits;
+                    if (layout == detail::FilterLayout::true_stereo)
+                        true_stereo(result);
+                    result.layout = layout == detail::FilterLayout::true_stereo ? "true-stereo"
+                                                                                : "each-channel";
                 }
                 report_.selected = l.path;
             }
@@ -356,8 +373,16 @@ class Inspector {
             stopped = resolver.run(report_.path);
             // EDGE-3: as load_configuration() does, when no entry matched
             // exactly, the first entry a default routing fits.
-            if (!stopped && !options_.all_configurations && options_.expected_inputs >= 2 &&
-                !errors_) {
+            // PERF-44: and only when an entry the first pass saw could be
+            // laid out on the channels asked for.
+            if (!stopped && second_pass_allowed() &&
+                std::any_of(candidates_.begin(), candidates_.end(), [this](const auto& c) {
+                    return detail::candidate_layout(
+                               c.sound_file, c.ambisonic, c.sample_rate, c.input_channels,
+                               c.output_channels, options_.expected_rate, options_.expected_inputs,
+                               options_.expected_outputs)
+                        .has_value();
+                })) {
                 defaults_ = true;
                 detail::Resolver again([this](const detail::Resolver::Leaf& l) { return visit(l); },
                                        {}, {}, detail::Resolver::from(detail::libsndfile_files()));
@@ -401,6 +426,11 @@ class Inspector {
                                             : " playing on each of ") +
                                        std::to_string(options_.expected_inputs) +
                                        " input channels (none matches " + wanted + " exactly)";
+    }
+    // EDGE-3: whether a selection with no exact match may take the first
+    // entry a default routing fits.
+    bool second_pass_allowed() const noexcept {
+        return !options_.all_configurations && options_.expected_inputs >= 2 && !errors_;
     }
     // EDGE-3: a four-channel IR file's paths as true stereo plays them.
     static void true_stereo(InspectedConfiguration& c) {

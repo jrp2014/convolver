@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-42**, **PERF-44** to **PERF-46**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-41**, **PERF-42**, **PERF-45**, **PERF-46**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -615,15 +615,6 @@ relevant to a convolver unless the product changes.
   `decode_raw_samples()` for a block would do. From the second release
   audit of 0.22.0. **Done when** decoding is bit-identical in the I/O and
   fuzz tests and measured faster for a long raw IR.
-- [ ] **PERF-44 — Skip the second pass for a layout that cannot match.**
-  When the first pass of EDGE-3's layout choice finds no exact match, the
-  second re-opens and re-parses the whole file or list
-  (`portable/config.cpp`, `portable/inspection.cpp`), even for a single IR
-  file such as a mono or four-channel one on a stereo track, and even when
-  no first-pass candidate can match `candidate_layout()`. From the second
-  release audit of 0.22.0. **Done when** such a load reads the file once,
-  the same entry is chosen in the configuration and host tests, and the
-  inspection report is unchanged.
 - [ ] **PERF-45 — Quicker command-line tools.** `convolver-equalizer-apo`
   decodes every IR twice (`inspect_configuration()`, then
   `load_configuration()` for each entry), which also lets a file change

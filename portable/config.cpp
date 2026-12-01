@@ -1032,12 +1032,18 @@ Configuration load_configuration(const std::filesystem::path& path,
     // channels, so its state plays on mono and stereo tracks alike.
     bool defaults = false;
     const bool keep_one_channel = plugin || options;
-    const auto fits = [&](bool sound_file, bool ambisonic, int rate, std::size_t inputs,
+    const bool second_pass = selection.input_channels && default_layouts;
+    // PERF-44: a file that is not a list is the only entry either pass
+    // visits, so the first pass also takes it as the second would, and the
+    // file is read once.
+    const auto fits = [&](bool root, bool sound_file, bool ambisonic, int rate, std::size_t inputs,
                           std::size_t outputs) -> std::optional<FilterLayout> {
-        if (!defaults)
-            return detail::matches(rate, inputs, outputs, selection)
-                       ? std::optional(FilterLayout::as_is)
-                       : std::nullopt;
+        if (!defaults) {
+            if (detail::matches(rate, inputs, outputs, selection))
+                return FilterLayout::as_is;
+            if (!root || !second_pass)
+                return std::nullopt;
+        }
         return detail::candidate_layout(sound_file, ambisonic, rate, inputs, outputs,
                                         selection.sample_rate, selection.input_channels,
                                         selection.output_channels);
@@ -1063,8 +1069,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                     {leaf.path, true, info.sample_rate, info.channels, info.channels, ambisonic});
             }
             // A sound file maps each channel to the same output channel.
-            const auto layout =
-                fits(true, leaf.audio->ambisonic(), info.sample_rate, info.channels, info.channels);
+            const auto layout = fits(leaf.chain.empty(), true, leaf.audio->ambisonic(),
+                                     info.sample_rate, info.channels, info.channels);
             if (!layout)
                 return false;
             selected = lay_out(detail::decode_audio_filter(*leaf.audio, budget, {leaf.path, 0, 0}),
@@ -1077,8 +1083,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                   parsed.output_channels});
         // Lists select by stream properties. Unrelated entries' text is validated,
         // but their IR assets need not be installed and are not decoded.
-        const auto layout =
-            fits(false, false, parsed.sample_rate, parsed.input_channels, parsed.output_channels);
+        const auto layout = fits(leaf.chain.empty(), false, false, parsed.sample_rate,
+                                 parsed.input_channels, parsed.output_channels);
         if (!layout)
             return false;
         auto cfg = detail::configuration_graph(parsed);
@@ -1096,8 +1102,18 @@ Configuration load_configuration(const std::filesystem::path& path,
     if (chosen_layout)
         *chosen_layout = FilterLayout::as_is;
     for (const bool second : {false, true}) {
-        if (second && (!selection.input_channels || !default_layouts))
+        if (second && !second_pass)
             break; // No channels asked for: the first pass took any.
+        // PERF-44: nor is the file read again when no entry the first pass
+        // saw could be laid out on the channels asked for.
+        if (second && std::none_of(candidates.begin(), candidates.end(), [&](const auto& c) {
+                return detail::candidate_layout(c.sound_file, c.ambisonic, c.sample_rate,
+                                                c.input_channels, c.output_channels,
+                                                selection.sample_rate, selection.input_channels,
+                                                selection.output_channels)
+                    .has_value();
+            }))
+            break;
         defaults = second;
         detail::Resolver resolver(
             visit, {},
