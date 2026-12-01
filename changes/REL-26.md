@@ -11,7 +11,7 @@
   (`CONVOLVER_RELEASE_CHANNEL`, written by
   `cmake/ConvolverVersionText.cmake`), and `verify_artifact.py` refuses a
   staged package whose file is not exactly its version's and channel's
-  text. `release.artifact` holds the CMake script and the verifier to the
+  text, or one sealed for a channel other than the policy's. `release.artifact` holds the CMake script and the verifier to the
   same text for both channels, and `release.candidate` checks that the
   configure command passes the channel; every candidate's seal step reads
   its staged file, so a production one is first read for real by 1.0's

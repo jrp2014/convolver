@@ -215,6 +215,14 @@ def verify(root, manifest, policy, source_archive):
         or manifest.get('formats') != candidate['formats']
     ):
         raise ValueError('artifact policy mismatch')
+    # REL-26: the package was sealed for the policy's channel, so its
+    # VERSION.txt, checked below against the manifest, says what this policy
+    # releases.
+    if manifest.get('channel') != policy['channel']:
+        raise ValueError(
+            f'the package was sealed for the release channel {manifest.get("channel")!r}, '
+            f"not the policy's {policy['channel']!r}"
+        )
     if source_record(source_archive) != manifest['source']:
         raise ValueError('source archive differs from artifact manifest')
     if manifest['source']['source_commit'] != manifest['source_commit']:

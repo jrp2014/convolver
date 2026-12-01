@@ -59,6 +59,32 @@ class ArtifactTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'does not suit the release channel'):
                     self.verifier.check_version_text(root, '1.2.3', 'production')
 
+    def test_verify_refuses_a_package_sealed_for_another_channel(self):
+        # REL-26 (jrp's review of 26b3e60): verify() checks VERSION.txt
+        # against the manifest's channel, so the manifest's channel must be
+        # the policy's: a manifest and text that agree with each other but
+        # not with the policy are refused before anything is read.
+        platform = self.policy['platforms'][0]
+        manifest = {
+            'schema': 1,
+            'platform': platform['id'],
+            'version': self.policy['version'],
+            'backend': platform['backend'],
+            'formats': platform['formats'],
+        }
+        other = 'production' if self.policy['channel'] != 'production' else 'developer-preview'
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / 'missing-source.tar.gz'
+            for channel in (other, None):
+                sealed = {**manifest, 'channel': channel} if channel else manifest
+                with self.assertRaisesRegex(ValueError, 'sealed for the release channel'):
+                    self.verifier.verify(Path(temporary), sealed, self.policy, missing)
+            # With the policy's channel it goes on to the source archive.
+            with self.assertRaisesRegex(ValueError, 'corresponding-source archive is required'):
+                self.verifier.verify(
+                    Path(temporary), {**manifest, 'channel': self.policy['channel']}, self.policy, missing
+                )
+
     def test_nonportable_flags(self):
         build = {'configuration': 'Release', 'flags': ' -O3 -DNDEBUG', 'c_flags': ' -O3 -DNDEBUG'}
         self.verifier.check_build_flags(build)

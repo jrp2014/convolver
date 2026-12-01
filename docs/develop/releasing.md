@@ -123,7 +123,8 @@ notices in `licenses/` and `VERSION.txt`. That file's first line is
 the release policy's channel: "Developer preview; production qualification
 incomplete." for `developer-preview`, "Release." for any other (REL-26:
 `candidate.py` passes the channel to CMake, and `verify_artifact.py` checks
-the staged file against it). The two macOS packages also hold the
+the staged file against it, and a sealed package's channel against the
+policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
 inside it and in `licenses/` (`Convolver-AU.txt`, `GPL-3.0.txt`,
 `audiounitsdk.txt`). The Linux package also holds the LV2 bundle,
