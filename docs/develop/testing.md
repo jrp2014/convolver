@@ -337,7 +337,9 @@ cases.
   total, 64 Mi decoded IR samples (an oversized file is rejected from its header
   without decoding; a file named by two paths counts twice, although it is
   decoded once), 256 diagnostics plus a truncation marker, and 64 MiB of host
-  state.
+  state. A text file of each size around a 64 KiB read piece and the 1 MiB
+  limit reads as it is, and a binary file read only to refuse it as a list
+  stops after its first piece.
 - `native.audio_toolbox` (macOS only, as the reader is): the Audio Unit's
   filter-file reader, macOS's AudioToolbox, against libsndfile's. WAV (16, 24 and 32-bit
   integer, float and double), AIFF, CAF, W64, RF64 and (when libsndfile has it) FLAC filters of three
