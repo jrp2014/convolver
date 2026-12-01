@@ -67,7 +67,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
-| **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
+| **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-59** | Find why a 30 s filter held the 32-bit Windows host's thread 204–385 ms in CI, against 22–40 ms on x64, then fix it or document it | Found during REL-28; only 32-bit hosts are affected |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
@@ -727,23 +727,6 @@ relevant to a convolver unless the product changes.
   without the 100 ms wait. Also: the engine is freed promptly in all three
   formats, and `lv2.lifecycle` takes about as long as before (9 s on the
   Linux candidate).
-- [ ] **PERF-53 — Save and restore state with one copy of the filter.**
-  Saving a long filter's state holds it twice: VST3's `write_state()`
-  (`plugins/vst3/processor.cpp`) encodes the whole state into a vector
-  before writing it to the host's stream, and the Audio Unit's
-  `SaveState()` (`plugins/au/effect_state.cpp`) encodes it into a vector
-  that `CFDataCreate()` then copies. Restoring in VST3 holds it twice too:
-  `read_state()` reads all the bytes, then `decode_host_state()` builds the
-  impulses beside them. That is up to 64 MiB more each time a host saves
-  or restores an instance, autosaves included. `encoded_host_state_size()`
-  already gives the exact size, so the encoder can write into the Audio
-  Unit's `CFMutableData`, or in blocks to the VST3 stream, and VST3 can
-  decode the impulses from the stream in blocks. The Audio Unit's restore
-  already reads the host's data in place. From the resource audit of 29
-  November 2026. **Done when** the largest state saves and restores with
-  one copy of the filter (peak memory measured), the saved bytes are
-  identical, the same damaged states are refused, and the state, preset
-  and adapter tests pass.
 - [ ] **PERF-54 — Estimates for many different filters at once.** Gain mode
   Estimated searches on a thread that each instance keeps from its first
   search until it closes (`portable/host_estimator.hpp`, PLUG-74). Opening
