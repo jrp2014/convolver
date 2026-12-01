@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "b_format.hpp"
+#include "bytes.hpp"
 #include "cases.hpp"
 #include "config_parse.hpp"
 #include "convolver/io.hpp"
@@ -1351,7 +1352,52 @@ void wave64_tests(const fs::path& dir) {
                 nan.find("frame 1") != std::string::npos &&
                 nan.find("Headerless") == std::string::npos,
             "a NaN in an extensible float Wave64 file is not reported as the file's: " + nan);
+    // PERF-42: an empty one decodes nothing from a buffer never allocated.
+    convolver::test::extensible_wave64(dir / "empty.w64", 1, 3, 32, "");
+    (void)message([&] { load_configuration(dir / "empty.w64"); });
 }
+// PERF-42: a block decodes as decode_raw() decodes each sample, bit for bit
+// (any NaN as a NaN: a 32-bit x86 return may quiet a signalling one, and the
+// readers refuse both), for every sample type, byte order, and the widths no
+// reader keeps.
+void raw_block_tests() {
+    using detail::decode_raw;
+    using detail::decode_raw_samples;
+    // Nothing to decode, from a buffer never allocated (an empty file's).
+    decode_raw_samples(nullptr, 0, RawEncoding{SampleType::float32, false}, 4, nullptr);
+    std::uint64_t state = 42;
+    std::vector<std::byte> bytes(8 * 1000 + 8);
+    for (auto& b : bytes)
+        b = std::byte(detail::splitmix64(state) & 255);
+    // Integers' extremes, and float zeros, infinities and NaNs, among the noise.
+    for (std::size_t i = 0; i < 8; ++i) {
+        bytes[i] = std::byte{0};
+        bytes[8 + i] = std::byte{0xFF};
+        bytes[16 + i] = std::byte(i ? 0 : 0x80);
+    }
+    for (const auto sample : {SampleType::pcm16, SampleType::pcm24, SampleType::pcm32,
+                              SampleType::float32, SampleType::float64, SampleType::pcm8})
+        for (const bool big : {false, true})
+            for (const std::size_t width :
+                 {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{4},
+                  std::size_t{8}, std::size_t{9}}) {
+                const RawEncoding encoding{sample, big};
+                const std::size_t count =
+                    width ? (bytes.size() - 8) / std::max<std::size_t>(width, 1) : 100;
+                std::vector<float> block(count, 7.f);
+                decode_raw_samples(bytes.data(), count, encoding, width, block.data());
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto one = decode_raw(bytes.data() + i * width, encoding, width);
+                    require(std::isnan(one) ? std::isnan(block[i])
+                                            : std::bit_cast<std::uint32_t>(one) ==
+                                                  std::bit_cast<std::uint32_t>(block[i]),
+                            "raw sample " + std::to_string(i) + " of width " +
+                                std::to_string(width) + (big ? " big-endian" : "") +
+                                " decodes differently in a block");
+                }
+            }
+}
+
 void shared_filter_files(const fs::path& dir) {
     auto message = [](const fs::path& p) -> std::string {
         try {
@@ -2142,6 +2188,7 @@ int main() {
         {"shared_filter_files", [&] { shared_filter_files(dir); }},
         {"wave64_tests", [&] { wave64_tests(dir); }},
         {"quantizer_memory_tests", quantizer_memory_tests},
+        {"raw_block_tests", raw_block_tests},
     });
     std::error_code ec;
     fs::remove_all(dir, ec);
