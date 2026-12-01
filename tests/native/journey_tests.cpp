@@ -147,9 +147,20 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
     }
 }
 
+// The larger of a largest difference so far and a new one, where a NaN,
+// once seen, stays the largest whatever follows, so that a check that the
+// result is within a bound fails (CI-74). std::max, or a test of whether
+// the new one is not within the old, would let a later number replace it.
+double worst_of(double worst, double off) {
+    if (std::isnan(worst))
+        return worst;
+    return std::isnan(off) || off > worst ? off : worst;
+}
+
 constexpr int rate = 48000;
 
-// (0) compare() refuses a NaN or infinite sample, wherever it falls (CI-74).
+// (0) compare() refuses a NaN or infinite sample, wherever it falls, and
+// worst_of() keeps a NaN however many numbers follow it (CI-74).
 void comparison_refuses_nonfinite(const fs::path&) {
     const Taps expected{{2, .5f}};
     for (const float bad : {std::nanf(""), INFINITY, -INFINITY})
@@ -165,6 +176,13 @@ void comparison_refuses_nonfinite(const fs::path&) {
             require(refused,
                     "compare() passed " + std::to_string(bad) + " at frame " + std::to_string(at));
         }
+    for (std::size_t at = 0; at < 3; ++at) {
+        double worst = 0;
+        for (std::size_t i = 0; i < 3; ++i)
+            worst = worst_of(worst, i == at ? std::nan("") : 1e-7 * double(i));
+        require(!(worst < 1e-5), "worst_of() lost a NaN at position " + std::to_string(at));
+    }
+    require(worst_of(worst_of(0, 2e-6), 1e-6) == 2e-6, "worst_of() is not the largest");
 }
 
 // (1) A long reverb at the small buffers of live monitoring: every tap of a
@@ -367,12 +385,9 @@ void estimated_long_reverb(const fs::path& dir) {
     for (std::size_t done = 0; done < rate / 2; done += 64) {
         block(b0, b1);
         for (std::size_t t = 0; t < 64; ++t) {
-            // Written so that a NaN difference becomes the worst and fails
-            // below; std::max would keep the earlier worst instead (CI-74).
-            for (const auto off : {std::abs(double(b0[t]) - double(a0[t]) * ratio),
-                                   std::abs(double(b1[t]) - double(a1[t]) * ratio)})
-                if (!(off <= worst))
-                    worst = off;
+            // A NaN difference stays the worst and fails below (CI-74).
+            worst = worst_of(worst, std::abs(double(b0[t]) - double(a0[t]) * ratio));
+            worst = worst_of(worst, std::abs(double(b1[t]) - double(a1[t]) * ratio));
             if (done + 64 >= rate / 2) {
                 after += double(b0[t]) * b0[t];
                 safe_level += double(a0[t]) * a0[t];

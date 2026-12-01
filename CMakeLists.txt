@@ -810,13 +810,14 @@ if(CONVOLVER_BUILD_TESTS)
     # macOS test runs and the Windows runs of the native workflow on main at
     # 58c2316 (run 46754493680, 1 December 2026); the two 30 s reverb cases
     # share the 152 s their program took there in proportion to their times
-    # in a Linux sanitizer build (13.7 and 12.5 s). A test that needs two
-    # CPUs (PROCESSORS 2) gains nothing from a COST: CTest fills each CPU
-    # that comes free with the costliest test that fits in it. Fixture
-    # setups still run before the tests that need them. A name not defined
+    # in a Linux sanitizer build (13.7 and 12.5 s). Once a run is under way,
+    # CTest fills each CPU that comes free with the costliest ready test
+    # that fits in it, so a test that needs two CPUs (PROCESSORS 2) and
+    # waits for a fixture, as the package consumers do, gains nothing from
+    # a COST. Fixture setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 120 upgrade.cli 77 native.journeys.long_reverb_64 75
-        native.journeys.long_reverb_128 70 native.engine 72 native.cli 55 native.torture 50
+    set(test_costs native.engine_stress 120 upgrade.cli 77 native.journeys.long_reverb_64 79
+        native.journeys.long_reverb_128 73 native.engine 72 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
         native.compare_cli 29 native.limits 28 native.load_timing_harness 27 native.kernel_divergence 25
         native.host_settings 20 native.host_lifecycle 20 native.fft 19)
