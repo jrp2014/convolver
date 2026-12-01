@@ -714,6 +714,83 @@ void default_layouts(const fs::path& dir) {
                     detail::advice_text(why.message));
     }
 }
+// PERF-63: with the host's channels settled, a single filter file is
+// opened once, whether it plays as it is, by a default routing (a mono IR
+// file on a stereo track, a four-channel one as true stereo) or is refused;
+// it was opened twice before, an exact match then the default routings. The
+// same layout is chosen as before. A list still reads its entries in the
+// order that keeps PLUG-33's fewer inputs before the default routings.
+std::size_t sound_files_opened = 0;
+std::unique_ptr<detail::SoundFile> counted_open(const fs::path& path) {
+    ++sound_files_opened;
+    return detail::libsndfile_files().open(path);
+}
+void single_read(const fs::path& dir) {
+    const detail::SoundFiles counting{counted_open, detail::libsndfile_files().open_raw,
+                                      detail::libsndfile_files().recognised};
+    impulse(dir / "once-mono.wav", 48000, 1);
+    impulse(dir / "once-stereo.wav", 48000, 2);
+    impulse(dir / "once-three.wav", 48000, 3);
+    impulse(dir / "once-hall.wav", 48000, 4);
+    b_format_wave(dir / "once-b-format.wav");
+    const HostLayout stereo{48000, 2, 2};
+    struct Read {
+        std::optional<HostState> state;
+        FilterFileFailure why;
+        std::size_t opens = 0;
+    };
+    const auto read = [&](const std::string& name, const HostLayout& host) {
+        Read r;
+        sound_files_opened = 0;
+        r.state = read_filter_file(detail::utf8_string(dir / name), host, counting, r.why);
+        r.opens = sound_files_opened;
+        return r;
+    };
+    const auto once = [&](const std::string& name, const HostLayout& host) {
+        auto r = read(name, host);
+        require(r.opens == 1, name + " opened " + std::to_string(r.opens) + " times");
+        return r;
+    };
+    const auto exact = once("once-stereo.wav", stereo);
+    require(exact.state && exact.state->configuration->input_channels == 2, "a stereo IR refused");
+    const auto mono = once("once-mono.wav", stereo);
+    require(mono.state && mono.state->configuration->input_channels == 1 &&
+                mono.state->configuration->output_channels == 1,
+            "a mono IR file on a stereo track not kept as it is");
+    const auto hall = once("once-hall.wav", stereo);
+    require(hall.state && hall.state->configuration->input_channels == 2 &&
+                true_stereo_routing(*hall.state->configuration),
+            "a four-channel IR file on a stereo track not read as true stereo");
+    // Refused, with the explanation the second read gave: for its channels,
+    // its rate, and a B-format file that is never true stereo.
+    for (const auto& [name, host, kind, part] :
+         {std::tuple{"once-three.wav", stereo, HostFailureKind::channels, "3 input channels"},
+          std::tuple{"once-mono.wav", HostLayout{44100, 2, 2}, HostFailureKind::sample_rate,
+                     "48000 Hz"},
+          std::tuple{"once-b-format.wav", stereo, HostFailureKind::channels,
+                     "Ambisonics B-format"}}) {
+        const auto refused = once(name, host);
+        const auto text = detail::advice_text(refused.why.message);
+        require(!refused.state && refused.why.kind == kind && has(text, part),
+                std::string(name) + " not refused as before: " + text);
+    }
+    // The control: a list whose first entry plays by a default routing and
+    // whose second has fewer inputs than the host (PLUG-33) still plays the
+    // second, as before; its entries are read as before.
+    std::ofstream(dir / "once-1x2.cfg") << "48000 1 2 0\n0\n0 0\nonce-mono.wav\n0\n0\n0\n"
+                                           "once-mono.wav\n0\n0\n1\n";
+    std::ofstream(dir / "once-list.txt") << "once-mono.wav\nonce-1x2.cfg\n";
+    const auto list = read("once-list.txt", stereo);
+    require(list.state && list.state->configuration->input_channels == 1 &&
+                list.state->configuration->output_channels == 2,
+            "the list's 1-in, 2-out entry passed over for a mono one on each channel: " +
+                detail::advice_text(list.why.message));
+    // As on main before PERF-63: the list tried as a sound file, then each
+    // pass's entries.
+    require(list.opens == 7, "the list's files opened " + std::to_string(list.opens) + " times");
+    std::cout << "single read: each single file opened once; the list's entries " << list.opens
+              << " times\n";
+}
 } // namespace
 
 int main() {
@@ -732,6 +809,7 @@ int main() {
         {"wider_bus", [&] { wider_bus(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
+        {"single_read", [&] { single_read(dir); }},
     });
     std::error_code ec;
     fs::remove_all(dir, ec);

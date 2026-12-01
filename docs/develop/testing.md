@@ -309,7 +309,13 @@ cases.
   WAV, a 48 kHz WAV, a 2-in 6-out `.cfg` and a list; the command line keeps
   `--output-channels` advice. An accepted `.cfg` gives the files it was read
   from (itself first, then its WAV) for the window's watch; a refused file
-  gives none.
+  gives none. With the host's channels settled, a single filter file is
+  opened once (PERF-63), counted through the sound-file reader: a stereo IR
+  on a stereo track, a mono one kept to play on each channel, a
+  four-channel one as true stereo, and a file refused for its channels, its
+  rate or as B-format, with the explanation it had; a list with a
+  default-routing entry and a PLUG-33 entry still plays the PLUG-33 one and
+  opens its files as many times as before.
 - `native.journeys` (HOST-17): what reverb users report going wrong, through
   the layer every plug-in format shares: a filter file read as a window reads
   it, accepted by `HostFilter`, played by `HostProcessor` and saved and

@@ -1098,13 +1098,19 @@ Configuration load_configuration(const std::filesystem::path& path,
     const bool second_pass = selection.input_channels && default_layouts;
     // PERF-44: a file that is not a list is the only entry either pass
     // visits, so the first pass also takes it as the second would, and the
-    // file is read once.
+    // file is read once. PERF-63: also without `default_layouts`, which
+    // only keeps a list's entries to exact matches: for a file that is not
+    // a list, PLUG-33's fewer inputs and the default routings cannot both
+    // fit (a default routing needs as many outputs as inputs, and the
+    // filter's own outputs for those are not the host's), so its order
+    // cannot change what plays.
+    const bool root_defaults = selection.input_channels != 0;
     const auto fits = [&](bool root, bool sound_file, bool ambisonic, int rate, std::size_t inputs,
                           std::size_t outputs) -> std::optional<FilterLayout> {
         if (!defaults) {
             if (detail::matches(rate, inputs, outputs, selection))
                 return FilterLayout::as_is;
-            if (!root || !second_pass)
+            if (!root || !root_defaults)
                 return std::nullopt;
         }
         return detail::candidate_layout(sound_file, ambisonic, rate, inputs, outputs,

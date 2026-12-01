@@ -172,7 +172,10 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         try {
             // EDGE-3: an exact match first, then PLUG-33's fewer inputs,
             // then the default routings, so a list that played an entry
-            // for fewer inputs before plays it still.
+            // for fewer inputs before plays it still. A file that is not a
+            // list is taken by a default routing in this read too (PERF-63,
+            // load_configuration()), so a mono or four-channel IR file on a
+            // stereo track is opened once.
             state = read(host.inputs, false);
         } catch (const detail::NoMatch& e) {
             // PLUG-33: a chosen file follows the rule a preset follows
@@ -182,9 +185,15 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             // fit (wider_bus_inputs()), or refuse as before.
             const auto inputs =
                 host.fractional_rate == 0 ? wider_bus_inputs(*e.candidates, host) : 0;
-            if (inputs == 0)
+            if (inputs == 0) {
+                // PERF-63: a file that is not a list has had the default
+                // routings tried, and this is the refusal another read
+                // would give (its candidates and explanation do not depend
+                // on them), so it is refused without being opened again.
+                if (!e.list)
+                    throw;
                 state = read(host.inputs, true); // Or refused, explaining all.
-            else
+            } else
                 state = read(inputs, false);
             // A list's entry is named, so the log and the window can say
             // which one plays (jrp: the choice must be clear to the user).
