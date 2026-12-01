@@ -18,5 +18,5 @@
 ## Done
 
 - [x] **PERF-44 — Skip the second pass for a layout that cannot match.**
-  1 December 2026, PR #PR
+  1 December 2026, PR #474
   ([configuration](../docs/use/configuration.md)).
