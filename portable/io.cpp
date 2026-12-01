@@ -656,8 +656,8 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
         const auto frame_bytes = static_cast<sf_count_t>(width * r.info.channels);
         if (bytes % frame_bytes)
             throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
-        for (std::size_t i = 0; i < static_cast<std::size_t>(bytes) / width; ++i)
-            data[i] = detail::decode_raw(buffer + i * width, r.encoding, width);
+        detail::decode_raw_samples(buffer, static_cast<std::size_t>(bytes) / width, r.encoding,
+                                   width, data.data());
         got = bytes / frame_bytes;
     } else {
         got = sf_readf_float(file, data.data(), count);
