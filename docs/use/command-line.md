@@ -701,18 +701,20 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   file's sound does, says both, since fixing only the first would still
   leave the files different.
 - Convolver reads both files a block at a time to find the largest
-  difference, so files of any length can be compared, and a rate or channel
-  mismatch is found from the headers before any samples are read (the
+  difference, so files of any length can be compared, and for files on
+  disk a rate or channel mismatch is found from the headers before any
+  samples are read (the
   lengths it then shows are those the files declare, or none for a file
   whose header gives no length). Silent or empty output is told so at any
   length. For any other cause, it reads both files again whole, holding at
   most 67,108,864 samples of each, counting every channel: about 11 minutes
   39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.
   For longer files it says it cannot look for a cause; compare a shorter
-  excerpt of both to find one. A file from a pipe cannot be read twice, so
-  when either file is one, each is read whole in turn, the output first,
-  within that limit, before anything is compared; two pipes that one
-  program writes in turn therefore work.
+  excerpt of both to find one. A file from a pipe or device cannot be read
+  twice, so when either file is one, each is read whole in turn, the output
+  first, within that limit, before anything is compared, and the lengths
+  shown are those read; two pipes that one program writes in turn
+  therefore work.
 - Exit status: 0 the files match, 1 they differ or a file cannot be read,
   2 invalid usage. `convolver --compare --help` summarises it.
 

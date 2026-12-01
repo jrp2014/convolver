@@ -7,11 +7,12 @@
   find the largest difference, so it no longer refuses a file over
   67,108,864 samples; a three-minute 8-channel file compares with itself in
   about 13 MiB (20 MiB in a sanitizer build), where it had been refused. A
-  rate or channel mismatch is found from the headers before any samples
-  are read, showing the lengths the files declare. Only when the files
+  rate or channel mismatch between files on disk is found from the headers
+  before any samples are read, showing the lengths the files declare. Only when the files
   differ does it read them whole to look for a cause, within the old limit;
   past it, it says at once that it cannot look for one. Verdicts and
-  explanations are otherwise unchanged. See
+  explanations are otherwise unchanged. When either file comes from a pipe,
+  each is still read whole in turn, within the old limit. See
   [comparing two files](../docs/use/command-line.md#comparing-two-files).
 
 ## For contributors

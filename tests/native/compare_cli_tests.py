@@ -201,6 +201,12 @@ def main():
             peak *= 1 if sys.platform == 'darwin' else 1024
             assert peak < 100 * 1024 * 1024, f'explaining the long difference peaked at {peak} bytes'
         changed.unlink()
+        # A missing second file or "-" is refused as such, not after the
+        # first file has been read whole (when it would be too long).
+        text = compare(long, d / 'missing.wav', 1)
+        assert 'missing.wav' in text and 'too long' not in text, text
+        text = compare(long, '-', 2)
+        assert 'not standard input' in text, text
         long.unlink()
         # A stream, which cannot be read twice, is read whole first: it still
         # matches, and a difference is still explained.

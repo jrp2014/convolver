@@ -199,13 +199,15 @@ int run_comparison(int argc, char** argv) {
         const auto expected_path = utf8_path(argv[3]);
         // A pipe cannot be read again for the diagnosis, and a second pipe
         // may not open until the first has been read (one program writing
-        // both in turn), so when either file is not a regular file each is
-        // opened and read whole before the next, as before PERF-39.
-        const auto regular = [](const std::filesystem::path& path) {
+        // both in turn), so when either file is a pipe or device each is
+        // opened and read whole before the next, as before PERF-39. A
+        // missing path, a directory or "-" is not one: opening it fails at
+        // once, before the other file is read.
+        const auto stream = [](const std::filesystem::path& path) {
             std::error_code ignored;
-            return std::filesystem::is_regular_file(readable_path(path), ignored);
+            return std::filesystem::is_other(readable_path(path), ignored);
         };
-        const bool streams = !regular(output_path) || !regular(expected_path);
+        const bool streams = stream(output_path) || stream(expected_path);
         std::unique_ptr<AudioReader> output_reader, expected_reader;
         std::optional<Sound> output_held, expected_held;
         if (streams) {
