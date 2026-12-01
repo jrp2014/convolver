@@ -214,6 +214,8 @@ class Inspector {
                 options_.expected_rate, options_.expected_inputs, options_.expected_outputs);
             if (!fits)
                 return false;
+            if (l.choose) // PERF-46: its IRs resolved, as rendering does.
+                (*l.choose)();
             layout = *fits;
             report_.traversal[index].outcome = "selected";
             report_.selected = l.path;
@@ -228,6 +230,10 @@ class Inspector {
                  detail::b_format_refused(l.audio != nullptr, l.audio && l.audio->ambisonic(),
                                           inputs, outputs, options_.expected_inputs,
                                           options_.expected_outputs)});
+            // PERF-46: an entry checked or chosen has its IRs resolved
+            // first, as rendering does; one passed over does not.
+            if (options_.all_configurations && l.choose)
+                (*l.choose)();
             if (options_.all_configurations && over_limit(l, result)) {
                 step.outcome = "failed";
                 report_.traversal.push_back(std::move(step));
@@ -241,6 +247,8 @@ class Inspector {
                     report_.traversal.push_back(std::move(step));
                     return false;
                 }
+                if (l.choose)
+                    (*l.choose)();
                 report_.selected = l.path;
             }
             step.outcome = options_.all_configurations ? "validated" : "selected";

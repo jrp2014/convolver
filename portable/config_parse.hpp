@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -134,8 +135,11 @@ ParsedDocument parse_configuration_text(std::string_view text, const std::filesy
 // holding a byte no configuration holds (NUL or another control character
 // but tab, CR and LF). parse_configuration_text() refuses such text.
 bool not_configuration_text(std::string_view text) noexcept;
-// Read at most max_text_bytes; throws ConfigurationError if unreadable/too large.
-std::string read_configuration_text(const std::filesystem::path&);
+// Read at most max_text_bytes + 1 bytes, so a longer file is seen to be too
+// large; throws ConfigurationError if unreadable. PERF-46: `stop_at_binary`
+// stops after the first piece (64 KiB) holding a byte no configuration has,
+// for a caller that only needs not_configuration_text() to be true then.
+std::string read_configuration_text(const std::filesystem::path&, bool stop_at_binary = false);
 
 // How a reference spelled in owner resolves on this platform, without opening it.
 // Throws ConfigurationError (code "nonportable-path") for Windows drive, UNC and
@@ -268,6 +272,12 @@ class Resolver {
         const IncludeChain& chain;
         const ParsedDocument* document; // Null for a sound file.
         SoundFile* audio;               // Null for configuration text.
+        // PERF-46: for a configuration, a visitor that chooses it (or checks
+        // it) calls this before decoding its IRs, so one that cannot be
+        // resolved is reported, at its line, as it always was; for one
+        // passed over, nothing is. Called after the visitor returns true
+        // if it did not call it.
+        const std::function<void()>* choose = nullptr;
     };
     // Return true to stop traversal (first match found).
     using Visitor = std::function<bool(const Leaf&)>;
@@ -295,9 +305,9 @@ class Resolver {
     // Returns true if the visitor stopped traversal.
     bool run(const std::filesystem::path&);
     // Every configuration, list and referenced IR visited, canonical, in order.
-    const std::vector<std::filesystem::path>& sources() const noexcept {
-        return sources_;
-    }
+    // PERF-46: the IRs of configurations the visitor passed over are made
+    // canonical here, when asked for; one that cannot be is kept as named.
+    const std::vector<std::filesystem::path>& sources();
     // What the leaf the visitor chose was read from, canonical, in order:
     // each list and configuration visited up to it, then its own IRs, but not
     // the IRs of entries it passed over, which need not be installed
@@ -309,6 +319,7 @@ class Resolver {
   private:
     bool visit(const std::filesystem::path&);
     std::filesystem::path canonical(const std::filesystem::path&, const SourceLocation&);
+    std::filesystem::path canonical_or_named(const std::filesystem::path&);
     Visitor visitor_;
     ErrorHandler on_error_;
     ListObserver on_list_;
@@ -316,6 +327,10 @@ class Resolver {
     std::size_t text_bytes_ = 0;
     std::set<std::filesystem::path> active_;
     std::vector<std::filesystem::path> sources_;
+    // PERF-46: entries of sources_ still as their configuration named them.
+    std::vector<std::size_t> unresolved_;
+    // PERF-46: each path made canonical once, however often it is named.
+    std::map<std::filesystem::path, std::filesystem::path> canonical_paths_;
     std::vector<std::filesystem::path> chosen_sources_;
     IncludeChain chain_;
     std::size_t visits_ = 0;

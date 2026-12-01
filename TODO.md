@@ -63,12 +63,11 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-42**, **PERF-44**, **PERF-46**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
+| **PERF-41**, **PERF-42**, **PERF-44**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
@@ -86,7 +85,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-5**, **PLUG-11** | Optimisation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though VST3-5 may for 60 s and large 96 kHz multichannel filters |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Five host checks drawn from what reverb users report: long filters at small buffers, the filter after a rate change, the gain either side of an estimate, a moved IR library, and routing | jrp's Mac session, after the checks left; the parts the command line, the REAPER script or the adapter tests reach can start now |
+| **HOST-17** | What `native.journeys` cannot reach of five host checks drawn from what reverb users report: the window's entry for a list, deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | jrp's Mac session, after the checks left, or a machine the load-timing tests qualify |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
@@ -202,26 +201,25 @@ Foundation items are parked by owner decision instead.
 - [ ] **HOST-17 — Host checks from what reverb users report.** Five
   difficulties that user reports and vendor guidance repeat (jrp's review of
   0.22.17, 29 November 2026; the sources are in the pull request that added
-  this item), the most common journeys first, using test filters whose
-  effect shows plainly on the level meters: (1) extending
-  [check 9](docs/project/status.md#checks-left-before-publication), a long
-  reverb, 30 s or more, at 64- and 128-frame buffers with
-  nonzero input, recording callback deadlines rather than average CPU, which
-  hides short overruns, and checking the exported tail, also while a long
-  filter is replaced; (2) which filter plays after a rate change: a
-  configuration list with distinct left and right echoes at each rate and
-  one rate it lacks, comparing the window's filter, the recorded output and
-  what plays after reopening (keeping several rates in one state is
-  EDGE-1); (3) Gain mode Estimated on a long diffuse reverb: the applied gain
-  and output level before and after the estimate is found, beside
-  Clip-safe; (4) a moved IR library: save and quit, move both the
-  configuration and its impulse files, reopen and compare the whole render
-  with the one before, which the embedded filter should keep identical;
-  (5) routing: a distinct impulse for each input, as a mono filter on each
-  channel, four-path true stereo and a general matrix, checking every output
-  for crossfeed, swapped channels or a missing path. Use the command line,
-  HOST-11's REAPER script or the adapter tests wherever they reach the same
-  behaviour. **Done when** each scenario is tested automatically or
+  this item), the most common journeys first. Since 1 December 2026 `native.journeys`
+  ([native production tests](docs/develop/testing.md#native-production-tests))
+  checks, through the layer every format shares, the output of all five: a
+  30 s filter's whole tail at 64 and 128-frame callbacks and after a
+  replacement; which entry of a list plays after a rate change and after
+  reopening; Estimated beside Clip-safe either side of its estimate; a
+  moved IR library; and routing. The load-timing tests' `--small-blocks`
+  time callbacks at those buffers while the 30 s filter loads, outside CI
+  ([load timing](docs/develop/load-timing.md)). No defect was found.
+  **Remains:** (1) callback deadlines, not average CPU, while a
+  full-history 30 s filter plays at 64 and 128 frames, which needs a
+  machine the load-timing tests qualify (for example `--small-blocks
+  --warm` in the [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification),
+  or [check 9](docs/project/status.md#checks-left-before-publication)), and a
+  host's exported tail; (2) the window's entry for a list at selection,
+  after a rate change and after reopening; (3) for a boosting impulse, the
+  full-scale output against the gain the window recommends. Use the
+  command line, HOST-11's REAPER script or the adapter tests wherever they
+  reach the same behaviour. **Done when** each is tested automatically or
   recorded from a host as [every report](docs/develop/host-testing.md#every-report)
   asks, and each defect found has its own item.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
@@ -535,15 +533,6 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-32 — Larger first blocks offline.** `OfflineEngine`
-  (`portable/offline_engine.hpp`, PERF-23) raises the largest block to
-  65,536 frames but keeps the real-time first partition of 64, so the
-  estimate of a 30 s filter runs about 250,000 64-frame steps; a first
-  partition near 4,096 frames would cut that dispatch 64 times. Quick win
-  (§4.7). **Done when** the estimate's time falls on the
-  [workloads](docs/develop/fft-measurements.md#offline-blocks), its figure
-  differs only by float rounding within the attenuation tests' bounds, and
-  `native.engine` passes.
 - [ ] **PERF-33 — An idle window does nothing.** Every 500 ms an open
   window rebuilds the whole report: VST3 takes its control lock three
   times, AU sends all 34 report fields across processes, the decimal text
@@ -624,15 +613,6 @@ relevant to a convolver unless the product changes.
   release audit of 0.22.0. **Done when** such a load reads the file once,
   the same entry is chosen in the configuration and host tests, and the
   inspection report is unchanged.
-- [ ] **PERF-46 — Smaller loading and rendering costs.** Two `% channels`
-  divisions per rendered sample in `portable/main.cpp`; a `push_back` per
-  sample when decoding an IR in `portable/config.cpp`, which prevents a
-  copy for mono and vectorising for more channels; 1 MiB allocated and
-  zeroed for every small `.cfg`, and 1 MiB of a binary WAV read before it
-  is refused as text (`portable/filter_file.cpp`); `weakly_canonical()` for
-  every repeated or unselected IR path in `Resolver::visit()`. From the
-  second release audit of 0.22.0. **Done when** each is gone with
-  bit-identical output and the native tests pass.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
@@ -680,20 +660,6 @@ relevant to a convolver unless the product changes.
   resource audit of 29 November 2026. **Done when** the measurement is
   recorded, each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
-- [ ] **PERF-61 — Load a long filter with fewer passes over its taps.**
-  Restoring or loading a filter reads every tap in several separate passes
-  besides the engine's preparation: `validate_configuration()`,
-  `configuration_tail_frames()`, `detail::kernel_sums()` and
-  `configuration_identity()`. For the load-timing test's 30 s stereo filter
-  on Windows CI, after PERF-59, they took about 10 ms of a 45 ms restore on
-  x64 and 29–37 ms of 64–73 ms on the 32-bit build, where the 64-bit hash in
-  `configuration_identity()` alone took 17–22 ms
-  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
-  Fusing the passes that can share a read, or computing the identity while
-  the taps are decoded, would shorten every long load. From PERF-59.
-  **Done when** the restore benchmark shows the gain on x64 and 32-bit
-  Windows CI, the identities, tails and sums are bit-identical, and the
-  host, state and adapter tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
@@ -763,7 +729,8 @@ and the owner's decision its row names, and keeps its
   a player that runs the plug-in at each track's own rate, which no offline
   conversion can serve; first in the edges since 23 November 2026. Users of
   other players ask which filter plays after a rate change (jrp's review of
-  0.22.17); HOST-17 checks what Convolver does today. **Done when** a list's
+  0.22.17); `native.journeys` checks what Convolver does today (HOST-17).
+  **Done when** a list's
   entries that fit are saved in the state, the host's rate plays and a rate
   change crossfades, the window and Copy Diagnostics name the entry that
   plays, other rates refused as now; needs jrp's decision on the state

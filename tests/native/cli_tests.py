@@ -160,6 +160,9 @@ def failure_message_tests(d):
     float_wave(nan_input, [(0.5, 0.5), (0.25, float('nan')), (0.0, 0.0)], channels=2)
     loud = d / 'msg-loud.wav'
     float_wave(loud, [(3e38,), (3e38,)])
+    # PERF-46: a later frame on the second channel, past the first block.
+    loud_late = d / 'msg-loud-late.wav'
+    float_wave(loud_late, [(0.0, 0.0)] * 5000 + [(0.0, 3e38)], channels=2)
     garbage = d / 'msg-garbage.wav'
     garbage.write_bytes(b'RIFF\0\1\2\3' + b'\xff' * 64)
     truncated = d / 'msg-truncated.wav'
@@ -193,6 +196,12 @@ def failure_message_tests(d):
             ['--filter', ir, '--input', loud, '--output', out, '--gain-db', '12'],
             None,
             ['output overflowed at 0.000 s (frame 0), channel 1', 'Lower --gain-db', 'no-clip'],
+            True,
+        ),
+        (
+            ['--filter', stereo_ir, '--input', loud_late, '--output', out, '--gain-db', '12'],
+            None,
+            ['output overflowed at 0.104 s (frame 5000), channel 2'],
             True,
         ),
         (
