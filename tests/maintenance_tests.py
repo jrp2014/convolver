@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 MAINTENANCE = Path(__file__).resolve().parents[1] / 'scripts' / 'maintenance'
@@ -122,6 +123,24 @@ class Classify(unittest.TestCase):
             SLUG,
         )
         self.assertEqual(heads, [('done', 'a1', 1)], 'tidy must see only merged pull requests from this repository')
+
+    def test_the_stand_in_names_the_default_branch(self):
+        # ROBUST-12: the tests' stand-in for GitHub answers this too, so no
+        # test asks GitHub for the repository's default branch.
+        saved = branches_script.api
+        branches_script.api = lambda path: self.fail(f'GitHub was asked for {path}')
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                stand_in = Path(folder) / 'pulls.json'
+                for document, expected in (
+                    ({'repository': SLUG, 'pulls': []}, 'main'),
+                    ({'repository': SLUG, 'pulls': [], 'default_branch': 'trunk'}, 'trunk'),
+                ):
+                    stand_in.write_text(json.dumps(document), encoding='utf-8')
+                    with unittest.mock.patch.dict(os.environ, {'CONVOLVER_PULLS_JSON': str(stand_in)}):
+                        self.assertEqual(branches_script.default_branch(SLUG), expected)
+        finally:
+            branches_script.api = saved
 
     def test_github_remote_urls(self):
         for url in (

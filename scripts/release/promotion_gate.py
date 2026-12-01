@@ -17,7 +17,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from contract import load_policy, sha256
+from contract import PREVIEW_CHANNEL, load_policy, sha256
 from macos_signatures import TEAM_ID
 
 
@@ -49,10 +49,6 @@ def link(value):
 def passed(entry, digest):
     """Whether one piece of evidence passed, on these bytes, with a record to read."""
     return entry.get('result') == 'passed' and entry.get('artifact_sha256') == digest and link(entry.get('record'))
-
-
-# The release policy's channel for previews (REL-23): never a production one.
-PREVIEW_CHANNEL = 'developer-preview'
 
 
 REQUIRED_SAMPLE_RATES = {44100, 48000, 96000}
