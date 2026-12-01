@@ -1118,7 +1118,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                     selection.input_channels, selection.output_channels))
                 return layout;
             // PERF-63: PLUG-33's fewer inputs, as read_for() would read the
-            // file again for, taken in this read (jrp's review of 5a7bdb1).
+            // file again for, taken in this read (jrp's review of 5a7bdb1);
+            // the rule wider_bus_inputs() (filter_file.cpp) applies to lists.
             // It cannot fit where a default routing does, which needs as
             // many outputs as inputs.
             if (fewer_inputs && rate == selection.sample_rate &&

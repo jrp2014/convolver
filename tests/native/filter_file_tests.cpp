@@ -783,6 +783,16 @@ void single_read(const fs::path& dir) {
     require(wide.times("once-1x2.cfg") == 1 && wide.times("once-mono.wav") <= 2,
             "the 1-in, 2-out configuration visited " + std::to_string(wide.times("once-1x2.cfg")) +
                 " times, its IR read " + std::to_string(wide.times("once-mono.wav")) + " times");
+    // At a rate that is not whole hertz, nothing suits (VST3-9): the
+    // configuration is refused for its rate as before, before its IR is read.
+    HostLayout pulled{0, 2, 2};
+    set_host_rate(pulled, 48000.5);
+    const auto fractional = read("once-1x2.cfg", pulled);
+    require(!fractional.state && fractional.why.kind == HostFailureKind::sample_rate &&
+                fractional.times("once-mono.wav") == 0,
+            "a 1-in, 2-out configuration at 48000.5 Hz not refused for its rate before its IR "
+            "is read: " +
+                detail::advice_text(fractional.why.message));
     const auto hall = once("once-hall.wav", stereo);
     require(hall.state && hall.state->configuration->input_channels == 2 &&
                 true_stereo_routing(*hall.state->configuration),

@@ -47,6 +47,8 @@ Advice fractional_rate_refusal(const std::string& path, const HostLayout& host,
 // among the candidates for the host's rate and exact outputs, so a list's
 // entry that reads the most of the host's inputs plays (its first such entry
 // in list order, as the selection takes it), or 0 when none fits.
+// load_configuration()'s `fewer_inputs` applies the same rule to a file that
+// is not a list: keep the two in step.
 std::size_t wider_bus_inputs(const std::vector<detail::SelectionCandidate>& candidates,
                              const HostLayout& host) {
     std::size_t inputs = 0;
