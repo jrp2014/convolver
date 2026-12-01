@@ -766,16 +766,20 @@ if(CONVOLVER_BUILD_TESTS)
         configure_file(tests/consumer/verify.cmake.in consumer-verification.cmake @ONLY)
         # One CTest entry per consumer, so they can run side by side. The
         # install step copies the consumer project and relocates the package
-        # once for all of them.
-        set(consumer_cases installed-core missing-host source-core source-no-ctest missing-component stale-io)
+        # once for all of them. consumer_builds configure, build and test a
+        # consumer; consumer_checks only configure one that a component's
+        # refusal stops, or start the installed tools.
+        set(consumer_builds installed-core source-core source-no-ctest)
+        set(consumer_checks missing-host missing-component stale-io)
         if(CONVOLVER_BUILD_IO)
-            list(APPEND consumer_cases installed-io)
+            list(APPEND consumer_builds installed-io)
         else()
-            list(APPEND consumer_cases missing-io)
+            list(APPEND consumer_checks missing-io)
         endif()
         if(CONVOLVER_BUILD_CLI)
-            list(APPEND consumer_cases installed-tools)
+            list(APPEND consumer_checks installed-tools)
         endif()
+        set(consumer_cases ${consumer_builds} ${consumer_checks})
         foreach(step IN ITEMS install LISTS consumer_cases)
             add_test(NAME packaging.consumer.${step} COMMAND "${CMAKE_COMMAND}" "-DCONFIG=$<CONFIG>"
                 "-DSTEP=${step}" "-DTOOL_DIR=$<$<TARGET_EXISTS:convolver_cli>:$<TARGET_FILE_DIR:convolver_cli>>"
@@ -785,24 +789,37 @@ if(CONVOLVER_BUILD_TESTS)
         endforeach()
         set_tests_properties(packaging.consumer.install PROPERTIES FIXTURES_SETUP consumer_package)
         list(TRANSFORM consumer_cases PREPEND packaging.consumer.)
-        # Each case builds with --parallel 2, so CTest counts two CPUs for it
+        list(TRANSFORM consumer_builds PREPEND packaging.consumer.)
+        set_tests_properties(${consumer_cases} PROPERTIES FIXTURES_REQUIRED consumer_package)
+        # A build runs with --parallel 2, so CTest counts two CPUs for it
         # rather than running four such builds beside four other tests
-        # (CI-22: other tests then ran on an oversubscribed runner).
-        set_tests_properties(${consumer_cases} PROPERTIES FIXTURES_REQUIRED consumer_package PROCESSORS 2)
+        # (CI-22: other tests then ran on an oversubscribed runner). The
+        # checks run one process at a time and keep the default one CPU
+        # (CI-73): CTest starts a two-CPU test only when two CPUs are free
+        # at once, so each check counted as two had waited for the end of
+        # the run and then run alone.
+        set_tests_properties(${consumer_builds} PROPERTIES PROCESSORS 2)
     endif()
     # CI-9: ctest --parallel starts the costliest ready tests first, so the
     # long ones do not start late and finish last. Each COST is about the
     # test's longest time in CI, in seconds (macOS Debug with sanitizers, 25
     # October 2026; native.engine_stress, native.engine and native.host on 16
     # November 2026, CI-38; native.engine_stress again from Linux's Ooura build
-    # on 26 November 2026, CI-55; native.torture from macOS on 27 November 2026, ROBUST-10;
-    # native.fft_planning cut by the share of its time that CI-72 removed, 30
-    # November 2026). Fixture setups still run before the tests that
-    # need them. A name not defined in this build is skipped, so rename tests
-    # here too.
-    set(test_costs native.engine_stress 120 compatibility.corpus 45 native.fft_planning 20
-        native.torture 50 native.engine 40 native.host 35 native.limits 28 native.kernel_divergence 25 native.cli 22
-        native.host_settings 20 native.host_lifecycle 20)
+    # on 26 November 2026, CI-55; native.torture from macOS on 27 November 2026,
+    # ROBUST-10). CI-73 raised or added the rest from the slowest of the five
+    # macOS test runs and the Windows runs of the native workflow on main at
+    # 58c2316 (run 46754493680, 1 December 2026); the two 30 s reverb cases
+    # share the 152 s their program took there in proportion to their times
+    # in a Linux sanitizer build (13.7 and 12.5 s). A test that needs two
+    # CPUs (PROCESSORS 2) gains nothing from a COST: CTest fills each CPU
+    # that comes free with the costliest test that fits in it. Fixture
+    # setups still run before the tests that need them. A name not defined
+    # in this build is skipped, so rename tests here too.
+    set(test_costs native.engine_stress 120 upgrade.cli 77 native.journeys.long_reverb_64 75
+        native.journeys.long_reverb_128 70 native.engine 72 native.cli 55 native.torture 50
+        compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
+        native.compare_cli 29 native.limits 28 native.load_timing_harness 27 native.kernel_divergence 25
+        native.host_settings 20 native.host_lifecycle 20 native.fft 19)
     while(test_costs)
         list(POP_FRONT test_costs test_name test_cost)
         if(TEST ${test_name})
