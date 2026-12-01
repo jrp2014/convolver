@@ -1067,6 +1067,40 @@ void attenuation() {
                 s.noise_peak == 0 && s.worst_case_peak == 0 && s.noise_attenuation_db == 0 &&
                 s.worst_case_attenuation_db == 0,
             "a filter of subnormal taps plays as silence and has no figures");
+    // ROBUST-12: a silent path is left out of the estimate, taps and all.
+    // One of subnormal taps longer than the rest gives the figures of the
+    // same filter with that path zeroed, bit for bit (the engine's plan
+    // counted its taps, which changed the other path's rounding); one with
+    // no input gain and taps whose transform overflows gives the figures
+    // of the filter without it, not an overflow, as its bound is finite.
+    {
+        auto longer = dirac;
+        longer.paths[0].impulse.resize(300);
+        std::mt19937 random(0x12a);
+        std::uniform_real_distribution<float> tap(-.5f, .5f);
+        for (auto& x : longer.paths[0].impulse)
+            x = tap(random);
+        FilterPath quiet;
+        quiet.impulse.assign(1000, 0.f);
+        quiet.impulse.back() = 1e-39f;
+        quiet.inputs = quiet.outputs = {{0, 1}};
+        longer.paths.push_back(quiet);
+        auto zeroed = longer;
+        std::fill(zeroed.paths[1].impulse.begin(), zeroed.paths[1].impulse.end(), 0.f);
+        const auto with = estimate_attenuation(longer), without = estimate_attenuation(zeroed);
+        require(with.noise_peak == without.noise_peak &&
+                    with.worst_case_peak == without.worst_case_peak,
+                "a path of subnormal taps changed the estimate");
+        auto unheard = dirac;
+        FilterPath loud;
+        loud.impulse.assign(8, std::numeric_limits<float>::max());
+        loud.inputs = {{0, 0}};
+        loud.outputs = {{0, 1}};
+        unheard.paths.push_back(loud);
+        const auto u = estimate_attenuation(unheard);
+        require(u.worst_case_peak == d.worst_case_peak && u.noise_peak == d.noise_peak,
+                "a path with no input gain changed the estimate or overflowed");
+    }
     rejects([&] { estimate_attenuation(dirac, 0, 0); });
     rejects([&] { estimate_attenuation(Configuration{}); });
     // Finite but enormous coefficients overflow single precision inside the
