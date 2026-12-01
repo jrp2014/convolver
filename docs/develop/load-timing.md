@@ -40,8 +40,7 @@ The audio thread sleeps until 2 ms before each callback is due and waits
 out the rest. On Windows it sleeps on a high-resolution waitable timer
 (PERF-62): an ordinary sleep wakes only at the scheduler's tick, about
 15.6 ms, so on the CI runners the thread woke as much as 12–15 ms after the
-due time
-and one to five callbacks in every phase were late for that alone, which
+due time and one to five callbacks in every phase were late for that alone, which
 left every Windows entry not qualified (0 passed, 6 not qualified in both
 Windows VST3 jobs of PRs #459 to #461, 30 November 2026). With the timer
 both jobs passed all 6 entries, with no late callback and the latest wake
