@@ -215,7 +215,7 @@ int run_comparison(int argc, char** argv) {
         };
         // PERF-39: the headers alone decide a rate or channel mismatch, before
         // anything is decoded; the lengths shown are those the files declare
-        // (none for a stream).
+        // (none for a file whose header gives no length).
         const auto output_info = output_reader->info();
         const auto expected_info = expected_reader->info();
         if (output_info.sample_rate != expected_info.sample_rate ||
@@ -292,9 +292,15 @@ int run_comparison(int argc, char** argv) {
                          "or channel count.\n";
             return 1;
         }
-        // The diagnosis below looks at both files whole: read them again.
+        // The diagnosis below looks at both files whole: read them again,
+        // unless the first pass has shown one is too long to hold.
         if (!streams) {
+            const auto too_long = [&](std::size_t frames) {
+                return frames > max_samples / channels;
+            };
             try {
+                if (too_long(pass.output_frames) || too_long(pass.expected_frames))
+                    throw TooLong("");
                 output_held = read(*open(output_path), output_path);
                 expected_held = read(*open(expected_path), expected_path);
             } catch (const TooLong&) {

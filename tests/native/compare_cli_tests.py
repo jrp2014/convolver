@@ -195,6 +195,10 @@ def main():
         text = compare(changed, long, 1)
         assert 'channel 3, frame 8500000' in text and 'Different' in text, text
         assert 'Convolver cannot say why' in text and 'shorter excerpt' in text, text
+        if resource:  # Found too long from the first pass, not by reading them again.
+            peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            peak *= 1 if sys.platform == 'darwin' else 1024
+            assert peak < 100 * 1024 * 1024, f'explaining the long difference peaked at {peak} bytes'
         changed.unlink()
         long.unlink()
         # A stream, which cannot be read twice, is read whole first: it still
@@ -204,6 +208,26 @@ def main():
             assert 'Match' in text, text
             text = compare('/dev/stdin', expected, 1, stdin=quieter.read_bytes())
             assert '-6.02 dB relative to the expected file' in text, text
+        # PERF-39: past the first pass's first block of 65,536 frames. A
+        # render cut short after 70,000 frames of 140,000 is explained as
+        # short, its largest difference where the expected file goes on
+        # without it; of two equal differences either side of frame 65,536,
+        # the earlier is reported.
+        tone = [((i * 7) % 13 - 6) / 8 for i in range(140000)]
+        expected_long = write(d / 'expected_long.wav', 48000, 1, tone)
+        text = compare(write(d / 'short_long.wav', 48000, 1, tone[:70000]), expected_long, 1)
+        loudest = max(abs(v) for v in tone[70000:])
+        frame = next(i for i in range(70000, len(tone)) if abs(tone[i]) == loudest)
+        assert f'channel 1, frame {frame} ' in text and 'ends 70000 frames (1458.33 ms) too soon' in text, text
+        tie = list(tone)
+        tie[65535] += 0.5
+        tie[65536] += 0.5
+        text = compare(write(d / 'tie.wav', 48000, 1, tie), expected_long, 1)
+        assert 'channel 1, frame 65535 ' in text, text
+        # A rate mismatch is found from the headers: a file whose samples
+        # could not be decoded (a NaN) still gets the rate verdict.
+        text = compare(write(d / 'rate_nan.wav', 44100, channels, [float('nan')] * channels), expected, 1)
+        assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
         # Unreadable files and usage.
         compare(d / 'missing.wav', expected, 1)
         compare('-', expected, 2)
