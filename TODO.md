@@ -64,8 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-45**, **PERF-63**, **CI-62**, **ROBUST-12** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
-| **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
+| **PERF-41**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
@@ -153,11 +152,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-26 — The packages' VERSION.txt names their release channel.**
-  Every package's `VERSION.txt` says "Developer preview", whatever the
-  release policy's channel; right for previews, wrong for 1.0. **Done when**
-  a production candidate's staged `VERSION.txt` says it is a release, a
-  preview's still says preview, and a test reads the staged file for both.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.33 files, with REAPER step 11's check that a file
@@ -389,14 +383,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
-- [ ] **ROBUST-12 — Three small defensive checks.** `editor_win.cpp`
-  calls `SetFocus(hwnd_)` without checking that the control exists;
-  `attenuation.cpp` leaves paths whose taps are all subnormal unzeroed on a
-  CPU that does not flush them; `delete_merged_branches.py`'s
-  `default_branch()` calls the GitHub API without checking
-  `CONVOLVER_PULLS_JSON`, which its tests use instead. From the second
-  release audit of 0.22.0; none is a reproduced fault. **Done when** each
-  is checked, with a test where one can reach it.
 
 ## VST3 SDK features not yet used
 
