@@ -10,6 +10,11 @@
   writing a JSON report they will not print, and write the report once when
   they do; and `--profile portable-paths` lists each folder once for each way a
   reference spells it, and opens each raw filter once to check its header.
+  Listing a whole folder once makes many references into a large folder
+  much quicker, but one reference found early in it a little slower: with
+  18,000 names, 25 references to a late one took 19.3 ms instead of 275,
+  and one early exact match 12.5 ms instead of 6.7 (jrp's warm Release
+  runs on a Mac, 1 December 2026).
 
 ## For contributors
 
