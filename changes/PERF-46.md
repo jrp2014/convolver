@@ -20,6 +20,6 @@
 ## Done
 
 - [x] **PERF-46 — Smaller loading and rendering costs.** 1 December 2026,
-  PR #PR ([architecture](../docs/develop/architecture.md)). The IRs of
+  PR #473 ([architecture](../docs/develop/architecture.md)). The IRs of
   configurations a list passes over are still resolved while it is read,
   so that one that cannot be resolved is reported at its line as before.
