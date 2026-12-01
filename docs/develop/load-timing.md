@@ -156,6 +156,41 @@ sanitizer job. The
 to add the 120-second filter jrp loaded in GarageBand, and `--warm` (after
 or instead of `--long`) for the full-history runs above.
 
+## 32-bit Windows (PERF-59)
+
+On PR #454's head `c30101a` (run 46488255071, 30 November 2026), the 32-bit
+Windows VST3 job failed `vst3.load_timing`: every run of the 30 s filter
+held the host's thread 271–385 ms, over the 250 ms limit, and 204–293 ms on
+the re-run, whose audio thread woke late. The same job on `main` the same
+day held 67–84 ms. It has not happened again. On 30 November and
+1 December 2026 the 30 s filter's holds in that job were at most 60, 110 and
+83 ms in the full CI runs of PRs #459, #460 and #461, and at most 67 ms in
+four runs of the test on a branch that ran only the two Windows jobs (run
+46540588495), where the x64 job held at most 46 ms.
+
+On the same machine the 32-bit build loads a long filter about 1.1 to 2
+times as slowly as x64, and the ratio barely changes with the filter's
+length. The restore benchmark below, run in those two Windows jobs (runs
+46538970917 and 46540588495), took the 30 s filter's whole restore in 96
+and 56 ms on the 32-bit build against 50 and 49 ms on x64, and the 10 s
+filter's in 34 and 20 ms against 20 and 18 ms. The 32-bit build is slowest
+in the passes over every tap that use 64-bit integers or count samples:
+`configuration_identity()` took 11–22 ms against 4.5, `kernel_sums()` 8–11
+against 3, and `validate_configuration()` and
+`configuration_tail_frames()` 5–8 each against 1.8. The test's 30 s filter
+decays to below the smallest normal float in its last four seconds, so
+about 400,000 of its taps are subnormal; set to zero, they took 3 to 6 ms
+off the engine's preparation on both builds. (A 32-bit Linux build using
+x87 arithmetic, GCC's default for `-m32`, took 1.7 s to prepare that
+engine, twelve times as long as without the subnormal taps, but Visual
+C++ builds 32-bit code with SSE2, so Windows is not affected.)
+
+So the failure is taken to be a slow or busy runner, like the Windows run
+above whose 30 s load took about 265 ms where the run before took 55 ms. A
+runner three or four times slower than usual takes the 32-bit build past
+the limit before the x64 one. Nothing found makes a 32-bit load grow
+faster than its filter's length.
+
 ## A host's playback start (PERF-22)
 
 Audacity 4.0.2 makes a fresh VST3 pair at every Play and hands it the state
