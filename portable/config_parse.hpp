@@ -198,7 +198,7 @@ struct SelectionCandidate {
     int sample_rate = 0;
     std::size_t input_channels = 0, output_channels = 0;
     // EDGE-3: a four-channel WAV whose header marks it as Ambisonics B-format,
-    // which is never taken for true stereo (ambisonic_b_format()).
+    // which is never taken for true stereo (HeaderInspection::ambisonic).
     bool ambisonic = false;
 };
 // A self-contained explanation of why no candidate matches `wanted`, naming each

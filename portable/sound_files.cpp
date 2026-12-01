@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -26,20 +27,14 @@
 
 namespace convolver {
 namespace detail {
-HeaderMarker header_marker(const std::filesystem::path& path) {
-    // Opening anything but a regular file could block (a named pipe) or
-    // consume data that cannot be read again.
-    std::error_code ec;
-    if (path == "-" || !std::filesystem::is_regular_file(path, ec))
-        return HeaderMarker::none;
-    unsigned char head[4]{};
-    std::ifstream file(path, std::ios::binary);
-    file.read(reinterpret_cast<char*>(head), sizeof head);
-    if (file.gcount() == sizeof head) {
+namespace {
+// What a file's first bytes say (header_marker()).
+HeaderMarker marker_of(std::span<const unsigned char> head) {
+    if (head.size() >= 4) {
         // These container markers are unmistakable, and libsndfile does not
         // always say it saw them: it does not know BW64, and it reports an AU
         // or WAV in an encoding it lacks as unrecognised.
-        const std::string_view marker(reinterpret_cast<const char*>(head), sizeof head);
+        const std::string_view marker(reinterpret_cast<const char*>(head.data()), 4);
         for (const std::string_view known : {"RIFF", "RIFX", "RF64", "BW64", "riff", "FORM", "caff",
                                              "fLaC", "OggS", ".snd", "dns."})
             if (marker == known)
@@ -51,10 +46,22 @@ HeaderMarker header_marker(const std::filesystem::path& path) {
     // MPC 2000 sample (two bytes, 01 04). Neither is a format anyone names
     // .pcm or .raw. An MPEG file with an ID3v2 tag still counts: libsndfile
     // identifies it from the tag.
-    if (file.gcount() >= 2 &&
+    if (head.size() >= 2 &&
         ((head[0] == 0xFF && (head[1] & 0xE0) == 0xE0) || (head[0] == 1 && head[1] == 4)))
         return HeaderMarker::sample_like;
     return HeaderMarker::none;
+}
+} // namespace
+HeaderMarker header_marker(const std::filesystem::path& path) {
+    // Opening anything but a regular file could block (a named pipe) or
+    // consume data that cannot be read again.
+    std::error_code ec;
+    if (path == "-" || !std::filesystem::is_regular_file(path, ec))
+        return HeaderMarker::none;
+    std::array<unsigned char, 4> head{};
+    std::ifstream file(path, std::ios::binary);
+    file.read(reinterpret_cast<char*>(head.data()), head.size());
+    return marker_of(std::span(head).first(static_cast<std::size_t>(file.gcount())));
 }
 namespace {
 // A size a writer leaves when it cannot go back to fill in the real one:
@@ -68,13 +75,32 @@ struct UnsizedRefusal : std::runtime_error {
     const char* cause;
     const char* fix;
 };
+// As many chunks as a RIFF WAV may have; one with more is refused.
+constexpr int most_chunks = 65536;
 
-// libsndfile takes a WAV that ends early for a shorter one, so the chunk
-// layout is checked here first. IO-10: two layouts that break the format's
-// rules are accepted, because libsndfile and FFmpeg read them and common
-// writers produce them; macOS's AudioToolbox reads the first, and the second
-// once it is shown the sizes. Both rules are narrow on purpose; every other
-// mismatch is still refused.
+// The first format chunk of a RIFF, RF64 or BW64 file: up to its first 40
+// bytes, its length, and where its contents start.
+struct FormatChunk {
+    std::array<unsigned char, 40> bytes{};
+    std::uint64_t length = 0, read = 0, at = 0;
+};
+// What walk_riff() found.
+struct RiffWalk {
+    std::optional<FormatChunk> format;
+    std::optional<WaveSizes> unsized;
+};
+// PERF-40: the one walk over a RIFF-family file's chunks, from `file`
+// already open, for every reader and for the writer's own check. RIFF, RF64
+// and BW64 share their chunk layout; in the last two, a size of 0xffffffff
+// (the audio's, in practice) is given in the 'ds64' chunk.
+//
+// `strict`: a RIFF/WAVE file's layout is checked to its end, and a fault
+// throws. libsndfile takes a WAV that ends early for a shorter one, so the
+// chunk layout is checked here first. IO-10: two layouts that break the
+// format's rules are accepted, because libsndfile and FFmpeg read them and
+// common writers produce them; macOS's AudioToolbox reads the first, and the
+// second once it is shown the sizes. Both rules are narrow on purpose; every
+// other mismatch is still refused.
 // - No pad byte after the last chunk: a chunk of odd length ending exactly
 //   where the RIFF size ends (Python's wave module writes mono 24-bit audio
 //   with an odd number of frames so). A RIFF size that counts the pad byte
@@ -90,68 +116,105 @@ struct UnsizedRefusal : std::runtime_error {
 //   with its own advice: a file as long as the RIFF size says or longer,
 //   4 GiB. There unknown_size is a size like any other, and libsndfile reads
 //   the audio only as far as it reaches.
-std::optional<WaveSizes> check_wave(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
+// Otherwise (RIFF, RF64 or BW64) the walk stops at the first format chunk,
+// or quietly where the chunks stop making sense.
+RiffWalk walk_riff(std::istream& file, std::uint64_t file_size, bool strict) {
+    RiffWalk found;
     std::array<unsigned char, 40> bytes{};
+    file.clear();
+    file.seekg(0);
     file.read(reinterpret_cast<char*>(bytes.data()), 12);
-    if (file.gcount() != 12 ||
-        std::string_view(reinterpret_cast<char*>(bytes.data()), 4) != "RIFF" ||
+    if (file.gcount() != 12)
+        return found;
+    const auto form = std::string_view(reinterpret_cast<char*>(bytes.data()), 4);
+    const bool sizes_in_ds64 = !strict && (form == "RF64" || form == "BW64");
+    if ((form != "RIFF" && !sizes_in_ds64) ||
         std::string_view(reinterpret_cast<char*>(bytes.data() + 8), 4) != "WAVE")
-        return std::nullopt;
+        return found;
     const auto riff_size = detail::read_le32(std::as_bytes(std::span(bytes)).subspan(4));
-    const std::uint64_t file_size = std::filesystem::file_size(path);
-    std::uint64_t end = std::uint64_t(riff_size) + 8;
-    const bool unsized = riff_size == unknown_size && end > file_size;
+    std::uint64_t end = file_size;
+    bool unsized = false;
     WaveSizes sizes;
-    if (unsized) {
-        end = file_size;
-        sizes.riff_size = static_cast<std::uint32_t>(end - 8);
+    if (strict) {
+        end = std::uint64_t(riff_size) + 8;
+        unsized = riff_size == unknown_size && end > file_size;
+        if (unsized) {
+            end = file_size;
+            sizes.riff_size = static_cast<std::uint32_t>(end - 8);
+        }
+        if (end < 12 || end > file_size)
+            throw std::runtime_error("truncated or invalid RIFF/WAVE size");
     }
-    if (end < 12 || end > file_size)
-        throw std::runtime_error("truncated or invalid RIFF/WAVE size");
     unsigned block_align = 0;
     bool pcm_or_float = false;
     std::vector<std::uint64_t> data_sizes;
+    std::uint64_t ds64_data_size = unknown_size;
     std::uint64_t position = 12;
-    std::size_t chunks = 0;
+    int chunks = 0;
     while (position < end) {
-        if (++chunks > 65536 || end - position < 8)
-            throw std::runtime_error("invalid RIFF/WAVE chunk layout");
+        if (++chunks > most_chunks || end - position < 8) {
+            if (strict)
+                throw std::runtime_error("invalid RIFF/WAVE chunk layout");
+            break;
+        }
         file.seekg(static_cast<std::streamoff>(position));
         file.read(reinterpret_cast<char*>(bytes.data()), 8);
-        if (!file)
-            throw std::runtime_error("cannot read RIFF/WAVE chunk header");
-        std::uint64_t length = detail::read_le32(std::as_bytes(std::span(bytes)).subspan(4));
-        auto chunk_end = position + 8 + length + (length & 1u);
-        // Compared before 'fmt ' below reuses the buffer.
-        const auto tag = std::string_view(reinterpret_cast<char*>(bytes.data()), 4);
-        const bool data = tag == "data", format_chunk = tag == "fmt ";
-        if (unsized && data && length == unknown_size) {
-            length = end - position - 8;
-            chunk_end = end;
-            sizes.data_size_at = position + 4;
-            sizes.data_size = static_cast<std::uint32_t>(length);
-        } else if ((length & 1u) && chunk_end == end + 1) {
-            chunk_end = end; // The last chunk, without its pad byte.
+        if (!file) {
+            if (strict)
+                throw std::runtime_error("cannot read RIFF/WAVE chunk header");
+            break;
         }
-        if (!unsized && data && riff_size == unknown_size && length == unknown_size)
-            throw UnsizedRefusal(
-                "the sizes in its WAV header were never filled in and the file is 4 GiB or longer",
-                "The program that wrote it could not go back to the header: it wrote to a pipe "
-                "(as FFmpeg does with '-f wav -'), or it was stopped before it finished. A WAV "
-                "header cannot give a size of 4 GiB or more, so nothing says where the audio ends.",
-                "Write the audio to a file in a format for long audio, such as RF64 or W64, "
-                "or send it as a RAW stream.");
-        if (chunk_end > end)
-            throw std::runtime_error("truncated RIFF/WAVE chunk");
-        if (data)
-            data_sizes.push_back(length);
+        std::uint64_t length = detail::read_le32(std::as_bytes(std::span(bytes)).subspan(4));
+        // Compared before 'fmt ' below reuses the buffer.
+        const auto tag = std::string(reinterpret_cast<char*>(bytes.data()), 4);
+        const bool data = tag == "data", format_chunk = tag == "fmt ";
+        if (sizes_in_ds64 && tag == "ds64" && length >= 16) {
+            // The RIFF size, then the 'data' size, each 64 bits.
+            file.read(reinterpret_cast<char*>(bytes.data()), 16);
+            if (file.gcount() != 16)
+                break;
+            ds64_data_size = detail::read_le64(std::as_bytes(std::span(bytes)).subspan(8));
+        } else if (sizes_in_ds64 && data && length == unknown_size) {
+            length = ds64_data_size;
+        }
+        auto chunk_end = position + 8 + length + (length & 1u);
+        if (strict) {
+            if (unsized && data && length == unknown_size) {
+                length = end - position - 8;
+                chunk_end = end;
+                sizes.data_size_at = position + 4;
+                sizes.data_size = static_cast<std::uint32_t>(length);
+            } else if ((length & 1u) && chunk_end == end + 1) {
+                chunk_end = end; // The last chunk, without its pad byte.
+            }
+            if (!unsized && data && riff_size == unknown_size && length == unknown_size)
+                throw UnsizedRefusal(
+                    "the sizes in its WAV header were never filled in and the file is 4 GiB or "
+                    "longer",
+                    "The program that wrote it could not go back to the header: it wrote to a "
+                    "pipe (as FFmpeg does with '-f wav -'), or it was stopped before it finished. "
+                    "A WAV header cannot give a size of 4 GiB or more, so nothing says where the "
+                    "audio ends.",
+                    "Write the audio to a file in a format for long audio, such as RF64 or W64, "
+                    "or send it as a RAW stream.");
+            if (chunk_end > end)
+                throw std::runtime_error("truncated RIFF/WAVE chunk");
+            if (data)
+                data_sizes.push_back(length);
+        } else if (length > file_size) {
+            break;
+        }
         if (format_chunk) {
-            if (length < 16)
+            if (strict && length < 16)
                 throw std::runtime_error("invalid WAV format chunk");
-            file.read(reinterpret_cast<char*>(bytes.data()),
-                      static_cast<std::streamsize>(std::min<std::uint64_t>(length, 40)));
-            if (!file)
+            const auto wanted = std::min<std::uint64_t>(length, 40);
+            file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(wanted));
+            const auto read = static_cast<std::uint64_t>(file.gcount());
+            if (!found.format)
+                found.format = FormatChunk{bytes, length, read, position + 8};
+            if (!strict)
+                return found;
+            if (read != wanted)
                 throw std::runtime_error("cannot read WAV format");
             unsigned format = detail::read_le16(std::as_bytes(std::span(bytes)));
             if (format == 0xfffe && length >= 40)
@@ -165,38 +228,11 @@ std::optional<WaveSizes> check_wave(const std::filesystem::path& path) {
         for (const auto length : data_sizes)
             if (!block_align || length % block_align)
                 throw std::runtime_error("WAV data ends with an incomplete frame");
-    return unsized ? std::optional(sizes) : std::nullopt;
+    if (unsized)
+        found.unsized = sizes;
+    return found;
 }
-} // namespace
-void fill_in_sizes(const WaveSizes& sizes, std::uint64_t position,
-                   std::span<unsigned char> bytes) noexcept {
-    const auto put = [&](std::uint64_t at, std::uint32_t value) {
-        for (unsigned i = 0; i < 4; ++i)
-            if (at + i >= position && at + i - position < bytes.size())
-                bytes[static_cast<std::size_t>(at + i - position)] =
-                    static_cast<unsigned char>((value >> (8 * i)) & 0xffU);
-    };
-    put(4, sizes.riff_size);
-    if (sizes.data_size_at)
-        put(sizes.data_size_at, sizes.data_size);
-}
-std::optional<WaveSizes> validate_wave(const std::filesystem::path& path) {
-    if (path == "-" || !std::filesystem::is_regular_file(path))
-        return std::nullopt;
-    try {
-        return check_wave(path);
-    } catch (const std::runtime_error& e) {
-        // One place turns the path into text, whichever advice follows.
-        const auto* unsized = dynamic_cast<const UnsizedRefusal*>(&e);
-        throw convolver::detail::AdvisedError<std::runtime_error>(
-            {"cannot read sound file " + detail::utf8_string(path) + ": " + e.what(),
-             unsized ? unsized->cause
-                     : "The file is damaged or incomplete, or is not a sound file.",
-             unsized ? unsized->fix : "Export it again from the program that made it.",
-             {}});
-    }
-}
-namespace {
+
 // What the subtype GUID of a WAVE_FORMAT_EXTENSIBLE format chunk (its first
 // 40 bytes) names: its first field is the sample format (1 PCM, 3 IEEE
 // float), and the rest is either the standard KSDATAFORMAT_SUBTYPE ending
@@ -219,16 +255,13 @@ Subtype extensible_subtype(const std::array<unsigned char, 40>& format) {
             std::equal(standard.begin(), standard.end(), tail),
             std::equal(b_format.begin(), b_format.end(), tail)};
 }
-// Whether the format chunk at the stream's position, `length` bytes long,
-// marks the file as B-format: PCM or float samples with the B-format GUID.
-bool b_format_chunk(std::ifstream& file, std::uint64_t length) {
-    std::array<unsigned char, 40> bytes{};
-    if (length < 40)
+// Whether a format chunk marks the file as B-format: the extensible format,
+// all 40 bytes of it read, with PCM or float samples and the B-format GUID.
+bool b_format(const std::array<unsigned char, 40>& format, std::uint64_t length,
+              std::uint64_t read) {
+    if (length < 40 || read != 40 || detail::read_le16(std::as_bytes(std::span(format))) != 0xfffe)
         return false;
-    file.read(reinterpret_cast<char*>(bytes.data()), 40);
-    if (file.gcount() != 40 || detail::read_le16(std::as_bytes(std::span(bytes))) != 0xfffe)
-        return false;
-    const auto subtype = extensible_subtype(bytes);
+    const auto subtype = extensible_subtype(format);
     return subtype.b_format && (subtype.sample == 1 || subtype.sample == 3);
 }
 // Sony Wave64's GUIDs for its container, its form and its format chunk.
@@ -238,8 +271,6 @@ constexpr std::array<unsigned char, 16> w64_wave{0x77, 0x61, 0x76, 0x65, 0xf3, 0
                                                  0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a};
 constexpr std::array<unsigned char, 16> w64_fmt{0x66, 0x6d, 0x74, 0x20, 0xf3, 0xac, 0xd3, 0x11,
                                                 0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a};
-// As many chunks as check_wave() walks: a RIFF WAV with more is refused.
-constexpr int most_chunks = 65536;
 constexpr std::array<unsigned char, 16> w64_data{0x64, 0x61, 0x74, 0x61, 0xf3, 0xac, 0xd3, 0x11,
                                                  0x8c, 0xd1, 0x00, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a};
 // Where a Wave64 file's first format and audio chunks start, after their
@@ -248,7 +279,7 @@ constexpr std::array<unsigned char, 16> w64_data{0x64, 0x61, 0x74, 0x61, 0xf3, 0
 struct Wave64Chunks {
     std::uint64_t format_at = 0, format_size = 0, data_at = 0, data_size = 0;
 };
-Wave64Chunks w64_chunks(std::ifstream& file, std::uint64_t file_size) {
+Wave64Chunks w64_chunks(std::istream& file, std::uint64_t file_size) {
     Wave64Chunks found;
     std::array<unsigned char, 24> bytes{};
     std::uint64_t position = 40;
@@ -272,74 +303,11 @@ Wave64Chunks w64_chunks(std::ifstream& file, std::uint64_t file_size) {
     }
     return found;
 }
-bool w64_b_format(std::ifstream& file, std::uint64_t file_size) {
-    const auto chunks = w64_chunks(file, file_size);
-    if (!chunks.format_at)
-        return false;
-    file.clear();
-    file.seekg(static_cast<std::streamoff>(chunks.format_at));
-    return b_format_chunk(file, chunks.format_size);
+// Whether a file's first 40 bytes are Wave64's container and form GUIDs.
+bool wave64_header(std::span<const unsigned char> head) {
+    return head.size() >= 40 && std::equal(w64_riff.begin(), w64_riff.end(), head.begin()) &&
+           std::equal(w64_wave.begin(), w64_wave.end(), head.begin() + 24);
 }
-// Whether the file starts with Wave64's container and form GUIDs.
-bool wave64_header(std::ifstream& file) {
-    std::array<unsigned char, 40> bytes{};
-    file.read(reinterpret_cast<char*>(bytes.data()), 40);
-    return file.gcount() == 40 && std::equal(w64_riff.begin(), w64_riff.end(), bytes.begin()) &&
-           std::equal(w64_wave.begin(), w64_wave.end(), bytes.begin() + 24);
-}
-} // namespace
-// RIFF, RF64 and BW64 share their chunk layout; in the last two, a size of
-// 0xffffffff (the audio's, in practice) is given in the 'ds64' chunk.
-bool ambisonic_b_format(const std::filesystem::path& path) noexcept {
-    try {
-        std::error_code ec;
-        const std::uint64_t file_size = std::filesystem::file_size(path, ec);
-        if (ec)
-            return false;
-        std::ifstream file(path, std::ios::binary);
-        if (wave64_header(file))
-            return w64_b_format(file, file_size);
-        std::array<unsigned char, 40> bytes{};
-        file.clear();
-        file.seekg(0);
-        file.read(reinterpret_cast<char*>(bytes.data()), 12);
-        if (file.gcount() < 12)
-            return false;
-        file.clear();
-        const auto form = std::string_view(reinterpret_cast<char*>(bytes.data()), 4);
-        const bool sizes_in_ds64 = form == "RF64" || form == "BW64";
-        if ((form != "RIFF" && !sizes_in_ds64) ||
-            std::string_view(reinterpret_cast<char*>(bytes.data() + 8), 4) != "WAVE")
-            return false;
-        std::uint64_t data_size = unknown_size;
-        std::uint64_t position = 12;
-        for (int chunks = 0; chunks < most_chunks && file_size - position >= 8; ++chunks) {
-            file.seekg(static_cast<std::streamoff>(position));
-            file.read(reinterpret_cast<char*>(bytes.data()), 8);
-            if (file.gcount() != 8)
-                return false;
-            const auto tag = std::string(reinterpret_cast<char*>(bytes.data()), 4);
-            std::uint64_t length = detail::read_le32(std::as_bytes(std::span(bytes)).subspan(4));
-            if (tag == "fmt ")
-                return b_format_chunk(file, length);
-            if (sizes_in_ds64 && tag == "ds64" && length >= 16) {
-                // The RIFF size, then the 'data' size, each 64 bits.
-                file.read(reinterpret_cast<char*>(bytes.data()), 16);
-                if (file.gcount() != 16)
-                    return false;
-                data_size = detail::read_le64(std::as_bytes(std::span(bytes)).subspan(8));
-            } else if (sizes_in_ds64 && tag == "data" && length == unknown_size) {
-                length = data_size;
-            }
-            if (length > file_size)
-                return false;
-            position += 8 + length + (length & 1u);
-        }
-    } catch (...) {
-    }
-    return false;
-}
-namespace {
 // The problem line every refusal of a file's content starts with.
 std::string cannot_read(const std::filesystem::path& path, const std::string& reason) {
     return "cannot read sound file " + detail::utf8_string(path) + ": " + reason;
@@ -352,41 +320,23 @@ AdvisedError<std::runtime_error> damaged(const std::filesystem::path& path,
          "Export it again from the program that made it.",
          {}});
 }
-} // namespace
-void validate_audio_info(AudioInfo info) {
-    if (info.sample_rate <= 0 || info.sample_rate > max_sample_rate || info.channels == 0 ||
-        info.channels > max_channel_count)
-        throw std::invalid_argument("audio rate must be 1.." + std::to_string(max_sample_rate) +
-                                    " Hz and channels 1.." + std::to_string(max_channel_count));
-}
-void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
-    try {
-        validate_audio_info(info);
-    } catch (const std::invalid_argument& e) {
-        // The file's own metadata is out of range: a data error, not a caller error.
-        throw std::runtime_error("unsupported audio input " + detail::utf8_string(path) + ": " +
-                                 e.what());
-    }
-}
-std::optional<StoredSamples> extensible_wave64_float(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (path == "-" || !std::filesystem::is_regular_file(path, ec))
-        return std::nullopt;
-    const std::uint64_t file_size = std::filesystem::file_size(path, ec);
-    std::ifstream file(path, std::ios::binary);
-    if (ec || !wave64_header(file))
-        return std::nullopt;
+// A Wave64 file's part of inspect_header(): whether it is B-format, and the
+// samples Convolver decodes itself (IO-12), from one read of its format chunk.
+void inspect_wave64(const std::filesystem::path& path, std::istream& file, std::uint64_t file_size,
+                    HeaderInspection& found) {
     const auto chunks = w64_chunks(file, file_size);
     if (!chunks.format_at || chunks.format_size < 2)
-        return std::nullopt;
+        return;
     std::array<unsigned char, 40> format{};
     file.clear();
     file.seekg(static_cast<std::streamoff>(chunks.format_at));
     const auto length = std::min<std::uint64_t>(chunks.format_size, 40);
     file.read(reinterpret_cast<char*>(format.data()), static_cast<std::streamsize>(length));
+    const auto read = static_cast<std::uint64_t>(file.gcount());
+    found.ambisonic = b_format(format, chunks.format_size, read);
     const auto fields = std::as_bytes(std::span(format));
-    if (static_cast<std::uint64_t>(file.gcount()) != length || detail::read_le16(fields) != 0xfffe)
-        return std::nullopt;
+    if (read != length || detail::read_le16(fields) != 0xfffe)
+        return;
     if (length < 40)
         throw damaged(path, "its Wave64 format chunk is too short for the extended format");
     const auto subtype = extensible_subtype(format);
@@ -394,7 +344,7 @@ std::optional<StoredSamples> extensible_wave64_float(const std::filesystem::path
     const unsigned block_align = detail::read_le16(fields.subspan(12));
     const unsigned bits = detail::read_le16(fields.subspan(14));
     if (subtype.known() && subtype.sample == 1)
-        return std::nullopt; // PCM, which libsndfile reads correctly.
+        return; // PCM, which libsndfile reads correctly.
     if (!subtype.known() || subtype.sample != 3 || (bits != 32 && bits != 64))
         throw AdvisedError<std::runtime_error>(
             {cannot_read(path, "its Wave64 header gives an encoding this program would decode "
@@ -413,14 +363,113 @@ std::optional<StoredSamples> extensible_wave64_float(const std::filesystem::path
         throw damaged(path, "its Wave64 audio chunk is missing or cut short");
     if (chunks.data_size % block_align)
         throw damaged(path, "its Wave64 audio ends with an incomplete frame");
-    return StoredSamples{
-        {static_cast<int>(std::min<std::uint32_t>(detail::read_le32(fields.subspan(4)),
-                                                  std::numeric_limits<int>::max())),
-         channels},
-        {bits == 32 ? SampleType::float32 : SampleType::float64, false},
-        chunks.data_at,
-        chunks.data_size / block_align,
-        subtype.b_format};
+    found.stored =
+        StoredSamples{{static_cast<int>(std::min<std::uint32_t>(
+                           detail::read_le32(fields.subspan(4)), std::numeric_limits<int>::max())),
+                       channels},
+                      {bits == 32 ? SampleType::float32 : SampleType::float64, false},
+                      chunks.data_at,
+                      chunks.data_size / block_align,
+                      found.ambisonic};
+}
+} // namespace
+void fill_in_sizes(const WaveSizes& sizes, std::uint64_t position,
+                   std::span<unsigned char> bytes) noexcept {
+    const auto put = [&](std::uint64_t at, std::uint32_t value) {
+        for (unsigned i = 0; i < 4; ++i)
+            if (at + i >= position && at + i - position < bytes.size())
+                bytes[static_cast<std::size_t>(at + i - position)] =
+                    static_cast<unsigned char>((value >> (8 * i)) & 0xffU);
+    };
+    put(4, sizes.riff_size);
+    if (sizes.data_size_at)
+        put(sizes.data_size_at, sizes.data_size);
+}
+HeaderInspection inspect_header(const std::filesystem::path& path) {
+    HeaderInspection found;
+    // Opening anything but a regular file could block (a named pipe) or
+    // consume data that cannot be read again.
+    std::error_code ec;
+    if (path == "-" || !std::filesystem::is_regular_file(path, ec))
+        return found;
+    std::ifstream file(path, std::ios::binary);
+    std::array<unsigned char, 40> head{};
+    file.read(reinterpret_cast<char*>(head.data()), head.size());
+    const auto first = std::span(head).first(static_cast<std::size_t>(file.gcount()));
+    found.marker = marker_of(first);
+    const std::uint64_t file_size = std::filesystem::file_size(path, ec);
+    // RIFF, RF64, BW64 and Wave64 ("riff") all start with a container marker.
+    if (ec || found.marker != HeaderMarker::container)
+        return found;
+    try {
+        if (wave64_header(first)) {
+            inspect_wave64(path, file, file_size, found);
+        } else {
+            const bool riff =
+                std::string_view(reinterpret_cast<const char*>(head.data()), 4) == "RIFF";
+            try {
+                const auto walk = walk_riff(file, file_size, riff);
+                found.unsized = walk.unsized;
+                if (walk.format)
+                    found.ambisonic =
+                        b_format(walk.format->bytes, walk.format->length, walk.format->read);
+            } catch (const std::runtime_error& e) {
+                // One place turns the path into text, whichever advice follows.
+                const auto* unsized = dynamic_cast<const UnsizedRefusal*>(&e);
+                throw convolver::detail::AdvisedError<std::runtime_error>(
+                    {cannot_read(path, e.what()),
+                     unsized ? unsized->cause
+                             : "The file is damaged or incomplete, or is not a sound file.",
+                     unsized ? unsized->fix : "Export it again from the program that made it.",
+                     {}});
+            }
+        }
+    } catch (const std::runtime_error&) {
+        found.refusal = std::current_exception();
+    }
+    return found;
+}
+std::optional<WaveSizes> validate_wave(const std::filesystem::path& path) {
+    const auto found = inspect_header(path);
+    found.check();
+    return found.unsized;
+}
+bool ambisonic_b_format(const std::filesystem::path& path) noexcept {
+    try {
+        return inspect_header(path).ambisonic;
+    } catch (...) {
+        return false;
+    }
+}
+std::optional<ExtensibleFields> declared_extensible(const std::filesystem::path& path) {
+    std::error_code ec;
+    const std::uint64_t file_size = std::filesystem::file_size(path, ec);
+    std::ifstream file(path, std::ios::binary);
+    if (ec || !file)
+        return std::nullopt;
+    const auto format = walk_riff(file, file_size, false).format;
+    if (!format || format->length < 40 || format->read < 24)
+        return std::nullopt;
+    const auto bytes = std::as_bytes(std::span(format->bytes));
+    if (detail::read_le16(bytes) != 0xfffe)
+        return std::nullopt;
+    return ExtensibleFields{detail::read_le16(bytes.subspan(18)),
+                            detail::read_le32(bytes.subspan(20)), format->at + 18};
+}
+void validate_audio_info(AudioInfo info) {
+    if (info.sample_rate <= 0 || info.sample_rate > max_sample_rate || info.channels == 0 ||
+        info.channels > max_channel_count)
+        throw std::invalid_argument("audio rate must be 1.." + std::to_string(max_sample_rate) +
+                                    " Hz and channels 1.." + std::to_string(max_channel_count));
+}
+void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
+    try {
+        validate_audio_info(info);
+    } catch (const std::invalid_argument& e) {
+        // The file's own metadata is out of range: a data error, not a caller error.
+        throw std::runtime_error("unsupported audio input " + detail::utf8_string(path) + ": " +
+                                 e.what());
+    }
 }
 namespace {
 // Samples read with the standard library and decoded by decode_raw().

@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-39** to **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer file opens and copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-39**, **PERF-41**, **PERF-42**, **PERF-44** to **PERF-46**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: comparing long files, fewer copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **PLUG-75**, **DIAG-18** | From jrp's review of 0.22.17: an estimate that stops before it prepares a long filter, and `--compare` naming a short render beside a level or polarity difference | Neither changes the API, saved state or sound, so neither blocks the signed preview |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-53**, **PERF-54** | From the resource audit of 29 November 2026: saving and restoring a long filter's state with one copy of it; estimates for many different filters at once, measured first | Neither changes the API, saved state or sound |
@@ -644,17 +644,6 @@ relevant to a convolver unless the product changes.
   memory, a rate or layout mismatch is refused before any decoding, the
   verdicts and diagnoses are unchanged, and `tests/native/cli_tests.py`
   passes.
-- [ ] **PERF-40 — Read each sound file's header once.** Loading one WAV
-  filter opens it four times, with five `stat()` calls and two RIFF chunk
-  walks, and a `.cfg` or list entry five or six times; the RIFF and Wave64
-  chunk walk is written three times (`check_wave`, `ambisonic_b_format`,
-  `declared_extensible` in `portable/io.cpp`,
-  `portable/audio_toolbox.cpp` and `portable/sound_files.cpp`), and
-  `ambisonic_b_format()` runs even for files that are not four-channel or
-  are inside a `.cfg`. One header inspection in `sound_files.cpp` would do.
-  From the second release audit of 0.22.0. **Done when** a WAV IR is opened
-  at most twice and a `.cfg` entry likewise, one chunk walker remains, and
-  the I/O, configuration and fuzz tests pass unchanged.
 - [ ] **PERF-41 — Read and write presets with less memory.**
   `read_vst3_preset_file()` (`portable/presets.cpp`) reads up to 64 MiB a
   byte at a time through `istreambuf_iterator`, about 26 reallocations,

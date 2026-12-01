@@ -2,7 +2,7 @@
 // AU-6: filter files read with macOS's own AudioToolbox (ExtAudioFile), so the
 // Audio Unit links nothing beyond macOS (jrp's decision, 30 October 2026).
 // It reads what the libsndfile reader reads, with the same checks around it:
-// truncated WAVs are refused (validate_wave), the rate and channel limits are
+// truncated WAVs are refused (inspect_header), the rate and channel limits are
 // the same, and nonfinite samples are an error. Headerless .pcm and .raw
 // filters, and the float samples of an extensible Wave64 file (IO-12), are
 // decoded by the shared code (open_stored_samples()), as io.cpp decodes
@@ -148,14 +148,16 @@ struct SizedWave {
 // A file read through its header by ExtAudioFile, decoded to 32-bit floats.
 class ToolboxFile final : public SoundFile {
   public:
-    explicit ToolboxFile(const std::filesystem::path& path)
-        : path_(path), ambisonic_(ambisonic_b_format(path)) {
+    // PERF-40: `header` is what inspect_header() found, so the file is opened
+    // once for that and once by AudioToolbox.
+    ToolboxFile(const std::filesystem::path& path, const HeaderInspection& header)
+        : path_(path), ambisonic_(header.ambisonic) {
         const auto opening = "cannot open audio input " + detail::utf8_string(path) + ": ";
         require_file(path, opening);
         // Held by file_ from here on, so every refusal below disposes of it
         // (jrp's review: a file refused after opening was left open).
         OSStatus opened = noErr;
-        if (const auto sizes = validate_wave(path)) {
+        if (const auto& sizes = header.unsized) {
             file_.wave = std::make_unique<SizedWave>();
             file_.wave->sizes = *sizes;
             file_.wave->descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
@@ -331,15 +333,18 @@ const SoundFiles& audio_toolbox_files() {
             // channels). Chosen or listed directly, ExtAudioFile could take
             // its samples for some other format and play noise as the filter
             // (the fourth review); libsndfile refuses such a file.
-            if (raw_filter_name(path) && !recognised(path))
+            const auto header = inspect_header(path);
+            if (raw_filter_name(path) && header.marker != HeaderMarker::container)
                 throw std::runtime_error("cannot open audio input " + detail::utf8_string(path) +
                                          ": a headerless .pcm or .raw filter is read only when "
                                          "a .cfg names it, with its rate and channels");
-            // IO-12: read as the libsndfile reader reads it, whatever
-            // AudioToolbox would make of it.
-            if (const auto stored = extensible_wave64_float(path))
+            // A damaged WAV is refused as the libsndfile reader refuses it.
+            // IO-12: stored samples are read as that reader reads them,
+            // whatever AudioToolbox would make of them.
+            header.check();
+            if (const auto& stored = header.stored)
                 return open_stored_samples(path, *stored, false, sandbox_hint);
-            return std::make_unique<ToolboxFile>(path);
+            return std::make_unique<ToolboxFile>(path, header);
         },
         open_raw_file, recognised};
     return files;
