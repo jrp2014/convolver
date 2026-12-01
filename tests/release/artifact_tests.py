@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from contract import load_policy, sha256  # noqa: E402
+from contract import load_policy, sha256, version_lines  # noqa: E402
 
 
 class ArtifactTests(unittest.TestCase):
@@ -46,13 +46,18 @@ class ArtifactTests(unittest.TestCase):
                     capture_output=True,
                 )
                 text = (root / 'VERSION.txt').read_text(encoding='utf-8')
-                self.assertTrue(text.startswith('Convolver 1.2.3\n'), text)
+                self.assertEqual(text, '\n'.join(version_lines('1.2.3', channel)) + '\n')
                 self.assertEqual('preview' in text.lower(), channel == 'developer-preview', text)
                 self.verifier.check_version_text(root, '1.2.3', channel)
                 with self.assertRaisesRegex(ValueError, 'does not suit the release channel'):
                     self.verifier.check_version_text(root, '1.2.3', other)
                 with self.assertRaisesRegex(ValueError, 'does not start with'):
                     self.verifier.check_version_text(root, '1.2.4', channel)
+            # Only the exact text: not a missing, empty or other second line.
+            for text in ('Convolver 1.2.3\n', 'Convolver 1.2.3\n\n', 'Convolver 1.2.3\nBeta.\n'):
+                (root / 'VERSION.txt').write_text(text, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'does not suit the release channel'):
+                    self.verifier.check_version_text(root, '1.2.3', 'production')
 
     def test_nonportable_flags(self):
         build = {'configuration': 'Release', 'flags': ' -O3 -DNDEBUG', 'c_flags': ' -O3 -DNDEBUG'}

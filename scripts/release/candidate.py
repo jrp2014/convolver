@@ -96,41 +96,9 @@ def checked_manifest(bundle):
     return manifest
 
 
-def build(archive, identifier, work, cmake, jobs=None):
-    """The build phase: everything up to the staged package and its symbols."""
-    if work.exists():
-        raise ValueError('the candidate work directory must be new')
-    work.mkdir(parents=True)
-    extract(archive, work)
-    bundle = work / 'Convolver-source'
-    manifest = checked_manifest(bundle)
-    if manifest.get('schema') != 2:
-        raise ValueError(
-            'source manifest schema 2 (resolved dependency records) required; build an older '
-            'source archive with the scripts it contains'
-        )
-    source = bundle / 'convolver'
-    # The exact releases the source archive carries (CI-6), not a fresh resolution.
-    policy = source_policy(bundle, manifest)
-    resolve.report(resolve.markdown(policy['dependencies'], f'Dependencies of the {identifier} candidate'))
-    candidate = platform_policy(policy, identifier)
-    if platform.system() != candidate['os']:
-        raise ValueError('candidate must be built on its target OS')
-    deps = work / 'deps'
-    # The plug-in formats this platform ships (the policy's "formats"): VST3
-    # everywhere, the Audio Unit on macOS (AU-5) and LV2 on Linux (LV2-5).
+def configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate):
+    """The candidate's CMake configure command (REL-26: tested apart from a build)."""
     formats = candidate['formats']
-    sdk, prefix = build_dependencies(
-        policy,
-        bundle / 'dependencies',
-        deps,
-        cmake,
-        architecture=candidate['architecture'],
-        backend=candidate['backend'],
-        formats=formats,
-        jobs=jobs,
-    )
-    build_dir = work / 'build'
     configure = [
         cmake,
         '-S',
@@ -175,6 +143,45 @@ def build(archive, identifier, work, cmake, jobs=None):
         configure += ['-A', windows_platform(candidate['architecture'])]
     elif platform.system() == 'Darwin':
         configure += ['-G', 'Ninja']
+    return configure
+
+
+def build(archive, identifier, work, cmake, jobs=None):
+    """The build phase: everything up to the staged package and its symbols."""
+    if work.exists():
+        raise ValueError('the candidate work directory must be new')
+    work.mkdir(parents=True)
+    extract(archive, work)
+    bundle = work / 'Convolver-source'
+    manifest = checked_manifest(bundle)
+    if manifest.get('schema') != 2:
+        raise ValueError(
+            'source manifest schema 2 (resolved dependency records) required; build an older '
+            'source archive with the scripts it contains'
+        )
+    source = bundle / 'convolver'
+    # The exact releases the source archive carries (CI-6), not a fresh resolution.
+    policy = source_policy(bundle, manifest)
+    resolve.report(resolve.markdown(policy['dependencies'], f'Dependencies of the {identifier} candidate'))
+    candidate = platform_policy(policy, identifier)
+    if platform.system() != candidate['os']:
+        raise ValueError('candidate must be built on its target OS')
+    deps = work / 'deps'
+    # The plug-in formats this platform ships (the policy's "formats"): VST3
+    # everywhere, the Audio Unit on macOS (AU-5) and LV2 on Linux (LV2-5).
+    formats = candidate['formats']
+    sdk, prefix = build_dependencies(
+        policy,
+        bundle / 'dependencies',
+        deps,
+        cmake,
+        architecture=candidate['architecture'],
+        backend=candidate['backend'],
+        formats=formats,
+        jobs=jobs,
+    )
+    build_dir = work / 'build'
+    configure = configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate)
     run(configure)
     run([cmake, '--build', build_dir, '--config', 'Release', *parallel(jobs)])
     ctest = str(Path(cmake).with_name('ctest')) if Path(cmake).is_absolute() else 'ctest'

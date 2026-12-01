@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # REL-26: the text of a plug-in package's VERSION.txt, which names its release
 # channel: a developer preview's says so, any other channel's says it is a
-# release. scripts/release/verify_artifact.py checks the staged file against
+# release. contract.py's version_lines() holds the same text, and
+# scripts/release/verify_artifact.py checks the staged file against it for
 # the release policy's channel. As a script, for tests:
 #   cmake -DVERSION=X.Y.Z -DCHANNEL=name -DOUTPUT=file -P ConvolverVersionText.cmake
 function(convolver_version_text out version channel)

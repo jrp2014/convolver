@@ -97,6 +97,15 @@ class PhaseTests(unittest.TestCase):
         ):
             self.package()
 
+    def test_configure_passes_the_release_channel(self):
+        # REL-26: the package's VERSION.txt names the channel the policy gives.
+        policy = {'channel': 'production', 'dependencies': {}}
+        platform = {'formats': ['vst3'], 'backend': 'FFTW', 'architecture': 'x86_64'}
+        command = candidate.configure_command(
+            'cmake', Path('src'), Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, platform
+        )
+        self.assertIn('-DCONVOLVER_RELEASE_CHANNEL=production', command)
+
     def test_build_needs_a_new_work_directory(self):
         with self.assertRaisesRegex(ValueError, 'work directory must be new'):
             candidate.build(self.archive, 'linux-x86_64', self.work, 'cmake')
