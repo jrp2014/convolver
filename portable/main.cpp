@@ -1137,7 +1137,7 @@ int run(int argc, char** argv) {
                     std::span<float>(out).subspan(drop * channels, (frames - drop) * channels);
                 for (std::size_t i = 0; i < samples.size(); ++i) {
                     samples[i] *= gain;
-                    if (!std::isfinite(samples[i]))
+                    if (!convolver::detail::finite_sample(samples[i]))
                         throw convolver::detail::AdvisedError<std::runtime_error>(
                             {"the output overflowed " +
                                  convolver::detail::sample_position(

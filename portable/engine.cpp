@@ -127,8 +127,7 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
         account(checked_add(d, channel < c.input_channels ? 1 : layout.extra + 1));
     }
     for (const auto& p : c.paths) {
-        if (!std::all_of(p.impulse.begin(), p.impulse.end(),
-                         [](float v) { return std::isfinite(v); }))
+        if (!std::all_of(p.impulse.begin(), p.impulse.end(), detail::finite_sample))
             throw std::invalid_argument("impulse contains nonfinite samples");
         auto routes = [&](const std::vector<Route>& values, std::size_t channels) {
             if (values.empty() || values.size() > max_routes)
@@ -406,7 +405,7 @@ struct Engine::Impl {
                     float* spectrum = own.filters.data() + p * 2 * stage.bins;
                     k.deinterleave(stage.fft->frequency(), spectrum, stage.bins, normalization);
                     finite = finite && std::all_of(spectrum, spectrum + 2 * stage.bins,
-                                                   [](float v) { return std::isfinite(v); });
+                                                   detail::finite_sample);
                 }
             }
             paths.push_back(std::move(path));
@@ -781,8 +780,7 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
                                                    : in_start - out_start < out_bytes;
         if (overlap)
             throw std::invalid_argument("processing input and output overlap");
-        if (!std::all_of(input.begin(), input.begin() + in_samples,
-                         [](float v) { return std::isfinite(v); }))
+        if (!std::all_of(input.begin(), input.begin() + in_samples, detail::finite_sample))
             throw std::invalid_argument("input contains nonfinite samples");
     }
     for (std::size_t done = 0; done < frames;) {

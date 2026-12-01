@@ -6,6 +6,7 @@
 #include "bytes.hpp"
 #include "convolver/engine.hpp"
 #include "decimal_text.hpp"
+#include "denormals.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -471,7 +472,7 @@ class StoredSampleFile final : public SoundFile {
         const auto encoding = headerless_ ? std::optional(samples_.encoding) : std::nullopt;
         for (std::size_t i = 0; i < got / width_; ++i) {
             data[i] = decode_raw(bytes_.data() + i * width_, samples_.encoding, width_);
-            if (!std::isfinite(data[i]))
+            if (!finite_sample(data[i]))
                 throw AdvisedError<std::runtime_error>(
                     invalid_sample_message(path_, position_ + i / channels, i % channels + 1,
                                            samples_.info.sample_rate, encoding));
