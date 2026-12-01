@@ -167,8 +167,6 @@ if(CONVOLVER_BUILD_TESTS)
         add_executable(${target} ${ARGN} ${vst3_window_resources})
         target_link_libraries(${target} PRIVATE convolver_vst3_test_adapter)
     endfunction()
-endif()
-if(CONVOLVER_BUILD_TESTS)
     convolver_vst3_test_program(convolver_vst3_tests "${PROJECT_SOURCE_DIR}/tests/vst3/adapter_tests.cpp")
     target_link_libraries(convolver_vst3_tests PRIVATE sdk_hosting)
     add_dependencies(convolver_vst3 validator)
@@ -445,7 +443,7 @@ foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst
     endif()
 endforeach()
 
-# The adapter as each test compiles it, and the tests. The bundle's own
+# The adapter as the tests' library compiles it, and the tests. The bundle's own
 # sources and the SDK's libraries are not compiled with the sanitizers: the
 # SDK's tools (validator, moduleinfotool) link those libraries without the
 # runtimes. The bundle still links the instrumented core.
