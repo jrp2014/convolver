@@ -68,36 +68,52 @@ const char* profile_name(InspectionProfile p) {
 // Writer for the fixed schema only: not a general JSON library.
 class Json {
   public:
+    // PERF-45: only looks for invalid UTF-8, writing nothing.
+    explicit Json(bool check_only = false) : check_only_(check_only) {}
     std::string out;
     bool replaced_invalid_utf8 = false;
     void open(char c) {
+        if (check_only_)
+            return;
         separator();
         out += c;
         first_.push_back(true);
     }
     void close(char c) {
+        if (check_only_)
+            return;
         out += c;
         first_.pop_back();
     }
     void key(std::string_view k) {
+        if (check_only_)
+            return; // The schema's own keys are ASCII.
         separator();
         quoted(k);
         out += ':';
         pending_ = true;
     }
     void string(std::string_view s) {
+        if (check_only_) {
+            replaced_invalid_utf8 = replaced_invalid_utf8 || !detail::valid_utf8(s);
+            return;
+        }
         separator();
         quoted(s);
     }
     void raw(std::string_view s) {
+        if (check_only_)
+            return;
         separator();
         out += s;
     }
     void number(std::size_t n) {
-        raw(std::to_string(n));
+        if (!check_only_)
+            raw(std::to_string(n));
     }
     void number(float f) {
-        raw(decimal(f));
+        if (!check_only_)
+            raw(decimal(f));
     }
     void boolean(bool b) {
         raw(b ? "true" : "false");
@@ -121,7 +137,8 @@ class Json {
         number(n);
     }
     void value(int n) {
-        raw(std::to_string(n));
+        if (!check_only_)
+            raw(std::to_string(n));
     }
 
   private:
@@ -186,6 +203,7 @@ class Json {
     }
     std::vector<bool> first_;
     bool pending_ = false;
+    bool check_only_ = false;
 };
 
 void position(Json& j, const SourcePosition& p) {
@@ -447,8 +465,9 @@ void print_report(const InspectionReport& r, bool validate, bool warnings_as_err
     out << '\n';
 }
 
-Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as_errors) {
-    Json j;
+Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as_errors,
+                      bool check_only = false) {
+    Json j(check_only);
     j.open('{');
     j.key("schema_version");
     j.value(InspectionReport::schema_version);
@@ -542,20 +561,23 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
 }
 } // namespace
 
-std::string report_json(InspectionReport& r, bool validate, bool warnings_as_errors) {
-    auto json = serialize_report(r, validate, warnings_as_errors);
-    if (json.replaced_invalid_utf8) {
-        // Include diagnostic strings in the encoding check. Record the warning
-        // before deciding validity, printing stderr or choosing the exit status.
+void check_report_utf8(InspectionReport& r) {
+    // PERF-45: every string the report would hold is checked without
+    // writing the report. Include diagnostic strings in the encoding check.
+    // Record the warning before deciding validity, printing stderr or
+    // choosing the exit status.
+    if (serialize_report(r, false, false, true).replaced_invalid_utf8)
         r.diagnostics.push_back({"invalid-utf8",
                                  DiagnosticSeverity::warning,
                                  "reported text is not valid UTF-8; invalid bytes are shown as "
                                  "U+FFFD. Use UTF-8 for file names and configuration text",
                                  {},
                                  {}});
-        json = serialize_report(r, validate, warnings_as_errors);
-    }
-    return std::move(json.out);
+}
+
+std::string report_json(InspectionReport& r, bool validate, bool warnings_as_errors) {
+    check_report_utf8(r);
+    return std::move(serialize_report(r, validate, warnings_as_errors).out);
 }
 
 bool is_inspection(int argc, char** argv) {
@@ -678,11 +700,12 @@ int run_inspection(int argc, char** argv) {
     };
     try {
         auto report = inspect_configuration(readable_path(path), options);
-        // Use the same encoding check for JSON and human-readable reports.
-        const auto serialized = report_json(report, validate, warnings_as_errors);
+        // Use the same encoding check for JSON and human-readable reports;
+        // PERF-45: the JSON is written only when printed.
+        check_report_utf8(report);
         print_diagnostics(report);
         if (json)
-            std::cout << serialized << '\n';
+            std::cout << serialize_report(report, validate, warnings_as_errors).out << '\n';
         else
             print_report(report, validate, warnings_as_errors);
         std::cout.flush();

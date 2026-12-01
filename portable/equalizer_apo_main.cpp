@@ -2,6 +2,7 @@
 // convolver-equalizer-apo: write a Convolver filter as an Equalizer APO
 // configuration, for system-wide playback on Windows. See docs/use/equalizer-apo.md.
 #include "advice.hpp"
+#include "config_parse.hpp"
 #include "convolver/inspection.hpp"
 #include "convolver/io.hpp"
 #include "convolver_version.hpp"
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -51,7 +53,10 @@ std::string location(const convolver::SourcePosition& p) {
 std::vector<eapo::Source> load(const fs::path& input) {
     convolver::InspectionOptions options;
     options.all_configurations = true;
-    const auto report = convolver::inspect_configuration(input, options);
+    // PERF-45: each entry's filter as inspection decoded it, so every IR is
+    // read once, and the export holds what was checked.
+    std::vector<std::optional<convolver::Configuration>> decoded;
+    const auto report = convolver::detail::inspect_configuration(input, options, {}, &decoded);
     if (!report.valid) {
         std::string message = utf8_string(input) + " cannot be exported until these are fixed:";
         for (const auto& d : report.diagnostics)
@@ -70,8 +75,12 @@ std::vector<eapo::Source> load(const fs::path& input) {
              {}});
     }
     std::vector<eapo::Source> sources;
-    for (const auto& c : report.configurations)
-        sources.push_back({convolver::load_configuration(c.file), utf8_string(c.file.filename())});
+    for (std::size_t i = 0; i < report.configurations.size(); ++i) {
+        const auto& c = report.configurations[i];
+        sources.push_back({i < decoded.size() && decoded[i] ? std::move(*decoded[i])
+                                                            : convolver::load_configuration(c.file),
+                           utf8_string(c.file.filename())});
+    }
     if (sources.empty())
         throw convolver::detail::AdvisedError<std::runtime_error>(
             {utf8_string(input) + " holds no configuration to export",

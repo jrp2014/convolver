@@ -6,6 +6,7 @@
 #include "config_parse.hpp"
 #include "true_stereo.hpp"
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -62,8 +63,9 @@ std::string selectors(const InspectionOptions& o) {
 class Inspector {
   public:
     Inspector(const std::filesystem::path& path, const InspectionOptions& options,
-              detail::InspectionLimits limits)
-        : options_(options), limits_(limits) {
+              detail::InspectionLimits limits,
+              std::vector<std::optional<Configuration>>* decoded = nullptr)
+        : options_(options), limits_(limits), decoded_(decoded) {
         report_.path = path;
         report_.options = options;
     }
@@ -162,6 +164,8 @@ class Inspector {
                 leaf.paths[i].partitions = analysis.partitions_per_path[i];
             leaf.analysis = analysis;
             leaf.coefficients_verified = true;
+            if (decoded_)
+                verified_ = std::move(cfg);
         } catch (const std::invalid_argument& e) {
             add({"engine", DiagnosticSeverity::error, e.what(), {leaf.file, 0, 0}, {}});
         } catch (const std::length_error& e) {
@@ -279,6 +283,10 @@ class Inspector {
         samples_ += budget_;
         result.valid = errors_ == errors;
         report_.configurations.push_back(std::move(result));
+        if (decoded_) {
+            decoded_->push_back(std::move(verified_));
+            verified_.reset();
+        }
         // Selected rendering stops at the first match; all-entry mode continues.
         return !options_.all_configurations;
     }
@@ -490,6 +498,8 @@ class Inspector {
         portability(doc, {});
         result.valid = !errors_;
         report_.configurations.push_back(std::move(result));
+        if (decoded_)
+            decoded_->emplace_back();
     }
 
     // InspectionProfile::portable_paths: warn about references that work here but
@@ -521,7 +531,7 @@ class Inspector {
                               "sound-file header, Convolver reads it as mono " +
                               encoding + ", but " + others +
                               " (--syntax-only did not open it to check)";
-            } else if (raw_filter_reference(doc.source, p.ir))
+            } else if (raw_filter_reference(doc.source, p.ir, raw_files_))
                 message = "'" + p.ir.spelling + "' is a raw filter; Convolver reads it as mono " +
                           encoding + ", but " + others;
             if (!message.empty())
@@ -534,17 +544,37 @@ class Inspector {
         return std::filesystem::path(std::u8string(spelling.begin(), spelling.end()));
     }
     // Opens the file to look for a sound-file header: not for syntax-only use.
+    // PERF-45: once for each file, however many paths name it.
     static bool raw_filter_reference(const std::filesystem::path& owner,
-                                     const detail::ParsedReference& ref) {
+                                     const detail::ParsedReference& ref,
+                                     std::map<std::filesystem::path, bool>& known) {
         try {
-            return detail::raw_filter(detail::resolve_reference(owner, ref),
-                                      detail::libsndfile_files());
+            const auto resolved = detail::resolve_reference(owner, ref);
+            if (const auto found = known.find(resolved); found != known.end())
+                return found->second;
+            const auto raw = detail::raw_filter(resolved, detail::libsndfile_files());
+            known.emplace(resolved, raw);
+            return raw;
         } catch (const ConfigurationError&) {
             return false; // A nonportable path is reported on its own.
         }
     }
+    // PERF-45: a folder's names, read once (at most 99,999, as each search
+    // stopped), in the order the system lists them.
+    const std::vector<std::u8string>& listing(const std::filesystem::path& dir) {
+        if (const auto found = listings_.find(dir); found != listings_.end())
+            return found->second;
+        std::vector<std::u8string> names;
+        std::error_code ec;
+        std::size_t seen = 0;
+        for (auto it = std::filesystem::directory_iterator(dir.empty() ? "." : dir, ec);
+             !ec && it != std::filesystem::directory_iterator() && ++seen < 100000;
+             it.increment(ec))
+            names.push_back(it->path().filename().u8string());
+        return listings_.emplace(dir, std::move(names)).first->second;
+    }
     std::vector<std::pair<std::string, std::string>>
-    portability_problems(const std::filesystem::path& owner, const std::string& spelling) const {
+    portability_problems(const std::filesystem::path& owner, const std::string& spelling) {
         std::vector<std::pair<std::string, std::string>> found;
         const auto quoted = "'" + spelling + "'";
         for (const char bad : std::string_view("<>\"|?*"))
@@ -584,11 +614,7 @@ class Inspector {
             }
             std::optional<std::u8string> folded;
             bool exact = false;
-            std::size_t seen = 0;
-            for (auto it = std::filesystem::directory_iterator(dir.empty() ? "." : dir, ec);
-                 !ec && it != std::filesystem::directory_iterator() && ++seen < 100000;
-                 it.increment(ec)) {
-                const auto entry = it->path().filename().u8string();
+            for (const auto& entry : listing(dir)) {
                 if (entry == name) {
                     exact = true;
                     break;
@@ -625,6 +651,12 @@ class Inspector {
     std::size_t samples_ = 0, paths_ = 0, routes_ = 0; // --all-configurations totals (ROBUST-2).
     bool limited_ = false;
     std::vector<detail::SelectionCandidate> candidates_; // Leaves visited, for no-match help.
+    // PERF-45: --profile portable-paths' folder listings and raw-filter checks.
+    std::map<std::filesystem::path, std::vector<std::u8string>> listings_;
+    std::map<std::filesystem::path, bool> raw_files_;
+    // PERF-45: each entry's filter as verified, beside report_.configurations.
+    std::vector<std::optional<Configuration>>* decoded_ = nullptr;
+    std::optional<Configuration> verified_;
     // EDGE-3: the second selection pass, the first pass's leaf steps it may
     // select (traversal indices, in visiting order) and how many it visited.
     bool defaults_ = false;
@@ -639,7 +671,8 @@ InspectionReport inspect_configuration(const std::filesystem::path& path,
 }
 InspectionReport detail::inspect_configuration(const std::filesystem::path& path,
                                                const InspectionOptions& options,
-                                               InspectionLimits limits) {
+                                               InspectionLimits limits,
+                                               std::vector<std::optional<Configuration>>* decoded) {
     if (options.expected_rate < 0 || options.expected_rate > max_sample_rate ||
         options.expected_inputs > max_channel_count || options.expected_outputs > max_channel_count)
         throw std::invalid_argument("expected audio properties out of range");
@@ -656,6 +689,8 @@ InspectionReport detail::inspect_configuration(const std::filesystem::path& path
         throw std::invalid_argument("syntax-only and all-configuration modes are exclusive");
     if (path.empty() || path == "-")
         throw std::invalid_argument("configuration must be a file");
-    return Inspector(path, options, limits).run();
+    if (decoded)
+        decoded->clear();
+    return Inspector(path, options, limits, decoded).run();
 }
 } // namespace convolver

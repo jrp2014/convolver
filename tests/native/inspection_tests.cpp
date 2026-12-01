@@ -16,6 +16,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -301,6 +302,35 @@ void run(const fs::path& dir) {
         require(all.diagnostics[0].include_chain.size() == 1 &&
                     all.diagnostics[0].include_chain[0].line == 1,
                 "leaf failures carry the include chain");
+        {
+            // PERF-45: the filters inspection decoded, beside its entries
+            // (none for one that failed), are those loading each gives, so
+            // convolver-equalizer-apo need not decode them again.
+            const auto same = [](const Configuration& x, const Configuration& y) {
+                const auto routes = [](const std::vector<Route>& p, const std::vector<Route>& q) {
+                    return std::equal(p.begin(), p.end(), q.begin(), q.end(),
+                                      [](const Route& m, const Route& n) {
+                                          return m.channel == n.channel && m.gain == n.gain;
+                                      });
+                };
+                return x.sample_rate == y.sample_rate && x.input_channels == y.input_channels &&
+                       x.output_channels == y.output_channels && x.channel_mask == y.channel_mask &&
+                       x.input_delays == y.input_delays && x.output_delays == y.output_delays &&
+                       std::equal(x.paths.begin(), x.paths.end(), y.paths.begin(), y.paths.end(),
+                                  [&](const FilterPath& m, const FilterPath& n) {
+                                      return m.impulse == n.impulse && routes(m.inputs, n.inputs) &&
+                                             routes(m.outputs, n.outputs);
+                                  });
+            };
+            std::vector<std::optional<Configuration>> decoded;
+            const auto kept =
+                detail::inspect_configuration(dir / "list.txt", options, {}, &decoded);
+            require(decoded.size() == kept.configurations.size() && !decoded[0] && decoded[1] &&
+                        decoded[2] &&
+                        same(*decoded[1], load_configuration(kept.configurations[1].file)) &&
+                        same(*decoded[2], load_configuration(kept.configurations[2].file)),
+                    "the filters inspection decoded are not those a load gives");
+        }
         text_file(dir / "cyclic.txt", "room.cfg\ncyclic.txt\nbroken.txt\n");
         text_file(dir / "broken.txt", "48000 1\n");
         const auto cyclic = inspect_configuration(dir / "cyclic.txt", options);

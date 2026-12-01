@@ -13,4 +13,6 @@ int run_inspection(int argc, char** argv);
 // Report schema 1 as one JSON document (UTF-8, no trailing newline).
 // Adds an invalid-utf8 warning to the report if any serialized text is replaced.
 std::string report_json(InspectionReport&, bool validate, bool warnings_as_errors);
+// The invalid-utf8 warning report_json() adds, without writing the report.
+void check_report_utf8(InspectionReport&);
 } // namespace convolver::cli
