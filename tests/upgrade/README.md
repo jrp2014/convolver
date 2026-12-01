@@ -54,7 +54,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   and each case: the preset, the filter the CLI is given, the input, rate and
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
-  (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33 and 0.22.41 so far): one folder per case, each
+  (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33 and 0.22.41 so far):
+  one folder per case, each
   a session the release's own LV2 plug-in saved through lilv (`state.ttl` and `manifest.ttl`, as Jalv and
   other lilv hosts save one), with a copy of the case's filter files, which
   the plug-in chose through its filter parameter as a host's file chooser
@@ -136,7 +137,12 @@ For each case, `run_upgrade.py`:
   (as the package manifest records them), FFT backend and CPU kernels
   (PERF-4); the block sizes always are. CTest passes the compiler,
   configuration and flags; run by hand without all three, the check uses the
-  bound. Each run prints which rule applies.
+  bound. A render that a later release, built and run the same way, rendered
+  differently is held to the bound too: the engine's rounding has changed
+  since, so no current build can match it sample for sample, and the later
+  release's render keeps the identical-samples check. 0.22.27's first-use
+  stereo render is the one so far (PERF-52 changed it in 0.22.33). Each run
+  prints which rule applies.
 - prints, for each check that is not identical, the first differing sample,
   the largest difference as a share of the bound and in float epsilons of the
   peak, and at the end the largest share of any check, so a drift towards
@@ -159,7 +165,7 @@ preset carries its own name (state version 5, and a `convolver-filter-name`
 key in the ClassInfo). 0.22.10's files match 0.19.21's byte for byte.
 0.22.27's, 0.22.33's and 0.22.41's presets and LV2 state match 0.22.10's
 byte for byte. Their Linux packages use PFFFT instead of Ooura (FFT-2), so
-most renders differ from 0.22.10's in the last bits, within the bound;
+20 of 26 renders differ from 0.22.10's in the last bits, within the bound;
 0.22.33's first-use stereo render differs from 0.22.27's too, since 0.22.33
 trims a filter's trailing silent partitions (PERF-52), and 0.22.41's renders
 match 0.22.33's byte for byte. A GCC 13.3 Release build of `main` with Ooura

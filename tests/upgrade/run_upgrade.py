@@ -9,7 +9,8 @@ oracle tolerance) times the expected file's peak, or 1e-5 absolute for a file
 that peaks below full scale. A newer compiler may change the samples within
 that bound. Sample for sample is required only where this build compiles and
 runs as the capture did: the same compiler and version, configuration,
-compiler flags, FFT backend and CPU kernels.
+compiler flags, FFT backend and CPU kernels, and only for a render no later
+release built that way rendered differently.
 
     python3 tests/upgrade/run_upgrade.py --cli build/convolver
     python3 tests/upgrade/run_upgrade.py --vst3-render build/.../convolver_vst3_render \
@@ -149,6 +150,57 @@ def same_kernels(record, lines):
 def same_backend(record, lines):
     wanted = captured_line(record, 'FFT backend')
     return wanted is not None and wanted in lines
+
+
+def version_key(folder):
+    return tuple(int(part) for part in folder.name.split('.'))
+
+
+def capture_build(record):
+    """What decides a capture's rounding: its build, FFT backend and CPU kernels."""
+    build = record['captured']['build']
+    return (
+        build['compiler'],
+        build['configuration'],
+        normal_flags(build['flags']),
+        captured_line(record, 'FFT backend'),
+        captured_line(record, 'CPU kernels'),
+    )
+
+
+def changed_later(folders):
+    """The expected files a later release, built and run the same way, rendered differently.
+
+    Such a file was right for its release, but the engine's rounding has
+    changed since (PERF-52 trimmed 0.22.27's first-use stereo render, for
+    one), so no build of main can match it sample for sample: it is held to
+    the bound, and the later release's file keeps the identical-samples check.
+    """
+    captures = []
+    for folder in sorted(folders, key=version_key):
+        record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+        files = dict(record['files'])
+        lv2_path = folder / 'lv2.json'
+        if lv2_path.is_file():
+            files.update(json.loads(lv2_path.read_text(encoding='utf-8'))['files'])
+        captures.append((folder.name, capture_build(record), files))
+    changed = set()
+    for index, (name, build, files) in enumerate(captures):
+        for _, later_build, later_files in captures[index + 1 :]:
+            if later_build != build:
+                continue
+            for path, digest in files.items():
+                if path.startswith('expected/') and later_files.get(path, digest) != digest:
+                    changed.add((name, path))
+    return changed
+
+
+def exact_for(folder, expected, changed, *, exact):
+    """Identical samples, unless a later release built the same way changed this file."""
+    if exact and (folder.name, expected) in changed:
+        print(f'{folder.name} {expected}: a later release built the same way rendered it differently; within the bound')
+        return False
+    return exact
 
 
 def check_cli(folder, record, case, check, cli, exact, work, worst_seen):
@@ -324,6 +376,7 @@ def main(argv=None):
         sys.exit('no retained releases found')
     failures = []
     worst_seen = {}
+    changed = changed_later(folders)
     cli_lines = version_lines(args.cli) if args.cli else []
     kernel_lines = version_lines(args.kernels_from) if args.kernels_from else cli_lines
     with tempfile.TemporaryDirectory() as temporary:
@@ -356,10 +409,12 @@ def main(argv=None):
             for case in record['cases']:
                 for check in case['checks']:
                     if check['renderer'] == 'cli' and args.cli:
-                        failure = check_cli(folder, record, case, check, args.cli, cli_exact, work, worst_seen)
+                        exact = exact_for(folder, check['expected'], changed, exact=cli_exact)
+                        failure = check_cli(folder, record, case, check, args.cli, exact, work, worst_seen)
                     elif check['renderer'] == 'vst3' and args.vst3_render and args.vst3_bundle:
+                        exact = exact_for(folder, check['expected'], changed, exact=vst3_exact)
                         failure = check_vst3(
-                            folder, case, check, args.vst3_render, args.vst3_bundle, vst3_exact, work, worst_seen
+                            folder, case, check, args.vst3_render, args.vst3_bundle, exact, work, worst_seen
                         )
                     else:
                         continue
@@ -380,7 +435,8 @@ def main(argv=None):
                 )
                 print(f'  lv2: {"identical samples required" if lv2_exact else "within the bound"}')
                 for case in lv2_record['cases']:
-                    failure = check_lv2(folder, case, args.lv2_render, args.lv2_bundle, lv2_exact, work, worst_seen)
+                    exact = exact_for(folder, case['expected'], changed, exact=lv2_exact)
+                    failure = check_lv2(folder, case, args.lv2_render, args.lv2_bundle, exact, work, worst_seen)
                     if failure:
                         failures.append(failure)
             au_path = folder / 'au.json'

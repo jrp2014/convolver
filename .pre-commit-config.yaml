@@ -150,7 +150,7 @@ repos:
         pass_filenames: false
         files: ^tests/plugins/ardour_(tests|harness_tests)\.py$
       - id: upgrade-harness-tests
-        name: Upgrade check's Audio Unit comparison without macOS (COMPAT-1)
+        name: Upgrade check's comparisons that need no build (COMPAT-1)
         entry: python tests/upgrade/harness_tests.py
         language: python
         pass_filenames: false
