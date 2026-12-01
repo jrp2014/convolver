@@ -570,7 +570,9 @@ cases.
   takes the new preset's own name, and a name whose identity does not match
   the filter is dropped. A `--name` the state cannot hold is refused for
   every format with nothing written (PLUG-54), while a file name that long
-  gives a preset without a name.
+  gives a preset without a name. Reading a `.vstpreset` (PERF-41): a folder
+  of that name is refused with advice, and a named pipe is read only one
+  byte past the size limit, not to its end, then refused.
 
 - `export.equalizer_apo`: `convolver-equalizer-apo` exports the first-use
   examples and a configuration list, and a model of Equalizer APO 1.4.2 (written

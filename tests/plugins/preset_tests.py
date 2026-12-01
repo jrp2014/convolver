@@ -12,6 +12,7 @@ Usage: preset_tests.py CONVOLVER_PRESET
 
 import base64
 import json
+import os
 import plistlib
 import re
 import shutil
@@ -19,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import wave
 from pathlib import Path
 
@@ -371,6 +373,7 @@ def main():
         long_file.unlink()
         message_tests(root)
         long_path_tests(root)
+        reading_tests(root)
         interrupted_write_tests(root)
         # A .vstpreset stores no name, so its file name may be anything the
         # file system allows; an AU or LV2 name comes from the first of those.
@@ -550,6 +553,45 @@ def message_tests(root):
     for path in (junk, nine, root / 'g.vstpreset'):
         path.unlink()
     print('Messages: program name, file, value and next step; options after the file names')
+
+
+def reading_tests(root):
+    """PERF-41: a .vstpreset is read in bounded, checked reads."""
+    folder = root / 'folder.vstpreset'
+    folder.mkdir()
+    message = run(folder, root / 'r.aupreset', ok=False).stderr
+    assert 'cannot read' in message and 'It is a folder' in message, message
+    folder.rmdir()
+    if not hasattr(os, 'mkfifo'):
+        print('Reading: a folder refused (no named pipes here)')
+        return
+    # A pipe has no size to check first: the reader stops one byte past the
+    # limit (64 MiB of state and 4 KiB of preset), not at the pipe's end.
+    pipe = root / 'pipe.vstpreset'
+    os.mkfifo(pipe)
+    limit = 64 * 1024 * 1024 + 4096
+    written = 0
+
+    def feed():
+        nonlocal written
+        piece = bytes(1024 * 1024)
+        try:
+            with pipe.open('wb') as out:
+                while written < 2 * limit:
+                    out.write(piece)
+                    written += len(piece)
+        except BrokenPipeError:
+            pass
+
+    writer = threading.Thread(target=feed)
+    writer.start()
+    message = run(pipe, root / 'r.aupreset', ok=False).stderr
+    writer.join()
+    assert 'too large to be a Convolver preset' in message, message
+    assert written < limit + 4 * 1024 * 1024, written
+    assert not (root / 'r.aupreset').exists()
+    pipe.unlink()
+    print('Reading: a folder refused; a pipe past the limit refused without reading it to its end')
 
 
 if __name__ == '__main__':
