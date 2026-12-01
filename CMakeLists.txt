@@ -494,12 +494,21 @@ if(CONVOLVER_BUILD_NATIVE)
                 SOURCES tests/native/filter_file_tests.cpp
                 LIBRARIES convolver_io convolver_filter_file)
             # HOST-17: journeys reverb users report, through the plug-ins' shared layer.
+            # CI-74: the 30 s reverb at 64 and at 128-frame callbacks is a
+            # test of its own each, so CTest runs them side by side; together
+            # they took over 120 s on the macOS sanitizer runner (run
+            # 46680631710), nearly all of the program's time. native.journeys
+            # runs every other case, and a case added later joins it.
             convolver_native_test(native.journeys convolver_journey_tests
                 SOURCES tests/native/journey_tests.cpp
-                LIBRARIES convolver_io convolver_filter_file)
-            # Two 30 s stereo filters played through at 64 and 128 frames:
-            # over 120 s on the macOS sanitizer runner (run 46680631710).
-            set_tests_properties(native.journeys PROPERTIES TIMEOUT 300)
+                LIBRARIES convolver_io convolver_filter_file
+                ARGS --except long_reverb_64 long_reverb_128)
+            foreach(block IN ITEMS 64 128)
+                add_test(NAME native.journeys.long_reverb_${block}
+                    COMMAND convolver_journey_tests long_reverb_${block})
+                set_tests_properties(native.journeys.long_reverb_${block} PROPERTIES
+                    LABELS "native;real-libraries" TIMEOUT 300)
+            endforeach()
             if(APPLE)
                 # AU-6: macOS's reader, for the Audio Unit, against libsndfile's.
                 # The reader exists only on macOS, so the test runs only there.
