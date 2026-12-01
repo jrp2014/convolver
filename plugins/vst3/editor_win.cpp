@@ -1819,9 +1819,11 @@ void Editor::command(int id, int code, HWND control) {
         // PLUG-73: the name, the facts' values, the Audio rows) still ends
         // typing in a box, as a click beside the controls does and did
         // before it took the mouse. A click on the status word or a fact's
-        // heading does nothing, as before.
-        if (control != status_ && std::find(fact_headings_.begin(), fact_headings_.end(),
-                                            control) == fact_headings_.end())
+        // heading does nothing, as before. ROBUST-12: so does a command that
+        // came from no control (a menu or accelerator).
+        if (control && hwnd_ && control != status_ &&
+            std::find(fact_headings_.begin(), fact_headings_.end(), control) ==
+                fact_headings_.end())
             SetFocus(hwnd_);
         break;
     }

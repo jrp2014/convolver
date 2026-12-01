@@ -69,9 +69,14 @@ Configuration unit_scaled(const Configuration& c, int& shift) {
     Configuration scaled = c;
     shift = level > 0 ? exponent_of(level) - output_level : 0;
     for (std::size_t p = 0; p < c.paths.size(); ++p) {
-        if (!(inputs[p] > 0 && taps[p] > 0))
-            continue; // Silent: its output is zero at any scale.
         auto& path = scaled.paths[p];
+        if (!(inputs[p] > 0 && taps[p] > 0)) {
+            // Silent: its output is zero at any scale. ROBUST-12: its taps
+            // are zeroed too, since all of them may be subnormal, which a
+            // CPU whose processing does not flush them would still play.
+            std::fill(path.impulse.begin(), path.impulse.end(), 0.f);
+            continue;
+        }
         const int in = exponent_of(inputs[p]) - input_level;
         const int h = exponent_of(taps[p]) - taps_level;
         for (auto& r : path.inputs)
