@@ -12,6 +12,7 @@
 #include "host_report.hpp"
 #include "window_model.hpp"
 #include <bit>
+#include <cfenv>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -1308,7 +1309,8 @@ void decimal_text(bool c_locale) {
                                std::numeric_limits<double>::denorm_min(),
                                std::numeric_limits<double>::infinity(),
                                -std::numeric_limits<double>::infinity(),
-                               std::numeric_limits<double>::quiet_NaN()};
+                               std::numeric_limits<double>::quiet_NaN(),
+                               -std::numeric_limits<double>::quiet_NaN()};
     // Halfway in decimal but not in binary, and every tenth of a dB the
     // window shows.
     for (int i = -1000; i <= 1000; ++i) {
@@ -1347,6 +1349,34 @@ void decimal_text(bool c_locale) {
         }
     std::cout << "decimal text: " << compared << " texts as the stream"
               << (c_locale ? " and printf" : "") << " wrote them\n";
+    // jrp's review of 1c80888: the stream follows the rounding mode and
+    // to_chars does not (upward, the stream writes 1.25 to one place as
+    // "1.3", to_chars "1.2"), so the text follows the stream whatever the mode.
+    const int mode = std::fegetround();
+    std::size_t changed = 0;
+    for (const int rounding : {FE_UPWARD, FE_DOWNWARD, FE_TOWARDZERO}) {
+        require(std::fesetround(rounding) == 0, "the rounding mode could not be set");
+        for (const double value : {1.25, -1.25, 0.125, 2.5, 0.05, 9.95, 99.95, 1.0 / 3.0})
+            for (const bool plus : {false, true})
+                for (int precision = 1; precision <= 3; ++precision) {
+                    const std::string fixed = detail::fixed_text(value, precision, plus);
+                    const std::string general = detail::general_text(value, precision, plus);
+                    const std::string fixed_stream = stream_text(value, precision, true, plus);
+                    const std::string general_stream = stream_text(value, precision, false, plus);
+                    std::fesetround(mode);
+                    changed += static_cast<std::size_t>(fixed !=
+                                                        detail::fixed_text(value, precision, plus));
+                    require(fixed == fixed_stream && general == general_stream,
+                            "with rounding mode " + std::to_string(rounding) + ", " +
+                                printf_reference(value, 17, false, false) + " to " +
+                                std::to_string(precision) + " wrote " + fixed + " and " + general +
+                                ", the stream " + fixed_stream + " and " + general_stream);
+                    std::fesetround(rounding);
+                }
+    }
+    std::fesetround(mode);
+    std::cout << "decimal text: as the stream in every rounding mode (" << changed
+              << " texts differ from the nearest mode's)\n";
 }
 
 } // namespace
