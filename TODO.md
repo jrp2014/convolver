@@ -68,7 +68,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
 | **PERF-62** | Let the load-timing tests judge callbacks on Windows, whose audio thread wakes 12–15 ms late | Test-only; found by PERF-59 |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
@@ -691,20 +690,6 @@ relevant to a convolver unless the product changes.
   resource audit of 29 November 2026. **Done when** the measurement is
   recorded, each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
-- [ ] **PERF-61 — Load a long filter with fewer passes over its taps.**
-  Restoring or loading a filter reads every tap in several separate passes
-  besides the engine's preparation: `validate_configuration()`,
-  `configuration_tail_frames()`, `detail::kernel_sums()` and
-  `configuration_identity()`. For the load-timing test's 30 s stereo filter
-  on Windows CI, after PERF-59, they took about 10 ms of a 45 ms restore on
-  x64 and 29–37 ms of 64–73 ms on the 32-bit build, where the 64-bit hash in
-  `configuration_identity()` alone took 17–22 ms
-  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
-  Fusing the passes that can share a read, or computing the identity while
-  the taps are decoded, would shorten every long load. From PERF-59.
-  **Done when** the restore benchmark shows the gain on x64 and 32-bit
-  Windows CI, the identities, tails and sums are bit-identical, and the
-  host, state and adapter tests pass.
 - [ ] **PERF-62 — Judge load-timing callbacks on Windows.** The load-timing
   tests' audio thread sleeps until 2 ms before each callback is due
   (`tests/plugins/load_timing.cpp`), but on the Windows runners it wakes
