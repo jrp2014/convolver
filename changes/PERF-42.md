@@ -18,5 +18,5 @@
 
 ## Done
 
-- [x] **PERF-42 — Decode raw samples in blocks.** 1 December 2026, PR #PR
+- [x] **PERF-42 — Decode raw samples in blocks.** 1 December 2026, PR #475
   ([filter files](../docs/use/configuration.md#filter-files)).
