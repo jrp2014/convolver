@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -28,12 +30,18 @@ whether the output is silent, shifted in time, shorter, louder or quieter, or
 inverted.
 Exit status: 0 the files match, 1 they differ or cannot be read, 2 invalid usage.
 )";
-// 64 Mi samples (256 MiB) per file: over ten minutes of 48 kHz stereo. Both
-// files are held in memory, so this bounds the comparison at about 512 MiB.
+// 64 Mi samples (256 MiB) per file: over ten minutes of 48 kHz stereo. The
+// first pass reads both files a block at a time (PERF-39); only the
+// diagnosis of files that differ, and a stream that cannot be read twice,
+// hold both in memory, so this bounds those at about 512 MiB.
 constexpr std::size_t max_samples = std::size_t{1} << 26;
+constexpr std::size_t block_frames = 65536;
 constexpr auto limit_words = "0.0001 of the expected peak, -80 dB, or two 16-bit steps";
 struct Usage : std::invalid_argument {
     using std::invalid_argument::invalid_argument;
+};
+struct TooLong : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };
 
 struct Sound {
@@ -55,32 +63,87 @@ std::string milliseconds(std::size_t frames, int rate) {
     return number("%.2f", 1000.0 * static_cast<double>(frames) / rate) + " ms";
 }
 
-Sound read(const std::filesystem::path& path) {
+std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
     if (path == "-")
         throw Usage("--compare needs two files, not standard input");
     // IO-23: /dev/stdin or /dev/fd/N open on a file reads as the file, as
     // rendering does (IO-17); on macOS the descriptor's shared position
     // otherwise made a valid WAV read as an unknown format.
-    AudioReader reader(readable_path(path));
+    return std::make_unique<AudioReader>(readable_path(path));
+}
+// The rest of the file, whole.
+Sound read(AudioReader& reader, const std::filesystem::path& path) {
     Sound sound{reader.info(), {}};
-    std::vector<float> block(65536 * sound.info.channels);
+    if (const auto frames = reader.declared_frames())
+        sound.samples.reserve(std::min(*frames * sound.info.channels, max_samples));
+    std::vector<float> block(block_frames * sound.info.channels);
     while (const auto frames = reader.read(block)) {
         const auto count = frames * sound.info.channels;
         if (sound.samples.size() + count > max_samples)
-            throw std::runtime_error(utf8_string(path) + ": too long to compare (more than " +
-                                     std::to_string(max_samples) + " samples)");
+            throw TooLong(utf8_string(path) + ": too long to compare (more than " +
+                          std::to_string(max_samples) + " samples)");
         sound.samples.insert(sound.samples.end(), block.begin(),
                              block.begin() + static_cast<std::ptrdiff_t>(count));
     }
     return sound;
 }
 
-double peak(std::span<const float> samples) {
-    double result = 0;
-    for (const float s : samples)
-        result = std::max(result, static_cast<double>(std::fabs(s)));
-    return result;
+// PERF-39: what one pass over both files finds, a block of each at a time:
+// their lengths and peaks, and the largest difference as difference() finds
+// it with no shift or gain, frames one file lacks counting as silence.
+struct Pass {
+    std::size_t output_frames = 0, expected_frames = 0;
+    double output_peak = 0, expected_peak = 0;
+    Difference found;
+};
+// Fills `into` with frames, returning how many; 0 at the end.
+using Source = std::function<std::size_t(std::span<float> into)>;
+Pass first_pass(const Source& output, const Source& expected, std::size_t channels) {
+    std::vector<float> out(block_frames * channels), want(block_frames * channels);
+    bool out_ended = false, want_ended = false;
+    // A whole block from each, so that both blocks hold the same frames;
+    // past a file's end the block holds silence.
+    const auto fill = [&](const Source& source, std::vector<float>& block, bool& ended) {
+        std::size_t frames = 0;
+        while (!ended && frames < block_frames)
+            if (const auto got = source(std::span(block).subspan(frames * channels)))
+                frames += got;
+            else
+                ended = true;
+        std::fill(block.begin() + static_cast<std::ptrdiff_t>(frames * channels), block.end(), 0.f);
+        return frames;
+    };
+    Pass pass;
+    for (std::size_t first = 0;; first += block_frames) {
+        const auto out_frames = fill(output, out, out_ended);
+        const auto want_frames = fill(expected, want, want_ended);
+        if (out_frames == 0 && want_frames == 0)
+            return pass;
+        pass.output_frames += out_frames;
+        pass.expected_frames += want_frames;
+        const auto frames = std::max(out_frames, want_frames);
+        for (std::size_t i = 0; i < frames; ++i)
+            for (std::size_t c = 0; c < channels; ++c) {
+                const double o = out[i * channels + c], e = want[i * channels + c];
+                pass.output_peak = std::max(pass.output_peak, std::fabs(o));
+                pass.expected_peak = std::max(pass.expected_peak, std::fabs(e));
+                if (const auto d = std::fabs(o - e); d > pass.found.largest)
+                    pass.found = {d, c, first + i};
+            }
+    }
 }
+Source from(AudioReader& reader) {
+    return [&reader](std::span<float> into) { return reader.read(into); };
+}
+Source from(const Sound& sound) {
+    return [&sound, at = std::size_t{0}](std::span<float> into) mutable {
+        const auto count = std::min(into.size(), sound.samples.size() - at);
+        std::copy_n(sound.samples.begin() + static_cast<std::ptrdiff_t>(at), count, into.begin());
+        at += count;
+        return count / sound.info.channels;
+    };
+}
+
 std::string decibels(double ratio) {
     return number("%.2f", 20 * std::log10(ratio)) + " dB";
 }
@@ -134,38 +197,67 @@ int run_comparison(int argc, char** argv) {
     try {
         const auto output_path = utf8_path(argv[2]);
         const auto expected_path = utf8_path(argv[3]);
-        const auto output = read(output_path);
-        const auto expected = read(expected_path);
-        const auto describe = [](const Sound& s) {
-            return std::to_string(s.info.sample_rate) + " Hz, " + std::to_string(s.info.channels) +
-                   (s.info.channels == 1 ? " channel, " : " channels, ") +
-                   std::to_string(s.frames()) + " frames (" +
-                   milliseconds(s.frames(), s.info.sample_rate) + ")";
+        const auto output_reader = open(output_path);
+        const auto expected_reader = open(expected_path);
+        const auto describe = [](AudioInfo info, std::optional<std::size_t> frames) {
+            return std::to_string(info.sample_rate) + " Hz, " + std::to_string(info.channels) +
+                   (info.channels == 1 ? " channel" : " channels") +
+                   (frames ? ", " + std::to_string(*frames) + " frames (" +
+                                 milliseconds(*frames, info.sample_rate) + ")"
+                           : std::string());
         };
-        std::cout << "Output:   " << utf8_string(output_path) << ": " << describe(output) << '\n'
-                  << "Expected: " << utf8_string(expected_path) << ": " << describe(expected)
-                  << '\n';
-        if (output.info.sample_rate != expected.info.sample_rate) {
-            std::cout << "Different: the output is at " << output.info.sample_rate
-                      << " Hz and the expected file at " << expected.info.sample_rate
+        const auto print_files = [&](std::optional<std::size_t> output_frames,
+                                     std::optional<std::size_t> expected_frames) {
+            std::cout << "Output:   " << utf8_string(output_path) << ": "
+                      << describe(output_reader->info(), output_frames) << '\n'
+                      << "Expected: " << utf8_string(expected_path) << ": "
+                      << describe(expected_reader->info(), expected_frames) << '\n';
+        };
+        // PERF-39: the headers alone decide a rate or channel mismatch, before
+        // anything is decoded; the lengths shown are those the files declare
+        // (none for a stream).
+        const auto output_info = output_reader->info();
+        const auto expected_info = expected_reader->info();
+        if (output_info.sample_rate != expected_info.sample_rate ||
+            output_info.channels != expected_info.channels)
+            print_files(output_reader->declared_frames(), expected_reader->declared_frames());
+        if (output_info.sample_rate != expected_info.sample_rate) {
+            std::cout << "Different: the output is at " << output_info.sample_rate
+                      << " Hz and the expected file at " << expected_info.sample_rate
                       << " Hz. Render at the expected file's rate; Convolver never resamples.\n";
             return 1;
         }
-        if (output.info.channels != expected.info.channels) {
+        if (output_info.channels != expected_info.channels) {
             const auto count = [](std::size_t n) {
                 return std::to_string(n) + (n == 1 ? " channel" : " channels");
             };
-            std::cout << "Different: the output has " << count(output.info.channels)
-                      << " and the expected file " << count(expected.info.channels)
+            std::cout << "Different: the output has " << count(output_info.channels)
+                      << " and the expected file " << count(expected_info.channels)
                       << ". Render the same channels as the expected file.\n";
             return 1;
         }
-        const auto channels = expected.info.channels;
-        const auto rate = expected.info.sample_rate;
-        const double expected_peak = peak(expected.samples);
-        const double output_peak = peak(output.samples);
+        const auto channels = expected_info.channels;
+        const auto rate = expected_info.sample_rate;
+        // A pipe cannot be read again for the diagnosis, so when either file
+        // is not a regular file both are read whole first, as before PERF-39.
+        std::optional<Sound> output_held, expected_held;
+        const auto regular = [](const std::filesystem::path& path) {
+            std::error_code ignored;
+            return std::filesystem::is_regular_file(readable_path(path), ignored);
+        };
+        const bool streams = !regular(output_path) || !regular(expected_path);
+        if (streams) {
+            output_held = read(*output_reader, output_path);
+            expected_held = read(*expected_reader, expected_path);
+        }
+        const auto pass = streams
+                              ? first_pass(from(*output_held), from(*expected_held), channels)
+                              : first_pass(from(*output_reader), from(*expected_reader), channels);
+        print_files(pass.output_frames, pass.expected_frames);
+        const double expected_peak = pass.expected_peak;
+        const double output_peak = pass.output_peak;
         const double limit = compare_limit(expected_peak);
-        const auto found = difference(output.samples, expected.samples, channels);
+        const auto& found = pass.found;
         const bool within_tolerance = found.largest <= limit;
         std::cout << "Largest difference: " << number("%.3g", found.largest);
         if (found.largest > 0 && expected_peak > 0)
@@ -193,12 +285,27 @@ int run_comparison(int argc, char** argv) {
         std::cout << "Different: samples differ by more than the limit (" << limit_words << ").\n";
         // Explain the usual causes, most specific first.
         if (output_peak == 0) {
-            std::cout << (output.frames() == 0 ? "The output is empty. " : "The output is silent. ")
+            std::cout << (pass.output_frames == 0 ? "The output is empty. "
+                                                  : "The output is silent. ")
                       << "Check that the render includes the track, and that the filter "
                          "loaded: a plug-in plays silence when its filter is for another rate "
                          "or channel count.\n";
             return 1;
         }
+        // The diagnosis below looks at both files whole: read them again.
+        if (!streams) {
+            try {
+                output_held = read(*open(output_path), output_path);
+                expected_held = read(*open(expected_path), expected_path);
+            } catch (const TooLong&) {
+                std::cout << "Convolver cannot say why: it holds at most " << max_samples
+                          << " samples of each file to look for a cause. Compare a shorter "
+                             "excerpt of both files to find it.\n";
+                return 1;
+            }
+        }
+        const Sound& output = *output_held;
+        const Sound& expected = *expected_held;
         // The frames the output covers of the expected file, when moved `shift`
         // frames earlier: what is missing beyond them is a short render.
         const auto covered = [&](std::ptrdiff_t shift) {

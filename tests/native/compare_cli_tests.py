@@ -3,11 +3,18 @@
 """convolver --compare: matches, the explained differences (shifted, short,
 another level), refusals and exit codes. Standard library only."""
 
+import os
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows: memory is not measured there.
+    resource = None
 
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples/first-use'
@@ -32,8 +39,27 @@ def write(path, rate, channels, samples):
     return path
 
 
-def compare(output, expected, code):
-    p = subprocess.run([EXE, '--compare', str(output), str(expected)], capture_output=True, check=False)
+def write_pcm16(path, rate, channels, frames, marks):
+    """A 16-bit WAV of silence with the sample at each (frame, channel) set to
+    its value, written a block at a time: this process stays small, since a
+    child's peak memory, which the test measures, can include its parent's."""
+    size = frames * channels * 2
+    fmt = struct.pack('<HHIIHH', 1, channels, rate, rate * 2 * channels, 2 * channels, 16)
+    with path.open('wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + size) + b'WAVE')
+        f.write(b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', size))
+        start, block = f.tell(), bytes(1 << 20)
+        for _ in range(size // len(block)):
+            f.write(block)
+        f.write(block[: size % len(block)])
+        for (frame, channel), value in marks.items():
+            f.seek(start + (frame * channels + channel) * 2)
+            f.write(struct.pack('<h', value))
+    return path
+
+
+def compare(output, expected, code, stdin=None):
+    p = subprocess.run([EXE, '--compare', str(output), str(expected)], input=stdin, capture_output=True, check=False)
     # Windows writes text-mode newlines as CRLF.
     text = (p.stdout.decode('utf-8') + p.stderr.decode('utf-8')).replace('\r\n', '\n')
     assert p.returncode == code, (output, expected, p.returncode, text)
@@ -144,6 +170,40 @@ def main():
         assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
         text = compare(write(d / 'mono.wav', rate, 1, samples[::2]), expected, 1)
         assert 'has 1 channel and the expected file 2 channels' in text, text
+        # PERF-39: a three-minute 8-channel file, 69,120,000 samples, more
+        # than the 67,108,864 Convolver holds of a file, compares with itself
+        # a block at a time, in bounded memory.
+        frames = 48000 * 180
+        long = write_pcm16(d / 'long.wav', 48000, 8, frames, {(1000, 3): 12000, (frames - 1, 7): -9000})
+        text = compare(long, long, 0)
+        assert '8 channels, 8640000 frames (180000.00 ms)' in text and 'Match' in text, text
+        if resource:
+            peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            peak *= 1 if sys.platform == 'darwin' else 1024  # Bytes on macOS, KiB elsewhere.
+            assert peak < 100 * 1024 * 1024, f'comparing it with itself peaked at {peak} bytes (about 20 MiB expected)'
+        # A rate or channel mismatch with it is refused from the headers,
+        # showing the lengths they declare, without decoding it.
+        text = compare(long, write(d / 'rate_short.wav', 44100, 8, [0.0] * 8), 1)
+        assert '8640000 frames (180000.00 ms)' in text and 'at 48000 Hz and the expected file at 44100' in text, text
+        # Files too long to hold that differ: the difference is found, and
+        # the diagnosis says it cannot look for a cause.
+        changed = d / 'changed.wav'
+        shutil.copyfile(long, changed)
+        with changed.open('r+b') as f:
+            f.seek(44 + (8500000 * 8 + 2) * 2)
+            f.write(struct.pack('<h', 16000))
+        text = compare(changed, long, 1)
+        assert 'channel 3, frame 8500000' in text and 'Different' in text, text
+        assert 'Convolver cannot say why' in text and 'shorter excerpt' in text, text
+        changed.unlink()
+        long.unlink()
+        # A stream, which cannot be read twice, is read whole first: it still
+        # matches, and a difference is still explained.
+        if os.name != 'nt':
+            text = compare('/dev/stdin', expected, 0, stdin=expected.read_bytes())
+            assert 'Match' in text, text
+            text = compare('/dev/stdin', expected, 1, stdin=quieter.read_bytes())
+            assert '-6.02 dB relative to the expected file' in text, text
         # Unreadable files and usage.
         compare(d / 'missing.wav', expected, 1)
         compare('-', expected, 2)
