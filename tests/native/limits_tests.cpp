@@ -94,10 +94,15 @@ void canonical_errors(const fs::path& dir) {
                         errors[0].include_chain()[0].line == 1,
                     "canonical error must carry its file and include chain");
         } else {
-            require(visited.empty() && errors.size() == 2 &&
-                        errors[1].location().file == dir / "good.cfg" &&
-                        errors[1].location().line == 4 && errors[1].code() == "unreadable",
-                    "IR canonical error must carry the reference location");
+            // PERF-46 (jrp, 1 December 2026): an IR that cannot be resolved,
+            // like a missing one, does not stop the list while its entry is
+            // passed over; only bad.cfg, which is missing, is reported, and
+            // the IR is watched as named.
+            const auto& sources = resolver.sources();
+            require(visited == std::vector<fs::path>{dir / "good.cfg"} && errors.size() == 1 &&
+                        errors[0].location().file == dir / "bad.cfg" &&
+                        std::find(sources.begin(), sources.end(), dir / "ir.wav") != sources.end(),
+                    "an IR that cannot be resolved stops the list while its entry is passed over");
         }
     }
     auto files = Resolver::from(libsndfile_files());

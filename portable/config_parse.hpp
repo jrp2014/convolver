@@ -299,9 +299,9 @@ class Resolver {
     // Returns true if the visitor stopped traversal.
     bool run(const std::filesystem::path&);
     // Every configuration, list and referenced IR visited, canonical, in order.
-    const std::vector<std::filesystem::path>& sources() const noexcept {
-        return sources_;
-    }
+    // PERF-46: the IRs of configurations the visitor passed over are made
+    // canonical here, when asked for; one that cannot be is kept as named.
+    const std::vector<std::filesystem::path>& sources();
     // What the leaf the visitor chose was read from, canonical, in order:
     // each list and configuration visited up to it, then its own IRs, but not
     // the IRs of entries it passed over, which need not be installed
@@ -313,6 +313,7 @@ class Resolver {
   private:
     bool visit(const std::filesystem::path&);
     std::filesystem::path canonical(const std::filesystem::path&, const SourceLocation&);
+    std::filesystem::path canonical_or_named(const std::filesystem::path&);
     Visitor visitor_;
     ErrorHandler on_error_;
     ListObserver on_list_;
@@ -320,6 +321,8 @@ class Resolver {
     std::size_t text_bytes_ = 0;
     std::set<std::filesystem::path> active_;
     std::vector<std::filesystem::path> sources_;
+    // PERF-46: entries of sources_ still as their configuration named them.
+    std::vector<std::size_t> unresolved_;
     // PERF-46: each path made canonical once, however often it is named.
     std::map<std::filesystem::path, std::filesystem::path> canonical_paths_;
     std::vector<std::filesystem::path> chosen_sources_;
