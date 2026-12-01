@@ -940,7 +940,10 @@ class HostFilter {
         // the process's figure cache when this filter has been accepted
         // before, by any instance.
         // PLUG-74: an estimate not in the cache is found only when `search`.
-        void find_figures(bool estimating, bool search = true);
+        // PERF-61: `nonfinite_path` is the first path of `filter` holding a
+        // nonfinite tap, or its path count for none, as detail::filter_key()
+        // found it; validating `filter` then reads no taps again.
+        void find_figures(std::size_t nonfinite_path, bool estimating, bool search = true);
         // The noise estimate's figures into `gains`, from the cache when any
         // instance has found them (control thread; may throw std::bad_alloc).
         // PLUG-74: found otherwise only when `search`; returns whether

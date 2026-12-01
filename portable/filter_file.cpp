@@ -62,7 +62,8 @@ std::size_t wider_bus_inputs(const std::vector<detail::SelectionCandidate>& cand
 bool configuration_list(const std::string& path) noexcept {
     try {
         const auto file = detail::utf8_path(path);
-        const auto text = detail::read_configuration_text(file);
+        // PERF-46: a sound file is known for one at its first piece.
+        const auto text = detail::read_configuration_text(file, true);
         return !detail::not_configuration_text(text) &&
                detail::parse_configuration_text(text, file).kind ==
                    detail::ParsedDocument::Kind::list;

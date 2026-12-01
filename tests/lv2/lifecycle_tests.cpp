@@ -325,9 +325,9 @@ int load_timing(host::World& world, const fs::path& work, int argc, char** argv)
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr
-            << "usage: " << argv[0]
-            << " BUNDLE_DIRECTORY WORK_DIRECTORY [LENGTH | --load-timing [--long] [--warm]]\n";
+        std::cerr << "usage: " << argv[0]
+                  << " BUNDLE_DIRECTORY WORK_DIRECTORY [LENGTH | --load-timing [--long] [--warm] "
+                     "[--small-blocks]]\n";
         return 2;
     }
     try {

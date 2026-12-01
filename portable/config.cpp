@@ -63,10 +63,19 @@ std::size_t read_channels(SoundFile& reader, const std::vector<std::vector<float
             decoded_limit(where);
         budget += samples;
         total += frames;
+        // PERF-46: each channel's frames written in place, a mono file's
+        // copied whole, rather than appended one sample at a time.
         for (std::size_t c = 0; c < channels; ++c)
-            if (auto* target = targets[c])
-                for (std::size_t f = 0; f < frames; ++f)
-                    target->push_back(buffer[f * channels + c]);
+            if (auto* target = targets[c]) {
+                const auto start = target->size();
+                target->resize(start + frames);
+                const auto to = target->begin() + static_cast<std::ptrdiff_t>(start);
+                if (channels == 1)
+                    std::copy_n(buffer.begin(), frames, to);
+                else
+                    for (std::size_t f = 0; f < frames; ++f)
+                        to[static_cast<std::ptrdiff_t>(f)] = buffer[f * channels + c];
+            }
     }
     reader.close();
     if (total == 0)
@@ -121,7 +130,7 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 #endif
 } // namespace
 
-std::string read_configuration_text(const std::filesystem::path& path) {
+std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw ConfigurationError(
@@ -134,15 +143,28 @@ std::string read_configuration_text(const std::filesystem::path& path) {
                  : "Check the name and folder (letter case counts on Linux and on "
                    "case-sensitive macOS volumes).",
              {}});
-    std::string text(max_text_bytes + 1, '\0');
-    file.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (file.bad())
-        throw ConfigurationError("unreadable", {path, 0, 0},
-                                 {"reading this file failed",
-                                  "The system reported an error part way through the file.",
-                                  "Copy the file to a local disk and try again.",
-                                  {}});
-    text.resize(static_cast<std::size_t>(file.gcount()));
+    // PERF-46: read in pieces up to one byte past the limit, so a short
+    // configuration costs its own size rather than 1 MiB set to zero.
+    std::string text;
+    constexpr std::size_t piece = 64 * 1024;
+    while (text.size() <= max_text_bytes) {
+        const auto start = text.size();
+        const auto wanted = std::min(piece, max_text_bytes + 1 - start);
+        text.resize(start + wanted);
+        file.read(text.data() + start, static_cast<std::streamsize>(wanted));
+        if (file.bad())
+            throw ConfigurationError("unreadable", {path, 0, 0},
+                                     {"reading this file failed",
+                                      "The system reported an error part way through the file.",
+                                      "Copy the file to a local disk and try again.",
+                                      {}});
+        const auto got = static_cast<std::size_t>(file.gcount());
+        text.resize(start + got);
+        if (got < wanted)
+            break; // The end of the file.
+        if (stop_at_binary && not_configuration_text(std::string_view(text).substr(start)))
+            break;
+    }
     return text;
 }
 
@@ -842,7 +864,9 @@ Resolver::Resolver(Visitor visitor, ErrorHandler on_error, ListObserver on_list,
     if (!files_.open_audio)
         throw std::invalid_argument("the configuration resolver needs a sound-file reader");
     if (!files_.read_text)
-        files_.read_text = read_configuration_text;
+        files_.read_text = [](const std::filesystem::path& p) {
+            return read_configuration_text(p);
+        };
     if (!files_.canonical)
         // IO-16: a pipe's /dev/fd/N (process substitution) or /dev/stdin has
         // no canonical form on Linux, where it links to "pipe:[N]", yet it
@@ -873,11 +897,30 @@ bool Resolver::run(const std::filesystem::path& path) {
 
 std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
                                           const SourceLocation& where) {
+    if (const auto found = canonical_paths_.find(path); found != canonical_paths_.end())
+        return found->second;
     try {
-        return files_.canonical(path);
+        auto resolved = files_.canonical(path);
+        canonical_paths_.emplace(path, resolved);
+        return resolved;
     } catch (const std::filesystem::filesystem_error& e) {
         throw ConfigurationError("unreadable", where, Advice{e.what()});
     }
+}
+
+std::filesystem::path Resolver::canonical_or_named(const std::filesystem::path& path) {
+    try {
+        return canonical(path, {});
+    } catch (const ConfigurationError&) {
+        return path; // Watching it as named does no harm.
+    }
+}
+
+const std::vector<std::filesystem::path>& Resolver::sources() {
+    for (const auto k : unresolved_)
+        sources_[k] = canonical_or_named(sources_[k]);
+    unresolved_.clear();
+    return sources_;
 }
 
 bool Resolver::visit(const std::filesystem::path& path) {
@@ -933,6 +976,7 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto doc = parse_configuration_text(text, path);
     if (doc.kind == ParsedDocument::Kind::configuration) {
         const auto irs = sources_.size();
+        std::vector<SourceLocation> named_at;
         for (const auto& p : doc.configuration.paths) {
             std::filesystem::path ir;
             try {
@@ -945,10 +989,29 @@ bool Resolver::visit(const std::filesystem::path& path) {
                     throw;
                 continue;
             }
-            sources_.push_back(canonical(ir, p.ir.location));
+            sources_.push_back(std::move(ir));
+            named_at.push_back(p.ir.location);
         }
-        if (!visitor_({path, chain_, &doc, nullptr}))
+        // PERF-46 (jrp, 1 December 2026): an entry passed over cannot stop
+        // a load, whether its IRs are missing or cannot be resolved, so they
+        // are made canonical only when the visitor chooses this entry, before
+        // it decodes them (Leaf::choose), with the errors resolving them
+        // always gave; sources() resolves the others as far as it can.
+        bool resolved = false;
+        const std::function<void()> choose = [&] {
+            if (resolved)
+                return;
+            for (std::size_t k = 0; k < named_at.size(); ++k)
+                sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            resolved = true;
+        };
+        if (!visitor_({path, chain_, &doc, nullptr, &choose})) {
+            if (!resolved)
+                for (auto k = irs; k < sources_.size(); ++k)
+                    unresolved_.push_back(k);
             return false;
+        }
+        choose();
         chosen_sources_.insert(chosen_sources_.end(), sources_.begin() + irs, sources_.end());
         return true;
     }
@@ -1087,6 +1150,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                  parsed.input_channels, parsed.output_channels);
         if (!layout)
             return false;
+        if (leaf.choose)
+            (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding);

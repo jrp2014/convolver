@@ -467,6 +467,13 @@ std::vector<Workload> workloads(const Options& o) {
                         Seconds(s > 10 ? 0.25 : 0.1)});
     if (o.long_filters)
         list.push_back({"120 s", {48000, 2, 2}, 120, 512, std::nullopt});
+    if (o.small_blocks)
+        for (const std::size_t block : {64, 128})
+            list.push_back({"30 s, " + std::to_string(block) + " frames",
+                            {48000, 2, 2},
+                            30,
+                            block,
+                            Seconds(0.25)});
     return list;
 }
 
@@ -475,6 +482,7 @@ void read_flags(Options& o, int argc, char** argv, int first) {
         const std::string flag = argv[i];
         o.long_filters = o.long_filters || flag == "--long";
         o.warm = o.warm || flag == "--warm";
+        o.small_blocks = o.small_blocks || flag == "--small-blocks";
     }
 }
 

@@ -298,9 +298,11 @@ count. `--output-channels N` adds an output-count constraint. Inspection and
 select the first entry. Lists are searched in order, including nested lists;
 a list that includes itself, directly or through another list, is an error.
 A malformed visited entry can fail selection; a list is not a fallback that
-silently skips broken configurations. Unselected configurations' IR samples are
-not decoded. `--all-configurations` instead diagnoses errors and continues to
-later entries.
+silently skips broken configurations. Unselected configurations' IR files are
+not opened: one that is missing, or a name that cannot be followed such as a
+symbolic link loop, stops nothing until its entry is chosen.
+`--all-configurations` instead diagnoses errors and continues to later
+entries.
 
 ## Problems and compatibility
 

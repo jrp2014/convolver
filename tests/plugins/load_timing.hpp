@@ -122,6 +122,9 @@ bool optimised_build();
 struct Options {
     std::filesystem::path work_directory; // For the filter files.
     bool long_filters = false;            // Adds the 120 s filter jrp ran in GarageBand.
+    // HOST-17: adds the 30 s filter at 64 and 128-frame callbacks, the
+    // buffers of live monitoring (not in CI, whose runners rarely qualify).
+    bool small_blocks = false;
     // PERF-14: the replacement and the reset start from a full input history
     // (slow to fill, so not in CI; REL-6's qualification runs use it).
     bool warm = false;
@@ -134,8 +137,9 @@ struct Options {
     int attempts = 3; // Runs of an entry, until one passes (when enforced).
 };
 
-// Sets long_filters and warm from "--long" and "--warm" among argv[first]
-// onwards, as the formats' load-timing commands take them.
+// Sets long_filters, warm and small_blocks from "--long", "--warm" and
+// "--small-blocks" among argv[first] onwards, as the formats' load-timing
+// commands take them.
 void read_flags(Options&, int argc, char** argv, int first);
 
 // The input the audio thread plays: noise from -0.1 to 0.1 on every channel,
