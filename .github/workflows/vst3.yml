@@ -72,9 +72,22 @@ jobs:
           # tests without pluginval, whose Windows release is 64-bit only.
           VST3: |
             [
-              {"os": "windows-latest", "fft": "AUTO",
+              {"os": "windows-latest", "fft": "AUTO", "rep": "x64",
                "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "1",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "2",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "3",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "4",
+               "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"},
+              {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
+               "rep": "5",
                "targets": "--target convolver_vst3_restore_benchmark --target convolver_vst3_lifecycle"}
             ]
         run: >-
@@ -110,7 +123,9 @@ jobs:
   vst3:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: [scope, sdk]
-    name: vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }})
+    name: >-
+      vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }},
+      ${{ matrix.rep }})
     strategy:
       fail-fast: false
       matrix:
@@ -248,12 +263,15 @@ jobs:
       - name: PERF-59 experiment
         shell: bash
         run: |
+          powershell -NoProfile -Command \
+            "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors"
+          powershell -NoProfile -Command "Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory"
           python tests/vst3/perf59_filters.py "$RUNNER_TEMP/f"
           exe=$(find build-vst3 -name convolver_vst3_restore_benchmark.exe | head -1)
           "$exe" --trials 7 "$RUNNER_TEMP/f/lt10/filter.wav" "$RUNNER_TEMP/f/lt30/filter.wav" \
             "$RUNNER_TEMP/f/lt30z/filter.wav"
           lifecycle=$(find build-vst3 -name convolver_vst3_lifecycle.exe | head -1)
-          for run in 1 2 3 4; do
+          for run in 1 2; do
             echo "load timing run $run"
             status=0
             "$lifecycle" --load-timing "$RUNNER_TEMP/lt$run" > "$RUNNER_TEMP/lt$run.log" 2>&1 || status=$?
