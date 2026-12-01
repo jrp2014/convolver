@@ -66,6 +66,12 @@ void operator delete(void* p) noexcept {
 
 namespace fs = std::filesystem;
 using namespace convolver;
+// PERF-44: how many sound files the counting reader has opened.
+std::size_t sound_files_opened = 0;
+std::unique_ptr<detail::SoundFile> counted_open(const fs::path& path) {
+    ++sound_files_opened;
+    return detail::libsndfile_files().open(path);
+}
 // IO-18: the encodings the tests write most, which the removed OutputFormat
 // names stood for.
 constexpr OutputEncoding wav_float{Container::wav, SampleType::float32};
@@ -1617,6 +1623,32 @@ void run(const fs::path& dir) {
         require(load_configuration(dir / "hall.wav", {48000, 4, 0}).paths[1].inputs[0].channel == 1,
                 "a four-channel IR file on four channels filters each channel");
         rejects([&] { load_configuration(dir / "hall.wav", {48000, 3, 0}); });
+        {
+            // PERF-44: a file that is no list is read once, also when it
+            // plays by a default routing; a list is read again only when
+            // one of its entries could play that way.
+            const detail::SoundFiles counting{counted_open, detail::libsndfile_files().open_raw,
+                                              detail::libsndfile_files().recognised};
+            const auto opens = [&](const fs::path& filter, ConfigurationSelection wanted) {
+                sound_files_opened = 0;
+                try {
+                    (void)detail::load_configuration(filter, wanted, counting);
+                } catch (const std::runtime_error&) {
+                }
+                return sound_files_opened;
+            };
+            require(opens(dir / "hall.wav", {48000, 2, 0}) == 1 &&
+                        opens(dir / "mono.wav", {48000, 2, 0}) == 1 &&
+                        opens(dir / "hall.wav", {48000, 3, 0}) == 1,
+                    "an IR file played by a default routing, or refused, is opened twice");
+            // The list itself is tried as a sound file too.
+            text_file(dir / "two-rates.txt", "mono.wav\nstereo.wav\n");
+            require(opens(dir / "two-rates.txt", {44100, 2, 0}) == 3,
+                    "a list no entry of which can play is read twice");
+            text_file(dir / "no-exact.txt", "hall.wav\nmono.wav\n");
+            require(opens(dir / "no-exact.txt", {48000, 2, 0}) == 5,
+                    "a list whose entry plays by a default routing is not read again");
+        }
         rejects([&] { load_configuration(dir / "stereo.wav", {48000, 4, 0}); });
         // Only an IR file used directly: a four-channel configuration's
         // routing is its own.

@@ -63,8 +63,8 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-42**, **PERF-44**, **PERF-45**, **CI-62**, **CI-63** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
+| **PERF-41**, **PERF-42**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
@@ -525,15 +525,6 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-32 — Larger first blocks offline.** `OfflineEngine`
-  (`portable/offline_engine.hpp`, PERF-23) raises the largest block to
-  65,536 frames but keeps the real-time first partition of 64, so the
-  estimate of a 30 s filter runs about 250,000 64-frame steps; a first
-  partition near 4,096 frames would cut that dispatch 64 times. Quick win
-  (§4.7). **Done when** the estimate's time falls on the
-  [workloads](docs/develop/fft-measurements.md#offline-blocks), its figure
-  differs only by float rounding within the attenuation tests' bounds, and
-  `native.engine` passes.
 - [ ] **PERF-33 — An idle window does nothing.** Every 500 ms an open
   window rebuilds the whole report: VST3 takes its control lock three
   times, AU sends all 34 report fields across processes, the decimal text
@@ -605,15 +596,16 @@ relevant to a convolver unless the product changes.
   `decode_raw_samples()` for a block would do. From the second release
   audit of 0.22.0. **Done when** decoding is bit-identical in the I/O and
   fuzz tests and measured faster for a long raw IR.
-- [ ] **PERF-44 — Skip the second pass for a layout that cannot match.**
-  When the first pass of EDGE-3's layout choice finds no exact match, the
-  second re-opens and re-parses the whole file or list
-  (`portable/config.cpp`, `portable/inspection.cpp`), even for a single IR
-  file such as a mono or four-channel one on a stereo track, and even when
-  no first-pass candidate can match `candidate_layout()`. From the second
-  release audit of 0.22.0. **Done when** such a load reads the file once,
-  the same entry is chosen in the configuration and host tests, and the
-  inspection report is unchanged.
+- [ ] **PERF-63 — Read a single filter file once in a playing plug-in.**
+  With the host's channels settled, `read_for()` in
+  `portable/filter_file.cpp` reads a chosen file once for an exact match
+  and, failing that, again for PLUG-33's fewer inputs or EDGE-3's default
+  routings, so a mono or four-channel IR file on a stereo track, or a
+  refused one, is opened twice (PERF-44 removed a third read). For a file
+  that is not a list, PLUG-33's rule and the default routings cannot both
+  fit, so it could be read once with the default routings first. Found by
+  PERF-44's review. **Done when** such a file is opened once, the same
+  layout is chosen, and a host test counts the opens.
 - [ ] **PERF-45 — Quicker command-line tools.** `convolver-equalizer-apo`
   decodes every IR twice (`inspect_configuration()`, then
   `load_configuration()` for each entry), which also lets a file change
