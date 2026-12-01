@@ -68,6 +68,7 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
+`native.journeys`,
 `vst3.adapter` and `au.adapter` use it. The lifecycle tests and
 `lv2.adapter` count their failed sequences themselves; the other programs
 still stop at their first failure, which goes when one is next split into
@@ -306,6 +307,29 @@ cases.
   `--output-channels` advice. An accepted `.cfg` gives the files it was read
   from (itself first, then its WAV) for the window's watch; a refused file
   gives none.
+- `native.journeys` (HOST-17): what reverb users report going wrong, through
+  the layer every plug-in format shares: a filter file read as a window reads
+  it, accepted by `HostFilter`, played by `HostProcessor` and saved and
+  restored as the formats save it. Filters with a few taps at known frames
+  and an impulse on each input give the exact output, so a swapped channel,
+  crossfeed, a missing path or a cut tail fails at a known frame. Each of a
+  30 s stereo filter's taps arrives, the last included, at 64 and 128-frame
+  callbacks, and after another 30 s filter replaces it while it rings; a
+  configuration list with different left and right echoes at 44.1 and
+  48 kHz plays its 48 kHz entry, then at 44.1 or 96 kHz plays silence and
+  names 48000 Hz, plays again at 48 kHz, and when reopened plays the same
+  entry at 48 kHz and refuses 44.1 kHz (the state keeps the entry chosen,
+  EDGE-1); Estimated on a 2 s diffuse
+  reverb plays Clip-safe's output sample for sample until the estimate is
+  found, then Clip-safe's times the difference of the two figures, history
+  kept; a project saved with a `.cfg` and its WAVs plays the same output,
+  bit for bit, after the folder is moved; and a mono file on each channel, a
+  four-channel true-stereo file and a 2-in, 3-out matrix with gains and
+  delays give each output exactly its own paths. How late callbacks are at
+  64 and 128 frames while a 30 s filter loads is for the load-timing tests'
+  `--small-blocks` entries ([load timing](load-timing.md)); the window's
+  entry for a list, deadlines while a full-history 30 s filter plays and a
+  host's exported tail remain HOST-17's.
 - `native.limits`: every resource limit accepted at its value and rejected just
   beyond it, using the production constants: 1 MiB per text file, 16 nesting
   levels, 4096 list visits, 16 MiB of configuration text per resolution (shared
