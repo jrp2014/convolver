@@ -1072,7 +1072,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                  std::vector<std::filesystem::path>* source_paths,
                                  std::vector<std::filesystem::path>* raw_filters, bool plugin,
                                  bool options, std::vector<std::filesystem::path>* chosen_paths,
-                                 FilterLayout* chosen_layout, bool default_layouts) {
+                                 FilterLayout* chosen_layout, bool default_layouts,
+                                 bool fewer_inputs) {
     if (raw_filters)
         raw_filters->clear(); // Also empty for a sound file or on failure.
     if (selection.sample_rate < 0 || selection.sample_rate > max_sample_rate ||
@@ -1112,6 +1113,19 @@ Configuration load_configuration(const std::filesystem::path& path,
                 return FilterLayout::as_is;
             if (!root || !root_defaults)
                 return std::nullopt;
+            if (auto layout = detail::candidate_layout(
+                    sound_file, ambisonic, rate, inputs, outputs, selection.sample_rate,
+                    selection.input_channels, selection.output_channels))
+                return layout;
+            // PERF-63: PLUG-33's fewer inputs, as read_for() would read the
+            // file again for, taken in this read (jrp's review of 5a7bdb1).
+            // It cannot fit where a default routing does, which needs as
+            // many outputs as inputs.
+            if (fewer_inputs && rate == selection.sample_rate &&
+                outputs == selection.output_channels && inputs > 0 &&
+                inputs < selection.input_channels)
+                return FilterLayout::as_is;
+            return std::nullopt;
         }
         return detail::candidate_layout(sound_file, ambisonic, rate, inputs, outputs,
                                         selection.sample_rate, selection.input_channels,

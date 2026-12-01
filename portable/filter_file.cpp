@@ -89,11 +89,11 @@ HostState filter_file_state(const std::filesystem::path& path,
                             const detail::SoundFiles& reader,
                             std::vector<std::filesystem::path>* raw_filters, bool plugin,
                             bool options, std::vector<std::filesystem::path>* sources,
-                            bool default_layouts) {
+                            bool default_layouts, bool fewer_inputs) {
     HostState state;
     state.configuration =
         detail::load_configuration(path, selection, reader, nullptr, raw_filters, plugin, options,
-                                   sources, nullptr, default_layouts);
+                                   sources, nullptr, default_layouts, fewer_inputs);
     return state;
 }
 
@@ -162,27 +162,31 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         // Explained in the host's terms, not the command line's (jrp's
         // GarageBand run: the window advised omitting --output-channels).
         std::vector<std::filesystem::path> sources;
-        const auto read = [&](std::size_t inputs, bool default_layouts) {
+        const auto read = [&](std::size_t inputs, bool default_layouts, bool fewer_inputs = false) {
             sources.clear();
             return filter_file_state(detail::utf8_path(path),
                                      {host.sample_rate, inputs, host.outputs}, reader, nullptr,
-                                     true, false, &sources, default_layouts);
+                                     true, false, &sources, default_layouts, fewer_inputs);
         };
         HostState state;
         try {
             // EDGE-3: an exact match first, then PLUG-33's fewer inputs,
             // then the default routings, so a list that played an entry
             // for fewer inputs before plays it still. A file that is not a
-            // list is taken by a default routing in this read too (PERF-63,
-            // load_configuration()), so a mono or four-channel IR file on a
-            // stereo track is opened once.
-            state = read(host.inputs, false);
+            // list is taken by a default routing or PLUG-33's fewer inputs
+            // in this read too (PERF-63, load_configuration()), so a mono or
+            // four-channel IR file on a stereo track, or a mono one on a
+            // 2-in, 1-out bus, is opened once. Not at a fractional rate,
+            // where the catch below takes no fewer inputs either.
+            state = read(host.inputs, false, host.fractional_rate == 0);
         } catch (const detail::NoMatch& e) {
             // PLUG-33: a chosen file follows the rule a preset follows
             // (PLUG-23, HostFilter::mismatch()): the host's outputs exactly
             // and at least the filter's inputs. Nothing has the host's
             // exact input count, so read again for the fewer inputs that
-            // fit (wider_bus_inputs()), or refuse as before.
+            // fit (wider_bus_inputs()), or refuse as before. Only a list's
+            // entries are read again for them: a file that is not a list
+            // was taken for them above, at a whole rate.
             const auto inputs =
                 host.fractional_rate == 0 ? wider_bus_inputs(*e.candidates, host) : 0;
             if (inputs == 0) {
