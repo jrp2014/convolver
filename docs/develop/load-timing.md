@@ -156,6 +156,49 @@ sanitizer job. The
 to add the 120-second filter jrp loaded in GarageBand, and `--warm` (after
 or instead of `--long`) for the full-history runs above.
 
+## 32-bit Windows (PERF-59)
+
+On PR #454's head `c30101a` (run 46488255071, 30 November 2026), the 32-bit
+Windows VST3 job failed `vst3.load_timing`: every run of the 30 s filter
+held the host's thread 271–385 ms, over the 250 ms limit, and 204–293 ms on
+the re-run. On 1 December 2026 the same job failed twice on PR #466's head
+`4c2dd4a` (runs 46552633373 and its re-run), at 246–394 ms, while the 10 s
+filter took 29–54 ms. Other runs of that job held 46–107 ms.
+
+The cause was the processor, the build and the filter together. The
+restore benchmark below printed each runner's processor
+(experiment runs 46554914369, 46555893846, 46555897143 and 46557023567). On an
+Intel Xeon Platinum 8573C runner the 32-bit build took 373 ms over the
+30 s filter's whole restore, against 93 ms with the filter's 399,311
+subnormal taps set to zero, and each pass that checks every tap with
+`std::isfinite` took about 90 ms longer with them: `validate_configuration()`
+98 ms against 7, and the same again inside `read_state()`,
+`encode_host_state()` and the engine's preparation, which validate too.
+That is about 100 ns for each subnormal sample, with flush-to-zero on or
+off. The x64 build on the same kind of runner, and the 32-bit build on the
+AMD EPYC runners (7763, 9V45 and 9V74), showed no such cost; Windows
+runners are assigned at random, so the job failed only when it drew an
+Intel one. The test's 30 s filter decays below the smallest normal float in
+its last four seconds; the 10 s filter has no subnormal taps.
+
+Since PERF-59, loading tests each sample's exponent bits instead
+(`detail::finite_sample()` in `portable/denormals.hpp`), which gives the
+same answer for every value. On a Xeon Platinum 8573C runner the 32-bit
+build then validated the 30 s filter in 1.3 ms and restored it in 73 ms,
+69 ms without the subnormal taps, and the load-timing test held the host
+63–80 ms; on an Intel Xeon Platinum 8370C runner 65–76 ms, and on the AMD
+runners 48–75 ms, against 31–38 ms for the x64 build on an AMD runner
+(run 46557023567).
+The validation pass is faster on every runner: 1.3 to 1.8 ms against 5 to
+8 on the 32-bit build when its processor took no extra time.
+
+What remains is the 32-bit build being slower than x64 in general: in the
+passes over every tap that use 64-bit integers or count samples,
+`configuration_identity()` took 17–22 ms against 4 and `kernel_sums()` 8–11
+against 2.5 (PERF-61), and in its multiply-adds, which have no AVX2 version
+for 32-bit x86 (the kernel benchmark took 1.7 to 2.4 times as long as the
+x64 build's AVX2 kernels on the same runners).
+
 ## A host's playback start (PERF-22)
 
 Audacity 4.0.2 makes a fresh VST3 pair at every Play and hands it the state
