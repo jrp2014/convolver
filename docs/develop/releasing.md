@@ -118,7 +118,13 @@ Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
 `bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
 example presets in `presets/`, the first-use examples in `examples/first-use/`,
 every user guide in `docs/use/` with its images in `docs/use/images/`, licence
-notices in `licenses/` and `VERSION.txt`. The two macOS packages also hold the
+notices in `licenses/` and `VERSION.txt`. That file's first line is
+`Convolver X.Y.Z`, and its second says whether the package is a preview, from
+the release policy's channel: "Developer preview; production qualification
+incomplete." for `developer-preview`, "Release." for any other (REL-26:
+`candidate.py` passes the channel to CMake, and `verify_artifact.py` checks
+the staged file against it, and a sealed package's channel against the
+policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
 inside it and in `licenses/` (`Convolver-AU.txt`, `GPL-3.0.txt`,
 `audiounitsdk.txt`). The Linux package also holds the LV2 bundle,

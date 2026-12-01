@@ -96,6 +96,56 @@ def checked_manifest(bundle):
     return manifest
 
 
+def configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate):
+    """The candidate's CMake configure command (REL-26: tested apart from a build)."""
+    formats = candidate['formats']
+    configure = [
+        cmake,
+        '-S',
+        source,
+        '-B',
+        build_dir,
+        '-DCMAKE_BUILD_TYPE=Release',
+        '-DCONVOLVER_BUILD_VST3=ON',
+        '-DCONVOLVER_PACKAGE_PLUGINS=ON',
+        '-DCONVOLVER_VST3_SDK=' + str(sdk),
+        '-DCMAKE_PREFIX_PATH=' + str(prefix),
+        '-DCONVOLVER_DISTRIBUTION_LICENSE_DIR=' + str(deps / 'licenses'),
+        '-DCONVOLVER_FFT_BACKEND=' + candidate['backend'],
+        # REL-26: VERSION.txt names the release channel.
+        '-DCONVOLVER_RELEASE_CHANNEL=' + policy['channel'],
+        '-DCONVOLVER_LEGACY_TESTS=OFF',
+        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL',
+        '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0',
+        # DIAG-1: matching debugging symbols, kept outside the package.
+        '-DCONVOLVER_DEBUG_SYMBOLS=ON',
+        # Everything comes from the archive; nothing may be downloaded.
+        '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
+    ]
+    if candidate['backend'] == 'PFFFT' and 'pffft' in policy['dependencies']:
+        pffft = deps / 'sources' / policy['dependencies']['pffft']['directory']
+        configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft))
+    if 'au' in formats:
+        # The Audio Unit reads filter files with AudioToolbox and uses
+        # Accelerate (the defaults), so it links nothing beyond macOS.
+        au_sdk = deps / 'sources' / policy['dependencies']['audiounitsdk']['directory']
+        configure += ['-DCONVOLVER_BUILD_AU=ON', '-DCONVOLVER_AU_SDK=' + str(au_sdk)]
+    if 'lv2' in formats:
+        # The lv2 headers from the source archive (LV2-5), not the system's;
+        # the LV2 tests' host, lilv, is the build machine's (release.yml).
+        lv2_sdk = deps / 'sources' / policy['dependencies']['lv2']['directory']
+        configure += ['-DCONVOLVER_BUILD_LV2=ON', '-DCONVOLVER_LV2_SDK=' + str(lv2_sdk)]
+    # Linux keeps CMake's default generator (Unix Makefiles), which someone
+    # building the corresponding source gets; macOS uses Ninja, so the
+    # candidates cover both (CI-10).
+    if platform.system() == 'Windows':
+        # REL-28: x64, or Win32 for the 32-bit package.
+        configure += ['-A', windows_platform(candidate['architecture'])]
+    elif platform.system() == 'Darwin':
+        configure += ['-G', 'Ninja']
+    return configure
+
+
 def build(archive, identifier, work, cmake, jobs=None):
     """The build phase: everything up to the staged package and its symbols."""
     if work.exists():
@@ -131,48 +181,7 @@ def build(archive, identifier, work, cmake, jobs=None):
         jobs=jobs,
     )
     build_dir = work / 'build'
-    configure = [
-        cmake,
-        '-S',
-        source,
-        '-B',
-        build_dir,
-        '-DCMAKE_BUILD_TYPE=Release',
-        '-DCONVOLVER_BUILD_VST3=ON',
-        '-DCONVOLVER_PACKAGE_PLUGINS=ON',
-        '-DCONVOLVER_VST3_SDK=' + str(sdk),
-        '-DCMAKE_PREFIX_PATH=' + str(prefix),
-        '-DCONVOLVER_DISTRIBUTION_LICENSE_DIR=' + str(deps / 'licenses'),
-        '-DCONVOLVER_FFT_BACKEND=' + candidate['backend'],
-        '-DCONVOLVER_LEGACY_TESTS=OFF',
-        '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL',
-        '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0',
-        # DIAG-1: matching debugging symbols, kept outside the package.
-        '-DCONVOLVER_DEBUG_SYMBOLS=ON',
-        # Everything comes from the archive; nothing may be downloaded.
-        '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
-    ]
-    if candidate['backend'] == 'PFFFT' and 'pffft' in policy['dependencies']:
-        pffft = deps / 'sources' / policy['dependencies']['pffft']['directory']
-        configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft))
-    if 'au' in formats:
-        # The Audio Unit reads filter files with AudioToolbox and uses
-        # Accelerate (the defaults), so it links nothing beyond macOS.
-        au_sdk = deps / 'sources' / policy['dependencies']['audiounitsdk']['directory']
-        configure += ['-DCONVOLVER_BUILD_AU=ON', '-DCONVOLVER_AU_SDK=' + str(au_sdk)]
-    if 'lv2' in formats:
-        # The lv2 headers from the source archive (LV2-5), not the system's;
-        # the LV2 tests' host, lilv, is the build machine's (release.yml).
-        lv2_sdk = deps / 'sources' / policy['dependencies']['lv2']['directory']
-        configure += ['-DCONVOLVER_BUILD_LV2=ON', '-DCONVOLVER_LV2_SDK=' + str(lv2_sdk)]
-    # Linux keeps CMake's default generator (Unix Makefiles), which someone
-    # building the corresponding source gets; macOS uses Ninja, so the
-    # candidates cover both (CI-10).
-    if platform.system() == 'Windows':
-        # REL-28: x64, or Win32 for the 32-bit package.
-        configure += ['-A', windows_platform(candidate['architecture'])]
-    elif platform.system() == 'Darwin':
-        configure += ['-G', 'Ninja']
+    configure = configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate)
     run(configure)
     run([cmake, '--build', build_dir, '--config', 'Release', *parallel(jobs)])
     ctest = str(Path(cmake).with_name('ctest')) if Path(cmake).is_absolute() else 'ctest'

@@ -151,7 +151,12 @@ if(fft_backend STREQUAL "PFFFT")
     install(FILES "${pffft_dir}/PFFFT.txt" DESTINATION licenses
         RENAME PFFFT.txt COMPONENT PluginDistribution)
 endif()
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/plugin-VERSION.txt" "Convolver ${PROJECT_VERSION}\nDeveloper preview; production qualification incomplete.\n")
+# REL-26: the release policy's channel, which candidate.py passes.
+set(CONVOLVER_RELEASE_CHANNEL "developer-preview" CACHE STRING
+    "The release channel VERSION.txt names (the release policy's channel)")
+include(ConvolverVersionText)
+convolver_version_text(version_text "${PROJECT_VERSION}" "${CONVOLVER_RELEASE_CHANNEL}")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/plugin-VERSION.txt" "${version_text}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/plugin-VERSION.txt" DESTINATION . RENAME VERSION.txt COMPONENT PluginDistribution)
 # Relocation is mandatory for release archives, tested with actual SDK tools.
 if(CONVOLVER_BUILD_TESTS)

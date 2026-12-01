@@ -69,9 +69,17 @@ Configuration unit_scaled(const Configuration& c, int& shift) {
     Configuration scaled = c;
     shift = level > 0 ? exponent_of(level) - output_level : 0;
     for (std::size_t p = 0; p < c.paths.size(); ++p) {
-        if (!(inputs[p] > 0 && taps[p] > 0))
-            continue; // Silent: its output is zero at any scale.
         auto& path = scaled.paths[p];
+        if (!(inputs[p] > 0 && taps[p] > 0)) {
+            // Silent: its output is zero at any scale. ROBUST-12: its taps
+            // are zeroed too. They may all be subnormal, which a CPU that
+            // does not flush them would still play, and which the engine's
+            // plan counts (so the other paths' rounding no longer depends
+            // on them); or, with no input gain, large enough that the
+            // transform overflows although nothing reaches the output.
+            std::fill(path.impulse.begin(), path.impulse.end(), 0.f);
+            continue;
+        }
         const int in = exponent_of(inputs[p]) - input_level;
         const int h = exponent_of(taps[p]) - taps_level;
         for (auto& r : path.inputs)
