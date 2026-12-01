@@ -64,12 +64,11 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
-| **PERF-41**, **PERF-42**, **PERF-44**, **PERF-45**, **CI-61** to **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; a shared VST3 test library, fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
+| **PERF-41**, **PERF-42**, **PERF-44**, **PERF-45**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0: fewer copies when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-61** | Load a long filter with fewer passes over its taps | Bit-identical; most worth it for 32-bit hosts, found by PERF-59 |
-| **PERF-62** | Let the load-timing tests judge callbacks on Windows, whose audio thread wakes 12–15 ms late | Test-only; found by PERF-59 |
 | **PERF-46** | Resolve the IRs of entries a list passes over only if chosen, and once for both passes of a load | Changes which lists load (an entry whose IR cannot be resolved stops a load today, one whose IR is missing does not), so jrp decides first |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
@@ -709,18 +708,6 @@ relevant to a convolver unless the product changes.
   **Done when** the restore benchmark shows the gain on x64 and 32-bit
   Windows CI, the identities, tails and sums are bit-identical, and the
   host, state and adapter tests pass.
-- [ ] **PERF-62 — Judge load-timing callbacks on Windows.** The load-timing
-  tests' audio thread sleeps until 2 ms before each callback is due
-  (`tests/plugins/load_timing.cpp`), but on the Windows runners it wakes
-  12–15 ms after the due time, so one to five callbacks in every phase are
-  late only because the thread woke late, and every Windows entry is not
-  qualified: in the full CI runs of PRs #459 to #461 on 30 November 2026,
-  0 passed and 6 not qualified in both Windows VST3 jobs. Only the hold
-  limit is judged there. The default Windows timer resolution, about
-  15.6 ms, is the likely cause; raising it for the test's audio thread
-  (`timeBeginPeriod(1)`, or a high-resolution waitable timer) should let the
-  callbacks be judged. From PERF-59. **Done when** the Windows jobs'
-  load-timing entries pass on a quiet runner and the harness tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
@@ -881,16 +868,6 @@ and the owner's decision its row names, and keeps its
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
 
-- [ ] **CI-61 — Build the VST3 adapter once for its tests.**
-  `plugins/vst3/CMakeLists.txt` compiles the whole adapter and window
-  (about 4,000 lines: `processor.cpp`, `controller.cpp`, `memorystream.cpp`
-  and the editor files) for each of 8 test, probe and benchmark targets,
-  with about 70 lines of repeated setup; `convolver_vst3_restore_benchmark`
-  also misses the warning flags. A `convolver_vst3_test_adapter` static
-  library, as the Audio Unit has, keeps the shipped bundle uninstrumented in
-  sanitizer builds. From the second release audit of 0.22.0. **Done when**
-  the adapter is compiled once for the tests, every target has the warning
-  flags, and the VST3 jobs pass with a shorter build.
 - [ ] **CI-62 — No candidate builds for evidence and notes changes.**
   `scripts/ci_scope.py` counts `packaging/evidence/`,
   `scripts/release/prepare_release.py` and its tests as release changes,

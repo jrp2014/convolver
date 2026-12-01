@@ -551,14 +551,15 @@ jobs:
         run: cmake --build build-vst3 --target ${{ matrix.targets }}
       # A run without instrumentation would pass without checking anything:
       # the program must link the runtime (Clang links it statically, so that
-      # alone proves little) and the adapter's own code must call into it.
+      # alone proves little) and the adapter's own code, compiled once into
+      # the tests' library (CI-61), must call into it.
       - name: Check that the test is instrumented for ThreadSanitizer
         if: matrix.tsan
         run: |
           test_program=$(find build-vst3 -type f -perm -u+x -name convolver_vst3_tests | head -n 1)
           test -n "$test_program"
           nm "$test_program" | grep -c '__tsan_func_entry'
-          object=$(find build-vst3 -path '*convolver_vst3_tests.dir*' -name 'processor.cpp.o' | head -n 1)
+          object=$(find build-vst3 -path '*convolver_vst3_test_adapter.dir*' -name 'processor.cpp.o' | head -n 1)
           test -n "$object"
           nm "$object" | grep -c ' U __tsan_func_entry'
       # A test renamed away from the selection fails rather than passing unrun.
