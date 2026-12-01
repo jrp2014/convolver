@@ -3,11 +3,19 @@
 """convolver --compare: matches, the explained differences (shifted, short,
 another level), refusals and exit codes. Standard library only."""
 
+import os
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows: memory is not measured there.
+    resource = None
 
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples/first-use'
@@ -32,8 +40,27 @@ def write(path, rate, channels, samples):
     return path
 
 
-def compare(output, expected, code):
-    p = subprocess.run([EXE, '--compare', str(output), str(expected)], capture_output=True, check=False)
+def write_pcm16(path, rate, channels, frames, marks):
+    """A 16-bit WAV of silence with the sample at each (frame, channel) set to
+    its value, written a block at a time: this process stays small, since a
+    child's peak memory, which the test measures, can include its parent's."""
+    size = frames * channels * 2
+    fmt = struct.pack('<HHIIHH', 1, channels, rate, rate * 2 * channels, 2 * channels, 16)
+    with path.open('wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + size) + b'WAVE')
+        f.write(b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', size))
+        start, block = f.tell(), bytes(1 << 20)
+        for _ in range(size // len(block)):
+            f.write(block)
+        f.write(block[: size % len(block)])
+        for (frame, channel), value in marks.items():
+            f.seek(start + (frame * channels + channel) * 2)
+            f.write(struct.pack('<h', value))
+    return path
+
+
+def compare(output, expected, code, stdin=None):
+    p = subprocess.run([EXE, '--compare', str(output), str(expected)], input=stdin, capture_output=True, check=False)
     # Windows writes text-mode newlines as CRLF.
     text = (p.stdout.decode('utf-8') + p.stderr.decode('utf-8')).replace('\r\n', '\n')
     assert p.returncode == code, (output, expected, p.returncode, text)
@@ -144,6 +171,95 @@ def main():
         assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
         text = compare(write(d / 'mono.wav', rate, 1, samples[::2]), expected, 1)
         assert 'has 1 channel and the expected file 2 channels' in text, text
+        # PERF-39: a three-minute 8-channel file, 69,120,000 samples, more
+        # than the 67,108,864 Convolver holds of a file, compares with itself
+        # a block at a time, in bounded memory.
+        frames = 48000 * 180
+        long = write_pcm16(d / 'long.wav', 48000, 8, frames, {(1000, 3): 12000, (frames - 1, 7): -9000})
+        text = compare(long, long, 0)
+        assert '8 channels, 8640000 frames (180000.00 ms)' in text and 'Match' in text, text
+        if resource:
+            peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            peak *= 1 if sys.platform == 'darwin' else 1024  # Bytes on macOS, KiB elsewhere.
+            assert peak < 100 * 1024 * 1024, f'comparing it with itself peaked at {peak} bytes (about 20 MiB expected)'
+        # A rate or channel mismatch with it is refused from the headers,
+        # showing the lengths they declare, without decoding it.
+        text = compare(long, write(d / 'rate_short.wav', 44100, 8, [0.0] * 8), 1)
+        assert '8640000 frames (180000.00 ms)' in text and 'at 48000 Hz and the expected file at 44100' in text, text
+        # Files too long to hold that differ: the difference is found, and
+        # the diagnosis says it cannot look for a cause.
+        changed = d / 'changed.wav'
+        shutil.copyfile(long, changed)
+        with changed.open('r+b') as f:
+            f.seek(44 + (8500000 * 8 + 2) * 2)
+            f.write(struct.pack('<h', 16000))
+        text = compare(changed, long, 1)
+        assert 'channel 3, frame 8500000' in text and 'Different' in text, text
+        assert 'Convolver cannot say why' in text and 'shorter excerpt' in text, text
+        if resource:  # Found too long from the first pass, not by reading them again.
+            peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            peak *= 1 if sys.platform == 'darwin' else 1024
+            assert peak < 100 * 1024 * 1024, f'explaining the long difference peaked at {peak} bytes'
+        changed.unlink()
+        # A missing second file or "-" is refused as such, not after the
+        # first file has been read whole (when it would be too long).
+        text = compare(long, d / 'missing.wav', 1)
+        assert 'missing.wav' in text and 'too long' not in text, text
+        text = compare(long, '-', 2)
+        assert 'not standard input' in text, text
+        long.unlink()
+        # A stream, which cannot be read twice, is read whole first: it still
+        # matches, and a difference is still explained.
+        if os.name != 'nt':
+            text = compare('/dev/stdin', expected, 0, stdin=expected.read_bytes())
+            assert 'Match' in text, text
+            text = compare('/dev/stdin', expected, 1, stdin=quieter.read_bytes())
+            assert '-6.02 dB relative to the expected file' in text, text
+            # Two pipes that one program writes in turn, as a shell's process
+            # substitution can: each is read whole before the next is opened,
+            # since the second opens only once the first has been drained.
+            # The file is larger than a pipe's buffer.
+            piped = write(d / 'piped.wav', 48000, 1, [((i * 5) % 11 - 5) / 8 for i in range(262144)])
+            first, second = d / 'first.fifo', d / 'second.fifo'
+            os.mkfifo(first)
+            os.mkfifo(second)
+
+            def produce():
+                for fifo in (first, second):
+                    with fifo.open('wb') as f:
+                        f.write(piped.read_bytes())
+
+            threading.Thread(target=produce, daemon=True).start()
+            try:
+                p = subprocess.run(
+                    [EXE, '--compare', str(first), str(second)], capture_output=True, check=False, timeout=60
+                )
+            except subprocess.TimeoutExpired:
+                raise AssertionError('comparing two pipes written in turn did not finish in 60 s') from None
+            assert p.returncode == 0 and b'Match' in p.stdout, p
+            first.unlink()
+            second.unlink()
+            piped.unlink()
+        # PERF-39: past the first pass's first block of 65,536 frames. A
+        # render cut short after 70,000 frames of 140,000 is explained as
+        # short, its largest difference where the expected file goes on
+        # without it; of two equal differences either side of frame 65,536,
+        # the earlier is reported.
+        tone = [((i * 7) % 13 - 6) / 8 for i in range(140000)]
+        expected_long = write(d / 'expected_long.wav', 48000, 1, tone)
+        text = compare(write(d / 'short_long.wav', 48000, 1, tone[:70000]), expected_long, 1)
+        loudest = max(abs(v) for v in tone[70000:])
+        frame = next(i for i in range(70000, len(tone)) if abs(tone[i]) == loudest)
+        assert f'channel 1, frame {frame} ' in text and 'ends 70000 frames (1458.33 ms) too soon' in text, text
+        tie = list(tone)
+        tie[65535] += 0.5
+        tie[65536] += 0.5
+        text = compare(write(d / 'tie.wav', 48000, 1, tie), expected_long, 1)
+        assert 'channel 1, frame 65535 ' in text, text
+        # A rate mismatch is found from the headers: a file whose samples
+        # could not be decoded (a NaN) still gets the rate verdict.
+        text = compare(write(d / 'rate_nan.wav', 44100, channels, [float('nan')] * channels), expected, 1)
+        assert 'at 44100 Hz and the expected file at 48000 Hz' in text, text
         # Unreadable files and usage.
         compare(d / 'missing.wav', expected, 1)
         compare('-', expected, 2)
