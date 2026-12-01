@@ -210,6 +210,21 @@ against 2.5 (PERF-61), and in its multiply-adds, which have no AVX2 version
 for 32-bit x86 (the kernel benchmark took 1.7 to 2.4 times as long as the
 x64 build's AVX2 kernels on the same runners).
 
+Since PERF-61, HostFilter reads a new filter's taps once fewer: hashing
+them for the identity also notes any that are not finite, so finding the
+tail validates the filter without reading them again; and the 32-bit build
+multiplies the hashes' 64-bit numbers by 32-bit halves, the same product,
+where MSVC called a library routine for each. The restore benchmark timed
+both versions on the same runner, the old hash from a copy of the code
+before (experiment run 46669594212, 1 December 2026, the 30 s filter,
+medians of 9): on the 32-bit build, the hash took 11.4 ms against 17.9 and
+the tail 0.01 ms against 1.8 on an Intel Xeon Platinum 8573C, 8.3 ms less
+in a `setState` that now takes 18.7 ms, and 8.6 against
+10.7 and 0.01 against 0.9 on an AMD EPYC 9V45, 3.0 ms less; on the x64
+build (AMD EPYC 7763) the hash was unchanged at 4.5 ms and the tail 1.1 ms
+less. `kernel_sums()` still reads the taps on its own: its sums must keep
+their order, so it cannot share the hash's loop without changing them.
+
 ## A host's playback start (PERF-22)
 
 Audacity 4.0.2 makes a fresh VST3 pair at every Play and hands it the state

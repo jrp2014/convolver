@@ -304,6 +304,7 @@ FUZZED = (
     'portable/fft.hpp',
     'portable/fft_fftw.cpp',  # The runner's FFT backend.
     'portable/denormals.hpp',
+    'portable/attenuation.hpp',  # Declares the tail found without reading taps (PERF-61).
 )
 # Files the build writes that may be compiled into the fuzz targets, by name,
 # once the files each is made from are in FUZZED. None is today; the check
