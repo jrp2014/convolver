@@ -1,0 +1,50 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Cache vcpkg binary archives
+description: >-
+  For a Windows job that installs libraries with the runner's vcpkg: points
+  vcpkg's binary cache at a folder in the runner's temporary space, turns off
+  vcpkg's metrics (CI-22) and restores and saves that folder with
+  actions/cache. The key names the triplet, the runner image, the vcpkg
+  revision and the calling workflow, so a change to what the workflow
+  installs saves new archives; any earlier key for the same triplet is
+  restored meanwhile (CI-63, docs/develop/ci.md).
+inputs:
+  triplet:
+    description: The vcpkg triplet the job installs, such as x64-windows.
+    required: true
+  workflow:
+    description: >-
+      The calling workflow's file, such as .github/workflows/regression.yml,
+      whose contents are part of the key.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare vcpkg binary cache
+      id: vcpkg
+      shell: pwsh
+      run: |
+        $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-binary-cache'
+        New-Item -ItemType Directory -Force -Path $cache | Out-Null
+        "VCPKG_DEFAULT_BINARY_CACHE=$cache" >> $env:GITHUB_ENV
+        "VCPKG_BINARY_SOURCES=clear;default,readwrite" >> $env:GITHUB_ENV
+        # CI-22: as it exits, vcpkg's metrics upload copies vcpkg.exe with
+        # no sharing, so a parallel build's app-local DLL step (z-applocal)
+        # sometimes cannot start it: "being used by another process", exit
+        # 32 (microsoft/vcpkg-tool#2163, fixed upstream 28 October 2026).
+        "VCPKG_DISABLE_METRICS=1" >> $env:GITHUB_ENV
+        $revision = git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the vcpkg revision' }
+        "revision=$revision" >> $env:GITHUB_OUTPUT
+        "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+    - name: Cache vcpkg binary archives
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/vcpkg-binary-cache
+        key: >-
+          ${{ format('vcpkg-v1-{0}-{1}-{2}--{3}-{4}-{5}',
+          runner.os, runner.arch, inputs.triplet, steps.vcpkg.outputs.image,
+          steps.vcpkg.outputs.revision, hashFiles(inputs.workflow)) }}
+        restore-keys: |
+          vcpkg-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.triplet }}--
