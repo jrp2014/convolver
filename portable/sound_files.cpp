@@ -483,7 +483,7 @@ void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
     }
 }
 namespace {
-// Samples read with the standard library and decoded by decode_raw().
+// Samples read with the standard library and decoded by decode_raw_samples().
 class StoredSampleFile final : public SoundFile {
   public:
     StoredSampleFile(const std::filesystem::path& path, const StoredSamples& samples,
@@ -678,6 +678,8 @@ void decode_block(const std::byte* p, std::size_t count, SampleType sample, floa
 
 void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding e, std::size_t width,
                         float* out) noexcept {
+    if (count == 0)
+        return; // An empty file's buffer may be null, which memcpy may not be given.
     std::size_t expected = 0;
     switch (e.sample) {
     case SampleType::pcm16:

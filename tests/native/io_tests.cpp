@@ -1346,6 +1346,9 @@ void wave64_tests(const fs::path& dir) {
                 nan.find("frame 1") != std::string::npos &&
                 nan.find("Headerless") == std::string::npos,
             "a NaN in an extensible float Wave64 file is not reported as the file's: " + nan);
+    // PERF-42: an empty one decodes nothing from a buffer never allocated.
+    convolver::test::extensible_wave64(dir / "empty.w64", 1, 3, 32, "");
+    (void)message([&] { load_configuration(dir / "empty.w64"); });
 }
 // PERF-42: a block decodes as decode_raw() decodes each sample, bit for bit
 // (any NaN as a NaN: a 32-bit x86 return may quiet a signalling one, and the
@@ -1354,6 +1357,8 @@ void wave64_tests(const fs::path& dir) {
 void raw_block_tests() {
     using detail::decode_raw;
     using detail::decode_raw_samples;
+    // Nothing to decode, from a buffer never allocated (an empty file's).
+    decode_raw_samples(nullptr, 0, RawEncoding{SampleType::float32, false}, 4, nullptr);
     std::uint64_t state = 42;
     std::vector<std::byte> bytes(8 * 1000 + 8);
     for (auto& b : bytes)
