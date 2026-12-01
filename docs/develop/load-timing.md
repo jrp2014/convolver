@@ -164,8 +164,20 @@ workflows print the tables in a "Load timings" step; LV2's run only in its
 sanitizer job. The
 `timing` label selects the three tests. Run a lifecycle executable with
 `--load-timing DIRECTORY --long` (LV2: `BUNDLE DIRECTORY --load-timing --long`)
-to add the 120-second filter jrp loaded in GarageBand, and `--warm` (after
-or instead of `--long`) for the full-history runs above.
+to add the 120-second filter jrp loaded in GarageBand, `--warm` (after
+or instead of `--long`) for the full-history runs above, and
+`--small-blocks` for callbacks at 64 and 128 frames, the buffers of live
+monitoring (HOST-17), while the 30 s filter loads, judged by the same
+limits (half the period is 0.67 ms at 64 frames); CI does not run them. On
+a 4-core Linux cloud machine (Release, Clang 18, FFTW, VST3, 1 December
+2026) all four (setState and the window's file, at each block size)
+passed: the loads held the host's thread 50–61 ms, three passed on their
+first run, and the 128-frame window file's first run failed on one call of
+6.3 ms that was mostly off the CPU, and its third passed. With `--warm`
+added, the same machine could qualify none of the four: every slow call was
+off the CPU, using at most 0.30 ms of it. Deadlines while a full-history
+30 s filter plays at these buffers need a machine that qualifies, and
+remain part of HOST-17.
 
 ## 32-bit Windows (PERF-59)
 
@@ -209,6 +221,21 @@ passes over every tap that use 64-bit integers or count samples,
 against 2.5 (PERF-61), and in its multiply-adds, which have no AVX2 version
 for 32-bit x86 (the kernel benchmark took 1.7 to 2.4 times as long as the
 x64 build's AVX2 kernels on the same runners).
+
+Since PERF-61, HostFilter reads a new filter's taps once fewer: hashing
+them for the identity also notes any that are not finite, so finding the
+tail validates the filter without reading them again; and the 32-bit build
+multiplies the hashes' 64-bit numbers by 32-bit halves, the same product,
+where MSVC called a library routine for each. The restore benchmark timed
+both versions on the same runner, the old hash from a copy of the code
+before (experiment run 46669594212, 1 December 2026, the 30 s filter,
+medians of 9): on the 32-bit build, the hash took 11.4 ms against 17.9 and
+the tail 0.01 ms against 1.8 on an Intel Xeon Platinum 8573C, 8.3 ms less
+in a `setState` that now takes 18.7 ms, and 8.6 against
+10.7 and 0.01 against 0.9 on an AMD EPYC 9V45, 3.0 ms less; on the x64
+build (AMD EPYC 7763) the hash was unchanged at 4.5 ms and the tail 1.1 ms
+less. `kernel_sums()` still reads the taps on its own: its sums must keep
+their order, so it cannot share the hash's loop without changing them.
 
 ## A host's playback start (PERF-22)
 

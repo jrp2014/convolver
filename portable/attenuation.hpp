@@ -22,6 +22,11 @@ struct KernelSums {
     double noise_gain = 0;
 };
 KernelSums kernel_sums(const Configuration&);
+// PERF-61: configuration_tail_frames(c), validating `c` as it does, without
+// another pass over its taps: `nonfinite_path` is the first path holding a
+// nonfinite sample, or c.paths.size() for none, as filter_key() found while
+// it hashed them.
+std::size_t configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path);
 // ROBUST-11: whether every tap of every path is zero or below the smallest
 // normal float, which processing flushes to zero (PERF-15), so the filter
 // plays silence whatever its routes. One pass over the taps, cheap beside

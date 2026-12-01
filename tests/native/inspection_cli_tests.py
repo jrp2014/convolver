@@ -122,6 +122,14 @@ def filesystem_error_reports():
         diag = r['diagnostics'][0]
         assert diag['code'] == 'unreadable' and diag['file'] == 'ir.cfg'
         assert diag['line'] == 4 and diag['column'] == 1, diag
+        assert len(r['diagnostics']) == 1, r['diagnostics']
+        # PERF-46 (jrp, 1 December 2026): passed over, it stops nothing, as
+        # a missing IR would not.
+        wav(d / 'ok48.wav', [1])
+        (d / 'ir44.cfg').write_text('44100 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n')
+        (d / 'rates.txt').write_text('ir44.cfg\nok48.wav\n')
+        r = report(['--inspect', 'rates.txt', '--sample-rate', '48000'], 0, d)
+        assert r['selection']['selected'] == 'ok48.wav' and not r['diagnostics'], r
 
 
 def invalid_utf8_warnings():

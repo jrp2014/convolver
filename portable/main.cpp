@@ -1135,25 +1135,28 @@ int run(int argc, char** argv) {
                 skip -= drop;
                 auto samples =
                     std::span<float>(out).subspan(drop * channels, (frames - drop) * channels);
-                for (std::size_t i = 0; i < samples.size(); ++i) {
-                    samples[i] *= gain;
-                    if (!convolver::detail::finite_sample(samples[i]))
-                        throw convolver::detail::AdvisedError<std::runtime_error>(
-                            {"the output overflowed " +
-                                 convolver::detail::sample_position(
-                                     written + i / channels, i % channels + 1, info.sample_rate),
-                             "The sample there is too large for a 32-bit float (infinite, or "
-                             "not a number): the filter's gain, --gain-db or the input's level "
-                             "is too high.",
-                             "Lower --gain-db, or use '--gain-db no-clip', which keeps "
-                             "full-scale input within full scale.",
-                             {}});
-                    const auto magnitude = std::abs(samples[i]);
-                    auto& peak = peaks[i % channels];
-                    peak = std::max(peak, magnitude);
-                    if (magnitude > 1)
-                        ++above[i % channels];
-                }
+                // PERF-46: frame by frame, each sample's channel counted
+                // rather than divided out.
+                for (std::size_t i = 0, frame = 0; i < samples.size(); ++frame)
+                    for (std::size_t c = 0; c < channels; ++c, ++i) {
+                        samples[i] *= gain;
+                        if (!convolver::detail::finite_sample(samples[i]))
+                            throw convolver::detail::AdvisedError<std::runtime_error>(
+                                {"the output overflowed " +
+                                     convolver::detail::sample_position(written + frame, c + 1,
+                                                                        info.sample_rate),
+                                 "The sample there is too large for a 32-bit float (infinite, or "
+                                 "not a number): the filter's gain, --gain-db or the input's level "
+                                 "is too high.",
+                                 "Lower --gain-db, or use '--gain-db no-clip', which keeps "
+                                 "full-scale input within full scale.",
+                                 {}});
+                        const auto magnitude = std::abs(samples[i]);
+                        auto& peak = peaks[c];
+                        peak = std::max(peak, magnitude);
+                        if (magnitude > 1)
+                            ++above[c];
+                    }
                 written += frames - drop;
                 if (!samples.empty())
                     writer.write(samples);
