@@ -581,16 +581,6 @@ relevant to a convolver unless the product changes.
   fit, so it could be read once with the default routings first. Found by
   PERF-44's review. **Done when** such a file is opened once, the same
   layout is chosen, and a host test counts the opens.
-- [ ] **PERF-45 — Quicker command-line tools.** `convolver-equalizer-apo`
-  decodes every IR twice (`inspect_configuration()`, then
-  `load_configuration()` for each entry), which also lets a file change
-  between the two; `--inspect` and `--validate` build the whole JSON report
-  without `--json` only to find invalid UTF-8 (`inspection_cli.cpp`), and
-  twice when there is some; `--profile portable-paths` opens a new
-  directory listing for each path component and reopens raw files
-  (`inspection.cpp`). From the second release audit of 0.22.0. **Done
-  when** each decodes or lists once, with identical output in the CLI and
-  inspection tests.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
