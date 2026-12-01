@@ -157,11 +157,11 @@ double thread_cpu() {
 
 // PERF-62: sleeps until about `t`. Windows' default timer wakes a sleeping
 // thread only at its tick, about 15.6 ms, so std::this_thread::sleep_until
-// woke the audio thread 12-15 ms after a callback was due and every Windows
+// woke the audio thread as much as 12-15 ms after a callback was due, and every Windows
 // entry was not qualified. A high-resolution waitable timer (Windows 10 1803
 // and later) wakes within about a millisecond without changing the timer
 // resolution of the whole system, as timeBeginPeriod would; where one cannot
-// be made, this falls back to sleep_until.
+// be made, set or waited for, this falls back to sleep_until.
 class Sleeper final {
   public:
     Sleeper() {
@@ -189,10 +189,13 @@ class Sleeper final {
             due.QuadPart = -std::chrono::duration_cast<
                                 std::chrono::duration<long long, std::ratio<1, 10000000>>>(left)
                                 .count();
-            if (due.QuadPart < 0 &&
-                SetWaitableTimerEx(timer_, &due, 0, nullptr, nullptr, nullptr, 0))
-                WaitForSingleObject(timer_, INFINITE);
-            return;
+            if (due.QuadPart == 0)
+                return;
+            // A timer that cannot be set or waited for falls back to
+            // sleep_until, rather than leave the caller to spin.
+            if (SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE) &&
+                WaitForSingleObject(timer_, INFINITE) == WAIT_OBJECT_0)
+                return;
         }
 #endif
         std::this_thread::sleep_until(t);

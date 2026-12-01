@@ -5,8 +5,8 @@
 
 - Tests (PERF-62): the load-timing tests judge callbacks on Windows too.
   Their audio thread now sleeps on a high-resolution waitable timer there,
-  instead of waking at the scheduler's 15.6 ms tick, 12–15 ms after each
-  callback was due, which had left every Windows entry not qualified. Both
+  instead of waking at the scheduler's 15.6 ms tick, as much as 12–15 ms
+  after a callback was due, which had left every Windows entry not qualified. Both
   Windows VST3 jobs then passed all 6 entries, with no late callback
   ([load timing](../docs/develop/load-timing.md)).
 
