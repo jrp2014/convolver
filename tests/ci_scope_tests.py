@@ -335,8 +335,9 @@ class Classification(unittest.TestCase):
 
     def test_publishing_files_build_no_candidates(self):
         """CI-62: the release evidence and the script that prepares a release
-        run publish.yml's dry run and lint only, as candidate.py reads none
-        of them; a change beside them that the packages use still builds."""
+        run publish.yml's dry run and lint only, and the script's tests lint
+        only, as candidate.py reads none of them; a change beside them that
+        the packages use still builds."""
         for path in (
             'packaging/evidence/1.0.0.json',
             'scripts/release/prepare_release.py',
