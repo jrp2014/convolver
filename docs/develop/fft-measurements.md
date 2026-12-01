@@ -1086,6 +1086,32 @@ filter took about 100 ms on the same machine (preparing the engine 49 ms,
 the worst-case peak 12 ms, encoding the state 13 ms), so before PERF-23 a
 load in Gain mode Estimated was mostly the estimate.
 
+**A larger first block offline was not adopted** (PERF-32, 1 December 2026).
+The offline engine kept the real-time first block of 64 frames, so the
+estimate of a 30-second filter steps through its noise in about 225,000
+pieces of 64 frames. A candidate gave it a first block of 64 times the
+real-time one, at most the latency (4,096 frames for every filter above), so
+it would step 4,096 frames at a time. It saved nothing: the work per frame
+is the same whatever the step, and these latencies already make the planner
+choose the same stages, so the transforms and multiply-adds did not change.
+Under Callgrind the 10-second stereo estimate ran 2,268 million
+instructions before and 2,269 million after. The same machine and build as
+above (baseline `main` at `fcd4f46`), runs alternating, medians of three
+(seven for true stereo):
+
+| Filter | FFTW, before → after |
+| --- | ---: |
+| 65,536 taps (1.4 s) stereo | 46 → 39 ms |
+| 10 s stereo | 291 → 296 ms |
+| 30 s stereo | 1,154 → 1,157 ms |
+| 30 s true stereo | 2,426 → 2,397 ms |
+
+Every difference is within this machine's run-to-run spread (the 30 s
+true-stereo runs ranged 2,180 to 2,770 ms), and the figures were identical
+to ten digits. What remains of the estimate's time is the per-frame work
+(mixing the input and reading the output rings, 28% of instructions), the
+noise itself (14%) and the transforms and multiply-adds.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
