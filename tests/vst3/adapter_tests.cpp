@@ -44,12 +44,27 @@
 // PERF-53: the bytes a thread allocated through operator new while it
 // measures, and the most at once; each allocation carries in front of it the
 // size it was counted at (0 when not measured). Other threads' allocations and
-// the SDK's MemoryStream (malloc) are not counted.
+// the SDK's MemoryStream (malloc) are not counted. Not under ThreadSanitizer,
+// whose runtime defines operator new itself.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define CONVOLVER_ADAPTER_TSAN 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define CONVOLVER_ADAPTER_TSAN 1
+#endif
 namespace {
 thread_local bool measuring = false;
 thread_local std::size_t measured_now = 0, measured_peak = 0;
+#ifdef CONVOLVER_ADAPTER_TSAN
+constexpr bool allocations_measured = false;
+#else
+constexpr bool allocations_measured = true;
 constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
+#endif
 } // namespace
+#ifndef CONVOLVER_ADAPTER_TSAN
 void* operator new(std::size_t n) {
     if (n > static_cast<std::size_t>(-1) - size_room)
         throw std::bad_alloc();
@@ -82,6 +97,7 @@ void operator delete(void* q) noexcept {
 #pragma GCC diagnostic pop
 #endif
 #include "../native/replaced_allocation.hpp"
+#endif
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
@@ -244,9 +260,11 @@ void streamed_state() {
     saved_again.seek(0, IBStream::kIBSeekSet, nullptr);
     std::optional<convolver::HostState> restored;
     const auto restore_peak = peak_of([&] { restored = read_state(&saved_again); });
-    require(save_peak < bytes.size() / 64, "saving the state made a copy of it");
-    require(restore_peak < filter_bytes + bytes.size() / 4,
-            "restoring the state made a copy of it");
+    if (allocations_measured) {
+        require(save_peak < bytes.size() / 64, "saving the state made a copy of it");
+        require(restore_peak < filter_bytes + bytes.size() / 4,
+                "restoring the state made a copy of it");
+    }
     const auto refused = [](const std::vector<std::byte>& data) {
         MemoryStream from;
         from.write(const_cast<std::byte*>(data.data()), static_cast<int32>(data.size()), nullptr);
