@@ -6,11 +6,13 @@
 > status page, "the exact candidate", listed every preview's candidate runs.
 > When the checks left moved to the signed 0.22.33, the status page kept only
 > the newest preview's runs; the earlier ones moved here unchanged, newest
-> first. Each passed: the candidates workflow on the preview's tag, then the
+> first. 0.22.33's runs joined them on 1 December 2026, when 0.22.41 was
+> published. Each passed: the candidates workflow on the preview's tag, then the
 > draft release's clean-machine checks.
 
 | Preview | Runs |
 | --- | --- |
+| 0.22.33 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46377248911), [eight clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46383135179) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/46331980291) |
 | 0.22.27 | [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46306652260), [clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46311992035) |
 | 0.22.10 | [run 46181559508](https://github.com/jrp2014/convolver/actions/runs/46181559508), then [run 46184383873](https://github.com/jrp2014/convolver/actions/runs/46184383873), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag |
 | 0.19.21 | [run 46072020640](https://github.com/jrp2014/convolver/actions/runs/46072020640), then [run 46075411986](https://github.com/jrp2014/convolver/actions/runs/46075411986), with the native, VST3, LV2, Audio Unit, fuzz and lint workflows and the everyday load budget run by hand on its tag |

@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published thirteen developer previews. The latest,
-[0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33)
-(30 November 2026), has signed and notarized Mac downloads. Significant features come before corner and edge cases
+**In short:** jrp has published fourteen developer previews. The latest,
+[0.22.41](https://github.com/jrp2014/convolver/releases/tag/v0.22.41)
+(1 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks

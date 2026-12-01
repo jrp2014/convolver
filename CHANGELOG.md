@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.41] - 2026-12-01
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.41) adds a 32-bit Windows package for 32-bit hosts beside the signed and notarized Mac installers and ZIPs.
+
 ### Added
 
 - Packages (REL-28): a 32-bit Windows package for 32-bit hosts,
@@ -5921,7 +5925,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.33...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.41...HEAD
+[0.22.41]: https://github.com/jrp2014/convolver/compare/v0.22.33...v0.22.41
 [0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
 [0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
 [0.18.29]: https://github.com/jrp2014/convolver/releases/tag/v0.18.29
