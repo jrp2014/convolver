@@ -3,11 +3,13 @@
 
 ## Changed
 
-- Command line and plug-ins (PERF-44): a filter that plays by a default
-  routing (a mono IR file on each channel, a four-channel one as true
-  stereo) or is refused is read once, not twice; and a list is read a
-  second time only when one of its entries could play by a default
-  routing. The same entry is chosen and `--inspect` reports the same.
+- Command line and plug-ins (PERF-44): a file that is not a list and
+  plays by a default routing (a mono IR file on each channel, a
+  four-channel one as true stereo), or is refused, is read once rather than
+  twice by the command line, `--inspect` and `convolver-preset`, and once
+  fewer by a plug-in; a list is read a second time only when one of its
+  entries could play by a default routing. The same entry is chosen and
+  `--inspect` reports the same.
 
 ## For contributors
 
