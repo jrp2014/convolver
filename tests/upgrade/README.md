@@ -134,10 +134,11 @@ For each case, `run_upgrade.py`:
   [decision](../../docs/project/decisions.md#releases)).
 - requires identical samples only when this build is the captured
   release's own version (its CLI's `Convolver portable X.Y.Z` line, as a
-  build of the release's tag reports it) and compiles and runs as the
-  capture did: the same compiler and version, configuration, compiler flags
-  (as the package manifest records them), FFT backend and CPU kernels
-  (PERF-4); the block sizes always are. A later version's engine may round
+  build from the release's source archive reports it; a Git checkout adds
+  `+g<commit>` to the version and is held to the bound) and compiles and
+  runs as the capture did: the same compiler and version, configuration,
+  compiler flags (as the package manifest records them), FFT backend and
+  CPU kernels (PERF-4); the block sizes always are. A later version's engine may round
   differently within the bound, as PERF-52 did between 0.22.27 and 0.22.33
   (jrp, 1 December 2026). CTest passes the compiler, configuration and
   flags; run by hand without all three, the check uses the bound. Each run
