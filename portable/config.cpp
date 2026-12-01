@@ -63,10 +63,19 @@ std::size_t read_channels(SoundFile& reader, const std::vector<std::vector<float
             decoded_limit(where);
         budget += samples;
         total += frames;
+        // PERF-46: each channel's frames written in place, a mono file's
+        // copied whole, rather than appended one sample at a time.
         for (std::size_t c = 0; c < channels; ++c)
-            if (auto* target = targets[c])
-                for (std::size_t f = 0; f < frames; ++f)
-                    target->push_back(buffer[f * channels + c]);
+            if (auto* target = targets[c]) {
+                const auto start = target->size();
+                target->resize(start + frames);
+                const auto to = target->begin() + static_cast<std::ptrdiff_t>(start);
+                if (channels == 1)
+                    std::copy_n(buffer.begin(), frames, to);
+                else
+                    for (std::size_t f = 0; f < frames; ++f)
+                        to[static_cast<std::ptrdiff_t>(f)] = buffer[f * channels + c];
+            }
     }
     reader.close();
     if (total == 0)
@@ -121,7 +130,7 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 #endif
 } // namespace
 
-std::string read_configuration_text(const std::filesystem::path& path) {
+std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw ConfigurationError(
@@ -134,15 +143,28 @@ std::string read_configuration_text(const std::filesystem::path& path) {
                  : "Check the name and folder (letter case counts on Linux and on "
                    "case-sensitive macOS volumes).",
              {}});
-    std::string text(max_text_bytes + 1, '\0');
-    file.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (file.bad())
-        throw ConfigurationError("unreadable", {path, 0, 0},
-                                 {"reading this file failed",
-                                  "The system reported an error part way through the file.",
-                                  "Copy the file to a local disk and try again.",
-                                  {}});
-    text.resize(static_cast<std::size_t>(file.gcount()));
+    // PERF-46: read in pieces up to one byte past the limit, so a short
+    // configuration costs its own size rather than 1 MiB set to zero.
+    std::string text;
+    constexpr std::size_t piece = 64 * 1024;
+    while (text.size() <= max_text_bytes) {
+        const auto start = text.size();
+        const auto wanted = std::min(piece, max_text_bytes + 1 - start);
+        text.resize(start + wanted);
+        file.read(text.data() + start, static_cast<std::streamsize>(wanted));
+        if (file.bad())
+            throw ConfigurationError("unreadable", {path, 0, 0},
+                                     {"reading this file failed",
+                                      "The system reported an error part way through the file.",
+                                      "Copy the file to a local disk and try again.",
+                                      {}});
+        const auto got = static_cast<std::size_t>(file.gcount());
+        text.resize(start + got);
+        if (got < wanted)
+            break; // The end of the file.
+        if (stop_at_binary && not_configuration_text(std::string_view(text).substr(start)))
+            break;
+    }
     return text;
 }
 
@@ -842,7 +864,9 @@ Resolver::Resolver(Visitor visitor, ErrorHandler on_error, ListObserver on_list,
     if (!files_.open_audio)
         throw std::invalid_argument("the configuration resolver needs a sound-file reader");
     if (!files_.read_text)
-        files_.read_text = read_configuration_text;
+        files_.read_text = [](const std::filesystem::path& p) {
+            return read_configuration_text(p);
+        };
     if (!files_.canonical)
         // IO-16: a pipe's /dev/fd/N (process substitution) or /dev/stdin has
         // no canonical form on Linux, where it links to "pipe:[N]", yet it
@@ -873,8 +897,12 @@ bool Resolver::run(const std::filesystem::path& path) {
 
 std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
                                           const SourceLocation& where) {
+    if (const auto found = canonical_paths_.find(path); found != canonical_paths_.end())
+        return found->second;
     try {
-        return files_.canonical(path);
+        auto resolved = files_.canonical(path);
+        canonical_paths_.emplace(path, resolved);
+        return resolved;
     } catch (const std::filesystem::filesystem_error& e) {
         throw ConfigurationError("unreadable", where, Advice{e.what()});
     }

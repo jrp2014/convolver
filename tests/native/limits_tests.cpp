@@ -135,6 +135,26 @@ void run(const fs::path& dir) {
         require(parse_configuration_text(exact, "t").configuration.paths.size() == 1,
                 "text of exactly 1 MiB is accepted");
         rejection([&] { parse_configuration_text(exact + "x", "t"); }, "1 MiB + 1 byte");
+        // PERF-46: read in pieces, up to one byte past the limit, whatever
+        // the file's size relative to a piece.
+        for (const std::size_t size : {std::size_t{0}, cfg.size(), std::size_t{64 * 1024},
+                                       max_text_bytes, max_text_bytes + 1, max_text_bytes + 5}) {
+            std::string text = cfg;
+            text.resize(size, 'x');
+            text_file(dir / "sized.cfg", text);
+            require(read_configuration_text(dir / "sized.cfg") ==
+                        text.substr(0, std::min(size, max_text_bytes + 1)),
+                    "a file of " + std::to_string(size) + " bytes is not read as it is");
+        }
+        // A sound file's first piece shows it is not a configuration, so a
+        // caller that needs only that reads no further.
+        std::string binary(2 * max_text_bytes, 'x');
+        binary[100] = '\0';
+        text_file(dir / "binary.wav", binary);
+        const auto first = read_configuration_text(dir / "binary.wav", true);
+        require(first.size() <= 64 * 1024 && not_configuration_text(first) &&
+                    read_configuration_text(dir / "binary.wav").size() == max_text_bytes + 1,
+                "a binary file is read past its first piece");
     }
     // 16 active nesting levels: 15 lists then a configuration load; one more fails.
     for (const std::size_t depth : {max_list_depth, max_list_depth + 1}) {
