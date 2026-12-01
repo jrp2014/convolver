@@ -7,6 +7,19 @@ import re
 from pathlib import Path
 from platform import system
 
+# The release policy's channel for previews (REL-23): never a production one.
+PREVIEW_CHANNEL = 'developer-preview'
+
+
+def version_lines(version, channel):
+    """REL-26: the lines of a package's VERSION.txt, which
+    cmake/ConvolverVersionText.cmake writes (release.artifact holds the two
+    to the same text): a developer preview says so, any other channel's
+    package says it is a release."""
+    if channel == PREVIEW_CHANNEL:
+        return [f'Convolver {version}', 'Developer preview; production qualification incomplete.']
+    return [f'Convolver {version}', 'Release.']
+
 
 def sha256(path):
     digest = hashlib.sha256()
