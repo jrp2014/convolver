@@ -75,7 +75,9 @@ std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
 Sound read(AudioReader& reader, const std::filesystem::path& path) {
     Sound sound{reader.info(), {}};
     if (const auto frames = reader.declared_frames())
-        sound.samples.reserve(std::min(*frames * sound.info.channels, max_samples));
+        // Capped before multiplying: a declared length can be anything.
+        sound.samples.reserve(std::min(*frames, max_samples / sound.info.channels) *
+                              sound.info.channels);
     std::vector<float> block(block_frames * sound.info.channels);
     while (const auto frames = reader.read(block)) {
         const auto count = frames * sound.info.channels;
