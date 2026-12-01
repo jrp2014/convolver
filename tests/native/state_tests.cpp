@@ -6,14 +6,55 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
+// PERF-53: the bytes allocated now and at most since peak_from(), each
+// allocation carrying its size in front of it. Single-threaded.
+std::size_t allocated_now = 0, allocated_peak = 0;
+constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
+void* operator new(std::size_t n) {
+    if (n > static_cast<std::size_t>(-1) - size_room)
+        throw std::bad_alloc();
+    auto* p = static_cast<unsigned char*>(std::malloc(n + size_room));
+    if (!p)
+        throw std::bad_alloc();
+    std::memcpy(p, &n, sizeof n);
+    allocated_now += n;
+    allocated_peak = allocated_now > allocated_peak ? allocated_now : allocated_peak;
+    return p + size_room;
+}
+// GCC warns that free() here mismatches the operator new above once this
+// delete is inlined; both use malloc's heap, so the pair matches.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+void operator delete(void* q) noexcept {
+    if (!q)
+        return;
+    auto* p = static_cast<unsigned char*>(q) - size_room;
+    std::size_t n = 0;
+    std::memcpy(&n, p, sizeof n);
+    allocated_now -= n;
+    std::free(p);
+}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include "replaced_allocation.hpp"
+std::size_t peak_from() noexcept {
+    allocated_peak = allocated_now;
+    return allocated_now;
+}
 using namespace convolver;
 void require(bool v, const char* m) {
     if (!v)
@@ -466,6 +507,112 @@ int main() {
             require(same_host_state(borrowed, view_of(copied)) &&
                         same_host_state(view_of(copied), borrowed),
                     "a shared filter and its copy are not the same state");
+        }
+        // PERF-53: a state written through a callback, or into storage of
+        // its size, is the same bytes, and the streamed encoder holds no copy
+        // of the filter; one decoded through a callback holds the filter once.
+        {
+            constexpr std::size_t taps = std::size_t{1} << 20;
+            Configuration big{48000, 1, 2, 0, {}, {}, {}};
+            FilterPath path;
+            path.inputs = {{0, 1.f}};
+            path.outputs = {{0, 1.f}, {1, -0.5f}};
+            path.impulse.resize(taps);
+            std::uint32_t seed = 12345;
+            for (auto& v : path.impulse) {
+                seed = 1664525 * seed + 1013904223;
+                v = static_cast<float>(seed >> 8) / 16777216.f - .5f;
+            }
+            big.paths.push_back(std::move(path));
+            HostState state{big, false};
+            state.settings = HostSettings{-3, 0.5, 256, GainMode::estimate};
+            state.preset_name = "Hall";
+            const auto bytes = encode_host_state(state);
+            const std::size_t filter_bytes = taps * sizeof(float);
+            std::size_t at = 0;
+            bool same = true;
+            auto start = peak_from();
+            encode_host_state(view_of(state), [&](std::span<const std::byte> part) {
+                same = same && part.size() <= bytes.size() - at &&
+                       std::equal(part.begin(), part.end(), bytes.begin() + static_cast<long>(at));
+                at += part.size();
+            });
+            const auto encode_peak = allocated_peak - start;
+            require(same && at == bytes.size(), "the streamed encoding differs");
+            require(encode_peak < filter_bytes / 64, "the streamed encoder copied the filter");
+            std::vector<std::byte> into(bytes.size());
+            encode_host_state(view_of(state), into);
+            require(into == bytes, "the encoding into storage differs");
+            into.pop_back();
+            rejects([&] { encode_host_state(view_of(state), into); });
+            at = 0;
+            const HostStateRead from_bytes = [&](std::span<std::byte> part) {
+                if (part.size() > bytes.size() - at)
+                    throw std::invalid_argument("truncated");
+                std::memcpy(part.data(), bytes.data() + at, part.size());
+                at += part.size();
+            };
+            start = peak_from();
+            auto restored = decode_host_state(bytes.size(), from_bytes);
+            const auto decode_peak = allocated_peak - start;
+            require(at == bytes.size() && encode_host_state(restored) == bytes,
+                    "the streamed decoding differs");
+            require(decode_peak < filter_bytes + filter_bytes / 64,
+                    "the streamed decoder held the filter more than once");
+            std::cout << "PERF-53: a " << filter_bytes << "-byte filter's state (" << bytes.size()
+                      << " bytes): streamed encoding allocated at most " << encode_peak
+                      << " bytes, streamed decoding " << decode_peak << '\n';
+            // A declared size over the limit is refused before anything is read.
+            bool asked = false;
+            rejects([&] {
+                static_cast<void>(decode_host_state(max_host_state_bytes + 1,
+                                                    [&](std::span<std::byte>) { asked = true; }));
+            });
+            require(!asked, "a streamed state over the limit was read");
+        }
+        // PERF-53: decoding through a callback refuses exactly what decoding
+        // bytes in memory refuses, for every truncation and every flipped bit
+        // of a state with a name, settings and a filter, and for a stream
+        // that ends before the size it declared.
+        {
+            HostState state{Configuration{48000, 2, 2, 0, {1, 0}, {0, 2}, {}}, false};
+            state.configuration->paths = {{{0.5f, -0.25f, 1.f}, {{0, 1.f}}, {{1, -0.f}}},
+                                          {{0.75f}, {{1, 0.5f}}, {{0, 1.f}}}};
+            state.settings = HostSettings{-6, 0.25, 512, GainMode::no_clipping};
+            state.preset_name = "Room";
+            const auto good = encode_host_state(state);
+            const auto agree = [&](std::span<const std::byte> bytes, std::size_t declared) {
+                std::optional<std::vector<std::byte>> in_memory, streamed;
+                try {
+                    if (declared == bytes.size())
+                        in_memory = encode_host_state(decode_host_state(bytes));
+                } catch (const std::exception&) {
+                }
+                std::size_t at = 0;
+                try {
+                    streamed = encode_host_state(
+                        decode_host_state(declared, [&](std::span<std::byte> part) {
+                            if (part.size() > bytes.size() - at)
+                                throw std::invalid_argument("truncated");
+                            std::memcpy(part.data(), bytes.data() + at, part.size());
+                            at += part.size();
+                        }));
+                } catch (const std::exception&) {
+                }
+                require(in_memory == streamed, "streamed and in-memory decoding disagree");
+            };
+            const auto whole = std::span<const std::byte>(good);
+            for (std::size_t n = 0; n <= good.size(); ++n) {
+                agree(whole.first(n), n);
+                agree(whole.first(n), good.size()); // Declared whole, ends early.
+            }
+            auto damaged = good;
+            for (std::size_t i = 0; i < damaged.size(); ++i)
+                for (int bit = 0; bit < 8; ++bit) {
+                    damaged[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
+                    agree(damaged, damaged.size());
+                    damaged[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
+                }
         }
         std::cout << "state codec passed\n";
     } catch (const std::exception& e) {

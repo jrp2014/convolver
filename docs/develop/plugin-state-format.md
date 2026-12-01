@@ -103,6 +103,16 @@ that lands meanwhile reaches only the next save (`vst3.adapter`,
 Unit's settings are its parameters, which `AUBase::SaveState` writes
 itself, outside the snapshot, as before.
 
+The encoded state is not held a second time either (PERF-53). VST3 writes
+it to the host's stream as it encodes it, an impulse's samples straight
+from the filter, and decodes a restore from the stream as it reads it, so
+only the state returned holds the filter; the Audio Unit encodes into the
+`CFData` it hands the host, and reads a restore's `CFData` in place.
+`native.state` checks that both ways give the same bytes and refuse the
+same damaged states as encoding and decoding in memory, and measures what
+each allocates; `vst3.adapter` `streamed_state` checks the stream's
+length word and its refusals.
+
 ## Preset files
 
 `convolver-preset` ([user guide](../use/presets.md)) writes the same **encoded

@@ -8,9 +8,10 @@ For jrp and anyone asking what is ready, what is not, and where the project is
 going. [TODO](../../TODO.md) is the backlog and owns the order of work; the
 linked guides own the behaviour.
 
-**In short:** [0.22.33](https://github.com/jrp2014/convolver/releases/tag/v0.22.33) is the latest published preview.
-Both Mac packages are signed and notarized. Windows downloads are unsigned.
-In REAPER 7.86 on Apple silicon, the tagged VST3 rendered the stereo example
+**In short:** [0.22.41](https://github.com/jrp2014/convolver/releases/tag/v0.22.41) is the latest published preview.
+Both Mac packages are signed and notarized. Windows downloads are unsigned,
+and from 0.22.41 include a 32-bit package for 32-bit hosts, checked only
+automatically. In REAPER 7.86 on Apple silicon, the signed 0.22.33 VST3 rendered the stereo example
 before and after reopening the project, and kept the working filter when a
 replacement preset had the wrong sample rate. The [checks table](#checks-left-before-publication)
 records the outstanding listening and host checks. A packaged LV2 run and a Windows
@@ -18,7 +19,7 @@ window test in a named host are still open.
 
 The [next milestone](#next-milestone-an-independent-user-runs-a-preview)
 is an independent user completing the walkthrough with the newest
-published package, 0.22.33 on 30 November 2026. The [checks table](#checks-left-before-publication) gives
+published package, 0.22.41 on 1 December 2026. The [checks table](#checks-left-before-publication) gives
 the build and result for each host test and identifies the retests due on
 the next preview.
 
@@ -131,7 +132,7 @@ SHA-256 for a package run.
 | 3 | REAPER: the stereo journey and the 2→6 crossover, each following its guide, with **Choose File…** on a six-channel track | REAPER steps 10 and 12 | 25 min | Not run since the guides were rewritten (DOC-10) |
 | 4 | Audacity, through its preset menu only ([decision](decisions.md#plug-in-behaviour)): packaged presets and one of your own, listening, an export compared with the CLI, save and reopen, a refused preset, a mono track, a Latency change, the window's layout (HOST-1, VST3-11) | [Prepare the Mac](../develop/host-testing.md#prepare-the-mac) step 3; [Audacity](../develop/host-testing.md#audacity-vst3) steps 1 to 8 and 10; step 9 only for the window's layout, Gain, Mix and Latency | 30 min | v0.12.8: failed through **Choose…** (VST3-17), which passed on 0.16.14 in check 10; the rest open |
 | 5 | GarageBand: a packaged preset and save and reopen, listening, a click on bypass, the track in time after a Latency change, the recent files and **Reload** in the Choose Filter menu, VoiceOver (AU-4, AU-6) | [GarageBand](../develop/host-testing.md#garageband-audio-unit) steps 4 to 6, 9 and 10 | 20 min | v0.12.8: the preset, save and reopen, **Recent** and **Reload** passed; the rest open |
-| 6 | The exact candidate: the candidates workflow on the preview's tag, and the draft release's clean-machine checks | [Releasing](../develop/releasing.md#candidates) | CI | **Passed** for 0.22.33: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46377248911), [eight clean-machine checks and draft](https://github.com/jrp2014/convolver/actions/runs/46383135179) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/46331980291). Earlier previews, 0.14.0 to 0.22.27: [candidate runs](../archive/releases/2026-11-30-candidate-runs.md) |
+| 6 | The exact candidate: the candidates workflow on the preview's tag, and the draft release's clean-machine checks | [Releasing](../develop/releasing.md#candidates) | CI | **Passed** for 0.22.41: [signed candidates](https://github.com/jrp2014/convolver/actions/runs/46529597508), [nine clean-machine checks, the 32-bit Windows package's among them, and draft](https://github.com/jrp2014/convolver/actions/runs/46535768231) and [everyday workload budget](https://github.com/jrp2014/convolver/actions/runs/46529627715). Earlier previews, 0.14.0 to 0.22.33: [candidate runs](../archive/releases/2026-11-30-candidate-runs.md) |
 | 7 | The independent walkthrough of the newest published package (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
 | 8 | GarageBand with the window open: Latency changed stopped and while playing, then save and reopen (AU-17 changed how the unit reports latency) | GarageBand steps 4 to 6 | 5 min | Exports in time at Latency 0 and 1024 on a build of the v0.18.10 tag, 22 November 2026, the pending latency clearing while playing ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); the window, a change while playing and save and reopen not reported |
 | 9 | PERF-2's session: a long filter at Latency 0 by ear in REAPER and GarageBand, Latency changes and replacement while playing, projects from 0.12.12 reopening at the Latency the [plug-in guide](../use/plugins.md#settings) gives, and a saved Latency of 1024 reopening in time | PERF-2 in [TODO](../../TODO.md) | 30 min | A 30-second filter at Latency 0 played a full loop in REAPER without underruns on a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); listening and the rest not run |

@@ -8,7 +8,7 @@ undefined-behaviour errors.
 | --- | --- | --- |
 | `fuzz_config_text` | One configuration text | Parses or raises a located `ConfigurationError`; accepted results respect the route, delay and path limits. |
 | `fuzz_config_list` | Up to eight in-memory files (`f0` to `f7`), split on NUL bytes | List resolution through in-memory sources: cycles, nesting, visit and text limits, every leaf visited. No real files are read. |
-| `fuzz_host_state` | Encoded host state | Decodes or raises `invalid_argument`/`length_error`; a decoded state re-encodes to the same bytes. |
+| `fuzz_host_state` | Encoded host state | Decodes or raises `invalid_argument`/`length_error`; a decoded state re-encodes to the same bytes, and decoding through a reader callback reaches the same verdict and state without reading past the given size. |
 | `fuzz_ir_file` | One audio file | Opens through libsndfile and decodes within the 64 Mi sample limit, or raises `runtime_error`. Written to a private temporary directory, removed at exit. |
 
 ## Replay on every compiler

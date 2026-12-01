@@ -30,6 +30,7 @@
 // entered when flushing is already on writes nothing, so nesting costs one
 // register read.
 #pragma once
+#include <bit>
 #include <cstdint>
 
 #if defined(__x86_64__) || defined(_M_X64) || (defined(__i386__) && defined(__SSE2_MATH__)) ||     \
@@ -80,6 +81,15 @@ inline bool denormals_flushed() noexcept {
 inline void set_denormals_flushed(bool flushed) noexcept {
     const auto mode = floating_point_mode();
     set_floating_point_mode(flushed ? mode | flush_denormal_bits : mode & ~flush_denormal_bits);
+}
+
+// Whether a sample is finite, from its bits: the exponent field is all ones
+// only for infinities and NaNs. Same answer as std::isfinite, but it never
+// touches the floating-point unit, so a subnormal sample costs no more than
+// any other; std::isfinite(float) did on some 32-bit x86 processors (PERF-59,
+// docs/develop/load-timing.md). For checks of every tap or sample.
+inline bool finite_sample(float v) noexcept {
+    return (std::bit_cast<std::uint32_t>(v) & 0x7f800000U) != 0x7f800000U;
 }
 
 class ScopedFlushDenormals {

@@ -57,11 +57,12 @@ HostState read_state(IBStream* stream) {
     const auto size = detail::read_le32(header);
     if (size > max_host_state_bytes || size < 12)
         throw std::invalid_argument("invalid state length");
-    std::vector<std::byte> bytes(size);
-    if (!transfer(stream, bytes.data(), size, false))
-        throw std::invalid_argument("truncated state");
-    auto state = decode_host_state(bytes);
-    return state;
+    // PERF-53: decoded from the stream as it is read, so the filter is held
+    // once, in the state returned, not also as the bytes it came from.
+    return decode_host_state(size, [stream](std::span<std::byte> part) {
+        if (!transfer(stream, part.data(), part.size(), false))
+            throw std::invalid_argument("truncated state");
+    });
 }
 HostStateHeader read_state_header(IBStream* stream) {
     std::array<std::byte, 4> length{};
@@ -91,11 +92,29 @@ bool write_state(IBStream* stream, const HostState& state) {
     return write_state(stream, view_of(state));
 }
 bool write_state(IBStream* stream, const HostStateView& state) {
-    auto bytes = encode_host_state(state);
-    std::array<std::byte, 4> header{};
-    detail::write_le32(header, static_cast<std::uint32_t>(bytes.size()));
-    return transfer(stream, header.data(), 4, true) &&
-           transfer(stream, bytes.data(), bytes.size(), true);
+    // PERF-53: written to the stream as it is encoded, so the filter is not
+    // copied first. The length goes ahead of the first piece: the encoder
+    // writes nothing until it has checked the state, so a state it refuses
+    // leaves the stream untouched, as before.
+    struct WriteFailed {};
+    bool started = false;
+    try {
+        encode_host_state(state, [&](std::span<const std::byte> part) {
+            if (!started) {
+                std::array<std::byte, 4> header{};
+                detail::write_le32(header,
+                                   static_cast<std::uint32_t>(encoded_host_state_size(state)));
+                if (!transfer(stream, header.data(), 4, true))
+                    throw WriteFailed{};
+                started = true;
+            }
+            if (!transfer(stream, const_cast<std::byte*>(part.data()), part.size(), true))
+                throw WriteFailed{};
+        });
+    } catch (const WriteFailed&) {
+        return false;
+    }
+    return started;
 }
 // VST3-34: a normalized value that is not a number is the parameter's
 // default, as the Audio Unit takes it (gain_mode_at(), latency_index()):

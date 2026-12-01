@@ -2,6 +2,7 @@
 #include "convolver/io.hpp"
 #include "advice.hpp"
 #include "bytes.hpp"
+#include "denormals.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -665,7 +666,7 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
         throw error("audio read failed", file);
     const auto channels = r.info.channels;
     for (std::size_t i = 0; i < static_cast<std::size_t>(got) * channels; ++i)
-        if (!std::isfinite(data[i]))
+        if (!detail::finite_sample(data[i]))
             throw detail::AdvisedError<std::runtime_error>(detail::invalid_sample_message(
                 r.path, r.position + i / channels, i % channels + 1, r.info.sample_rate,
                 r.raw ? std::optional(r.encoding) : std::nullopt));
@@ -829,7 +830,7 @@ void AudioWriter::write(std::span<const float> data) {
         throw std::logic_error("audio writer is closed");
     const auto count = frames(data.size(), impl_->info.channels);
     for (const auto sample : data)
-        if (!std::isfinite(sample))
+        if (!detail::finite_sample(sample))
             throw std::runtime_error("nonfinite audio sample");
     if (!count)
         return;
