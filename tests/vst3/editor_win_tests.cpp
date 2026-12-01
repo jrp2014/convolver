@@ -651,6 +651,16 @@ void window(const fs::path& picture) {
     require(GetFocus() == gain, "Tab from Gain mode");
     SendMessageW(gain, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == gain_box, "Tab from the Gain trackbar");
+    // ROBUST-12: a command sent with no control leaves the focus where it
+    // is; a click on a label that takes the mouse (PLUG-73: the filter's
+    // name) moves it to the window, which ends typing in a box.
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::audio_heading, 0), 0);
+    pump();
+    require(GetFocus() == gain_box, "a command sent with no control moved the focus");
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::filter_name, STN_CLICKED),
+                 reinterpret_cast<LPARAM>(item(shown, win::filter_name)));
+    pump();
+    require(GetFocus() == shown, "a click on the filter's name did not end typing in a box");
 
     // Showing the file, software and log lines makes the window taller: it
     // asks the host for the new size.

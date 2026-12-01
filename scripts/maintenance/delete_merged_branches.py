@@ -81,6 +81,8 @@ def api(path):
 
 
 def default_branch(slug):
+    if stand_in():
+        return stand_in().get('default_branch', 'main')
     return api(f'/repos/{slug}')['default_branch']
 
 
@@ -88,8 +90,9 @@ def stand_in():
     """The tests' stand-in for GitHub, or None.
 
     CONVOLVER_PULLS_JSON names a file holding {"repository": "owner/name",
-    "pulls": [...]}, used instead of origin's URL and GitHub's API in every
-    mode, deleting included; never set it outside the tests.
+    "pulls": [...]} and optionally "default_branch" (main when left out),
+    used instead of origin's URL and GitHub's API in every mode, deleting
+    included; never set it outside the tests.
     """
     path = os.environ.get('CONVOLVER_PULLS_JSON')
     return json.loads(Path(path).read_text(encoding='utf-8')) if path else None
