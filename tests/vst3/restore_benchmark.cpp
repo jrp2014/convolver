@@ -19,6 +19,8 @@
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "sound_files.hpp"
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -132,6 +134,78 @@ void trial(const std::vector<char>& bytes, int block, Times& t) {
     c.terminate();
     p.terminate();
 }
+// PERF-61 experiment only: the hash as main computed it, and its time
+// beside the full validation's tail, on the same runner.
+std::uint64_t old_identity(const convolver::Configuration& c) {
+    std::uint64_t fnv = 14695981039346656037ULL;
+    const std::uint64_t seed = 0x1234567ULL;
+    std::uint64_t keyed = seed;
+    const auto add = [&](std::uint32_t word) {
+        fnv ^= word;
+        fnv *= 1099511628211ULL;
+        keyed = std::rotl(keyed ^ (word + seed), 23) * 0x9E3779B97F4A7C15ULL;
+    };
+    const auto add64 = [&](std::uint64_t value) {
+        add(static_cast<std::uint32_t>(value));
+        add(static_cast<std::uint32_t>(value >> 32));
+    };
+    const auto add_float = [&](float value) { add(std::bit_cast<std::uint32_t>(value)); };
+    add64(static_cast<std::uint64_t>(static_cast<std::int64_t>(c.sample_rate)));
+    add64(c.input_channels);
+    add64(c.output_channels);
+    add(c.channel_mask);
+    for (const auto* delays : {&c.input_delays, &c.output_delays}) {
+        add64(delays->size());
+        for (const auto d : *delays)
+            add64(static_cast<std::uint64_t>(d));
+    }
+    add64(c.paths.size());
+    for (const auto& path : c.paths) {
+        add64(path.impulse.size());
+        for (const auto sample : path.impulse)
+            add_float(sample);
+        for (const auto* routes : {&path.inputs, &path.outputs}) {
+            add64(routes->size());
+            for (const auto& route : *routes) {
+                add64(route.channel);
+                add_float(route.gain);
+            }
+        }
+    }
+    return fnv ^ keyed;
+}
+void before_after(const convolver::Configuration& c, int trials) {
+    std::vector<double> old_key, new_key, old_tail, new_tail;
+    for (int i = 0; i <= trials; ++i) {
+        auto start = Clock::now();
+        volatile auto a = old_identity(c);
+        (void)a;
+        const double ok = ms_since(start);
+        start = Clock::now();
+        std::size_t nonfinite = 0;
+        volatile auto b = convolver::detail::filter_key(c, &nonfinite).identity;
+        (void)b;
+        const double nk = ms_since(start);
+        start = Clock::now();
+        volatile auto t = convolver::configuration_tail_frames(c);
+        (void)t;
+        const double ot = ms_since(start);
+        start = Clock::now();
+        volatile auto u = convolver::detail::configuration_tail_frames(c, nonfinite);
+        (void)u;
+        const double nt = ms_since(start);
+        if (i == 0)
+            continue;
+        old_key.push_back(ok);
+        new_key.push_back(nk);
+        old_tail.push_back(ot);
+        new_tail.push_back(nt);
+    }
+    std::printf("  PERF-61 (ms): hash before %.2f, after %.2f; tail before %.2f, after %.2f; "
+                "saved %.2f\n",
+                median(old_key), median(new_key), median(old_tail), median(new_tail),
+                median(old_key) + median(old_tail) - median(new_key) - median(new_tail));
+}
 // The library passes inside those steps, timed alone on the same filter, to
 // say which one costs what: each runs over every sample of the filter.
 void parts(const std::vector<char>& bytes, int trials) {
@@ -192,6 +266,11 @@ void parts(const std::vector<char>& bytes, int trials) {
                 "encode_host_state %.1f\n",
                 median(decode), median(validate), median(identity), median(tail), median(sums),
                 median(engine), median(encode));
+    MemoryStream s;
+    int32 written = 0;
+    s.write(const_cast<char*>(bytes.data()), static_cast<int32>(bytes.size()), &written);
+    rewind(s);
+    before_after(*read_state(&s).configuration, trials);
 }
 } // namespace
 int main(int argc, char** argv) try {
