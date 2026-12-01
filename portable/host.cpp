@@ -349,7 +349,8 @@ FilterGains filter_gains(const Configuration& c, bool estimate) {
     return gains_for(c, detail::kernel_sums(c).peak, estimate);
 }
 
-void HostFilter::AcceptedFilter::find_figures(bool estimating, bool search) {
+void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path, bool estimating,
+                                              bool search) {
     // PERF-47: a filter accepted before in this process has its figures
     // already, the estimate too once any instance found it.
     if (const auto cached = detail::cached_figures({identity, keyed})) {
@@ -372,7 +373,8 @@ void HostFilter::AcceptedFilter::find_figures(bool estimating, bool search) {
     const auto sums = detail::kernel_sums(*filter);
     peak = sums.peak;
     noise = sums.noise_gain;
-    tail = configuration_tail_frames(*filter);
+    // Validates the filter, which throws for one HostFilter must refuse.
+    tail = detail::configuration_tail_frames(*filter, nonfinite_path);
     gains = gains_for(*filter, peak, false);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, gains, false});
@@ -703,6 +705,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::optional<HostFailure> saved_failure, kept_failure;
     std::uint64_t identity = 0;
     detail::FilterKey key;
+    std::size_t nonfinite_path = 0; // PERF-61: from filter_key(), for find_figures().
     std::optional<OfferedName> offered;
     AcceptedFilter accepted; // What the commit keeps: empty for no filter.
     try {
@@ -766,7 +769,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // filters noise again for a long filter.
         bool same = false;
         if (next) {
-            key = detail::filter_key(*next);
+            key = detail::filter_key(*next, &nonfinite_path);
             identity = key.identity;
             same = current_.filter && identity == current_.identity &&
                    same_configuration(*current_.filter, *next);
@@ -803,7 +806,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             if (estimating && !gains.estimate_db && !gains.estimate_failed)
                 accepted.find_estimate(gains, !later_);
         } else if (accepted.filter) {
-            accepted.find_figures(estimating, !later_);
+            accepted.find_figures(nonfinite_path, estimating, !later_);
         }
         if (suits)
             notice = filter_notice(*accepted.filter, *host, accepted.silent);

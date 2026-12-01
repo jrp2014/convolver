@@ -89,7 +89,7 @@ configurations in that program.
 | Windows drive/UNC paths on macOS/Linux | no, with a diagnostic | n/a | n/a | n/a |
 | Lists: first entry matching rate and channels (optionally output channels) | yes | not tested | not tested | not tested |
 | Lists naming lists | yes | documented as unsupported | not tested | not tested |
-| Missing IR in an unselected list entry | yes | unknown | unknown | unknown |
+| Missing or unreadable IR in an unselected list entry | yes | unknown | unknown | unknown |
 
 ## What other programs read
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/engine.hpp"
+#include "attenuation.hpp"
 #include "denormals.hpp"
 #include "fft.hpp"
 #include "kernels.hpp"
@@ -73,8 +74,14 @@ struct DeclaredResources {
 };
 // The declared filter lengths govern the tail and admission limit, including
 // exact-zero padding. No FFT planning or spectral allocation here.
+// Read: validate() reads every tap to check that it is finite. PERF-61: a
+// caller that has read them already (detail::filter_key()) passes the first
+// path holding a nonfinite sample instead, or c.paths.size() for none, so the
+// same checks run in the same order without another pass over the taps.
+constexpr std::size_t read_taps = static_cast<std::size_t>(-1);
 DeclaredResources validate(const Configuration& c, std::size_t latency,
-                           const detail::PartitionLayout& stages = detail::partition_layout()) {
+                           const detail::PartitionLayout& stages = detail::partition_layout(),
+                           std::size_t nonfinite_path = read_taps) {
     if (latency > max_block_frames)
         throw std::invalid_argument("latency must be between 0 and " +
                                     std::to_string(max_block_frames) + " frames");
@@ -126,8 +133,11 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
                                     " frames");
         account(checked_add(d, channel < c.input_channels ? 1 : layout.extra + 1));
     }
-    for (const auto& p : c.paths) {
-        if (!std::all_of(p.impulse.begin(), p.impulse.end(), detail::finite_sample))
+    for (std::size_t index = 0; index < c.paths.size(); ++index) {
+        const auto& p = c.paths[index];
+        if (nonfinite_path == read_taps
+                ? !std::all_of(p.impulse.begin(), p.impulse.end(), detail::finite_sample)
+                : index == nonfinite_path)
             throw std::invalid_argument("impulse contains nonfinite samples");
         auto routes = [&](const std::vector<Route>& values, std::size_t channels) {
             if (values.empty() || values.size() > max_routes)
@@ -229,6 +239,13 @@ ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t 
 }
 std::size_t configuration_tail_frames(const Configuration& c, std::size_t latency) {
     return validate(c, latency).tail_frames;
+}
+std::size_t detail::configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path) {
+    // A path number beyond the filter's could only be a mistake: read the
+    // taps then, so it costs a pass rather than the check.
+    return validate(c, 0, partition_layout(),
+                    nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps)
+        .tail_frames;
 }
 void validate_configuration(const Configuration& c, std::size_t latency) {
     (void)validate(c, latency);

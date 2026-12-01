@@ -3102,6 +3102,43 @@ void figures_cached() {
                 detail::filter_key(a) == detail::filter_key(Configuration(a)) &&
                 !(detail::filter_key(a) == detail::filter_key(b)),
             "the figure cache's key does not follow the filter");
+    {
+        // PERF-61: the identity is saved with presets, so it must not change
+        // with the build: a 32-bit build multiplies by halves. The value is
+        // the one every build found before PERF-61, worked out again apart from
+        // the code (FNV-1a over the same words).
+        Configuration known{44100, 2, 2, 3, {0, 5}, {7, 0}, {}};
+        known.paths.push_back({{1, -.5f, 0x1p-130f, -0.f}, {{0, 1}, {1, .25f}}, {{1, -1}}});
+        known.paths.push_back({{std::numeric_limits<float>::max(), 3}, {{1, 1}}, {{0, .5f}}});
+        constexpr std::uint64_t known_identity = 16582622097470950751ULL;
+        require(configuration_identity(known) == known_identity,
+                "the identity changed: " + std::to_string(configuration_identity(known)));
+        // PERF-61: the first path holding a nonfinite tap, found while
+        // hashing, from which HostFilter validates without reading the taps
+        // again; the largest float is finite.
+        std::size_t first = 0;
+        static_cast<void>(detail::filter_key(known, &first));
+        require(first == 2, "a finite filter has a nonfinite path");
+        const HostLayout at{44100, 2, 2};
+        HostFilter f(2);
+        f.load(HostState{known}, at);
+        require(f.filter() && f.filter_tail() == configuration_tail_frames(known),
+                "a finite filter's tail, validated from the hash's pass");
+        for (const auto [path, tap] : {std::pair{1, std::numeric_limits<float>::infinity()},
+                                       std::pair{0, -std::numeric_limits<float>::quiet_NaN()}}) {
+            known.paths[path].impulse[1] = tap;
+            static_cast<void>(detail::filter_key(known, &first));
+            require(first == static_cast<std::size_t>(path), "the first nonfinite path");
+            bool refused = false;
+            try {
+                f.load(HostState{known}, at);
+            } catch (const std::invalid_argument&) {
+                refused = true;
+            }
+            require(refused && f.failure() && f.failure()->kind == HostFailureKind::preparation,
+                    "a filter with a nonfinite tap was not refused");
+        }
+    }
     detail::clear_figure_cache();
     const auto estimates = [] { return figure_cache_counts().estimates; };
     HostFilter first;
