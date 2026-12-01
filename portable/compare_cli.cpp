@@ -197,8 +197,26 @@ int run_comparison(int argc, char** argv) {
     try {
         const auto output_path = utf8_path(argv[2]);
         const auto expected_path = utf8_path(argv[3]);
-        const auto output_reader = open(output_path);
-        const auto expected_reader = open(expected_path);
+        // A pipe cannot be read again for the diagnosis, and a second pipe
+        // may not open until the first has been read (one program writing
+        // both in turn), so when either file is not a regular file each is
+        // opened and read whole before the next, as before PERF-39.
+        const auto regular = [](const std::filesystem::path& path) {
+            std::error_code ignored;
+            return std::filesystem::is_regular_file(readable_path(path), ignored);
+        };
+        const bool streams = !regular(output_path) || !regular(expected_path);
+        std::unique_ptr<AudioReader> output_reader, expected_reader;
+        std::optional<Sound> output_held, expected_held;
+        if (streams) {
+            output_held = read(*open(output_path), output_path);
+            expected_held = read(*open(expected_path), expected_path);
+        } else {
+            output_reader = open(output_path);
+            expected_reader = open(expected_path);
+        }
+        const auto output_info = streams ? output_held->info : output_reader->info();
+        const auto expected_info = streams ? expected_held->info : expected_reader->info();
         const auto describe = [](AudioInfo info, std::optional<std::size_t> frames) {
             return std::to_string(info.sample_rate) + " Hz, " + std::to_string(info.channels) +
                    (info.channels == 1 ? " channel" : " channels") +
@@ -209,18 +227,22 @@ int run_comparison(int argc, char** argv) {
         const auto print_files = [&](std::optional<std::size_t> output_frames,
                                      std::optional<std::size_t> expected_frames) {
             std::cout << "Output:   " << utf8_string(output_path) << ": "
-                      << describe(output_reader->info(), output_frames) << '\n'
+                      << describe(output_info, output_frames) << '\n'
                       << "Expected: " << utf8_string(expected_path) << ": "
-                      << describe(expected_reader->info(), expected_frames) << '\n';
+                      << describe(expected_info, expected_frames) << '\n';
         };
-        // PERF-39: the headers alone decide a rate or channel mismatch, before
-        // anything is decoded; the lengths shown are those the files declare
-        // (none for a file whose header gives no length).
-        const auto output_info = output_reader->info();
-        const auto expected_info = expected_reader->info();
+        // PERF-39: for regular files the headers alone decide a rate or
+        // channel mismatch, before anything is decoded; the lengths shown
+        // are those the files declare (none for a file whose header gives no
+        // length).
+        const auto frames_known = [](const std::optional<Sound>& held,
+                                     const std::unique_ptr<AudioReader>& reader) {
+            return held ? std::optional(held->frames()) : reader->declared_frames();
+        };
         if (output_info.sample_rate != expected_info.sample_rate ||
             output_info.channels != expected_info.channels)
-            print_files(output_reader->declared_frames(), expected_reader->declared_frames());
+            print_files(frames_known(output_held, output_reader),
+                        frames_known(expected_held, expected_reader));
         if (output_info.sample_rate != expected_info.sample_rate) {
             std::cout << "Different: the output is at " << output_info.sample_rate
                       << " Hz and the expected file at " << expected_info.sample_rate
@@ -238,18 +260,6 @@ int run_comparison(int argc, char** argv) {
         }
         const auto channels = expected_info.channels;
         const auto rate = expected_info.sample_rate;
-        // A pipe cannot be read again for the diagnosis, so when either file
-        // is not a regular file both are read whole first, as before PERF-39.
-        std::optional<Sound> output_held, expected_held;
-        const auto regular = [](const std::filesystem::path& path) {
-            std::error_code ignored;
-            return std::filesystem::is_regular_file(readable_path(path), ignored);
-        };
-        const bool streams = !regular(output_path) || !regular(expected_path);
-        if (streams) {
-            output_held = read(*output_reader, output_path);
-            expected_held = read(*expected_reader, expected_path);
-        }
         const auto pass = streams
                               ? first_pass(from(*output_held), from(*expected_held), channels)
                               : first_pass(from(*output_reader), from(*expected_reader), channels);

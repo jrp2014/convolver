@@ -710,7 +710,9 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.
   For longer files it says it cannot look for a cause; compare a shorter
   excerpt of both to find one. A file from a pipe cannot be read twice, so
-  when either file is one, both are read whole first, within that limit.
+  when either file is one, each is read whole in turn, the output first,
+  within that limit, before anything is compared; two pipes that one
+  program writes in turn therefore work.
 - Exit status: 0 the files match, 1 they differ or a file cannot be read,
   2 invalid usage. `convolver --compare --help` summarises it.
 

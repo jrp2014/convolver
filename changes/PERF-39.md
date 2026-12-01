@@ -20,7 +20,9 @@
   file with itself and, outside Windows, checks the child's peak memory
   stays under 100 MiB; it also checks the header-only rate refusal (a
   file whose samples cannot be decoded), a difference past the limit, a
-  short render and a tie beyond the first block, and a file through a pipe.
+  short render and a tie beyond the first block, a file through a pipe,
+  and two pipes one program writes in turn (which hung when both were
+  opened before either was read).
 
 ## Done
 

@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 try:
@@ -208,6 +209,31 @@ def main():
             assert 'Match' in text, text
             text = compare('/dev/stdin', expected, 1, stdin=quieter.read_bytes())
             assert '-6.02 dB relative to the expected file' in text, text
+            # Two pipes that one program writes in turn, as a shell's process
+            # substitution can: each is read whole before the next is opened,
+            # since the second opens only once the first has been drained.
+            # The file is larger than a pipe's buffer.
+            piped = write(d / 'piped.wav', 48000, 1, [((i * 5) % 11 - 5) / 8 for i in range(262144)])
+            first, second = d / 'first.fifo', d / 'second.fifo'
+            os.mkfifo(first)
+            os.mkfifo(second)
+
+            def produce():
+                for fifo in (first, second):
+                    with fifo.open('wb') as f:
+                        f.write(piped.read_bytes())
+
+            threading.Thread(target=produce, daemon=True).start()
+            try:
+                p = subprocess.run(
+                    [EXE, '--compare', str(first), str(second)], capture_output=True, check=False, timeout=60
+                )
+            except subprocess.TimeoutExpired:
+                raise AssertionError('comparing two pipes written in turn did not finish in 60 s') from None
+            assert p.returncode == 0 and b'Match' in p.stdout, p
+            first.unlink()
+            second.unlink()
+            piped.unlink()
         # PERF-39: past the first pass's first block of 65,536 frames. A
         # render cut short after 70,000 frames of 140,000 is explained as
         # short, its largest difference where the expected file goes on
