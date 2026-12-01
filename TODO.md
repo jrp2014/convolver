@@ -797,11 +797,6 @@ and the owner's decision its row names, and keeps its
   pull request dry run already tests them. From the second release audit
   of 0.22.0. **Done when** such a change runs the dry run and lint only,
   with `tests/ci_scope_tests.py` covering it.
-- [ ] **CI-63 — One vcpkg cache step.** The Windows vcpkg binary-cache
-  setup is repeated in `regression.yml`, `vst3.yml` and `workloads.yml`;
-  a shared `.github/actions/vcpkg-cache` action would hold it once. From
-  the second release audit of 0.22.0. **Done when** the three workflows use
-  it and their Windows jobs still restore the cache.
 
 ## Documented limitations
 

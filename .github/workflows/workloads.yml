@@ -68,32 +68,12 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build --target convolver_callback_benchmark --parallel
           echo "BENCHMARK=build/convolver_callback_benchmark" >> "$GITHUB_ENV"
-      - name: Prepare vcpkg binary cache
-        if: runner.os == 'Windows'
-        id: vcpkg-cache
-        shell: pwsh
-        run: |
-          $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-binary-cache'
-          New-Item -ItemType Directory -Force -Path $cache | Out-Null
-          "VCPKG_DEFAULT_BINARY_CACHE=$cache" >> $env:GITHUB_ENV
-          "VCPKG_BINARY_SOURCES=clear;default,readwrite" >> $env:GITHUB_ENV
-          "VCPKG_DISABLE_METRICS=1" >> $env:GITHUB_ENV
-          $revision = git -C $env:VCPKG_INSTALLATION_ROOT rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot identify the vcpkg revision' }
-          "revision=$revision" >> $env:GITHUB_OUTPUT
-          "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
-      # Restores the native workflow's archives (same key prefix); saves its own.
-      - name: Cache vcpkg binary archives
-        if: runner.os == 'Windows'
-        uses: actions/cache@v6
+      # Restores the native workflow's archives (same triplet); saves its own.
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/vcpkg-cache
         with:
-          path: ${{ runner.temp }}/vcpkg-binary-cache
-          key: >-
-            ${{ format('vcpkg-v1-{0}-{1}-x64-windows--{2}-{3}-{4}',
-            runner.os, runner.arch, steps.vcpkg-cache.outputs.image,
-            steps.vcpkg-cache.outputs.revision, hashFiles('.github/workflows/workloads.yml')) }}
-          restore-keys: |
-            vcpkg-v1-${{ runner.os }}-${{ runner.arch }}-x64-windows--
+          triplet: x64-windows
+          workflow: .github/workflows/workloads.yml
       - name: Configure and build (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
