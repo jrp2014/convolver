@@ -314,6 +314,13 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     std::error_code error;
     if (const auto size = fs::file_size(path, error); !error && size > max_vst3_preset_file_bytes)
         throw std::runtime_error(name + " is too large to be a Convolver preset");
+    // PERF-41: before opening it, as each platform's library opens and reads
+    // a folder differently (found by the independent review).
+    if (fs::is_directory(path, error))
+        throw detail::AdvisedError<std::runtime_error>({"cannot read " + name,
+                                                        "It is a folder, not a preset file.",
+                                                        "Choose the .vstpreset file itself.",
+                                                        {}});
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         const bool there = fs::exists(path, error);
@@ -333,23 +340,21 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     std::vector<char> text;
     std::size_t step = std::size_t{1} << 16;
     if (const auto size = fs::file_size(path, error); !error)
-        step = static_cast<std::size_t>(size) + 1;
+        step =
+            static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
+            1;
     while (text.size() <= max_vst3_preset_file_bytes) {
         const auto have = text.size();
         const auto want = std::min(step, max_vst3_preset_file_bytes + 1 - have);
         text.resize(have + want);
         file.read(text.data() + have, static_cast<std::streamsize>(want));
         text.resize(have + static_cast<std::size_t>(file.gcount()));
-        if (file.bad()) {
-            const bool folder = fs::is_directory(path, error);
+        if (file.bad())
             throw detail::AdvisedError<std::runtime_error>(
                 {"cannot read " + name,
-                 folder ? "It is a folder, not a preset file."
-                        : "Reading the file failed part-way through.",
-                 folder ? "Choose the .vstpreset file itself."
-                        : "Check the disk or network share it is on, then try again.",
+                 "Reading the file failed part-way through.",
+                 "Check the disk or network share it is on, then try again.",
                  {}});
-        }
         if (!file)
             break; // The end of the file.
         step = text.size();

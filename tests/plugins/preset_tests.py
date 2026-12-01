@@ -133,8 +133,11 @@ def vstpreset_filter_name(path):
 
 
 def read_aupreset(path, name, filter_name=None):
-    with path.open('rb') as handle:
-        plist = plistlib.load(handle)
+    raw = path.read_bytes()
+    plist = plistlib.loads(raw)
+    # PERF-41: byte for byte as Python writes the same plist (sorted keys,
+    # data in lines of 68 digits after one tab), as Core Foundation does.
+    assert plistlib.dumps(plist) == raw, 'the .aupreset is not laid out as a plist writer lays it out'
     au = REGISTRY['au']
     assert plist['version'] == 0
     assert plist['type'] == four_char(au['type'])
@@ -174,6 +177,23 @@ def read_lv2(bundle, name, layout):
         r'state:state \[\s+<' + re.escape(base + 'state') + r'> "([A-Za-z0-9+/=]*)"\^\^xsd:base64Binary\s+\] \.', preset
     )
     assert match, preset
+    # PERF-41: byte for byte the form lilv writes (the label as it is escaped).
+    label = re.search(r'rdfs:label ("(?:[^"\\]|\\.)*") ;', preset).group(1)
+    assert preset == (
+        '@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n'
+        '@prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n'
+        '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n'
+        '@prefix state: <http://lv2plug.in/ns/ext/state#> .\n'
+        '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n'
+        '\n'
+        '<>\n'
+        '\ta pset:Preset ;\n'
+        f'\tlv2:appliesTo <{plugin}> ;\n'
+        f'\trdfs:label {label} ;\n'
+        '\tstate:state [\n'
+        f'\t\t<{base}state> "{base64.b64encode(base64.b64decode(match.group(1))).decode()}"^^xsd:base64Binary\n'
+        '\t] .\n'
+    ), preset
     if shutil.which('serdi'):
         # A real Turtle parser: both files parse, and the triples say what we expect.
         for file in ('manifest.ttl', 'preset.ttl'):
@@ -565,33 +585,41 @@ def reading_tests(root):
     if not hasattr(os, 'mkfifo'):
         print('Reading: a folder refused (no named pipes here)')
         return
-    # A pipe has no size to check first: the reader stops one byte past the
-    # limit (64 MiB of state and 4 KiB of preset), not at the pipe's end.
+    # A pipe has no size to check first. Exactly the limit (64 MiB of state
+    # and 4 KiB of preset) is read and then judged as a preset; one byte more
+    # is refused as too large, and the reader stops there, not at the pipe's
+    # end.
     pipe = root / 'pipe.vstpreset'
     os.mkfifo(pipe)
     limit = 64 * 1024 * 1024 + 4096
-    written = 0
+    for size, expected in ((limit, "no 'VST3' header"), (2 * limit, 'too large to be a Convolver preset')):
+        written = 0
 
-    def feed():
-        nonlocal written
-        piece = bytes(1024 * 1024)
-        try:
-            with pipe.open('wb') as out:
-                while written < 2 * limit:
-                    out.write(piece)
-                    written += len(piece)
-        except BrokenPipeError:
-            pass
+        def feed(size=size):
+            nonlocal written
+            piece = bytes(1024 * 1024)
+            try:
+                with pipe.open('wb') as out:
+                    while written < size:
+                        out.write(piece[: min(len(piece), size - written)])
+                        written += min(len(piece), size - written)
+            except BrokenPipeError:
+                pass
 
-    writer = threading.Thread(target=feed)
-    writer.start()
-    message = run(pipe, root / 'r.aupreset', ok=False).stderr
-    writer.join()
-    assert 'too large to be a Convolver preset' in message, message
-    assert written < limit + 4 * 1024 * 1024, written
-    assert not (root / 'r.aupreset').exists()
+        writer = threading.Thread(target=feed, daemon=True)
+        writer.start()
+        message = run(pipe, root / 'r.aupreset', ok=False).stderr
+        # A tool that exited without opening the pipe leaves the writer
+        # waiting for a reader: this one lets it finish.
+        os.close(os.open(pipe, os.O_RDONLY | os.O_NONBLOCK))
+        writer.join(timeout=30)
+        assert not writer.is_alive(), 'the pipe writer did not finish'
+        assert expected in message, (size, message)
+        if size > limit:
+            assert written < limit + 4 * 1024 * 1024, written
+        assert not (root / 'r.aupreset').exists()
     pipe.unlink()
-    print('Reading: a folder refused; a pipe past the limit refused without reading it to its end')
+    print('Reading: a folder refused; a pipe read to the limit and no further')
 
 
 if __name__ == '__main__':
