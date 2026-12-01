@@ -122,6 +122,9 @@ bool optimised_build();
 struct Options {
     std::filesystem::path work_directory; // For the filter files.
     bool long_filters = false;            // Adds the 120 s filter jrp ran in GarageBand.
+    // HOST-17: adds the 30 s filter at 64 and 128-frame callbacks, the
+    // buffers of live monitoring (not in CI, whose runners rarely qualify).
+    bool small_blocks = false;
     // PERF-14: the replacement and the reset start from a full input history
     // (slow to fill, so not in CI; REL-6's qualification runs use it).
     bool warm = false;

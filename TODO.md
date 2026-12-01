@@ -87,7 +87,6 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-5**, **PLUG-11** | Optimisation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though VST3-5 may for 60 s and large 96 kHz multichannel filters |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Five host checks drawn from what reverb users report: long filters at small buffers, the filter after a rate change, the gain either side of an estimate, a moved IR library, and routing | jrp's Mac session, after the checks left; the parts the command line, the REAPER script or the adapter tests reach can start now |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
@@ -200,31 +199,6 @@ Foundation items are parked by owner decision instead.
   with a test, without the installer for the old 0.14.0 baseline, reusing
   the repository's audio generators where they fit; the kit used in earlier
   sessions stays as it was.
-- [ ] **HOST-17 — Host checks from what reverb users report.** Five
-  difficulties that user reports and vendor guidance repeat (jrp's review of
-  0.22.17, 29 November 2026; the sources are in the pull request that added
-  this item), the most common journeys first, using test filters whose
-  effect shows plainly on the level meters: (1) extending
-  [check 9](docs/project/status.md#checks-left-before-publication), a long
-  reverb, 30 s or more, at 64- and 128-frame buffers with
-  nonzero input, recording callback deadlines rather than average CPU, which
-  hides short overruns, and checking the exported tail, also while a long
-  filter is replaced; (2) which filter plays after a rate change: a
-  configuration list with distinct left and right echoes at each rate and
-  one rate it lacks, comparing the window's filter, the recorded output and
-  what plays after reopening (keeping several rates in one state is
-  EDGE-1); (3) Gain mode Estimated on a long diffuse reverb: the applied gain
-  and output level before and after the estimate is found, beside
-  Clip-safe; (4) a moved IR library: save and quit, move both the
-  configuration and its impulse files, reopen and compare the whole render
-  with the one before, which the embedded filter should keep identical;
-  (5) routing: a distinct impulse for each input, as a mono filter on each
-  channel, four-path true stereo and a general matrix, checking every output
-  for crossfeed, swapped channels or a missing path. Use the command line,
-  HOST-11's REAPER script or the adapter tests wherever they reach the same
-  behaviour. **Done when** each scenario is tested automatically or
-  recorded from a host as [every report](docs/develop/host-testing.md#every-report)
-  asks, and each defect found has its own item.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
@@ -786,7 +760,8 @@ and the owner's decision its row names, and keeps its
   a player that runs the plug-in at each track's own rate, which no offline
   conversion can serve; first in the edges since 23 November 2026. Users of
   other players ask which filter plays after a rate change (jrp's review of
-  0.22.17); HOST-17 checks what Convolver does today. **Done when** a list's
+  0.22.17); `native.journeys` checks what Convolver does today (HOST-17).
+  **Done when** a list's
   entries that fit are saved in the state, the host's rate plays and a rate
   change crossfades, the window and Copy Diagnostics name the entry that
   plays, other rates refused as now; needs jrp's decision on the state

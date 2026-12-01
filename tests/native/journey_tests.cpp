@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// HOST-17: journeys that reverb users report going wrong in other
+// convolvers, through the layer every plug-in format shares: a filter file
+// read as a window reads it (read_filter_file()), accepted by HostFilter,
+// played by HostProcessor at the host's block size, saved and restored as
+// the formats save it. Each filter has a few taps at known places and each
+// input a few impulses, so the exact output is known without an oracle
+// convolution, and a swapped channel, a crossfeed, a missing path or a cut
+// tail shows as a wrong sample at a known frame.
+#include "advice.hpp"
+#include "cases.hpp"
+#include "convolver/host.hpp"
+#include "convolver/io.hpp"
+#include "filter_file.hpp"
+#include "host_log.hpp"
+#include "sound_files.hpp"
+#include "utf8.hpp"
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace convolver;
+namespace {
+void require(bool b, const std::string& message) {
+    if (!b)
+        throw std::runtime_error(message);
+}
+// Frame -> value, for each channel of a filter file or an input.
+using Taps = std::map<std::size_t, float>;
+// A float WAV whose channel c holds taps[c], `frames` long.
+void wave(const fs::path& path, int rate, const std::vector<Taps>& taps, std::size_t frames) {
+    const auto channels = taps.size();
+    std::vector<float> data(frames * channels, 0.f);
+    for (std::size_t c = 0; c < channels; ++c)
+        for (const auto& [t, v] : taps[c])
+            data.at(t * channels + c) = v;
+    AudioWriter writer(path, {rate, channels}, {Container::wav, SampleType::float32});
+    writer.write(data);
+    writer.close();
+}
+void text(const fs::path& path, const std::string& s) {
+    std::ofstream f(path);
+    f << s;
+    require(static_cast<bool>(f), "could not write " + path.string());
+}
+// What a window does with a chosen file: read it for the host, and load it.
+struct Loaded {
+    HostFilter filter;
+    std::optional<HostPlayback> playback;
+};
+void choose(Loaded& into, const fs::path& path, const HostLayout& host) {
+    FilterFileFailure why;
+    const auto name = detail::utf8_string(path);
+    auto state = read_filter_file(name, host, detail::libsndfile_files(), why);
+    require(state.has_value(),
+            path.filename().string() + " refused: " + detail::advice_text(why.message));
+    into.filter.load(std::move(*state), host, [&](const HostPlayback& p) { into.playback = p; },
+                     {HostFilterSource::file, name, 0});
+    require(into.playback.has_value(), path.filename().string() + " was not installed");
+}
+// Plays `inputs` (frame -> value for each host input) through `playback` in
+// callbacks of `block` frames for `frames` frames. `at`, when given, is
+// called before the callback starting at each of its frames, for a
+// replacement. Returns each output, the processor's latency removed.
+using Callback = std::function<void(HostProcessor&)>;
+std::vector<std::vector<float>> play(const HostPlayback& playback, const HostLayout& host,
+                                     const std::vector<Taps>& inputs, std::size_t frames,
+                                     std::size_t block,
+                                     const std::map<std::size_t, Callback>& at = {}) {
+    HostProcessor p(playback, block);
+    const auto latency = p.latency_frames();
+    const auto total = frames + latency;
+    std::vector<std::vector<float>> in(host.inputs, std::vector<float>(block));
+    std::vector<std::vector<float>> out(host.outputs, std::vector<float>(block));
+    std::vector<std::vector<float>> result(host.outputs, std::vector<float>(total));
+    std::vector<const float*> ins;
+    std::vector<float*> outs;
+    for (auto& c : in)
+        ins.push_back(c.data());
+    for (auto& c : out)
+        outs.push_back(c.data());
+    for (std::size_t start = 0; start < total; start += block) {
+        if (const auto call = at.find(start); call != at.end())
+            call->second(p);
+        const auto n = std::min(block, total - start);
+        for (std::size_t c = 0; c < host.inputs; ++c) {
+            std::fill(in[c].begin(), in[c].end(), 0.f);
+            for (auto t = inputs[c].lower_bound(start);
+                 t != inputs[c].end() && t->first < start + n; ++t)
+                in[c][t->first - start] = t->second;
+        }
+        require(p.process(ins, outs, n), "a callback failed");
+        for (std::size_t c = 0; c < host.outputs; ++c)
+            std::copy_n(out[c].begin(), n, result[c].begin() + static_cast<std::ptrdiff_t>(start));
+    }
+    for (auto& c : result)
+        c.erase(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(latency));
+    return result;
+}
+// The output an input's impulses give through taps, each scaled by `gain`.
+void add_response(Taps& into, const Taps& input, const Taps& taps, float gain = 1) {
+    for (const auto& [t, x] : input)
+        for (const auto& [k, h] : taps)
+            into[t + k] += gain * x * h;
+}
+// Compares output frames [from, to) with `expected` (zero elsewhere), to a
+// thousandth of a percent of full scale: the transforms round.
+void compare(const std::vector<float>& output, const Taps& expected, std::size_t from,
+             std::size_t to, const std::string& what) {
+    for (std::size_t t = from; t < std::min(to, output.size()); ++t) {
+        const auto e = expected.contains(t) ? expected.at(t) : 0.f;
+        if (std::abs(output[t] - e) > 1e-5f) {
+            // The output's first sounding frames, to show where it went.
+            std::string heard;
+            int shown = 0;
+            for (std::size_t u = from; u < std::min(to, output.size()) && shown < 8; ++u)
+                if (std::abs(output[u]) > 1e-5f) {
+                    heard += " " + std::to_string(u) + ":" + std::to_string(output[u]);
+                    ++shown;
+                }
+            throw std::runtime_error(what + ": frame " + std::to_string(t) + " is " +
+                                     std::to_string(output[t]) + ", not " + std::to_string(e) +
+                                     " (sounding frames:" + heard + ")");
+        }
+    }
+}
+
+constexpr int rate = 48000;
+
+// (1) A long reverb at the small buffers of live monitoring: every tap of a
+// 30 s filter arrives at its frame, the last included, at 64 and 128-frame
+// callbacks, and also after a long filter replaces it while one plays. How
+// late each callback is at those buffers is measured by the load-timing
+// tests' --small-blocks entries (docs/develop/load-timing.md), which only an
+// optimised build without sanitizers can judge.
+void long_reverb_small_buffers(const fs::path& dir) {
+    constexpr std::size_t length = 30 * rate;
+    const std::vector<Taps> first{{{0, .5f}, {24000, .25f}, {length - 1, .125f}},
+                                  {{1000, .5f}, {720000, -.25f}, {length - 1, .0625f}}};
+    const std::vector<Taps> second{{{10, .75f}, {length / 2, .5f}, {length - 1, -.25f}},
+                                   {{20, -.75f}, {length / 3, .375f}, {length - 1, .5f}}};
+    wave(dir / "first.wav", rate, first, length);
+    wave(dir / "second.wav", rate, second, length);
+    const HostLayout host{rate, 2, 2};
+    Loaded a, b;
+    choose(a, dir / "first.wav", host);
+    choose(b, dir / "second.wav", host);
+    require(a.filter.filter_tail() == length - 1, "the 30 s filter's tail is not its length");
+    const std::vector<Taps> input{{{0, 1.f}}, {{100, 1.f}}};
+    for (const std::size_t block : {64, 128}) {
+        const auto tag = std::to_string(block) + "-frame callbacks";
+        const auto out = play(*a.playback, host, input, 100 + length, block);
+        for (std::size_t c = 0; c < 2; ++c) {
+            Taps expected;
+            add_response(expected, input[c], first[c]);
+            compare(out[c], expected, 0, out[c].size(),
+                    "the 30 s filter at " + tag + ", output " + std::to_string(c + 1));
+        }
+        // Replaced 10 s in, while the first filter rings; a new impulse 1 s
+        // later meets only the second filter, through to its last tap.
+        const std::size_t replaced = 10 * rate / block * block, again = replaced + rate;
+        const std::vector<Taps> later{{{0, 1.f}, {again, 1.f}}, {{100, 1.f}, {again + 7, -1.f}}};
+        const auto swapped = play(*a.playback, host, later, again + 8 + length, block,
+                                  {{replaced, [&](HostProcessor& p) { p.replace(*b.playback); }}});
+        for (std::size_t c = 0; c < 2; ++c) {
+            Taps expected;
+            add_response(expected, {{again + (c ? 7 : 0), c ? -1.f : 1.f}}, second[c]);
+            // From when the crossfade has surely ended (a block's warm-up
+            // and 256 frames) to the end of the second filter's tail.
+            compare(swapped[c], expected, replaced + 2 * block + 4096, swapped[c].size(),
+                    "after a long filter replaced the 30 s one at " + tag + ", output " +
+                        std::to_string(c + 1));
+        }
+    }
+}
+
+// Plays one impulse on each input, input c at frame 50c with value c + 1,
+// for `frames` frames at 64-frame callbacks.
+std::vector<Taps> impulses(std::size_t inputs) {
+    std::vector<Taps> in(inputs);
+    for (std::size_t c = 0; c < inputs; ++c)
+        in[c][50 * c] = static_cast<float>(c + 1);
+    return in;
+}
+// Checks `out` against what `paths` give for impulses(inputs): each path is
+// its taps, its input and output channel, a gain and a delay in frames.
+struct Leg {
+    const Taps* taps;
+    std::size_t input, output;
+    float gain = 1;
+    std::size_t delay = 0;
+};
+void check_routes(const std::vector<std::vector<float>>& out, std::size_t inputs,
+                  const std::vector<Leg>& routes, const std::string& what) {
+    const auto in = impulses(inputs);
+    for (std::size_t o = 0; o < out.size(); ++o) {
+        Taps expected;
+        for (const auto& r : routes)
+            if (r.output == o) {
+                Taps delayed;
+                for (const auto& [t, v] : in[r.input])
+                    delayed[t + r.delay] = v;
+                add_response(expected, delayed, *r.taps, r.gain);
+            }
+        compare(out[o], expected, 0, out[o].size(), what + ", output " + std::to_string(o + 1));
+    }
+}
+
+// (2) Which filter plays after the host's rate changes: a configuration
+// list whose entries have different left and right echoes at 44.1 and
+// 48 kHz, chosen at 48 kHz, then started at 44.1 kHz, at a rate the list
+// lacks, at 48 kHz again, and reopened. The state holds the entry chosen,
+// not the list (keeping several rates in one state is EDGE-1), so another
+// rate plays silence and names the rate the filter needs, and nothing
+// plays a wrong-rate or swapped entry.
+void list_after_rate_change(const fs::path& dir) {
+    const std::vector<Taps> slow{{{3, 1.f}}, {{5, .5f}}}, fast{{{7, 1.f}}, {{11, .5f}}};
+    wave(dir / "slow.wav", 44100, slow, 16);
+    wave(dir / "fast.wav", rate, fast, 16);
+    text(dir / "rates.txt", "slow.wav\nfast.wav\n");
+    const HostLayout at48{rate, 2, 2}, at44{44100, 2, 2}, at96{96000, 2, 2};
+    Loaded l;
+    choose(l, dir / "rates.txt", at48);
+    const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
+    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+                 "the list chosen at 48 kHz");
+    for (const auto& other : {at44, at96}) {
+        const auto tag = std::to_string(other.sample_rate) + " Hz";
+        const auto started = l.filter.activation(other);
+        require(started.failure && started.failure->kind == HostFailureKind::sample_rate &&
+                    started.failure->silent,
+                "a start at " + tag + " did not explain the rate");
+        const auto line = host_status(l.filter, other).text;
+        require(line.find("48000 Hz") != std::string::npos,
+                "the status at " + tag + " does not name the filter's rate: " + line);
+        const auto out = play(started.playback, other, impulses(2), 200, 64);
+        for (const auto& c : out)
+            require(std::all_of(c.begin(), c.end(), [](float v) { return v == 0; }),
+                    "a start at " + tag + " is not silent");
+    }
+    const auto again = l.filter.activation(at48);
+    require(!again.failure, "back at 48 kHz, the filter is still refused");
+    check_routes(play(again.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+                 "the list back at 48 kHz");
+    // Reopened as a project restores it: the same entry, at 48 kHz only.
+    const auto saved = encode_host_state(l.filter.saved_view());
+    HostFilter reopened;
+    std::optional<HostPlayback> installed;
+    reopened.load(decode_host_state(saved), std::nullopt, {}, {}, nullptr,
+                  HostLoadCheck::keep_until_suited);
+    const auto at_rate = reopened.activation(at48);
+    require(!at_rate.failure, "the reopened list does not play at 48 kHz");
+    check_routes(play(at_rate.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+                 "the reopened list at 48 kHz");
+    const auto slower = reopened.activation(at44);
+    require(slower.failure && slower.failure->kind == HostFailureKind::sample_rate,
+            "the reopened list started at 44.1 kHz did not explain the rate");
+}
+
+// (3) Gain mode Estimated on a long diffuse reverb: until the estimate is
+// found it plays the Clip-safe gain, sample for sample; once found it plays
+// the estimate, louder by the difference of the two figures, with the
+// filter's history kept.
+void estimated_long_reverb(const fs::path& dir) {
+    constexpr std::size_t length = 2 * rate;
+    std::vector<Taps> reverb(2);
+    std::uint32_t state = 12345;
+    for (std::size_t t = 0; t < length; ++t)
+        for (auto& c : reverb) {
+            state = state * 1664525U + 1013904223U;
+            const auto noise = static_cast<float>(state >> 8) / 16777216.f * 2 - 1;
+            c[t] = .5f * noise * std::exp(-static_cast<float>(t) / (.4f * rate));
+        }
+    wave(dir / "hall.wav", rate, reverb, length);
+    const HostLayout host{rate, 2, 2};
+    Loaded l;
+    choose(l, dir / "hall.wav", host);
+    const auto clip_db = l.playback->gains.no_clipping_db;
+    require(clip_db && !l.playback->gains.estimate_db, "the reverb loaded without its bound alone");
+    HostSettings clip_safe, estimated;
+    clip_safe.gain_mode = GainMode::no_clipping;
+    estimated.gain_mode = GainMode::estimate;
+    HostProcessor safe(*l.playback, 64, clip_safe), est(*l.playback, 64, estimated);
+    require(applied_gain_db(estimated, l.filter.gains()) == clip_db,
+            "before its estimate, Estimated does not play the Clip-safe gain");
+    // What the window's Gain row shows meanwhile: Clip-safe's figure, and why.
+    const auto shown_before = gain_played(estimated, l.filter.gains(), true);
+    const auto note_before = gain_note(estimated, l.filter.gains(), true);
+    require(shown_before == gain_played(clip_safe, l.filter.gains(), true) &&
+                note_before.find("Clip-safe") != std::string::npos,
+            "before its estimate, the window shows " + shown_before + " (" + note_before + ")");
+    // Noise in, as music would be, through both: equal before the estimate.
+    std::vector<float> left(64), right(64), a0(64), a1(64), b0(64), b1(64);
+    std::uint32_t seed = 99;
+    const auto block = [&](std::vector<float>& out0, std::vector<float>& out1) {
+        for (std::size_t t = 0; t < 64; ++t) {
+            seed = seed * 1664525U + 1013904223U;
+            left[t] = static_cast<float>(seed >> 8) / 16777216.f - .5f;
+            right[t] = -left[t] / 2;
+        }
+        const std::array<const float*, 2> in{left.data(), right.data()};
+        const std::array<float*, 2> sa{a0.data(), a1.data()}, sb{out0.data(), out1.data()};
+        require(safe.process(in, sa, 64) && est.process(in, sb, 64), "a callback failed");
+    };
+    double before = 0;
+    for (std::size_t done = 0; done < length; done += 64) {
+        block(b0, b1);
+        for (std::size_t t = 0; t < 64; ++t)
+            require(a0[t] == b0[t] && a1[t] == b1[t],
+                    "before its estimate, Estimated differs from Clip-safe at frame " +
+                        std::to_string(done + t));
+        if (done + 64 >= length)
+            for (std::size_t t = 0; t < 64; ++t)
+                before += double(b0[t]) * b0[t];
+    }
+    const auto change = change_gain_mode(l.filter, estimated, [&] { return &est; });
+    const auto estimate_db = l.filter.gains().estimate_db;
+    require(estimate_db && !change.problem, "no estimate for the reverb: " + change.line);
+    require(*estimate_db > *clip_db, "the diffuse reverb's estimate is not above its bound");
+    const auto shown_after = gain_played(estimated, l.filter.gains(), true);
+    require(shown_after != shown_before && gain_note(estimated, l.filter.gains(), true).empty(),
+            "after its estimate, the window shows " + shown_after);
+    const auto ratio = static_cast<float>(std::pow(10.0, (*estimate_db - *clip_db) / 20));
+    // After the ramp, the estimate's output is Clip-safe's times the ratio.
+    for (std::size_t done = 0; done < 4096; done += 64)
+        block(b0, b1);
+    double after = 0, worst = 0;
+    for (std::size_t done = 0; done < rate / 2; done += 64) {
+        block(b0, b1);
+        for (std::size_t t = 0; t < 64; ++t) {
+            worst = std::max({worst, std::abs(double(b0[t]) - double(a0[t]) * ratio),
+                              std::abs(double(b1[t]) - double(a1[t]) * ratio)});
+            if (done + 64 >= rate / 2)
+                after += double(b0[t]) * b0[t];
+        }
+    }
+    require(worst < 1e-5, "after its estimate, Estimated is not Clip-safe times " +
+                              std::to_string(ratio) + ": off by " + std::to_string(worst));
+    std::cout << "estimated reverb: bound " << *clip_db << " dB, estimate " << *estimate_db
+              << " dB, shown " << shown_before << " then " << shown_after << ", level "
+              << 10 * std::log10(after / before) << " dB louder\n";
+}
+
+// (4) A moved IR library: a configuration and its impulse files chosen,
+// saved with the project, then moved; the reopened project plays the same
+// output, bit for bit, from the filter saved in it.
+void moved_library(const fs::path& dir) {
+    const auto library = dir / "library", moved = dir / "moved";
+    fs::create_directory(library);
+    const std::vector<Taps> left{{{2, .75f}, {300, -.25f}}}, right{{{9, .5f}, {401, .125f}}};
+    wave(library / "left.wav", rate, left, 512);
+    wave(library / "right.wav", rate, right, 512);
+    text(library / "room.cfg", "48000 2 2 0\n0 0\n0 0\nleft.wav\n0\n0\n0\nright.wav\n0\n1\n1\n");
+    const HostLayout host{rate, 2, 2};
+    Loaded l;
+    choose(l, library / "room.cfg", host);
+    const auto first = play(*l.playback, host, impulses(2), 1000, 64);
+    check_routes(first, 2, {{&left[0], 0, 0}, {&right[0], 1, 1}}, "the room as chosen");
+    const auto saved = encode_host_state(l.filter.saved_view());
+    fs::rename(library, moved);
+    FilterFileFailure why;
+    require(!read_filter_file(detail::utf8_string(library / "room.cfg"), host,
+                              detail::libsndfile_files(), why),
+            "the configuration still reads from where it was");
+    HostFilter reopened;
+    std::optional<HostPlayback> installed;
+    reopened.load(decode_host_state(saved), host, [&](const HostPlayback& p) { installed = p; });
+    require(installed && host_status(reopened, host).status == HostStatus::active,
+            "the reopened project does not play its filter");
+    require(play(*installed, host, impulses(2), 1000, 64) == first,
+            "the reopened project does not play the same output");
+}
+
+// (5) Routing: each input's own impulse through a mono filter on each
+// channel, a four-channel true-stereo file and a general matrix with input
+// and output delays and gains, so crossfeed, a swapped channel or a
+// missing path changes a known sample.
+void routing(const fs::path& dir) {
+    const HostLayout stereo{rate, 2, 2};
+    const std::vector<Taps> each{{{3, .5f}}};
+    wave(dir / "each.wav", rate, each, 8);
+    Loaded mono;
+    choose(mono, dir / "each.wav", stereo);
+    check_routes(play(*mono.playback, stereo, impulses(2), 200, 64), 2,
+                 {{&each[0], 0, 0}, {&each[0], 1, 1}}, "a mono filter on each channel");
+    // Channels left to left, left to right, right to left, right to right.
+    const std::vector<Taps> hall{{{1, .5f}}, {{2, .25f}}, {{3, -.125f}}, {{4, .0625f}}};
+    wave(dir / "true-stereo.wav", rate, hall, 8);
+    Loaded four;
+    choose(four, dir / "true-stereo.wav", stereo);
+    check_routes(play(*four.playback, stereo, impulses(2), 200, 64), 2,
+                 {{&hall[0], 0, 0}, {&hall[1], 0, 1}, {&hall[2], 1, 0}, {&hall[3], 1, 1}},
+                 "a four-channel file as true stereo");
+    // Two inputs to three outputs: a from input 1 to output 1; b from input
+    // 1 plus half of input 2 to output 2 and a quarter to output 3; c from
+    // input 2 to half of output 1. Input 2 is delayed 2 ms (96 frames),
+    // output 3 3 ms (144 frames).
+    const std::vector<Taps> a{{{5, 1.f}}}, b{{{9, .5f}}}, c{{{13, -.75f}}};
+    wave(dir / "a.wav", rate, a, 16);
+    wave(dir / "b.wav", rate, b, 16);
+    wave(dir / "c.wav", rate, c, 16);
+    text(dir / "matrix.cfg", "48000 2 3 0\n0 2\n0 0 3\n"
+                             "a.wav\n0\n0\n0\n"
+                             "b.wav\n0\n0 1.5\n1 2.25\n"
+                             "c.wav\n0\n1\n0.5\n");
+    const HostLayout wide{rate, 2, 3};
+    Loaded matrix;
+    choose(matrix, dir / "matrix.cfg", wide);
+    check_routes(play(*matrix.playback, wide, impulses(2), 400, 64), 2,
+                 {{&a[0], 0, 0},
+                  {&b[0], 0, 1},
+                  {&b[0], 1, 1, .5f, 96},
+                  {&b[0], 0, 2, .25f, 144},
+                  {&b[0], 1, 2, .125f, 240},
+                  {&c[0], 1, 0, .5f, 96}},
+                 "a general matrix");
+}
+} // namespace
+
+int main() {
+    const auto dir = fs::temp_directory_path() /
+                     ("convolver-journeys-" +
+                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try {
+        fs::create_directory(dir);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+    const auto failed = convolver::test::run_cases({
+        {"long_reverb_small_buffers", [&] { long_reverb_small_buffers(dir); }},
+        {"list_after_rate_change", [&] { list_after_rate_change(dir); }},
+        {"estimated_long_reverb", [&] { estimated_long_reverb(dir); }},
+        {"moved_library", [&] { moved_library(dir); }},
+        {"routing", [&] { routing(dir); }},
+    });
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    if (failed)
+        return 1;
+    std::cout << "journey tests passed\n";
+}

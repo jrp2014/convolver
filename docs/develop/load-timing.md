@@ -153,8 +153,15 @@ workflows print the tables in a "Load timings" step; LV2's run only in its
 sanitizer job. The
 `timing` label selects the three tests. Run a lifecycle executable with
 `--load-timing DIRECTORY --long` (LV2: `BUNDLE DIRECTORY --load-timing --long`)
-to add the 120-second filter jrp loaded in GarageBand, and `--warm` (after
-or instead of `--long`) for the full-history runs above.
+to add the 120-second filter jrp loaded in GarageBand, `--warm` (after
+or instead of `--long`) for the full-history runs above, and
+`--small-blocks` for the 30 s filter at 64 and 128-frame callbacks, the
+buffers of live monitoring (HOST-17), judged by the same limits (half the
+period is 0.67 ms at 64 frames); CI does not run them. On a 4-core Linux
+cloud machine (Release, Clang 18, FFTW, VST3, 1 December 2026) all four
+passed: the loads held the host's thread 50–61 ms, three passed on their
+first run, and the 128-frame window file's first run failed on one call of
+6.3 ms that was mostly off the CPU, and its third passed.
 
 ## 32-bit Windows (PERF-59)
 

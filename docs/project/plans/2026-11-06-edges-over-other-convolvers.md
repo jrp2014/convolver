@@ -152,9 +152,10 @@ experience. The last two columns relate each report to Convolver and the
 | A convolver says nothing about what went wrong, and `.cfg` variations need editing by hand | AV NIRVANA, a user of Hang Loose Convolver (1 November 2023; another user said it does log errors) | Status and the log explain refusals. The [compatibility table](../../use/other-programs.md#what-convolver-accepts) distinguishes supported syntax from checks in the other programs | Already an [edge](#edges-convolver-already-has) |
 | The tap count shown is not the filter's | Roon forum (May 2023 to September 2024) | `--inspect` and the window report the rate, lengths, delay and peak of what is loaded | Already an edge; EDGE-2 adds the response |
 
-Three checks follow directly from user reports. They are part of
-[HOST-17](../../../TODO.md#user-experience-and-distribution), and the
-reports behind them are cited in pull request #410.
+Three checks follow directly from user reports. HOST-17 made them, with
+two more, into the `native.journeys` test on 1 December 2026
+([native production tests](../../develop/testing.md#native-production-tests)),
+and the reports behind them are cited in pull request #410.
 
 - **Hear the right filter after a rate change.** Roon users asked how to
   identify the active response, and an Audirvana user heard pops when the
