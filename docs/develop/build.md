@@ -339,6 +339,7 @@ x64:
 | `CONVOLVER_BUILD_LV2` | OFF | LV2 adapter; see [LV2](#lv2) |
 | `CONVOLVER_LV2_SDK` | empty | lv2 source folder whose `include/` holds the headers, in place of the `lv2` package that `pkg-config` finds; release candidates use the one in the corresponding source |
 | `CONVOLVER_PACKAGE_PLUGINS` | OFF | Stage the VST3 bundle, tools and examples for distribution, with the Audio Unit and LV2 bundle when they are built |
+| `CONVOLVER_RELEASE_CHANNEL` | `developer-preview` | The release policy's channel, from which the package's `VERSION.txt` says whether it is a developer preview (`developer-preview`) or a release (any other); `candidate.py` sets it ([what a package holds](releasing.md#what-a-package-holds)) |
 | `CONVOLVER_DISTRIBUTION_LICENSE_DIR` | empty | Dependency notices from `build_dependencies.py`, for packaging |
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
