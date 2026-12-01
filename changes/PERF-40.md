@@ -19,8 +19,11 @@
   walker remains, `walk_riff()`, which also serves the writer's check of
   the extensible fields libsndfile wrote (`declared_extensible()`, moved
   from `io.cpp`). `validate_wave()` and `ambisonic_b_format()` remain for
-  the tests, built on the inspection. The I/O, configuration and fuzz tests
-  pass unchanged.
+  the tests, built on the inspection. `native.io` now also checks two
+  damaged B-format files libsndfile still reads (an RF64 format chunk whose
+  size runs past the end of the file, and a WAV whose RIFF size ends before
+  its format chunk), whose marking must still keep them from playing as
+  true stereo.
 
 ## Done
 

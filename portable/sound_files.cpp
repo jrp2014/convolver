@@ -165,7 +165,7 @@ RiffWalk walk_riff(std::istream& file, std::uint64_t file_size, bool strict) {
             break;
         }
         std::uint64_t length = detail::read_le32(std::as_bytes(std::span(bytes)).subspan(4));
-        // Compared before 'fmt ' below reuses the buffer.
+        // Copied: reading the format chunk below reuses the buffer.
         const auto tag = std::string(reinterpret_cast<char*>(bytes.data()), 4);
         const bool data = tag == "data", format_chunk = tag == "fmt ";
         if (sizes_in_ds64 && tag == "ds64" && length >= 16) {
@@ -201,7 +201,9 @@ RiffWalk walk_riff(std::istream& file, std::uint64_t file_size, bool strict) {
                 throw std::runtime_error("truncated RIFF/WAVE chunk");
             if (data)
                 data_sizes.push_back(length);
-        } else if (length > file_size) {
+        } else if (length > file_size && !format_chunk) {
+            // A format chunk claiming more than the file is still read: its
+            // first 40 bytes can mark B-format (PERF-40's review).
             break;
         }
         if (format_chunk) {
@@ -407,22 +409,29 @@ HeaderInspection inspect_header(const std::filesystem::path& path) {
         } else {
             const bool riff =
                 std::string_view(reinterpret_cast<const char*>(head.data()), 4) == "RIFF";
+            std::optional<FormatChunk> format;
             try {
                 const auto walk = walk_riff(file, file_size, riff);
                 found.unsized = walk.unsized;
-                if (walk.format)
-                    found.ambisonic =
-                        b_format(walk.format->bytes, walk.format->length, walk.format->read);
+                format = walk.format;
             } catch (const std::runtime_error& e) {
                 // One place turns the path into text, whichever advice follows.
                 const auto* unsized = dynamic_cast<const UnsizedRefusal*>(&e);
-                throw convolver::detail::AdvisedError<std::runtime_error>(
-                    {cannot_read(path, e.what()),
-                     unsized ? unsized->cause
-                             : "The file is damaged or incomplete, or is not a sound file.",
-                     unsized ? unsized->fix : "Export it again from the program that made it.",
-                     {}});
+                found.refusal =
+                    std::make_exception_ptr(convolver::detail::AdvisedError<std::runtime_error>(
+                        {cannot_read(path, e.what()),
+                         unsized ? unsized->cause
+                                 : "The file is damaged or incomplete, or is not a sound file.",
+                         unsized ? unsized->fix : "Export it again from the program that made it.",
+                         {}}));
             }
+            // The B-format marking is looked for in the whole file, as before
+            // PERF-40: a WAV whose RIFF size ends before its format chunk can
+            // still be read by libsndfile, and must not play as true stereo.
+            if (!format && riff)
+                format = walk_riff(file, file_size, false).format;
+            if (format)
+                found.ambisonic = b_format(format->bytes, format->length, format->read);
         }
     } catch (const std::runtime_error&) {
         found.refusal = std::current_exception();

@@ -19,7 +19,20 @@
 #include <vector>
 
 namespace convolver::test {
-enum class BFormatFile { wav, rf64, rf64_audio_first, w64, w64_odd_chunk };
+// PERF-40's review: two damaged files libsndfile still reads, whose marking
+// Convolver must still see. rf64_format_past_end is rf64_audio_first with a
+// format chunk whose size runs past the end of the file; riff_short_size is a
+// WAV whose RIFF size covers only a two-byte 'JUNK' chunk, with the format
+// and audio after it.
+enum class BFormatFile {
+    wav,
+    rf64,
+    rf64_audio_first,
+    w64,
+    w64_odd_chunk,
+    rf64_format_past_end,
+    riff_short_size
+};
 // `extra_chunks`: in a WAV, that many four-byte 'JUNK' chunks before the
 // format chunk.
 inline void b_format_wave(const std::filesystem::path& p, BFormatFile form = BFormatFile::wav,
@@ -39,7 +52,9 @@ inline void b_format_wave(const std::filesystem::path& p, BFormatFile form = BFo
     put(format, 32, 2);
     put(format, 0, 4);
     const bool w64 = form == BFormatFile::w64 || form == BFormatFile::w64_odd_chunk;
-    const bool rf64 = form == BFormatFile::rf64 || form == BFormatFile::rf64_audio_first;
+    const bool audio_first =
+        form == BFormatFile::rf64_audio_first || form == BFormatFile::rf64_format_past_end;
+    const bool rf64 = form == BFormatFile::rf64 || audio_first;
     format += std::string("\x03\x00\x00\x00\x21\x07\xd3\x11\x86\x44\xc8\xc1\xca\x00\x00\x00", 16);
     for (const float sample : {1.f, 0.f, 0.f, 0.f, .5f, 0.f, 0.f, 0.f})
         put(audio, std::bit_cast<std::uint32_t>(sample), 4);
@@ -62,19 +77,20 @@ inline void b_format_wave(const std::filesystem::path& p, BFormatFile form = BFo
         bytes += audio;
     } else {
         std::string chunks;
+        if (form == BFormatFile::riff_short_size)
+            chunks += std::string("JUNK\x02\x00\x00\x00\x00\x00", 10);
         for (int i = 0; i < extra_chunks; ++i) {
             chunks += "JUNK";
             put(chunks, 4, 4);
             put(chunks, 0, 4);
         }
         std::string fmt_chunk = "fmt ", data_chunk = "data";
-        put(fmt_chunk, format.size(), 4);
+        put(fmt_chunk, form == BFormatFile::rf64_format_past_end ? 10024 : format.size(), 4);
         fmt_chunk += format;
         // RF64 gives the audio's size in 'ds64' instead (EBU Tech 3306).
         put(data_chunk, rf64 ? 0xffffffffU : audio.size(), 4);
         data_chunk += audio;
-        chunks +=
-            form == BFormatFile::rf64_audio_first ? data_chunk + fmt_chunk : fmt_chunk + data_chunk;
+        chunks += audio_first ? data_chunk + fmt_chunk : fmt_chunk + data_chunk;
         if (rf64) {
             std::string ds64;
             put(ds64, 4 + 8 + 28 + chunks.size(), 8); // The RIFF size,
@@ -88,7 +104,7 @@ inline void b_format_wave(const std::filesystem::path& p, BFormatFile form = BFo
             bytes += ds64 + chunks;
         } else {
             bytes += "RIFF";
-            put(bytes, 4 + chunks.size(), 4);
+            put(bytes, form == BFormatFile::riff_short_size ? 4 + 10 : 4 + chunks.size(), 4);
             bytes += "WAVE" + chunks;
         }
     }
