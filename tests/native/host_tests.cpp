@@ -41,9 +41,17 @@
 thread_local bool audio_thread = false;
 // Allocations allowed before the next one fails; negative means no limit.
 thread_local long allocations_left = -1;
+// Allocations made on this thread, and the one (counted from the start)
+// that sets `stop_on_allocation` (PLUG-75), so a test can stop an estimate
+// at each point where it allocates.
+thread_local long allocations_counted = 0;
+thread_local long stop_at_allocation = 0;
+thread_local std::atomic<bool>* stop_on_allocation = nullptr;
 void* operator new(std::size_t n) {
     if (audio_thread)
         std::abort();
+    if (++allocations_counted == stop_at_allocation && stop_on_allocation)
+        stop_on_allocation->store(true);
     if (allocations_left == 0)
         throw std::bad_alloc();
     if (allocations_left > 0)
@@ -3447,19 +3455,105 @@ void estimate_searched() {
                     f.gains() == filter_gains(c) && !f.estimate_wanted(),
                 "an unsuited filter's estimate was not said: " + change.line);
     }
+    // PLUG-75: a search stopped in advance ends as it claims the estimate,
+    // before anything else: even one the cache has is not returned, and
+    // nothing is allocated.
+    {
+        detail::clear_figure_cache();
+        HostFilter f;
+        f.find_estimates_later(true);
+        f.load(estimated(b), layout, install);
+        const auto wanted = f.estimate_wanted();
+        require(wanted.has_value(), "no search wanted for the stop tests");
+        const detail::FilterKey key{wanted->identity, wanted->keyed};
+        std::atomic<bool> stop{false};
+        const auto found = detail::search_estimate(*wanted, &stop);
+        const auto stopped_search = [&](long allow) {
+            allocations_left = allow;
+            bool stopped = false;
+            try {
+                static_cast<void>(detail::search_estimate(*wanted, &stop));
+            } catch (const detail::EstimateStopped&) {
+                stopped = true;
+            } catch (const std::bad_alloc&) {
+            }
+            allocations_left = -1;
+            return stopped;
+        };
+        stop = true;
+        require(stopped_search(-1), "a search stopped in advance returned the cached estimate");
+        detail::clear_figure_cache();
+        require(stopped_search(0), "a search stopped in advance allocated before it ended");
+        // Stopped at each allocation an unstopped search makes, it ends at
+        // the next point attenuation.hpp names: after validating, after
+        // scaling the copy, after preparing the offline engine, or after the
+        // first block of noise. So the allocations each stoppage made end
+        // at one of those four stages, and none caches an estimate or keeps
+        // its claim (the cache is not cleared in between, which would free
+        // a claim).
+        stop = false;
+        auto before = allocations_counted;
+        static_cast<void>(detail::search_estimate(*wanted, &stop));
+        const long whole = allocations_counted - before;
+        detail::clear_figure_cache();
+        std::vector<long> ends;
+        for (long k = 1; k <= whole; ++k) {
+            stop = false;
+            before = allocations_counted;
+            stop_at_allocation = before + k;
+            stop_on_allocation = &stop;
+            bool stopped = false;
+            try {
+                static_cast<void>(detail::search_estimate(*wanted, &stop));
+            } catch (const detail::EstimateStopped&) {
+                stopped = true;
+            }
+            stop_on_allocation = nullptr;
+            stop_at_allocation = 0;
+            const long made = allocations_counted - before;
+            const auto cached = detail::cached_figures(key);
+            const auto at =
+                " at its allocation " + std::to_string(k) + " of " + std::to_string(whole);
+            require(stopped && !(cached && cached->estimated),
+                    "a search stopped" + at + " ran on, or cached its estimate");
+            require(!detail::estimate_claimed(key), "a search stopped" + at + " kept its claim");
+            require(made >= k && (ends.empty() || made >= ends.back()),
+                    "a search stopped" + at + " made " + std::to_string(made) +
+                        " allocations, fewer than one stopped earlier");
+            if (ends.empty() || made != ends.back())
+                ends.push_back(made);
+        }
+        std::string counts;
+        for (const auto n : ends)
+            counts += " " + std::to_string(n);
+        require(ends.size() >= 4,
+                "stopped searches ended at fewer than four stages, so one ran on through the "
+                "next: they made" +
+                    counts + " allocations, of " + std::to_string(whole));
+        stop = false;
+        const auto again = detail::search_estimate(*wanted, &stop);
+        require(again.estimate_db == found.estimate_db &&
+                    again.estimate_db == filter_gains(b).estimate_db,
+                "a stopped search changed the figure found after it");
+    }
     // The stop flag ends an estimate between blocks; unset, it changes
     // nothing (the same figure, bit for bit).
+    // PLUG-75: already set, it ends the estimate before validation, which
+    // allocates.
     std::atomic<bool> stop{true};
     bool stopped = false;
+    const auto peak_a = worst_case_peak(a);
+    allocations_left = 0;
     try {
-        detail::estimate_attenuation(a, worst_case_peak(a), 0, 10, &stop);
+        detail::estimate_attenuation(a, peak_a, 0, 10, &stop);
     } catch (const detail::EstimateStopped&) {
         stopped = true;
+    } catch (const std::bad_alloc&) {
     }
+    allocations_left = -1;
     stop = false;
-    require(stopped &&
-                detail::estimate_attenuation(a, worst_case_peak(a), 0, 10, &stop).noise_peak ==
-                    estimate_attenuation(a).noise_peak,
+    require(stopped && detail::estimate_attenuation(a, peak_a, 0, 10, &stop).noise_peak ==
+                           estimate_attenuation(a).noise_peak,
             "the estimate's stop flag");
     detail::clear_figure_cache();
 }
