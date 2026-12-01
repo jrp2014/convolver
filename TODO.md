@@ -63,7 +63,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
 | **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-32**, **PERF-33** | Quick wins from the pre-1.0 review of 0.19.21: larger first blocks offline, and an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
+| **PERF-33** | A quick win from the pre-1.0 review of 0.19.21: an idle window that does nothing | Small and bit-identical; just before or after 1.0 (jrp, 27 November 2026) |
 | **PERF-41**, **PERF-42**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63**, **ROBUST-12** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI; three small defensive checks | None changes the API, saved state or sound, so none blocks 1.0 |
 | **REL-26** | Preview wording in a production package's `VERSION.txt` | Before 1.0's first production candidate; the signed previews keep it |
 | **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
@@ -533,15 +533,6 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-32 — Larger first blocks offline.** `OfflineEngine`
-  (`portable/offline_engine.hpp`, PERF-23) raises the largest block to
-  65,536 frames but keeps the real-time first partition of 64, so the
-  estimate of a 30 s filter runs about 250,000 64-frame steps; a first
-  partition near 4,096 frames would cut that dispatch 64 times. Quick win
-  (§4.7). **Done when** the estimate's time falls on the
-  [workloads](docs/develop/fft-measurements.md#offline-blocks), its figure
-  differs only by float rounding within the attenuation tests' bounds, and
-  `native.engine` passes.
 - [ ] **PERF-33 — An idle window does nothing.** Every 500 ms an open
   window rebuilds the whole report: VST3 takes its control lock three
   times, AU sends all 34 report fields across processes, the decimal text
