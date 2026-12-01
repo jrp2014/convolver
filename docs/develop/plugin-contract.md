@@ -1195,7 +1195,9 @@ How each adapter meets the contract where its format differs:
   notices the window has gone and `removed()` only forgets it. The window
   polls the report twice a second while it is on screen and the filter's
   files once a second while it is open, with window timers on the host's
-  thread.
+  thread, each allowed a tenth of its interval so Windows can wake for it
+  with other timers. A report equal to the last one is not made into text
+  again, and only the settings and Bypass are read (PERF-33).
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:
@@ -1227,6 +1229,12 @@ How each adapter meets the contract where its format differs:
     highlights the button that carries out a fix with `bezelColor`, which
     `NSComboButton` does not have (PLUG-52; the Windows split button can be
     drawn as the default button, so it has both).
+  - The view reads the report twice a second while its window is on
+    screen, on a timer allowed a tenth of that interval so macOS can wake
+    for it with other timers. A report equal to the last one is not made
+    into text and sets no control; only the settings and Bypass, which the
+    host changes without changing the report, are read every time
+    (PERF-33).
 - **LV2:** ports are fixed, so each channel layout is its own plug-in
   ([identities](plugin-identities.md#channel-layouts)). Bypass is the `enabled`
   port, which the host saves, so the adapter's state does not record bypass and

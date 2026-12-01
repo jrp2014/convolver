@@ -20,7 +20,10 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <locale>
 #include <optional>
+#include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1261,6 +1264,89 @@ void log_agrees() {
                 std::string(c.name) + ": the log says " + log);
     }
 }
+// PERF-33: fixed_text() and general_text() write with std::to_chars; their
+// text is byte for byte what the std::ostringstream they replaced wrote (in
+// the classic locale), and what printf writes in the C locale (in a comma locale, still with a
+// point), for every precision the plug-ins use and more, at both signs and the edges.
+std::string stream_text(double value, int precision, bool fixed, bool plus) {
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    if (plus)
+        out << std::showpos;
+    if (fixed)
+        out << std::fixed;
+    out.precision(precision);
+    out << value;
+    return out.str();
+}
+std::string printf_reference(double value, int precision, bool fixed, bool plus) {
+    const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
+    std::vector<char> text(512);
+    const int length = std::snprintf(text.data(), text.size(), format, precision, value);
+    return {text.data(), static_cast<std::size_t>(length)};
+}
+void decimal_text(bool c_locale) {
+    std::vector<double> values{0.0,
+                               -0.0,
+                               0.05,
+                               -0.05,
+                               0.15,
+                               0.25,
+                               1.25,
+                               2.5,
+                               -2.5,
+                               0.125,
+                               9.95,
+                               99.95,
+                               999.95,
+                               1e-7,
+                               123456789.0,
+                               1e21,
+                               -1e300,
+                               std::numeric_limits<double>::max(),
+                               std::numeric_limits<double>::min(),
+                               std::numeric_limits<double>::denorm_min(),
+                               std::numeric_limits<double>::infinity(),
+                               -std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()};
+    // Halfway in decimal but not in binary, and every tenth of a dB the
+    // window shows.
+    for (int i = -1000; i <= 1000; ++i) {
+        values.push_back(i / 10.0);
+        values.push_back(i / 100.0 + 0.005);
+        values.push_back(static_cast<float>(i / 10.0));
+    }
+    std::mt19937_64 random(33);
+    std::uniform_real_distribution<double> exponent(-12, 12);
+    std::uniform_real_distribution<double> mantissa(-10, 10);
+    for (int i = 0; i < 5000; ++i)
+        values.push_back(mantissa(random) * std::pow(10.0, exponent(random)));
+    std::size_t compared = 0;
+    for (const double value : values)
+        for (const bool plus : {false, true}) {
+            for (int places = 0; places <= 8; ++places) {
+                const std::string text = detail::fixed_text(value, places, plus);
+                require(text == stream_text(value, places, true, plus) &&
+                            (!c_locale || std::isnan(value) ||
+                             text == printf_reference(value, places, true, plus)),
+                        "fixed_text(" + printf_reference(value, 17, false, false) + ", " +
+                            std::to_string(places) + ") wrote " + text);
+                ++compared;
+            }
+            for (int significant = 1; significant <= 8; ++significant) {
+                const std::string text = detail::general_text(value, significant, plus);
+                require(text == stream_text(value, significant, false, plus) &&
+                            (!c_locale || std::isnan(value) ||
+                             text == printf_reference(value, significant, false, plus)),
+                        "general_text(" + printf_reference(value, 17, false, false) + ", " +
+                            std::to_string(significant) + ") wrote " + text);
+                ++compared;
+            }
+        }
+    std::cout << "decimal text: " << compared << " texts as the stream"
+              << (c_locale ? " and printf" : "") << " wrote them\n";
+}
+
 } // namespace
 
 // PLUG-23: a 2-in, 6-out crossover on REAPER's 6 inputs and 6 outputs: the
@@ -1843,6 +1929,9 @@ int main() {
             {"wider_inputs", wider_inputs},
             {"encoding", encoding},
             {"output_routes", output_routes},
+            {"decimal_text", [] { decimal_text(true); }},
+            {"decimal_text_in_comma_locale",
+             [] { convolver::test::in_comma_locale("decimal text", [] { decimal_text(false); }); }},
             // jrp's review of 8898830: an output's gain read "×0,5" in de_DE.
             {"output_routes_in_comma_locale",
              [] { convolver::test::in_comma_locale("output routes", output_routes); }},

@@ -288,6 +288,27 @@ void window() {
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
     }
+    // PERF-33: a refresh with the report unchanged sets no control the
+    // report fills (text put in the title and Status stays), and one with
+    // a changed report shows it.
+    {
+        shown.titleField.stringValue = @"kept";
+        shown.statusField.stringValue = @"kept";
+        [shown refresh];
+        require([shown.titleField.stringValue isEqualToString:@"kept"] &&
+                    [shown.statusField.stringValue isEqualToString:@"kept"],
+                "an unchanged report was shown again: " + text(shown.statusField.stringValue));
+        c.setParamNormalized(bypass_id, 1.0);
+        [shown refresh];
+        require([shown.statusField.stringValue isEqualToString:@"Bypassed"] &&
+                    [shown.titleField.stringValue rangeOfString:@"VST3 #"].location != NSNotFound,
+                "a changed report was not shown: " + text(shown.titleField.stringValue) + ", " +
+                    text(shown.statusField.stringValue));
+        c.setParamNormalized(bypass_id, 0.0);
+        [shown refresh];
+        require([shown.statusField.stringValue isEqualToString:@"Active"],
+                "after bypass: " + text(shown.statusField.stringValue));
+    }
     for (NSString* heading in @[ @"Sample rate", @"Channels", @"Length" ])
         require(
             [label_reading(shown, heading).toolTip isEqualToString:@(convolver::view::facts_help)],

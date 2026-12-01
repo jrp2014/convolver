@@ -590,6 +590,25 @@ void window(const fs::path& picture) {
             "tooltips with a filter: name " + utf8(tip_text(shown, item(shown, win::filter_name))) +
                 ", length " + utf8(length_tip) + ", first Audio fact " + utf8(fact_tip));
 
+    // PERF-33: a refresh with the report unchanged sets no control the
+    // report fills (text put in the title and Status stays), and one with
+    // a changed report shows it.
+    SetWindowTextW(item(shown, win::title), L"kept");
+    SetWindowTextW(item(shown, win::status), L"kept");
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::title)) == L"kept" && text(item(shown, win::status)) == L"kept",
+            "an unchanged report was shown again: " + utf8(text(item(shown, win::status))));
+    c.setParamNormalized(bypass_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::status)) == L"Bypassed" &&
+                text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
+            "a changed report was not shown: " + utf8(text(item(shown, win::title))) + ", " +
+                utf8(text(item(shown, win::status))));
+    c.setParamNormalized(bypass_id, 0.0);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::status)) == L"Active",
+            "after bypass: " + utf8(text(item(shown, win::status))));
+
     // PLUG-50: the Choose Filter menu's Reload reads it again; a change to
     // the file reloads it once the change has settled for one check; with
     // Reload When the File Changes unticked it does not. The window takes

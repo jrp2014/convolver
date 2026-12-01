@@ -392,6 +392,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     WindowContent content_; // What the window shows.
     std::optional<WindowContent>
         shown_; // What the controls show, so equal content keeps a selection.
+    // The report shown_ was made from (PERF-33): an unchanged report is not
+    // made into text again.
+    std::optional<HostReport> read_;
     std::map<HWND, COLORREF> colours_; // Text colours other than the window's text colour.
     bool contrast_ = false;
     bool reference_shown_ = false;
@@ -534,8 +537,12 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     shown_.reset();
     refresh();
     ShowWindow(hwnd_, SW_SHOWNA);
-    SetTimer(hwnd_, win::refresh_timer, static_cast<UINT>(refresh_ms), nullptr);
-    SetTimer(hwnd_, win::files_timer, static_cast<UINT>(files_ms), nullptr);
+    // PERF-33: a tenth of each interval's leeway, so Windows can wake for
+    // these timers together with others.
+    SetCoalescableTimer(hwnd_, win::refresh_timer, static_cast<UINT>(refresh_ms), nullptr,
+                        static_cast<ULONG>(refresh_ms / 10));
+    SetCoalescableTimer(hwnd_, win::files_timer, static_cast<UINT>(files_ms), nullptr,
+                        static_cast<ULONG>(files_ms / 10));
     return result;
 }
 
@@ -1426,9 +1433,18 @@ void Editor::refresh() {
     if (!hwnd_)
         return;
     // What to show comes from the shared model, so every system's window
-    // shows the same for the same report.
-    const WindowContent c = read_content();
+    // shows the same for the same report. PERF-33: the window reads the
+    // report every half second, and it seldom changes; an unchanged one
+    // formats no text and sets no control but the settings and Bypass, which
+    // the host changes without changing the report.
+    std::optional<HostReport> report = controller ? owner().report() : std::nullopt;
     read_bypass();
+    if (shown_ && report == read_) {
+        read_settings();
+        return;
+    }
+    read_ = std::move(report);
+    const WindowContent c = window_content(read_ ? &*read_ : nullptr, true);
     watch_.follow(c.filter_path, c.filter_files);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
