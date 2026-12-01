@@ -12,14 +12,20 @@ name: Workload measurements
 # With "budget", only the everyday budget's two workloads (PERF-21), the
 # check on the tag before each preview (docs/develop/releasing.md#candidates);
 # a job fails when a workload is over the budget.
+# With "flags", the flags job instead compares the portable Release compiler
+# settings on Linux and Windows (PERF-65, about 30 minutes).
 'on':
   workflow_dispatch:
     inputs:
       rounds:
-        description: Rounds of every workload (empty for 3, or 5 with budget)
+        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags)
         default: ''
       budget:
         description: Only the everyday budget's workloads (before a preview)
+        type: boolean
+        default: false
+      flags:
+        description: Instead, compare Release compiler flags on Linux and Windows
         type: boolean
         default: false
 
@@ -28,6 +34,7 @@ permissions:
 
 jobs:
   measure:
+    if: ${{ !inputs.flags }}
     name: ${{ matrix.os }} / ${{ matrix.fft }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -116,4 +123,77 @@ jobs:
           path: |
             workloads.md
             workloads.csv
+          if-no-files-found: ignore
+
+  # PERF-65: -O2, -O3 and -O3 with link-time optimisation for GCC, and
+  # /O2 /Ob2, /Ob3 and link-time code generation for MSVC, each a Release
+  # build with PFFFT as the plug-ins ship it, on the images and compilers the
+  # candidates use (release.yml): callback times of stereo room correction,
+  # the 2-to-6 crossover and the 30 s reverb at Latency 0 in 64-frame
+  # callbacks, median and p99, and each build's double-precision oracle
+  # (tests/native/benchmarks/compiler_flags.py --callback). macOS is left
+  # out: Apple Clang's flags were measured on jrp's M5 Max on 1 December
+  # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
+  # job fails when a build's oracle tests fail.
+  flags:
+    if: inputs.flags
+    name: flags / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+    env:
+      ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsndfile1-dev
+      - uses: ./.github/actions/newest-compiler
+        if: runner.os == 'Linux'
+        with:
+          compiler: gcc
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x64-windows
+          workflow: .github/workflows/workloads.yml
+      - name: libsndfile (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install 'libsndfile[core]:x64-windows'
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg failed' }
+      - name: Measure
+        shell: bash
+        run: |
+          options=()
+          if [ "$RUNNER_OS" = Windows ]; then
+            vcpkg=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")
+            options+=(--cmake-arg=-A --cmake-arg=x64 --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows
+              "--cmake-arg=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake")
+          else
+            options+=(--cpu 1)
+          fi
+          status=0
+          python tests/native/benchmarks/compiler_flags.py --callback --backend PFFFT --rounds "${ROUNDS:-6}" \
+            "${options[@]}" --label "${{ matrix.os }} runner, $(date -u +%Y-%m-%d)" \
+            --work "$RUNNER_TEMP/flags" --output compiler-flags.csv > compiler-flags.md || status=$?
+          cat compiler-flags.md >> "$GITHUB_STEP_SUMMARY"
+          cat compiler-flags.md
+          echo '--- raw CSV ---'
+          cat compiler-flags.csv || true
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compiler-flags-${{ matrix.os }}
+          path: |
+            compiler-flags.md
+            compiler-flags.csv
           if-no-files-found: ignore
