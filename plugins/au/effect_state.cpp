@@ -16,6 +16,7 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -176,7 +177,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
         }
         return status;
     };
-    std::vector<std::byte> bytes;
+    cf_owned<CFMutableDataRef> data;
     std::string faults, filter_name;
     try {
         HostSnapshot state;
@@ -200,7 +201,19 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
         // Bypass stays out of ClassInfo: in Audio Units the host owns
         // kAudioUnitProperty_BypassEffect and restores it itself (owner's
         // decision, 23 October 2026: follow each format's convention).
-        bytes = encode_host_state(state.view());
+        // PERF-53: encoded straight into the CFData the host receives, so
+        // the filter is not also held in a vector that CFDataCreate copies.
+        const auto view = state.view();
+        const auto size = encoded_host_state_size(view);
+        if (size > max_host_state_bytes)
+            throw std::length_error("host state exceeds limit");
+        data.reset(CFDataCreateMutable(nullptr, static_cast<CFIndex>(size)));
+        if (!data)
+            throw std::bad_alloc();
+        CFDataSetLength(data.get(), static_cast<CFIndex>(size));
+        encode_host_state(
+            view,
+            std::span(reinterpret_cast<std::byte*>(CFDataGetMutableBytePtr(data.get())), size));
     } catch (...) {
         return failed(kAudioUnitErr_InvalidPropertyValue);
     }
@@ -214,13 +227,6 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
         return failed(result);
     // AUBase::SaveState creates a mutable dictionary.
     auto* dict = static_cast<CFMutableDictionaryRef>(const_cast<void*>(*out));
-    const cf_owned<CFDataRef> data(CFDataCreate(
-        nullptr, reinterpret_cast<const UInt8*>(bytes.data()), static_cast<CFIndex>(bytes.size())));
-    if (!data) {
-        CFRelease(*out);
-        *out = nullptr;
-        return failed(kAudioUnitErr_InvalidPropertyValue);
-    }
     CFDictionarySetValue(dict, state_key(), data.get());
     // PERF-2: the Latency in frames too (latency_frames_key).
     const auto frames = static_cast<SInt64>(settings().latency);

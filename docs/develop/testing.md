@@ -182,6 +182,8 @@ cases.
   unflushed, so the engine's own flushing is shown by the subnormal input
   and by `native.kernel_divergence`. On a processor with no flush control the restoration
   checks still run and the others expect gradual underflow.
+  `detail::finite_sample()` (PERF-59) gives `std::isfinite`'s answer for
+  both signs, every exponent and 66 mantissas each, flushing on and off.
 - `native.io`: real libsndfile float/PCM8/16/24/32 round trips, valid-bit headers, clipping, seeded dither
   and noise-shaping behavior,
   legacy parser/config lists, Windows/POSIX/mixed relative paths, signed zero, malformed input,

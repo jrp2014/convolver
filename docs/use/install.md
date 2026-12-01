@@ -88,7 +88,7 @@ computer plays, continue with [PipeWire](pipewire.md).
 
 ## 32-bit Windows hosts
 
-From the first preview after 0.22.33, the Windows downloads also include a
+From 0.22.41, the Windows downloads also include a
 32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
 `Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
 that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit
@@ -112,7 +112,11 @@ name of a 32-bit program.
   uses more processor time, because 32-bit code cannot use the x64 build's
   faster processing code: in one test on Linux, 8 to 26% more for room
   correction and crossovers, still under 1% and 2% of one core
-  ([measurements](../develop/fft-backends.md#32-bit-x86)).
+  ([measurements](../develop/fft-backends.md#32-bit-x86)). Loading a long
+  filter takes longer too: on Windows CI machines a 30-second stereo filter
+  held a 32-bit host for 48 to 80 ms, up to two and a half times as long as
+  the x64 plug-in
+  ([load timing](../develop/load-timing.md#32-bit-windows-perf-59)).
 - A 32-bit host has at most 4 GB of memory for itself and all its
   plug-ins, so very long or many-channel filters may fail to load there
   when they would load in a 64-bit host.

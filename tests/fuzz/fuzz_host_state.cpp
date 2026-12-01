@@ -1,20 +1,46 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Embedded host state decoding. Accepted state must re-encode to the same bytes.
+// Embedded host state decoding. Accepted state must re-encode to the same bytes,
+// and decoding through a reader callback (PERF-53) must reach the same verdict
+// and state without reading past the declared size.
 #include "convolver/host.hpp"
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     const std::span<const std::byte> bytes(reinterpret_cast<const std::byte*>(data), size);
+    std::vector<std::byte> again;
+    bool accepted = false;
     try {
         const auto state = convolver::decode_host_state(bytes);
-        const auto again = convolver::encode_host_state(state);
+        again = convolver::encode_host_state(state);
         if (again.size() != size || std::memcmp(again.data(), data, size) != 0)
             std::abort();
+        accepted = true;
     } catch (const std::invalid_argument&) {
     } catch (const std::length_error&) {
     }
+    std::size_t at = 0;
+    const convolver::HostStateRead read = [&](std::span<std::byte> into) {
+        if (into.size() > size - at)
+            std::abort(); // Read past the size it was given.
+        if (!into.empty())
+            std::memcpy(into.data(), data + at, into.size());
+        at += into.size();
+    };
+    bool streamed = false;
+    try {
+        const auto state = convolver::decode_host_state(size, read);
+        if (convolver::encode_host_state(state) != again)
+            std::abort();
+        streamed = true;
+    } catch (const std::invalid_argument&) {
+    } catch (const std::length_error&) {
+    }
+    if (streamed != accepted)
+        std::abort();
     return 0;
 }
