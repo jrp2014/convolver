@@ -447,8 +447,9 @@ struct Engine::Impl {
     }
 
     // Unit work of a stage's block `job`: the forward transform of one mix,
-    // one partition's multiply-add for one path, or one path's inverse
-    // transform and its addition to the output rings.
+    // a run of partitions' multiply-adds for one path (the kernel's
+    // accumulate), or one path's inverse transform and its addition to the
+    // output rings.
     void forward(Stage& stage, std::size_t s, Mix& mix, std::size_t job) noexcept {
         auto& own = mix.stages[s];
         float* data = stage.fft->time();
@@ -468,18 +469,6 @@ struct Engine::Impl {
     std::size_t used(std::size_t s, const Path& path) const noexcept {
         return std::min(path.stages[s].partitions, mixes[path.mix].stages[s].valid);
     }
-    void multiply(Stage& stage, std::size_t s, const Path& path, std::size_t job,
-                  std::size_t p) noexcept {
-        const auto& own = mixes[path.mix].stages[s];
-        const auto stride = 2 * stage.bins;
-        const auto slot = (job + own.partitions - p % own.partitions) % own.partitions;
-        const float* x = own.history.data() + slot * stride;
-        const float* h = path.stages[s].filters.data() + p * stride;
-        if (p == 0)
-            k.multiply(stage.re.data(), stage.im.data(), x, h, stage.bins);
-        else
-            k.multiply_accumulate(stage.re.data(), stage.im.data(), x, h, stage.bins);
-    }
     void inverse(Stage& stage, const Path& path, std::size_t job) noexcept {
         k.interleave(stage.re.data(), stage.im.data(), stage.fft->sum(), stage.bins);
         stage.fft->inverse();
@@ -498,26 +487,14 @@ struct Engine::Impl {
             }
         }
     }
-    // A block computed whole (the first size, or one no larger than the
-    // latency without slack to spread it): all of it when it completes.
-    void run(Stage& stage, std::size_t s, std::size_t job) noexcept {
-        for (auto& mix : mixes)
-            if (mix.stages[s].partitions)
-                forward(stage, s, mix, job);
-        for (const auto& path : paths) {
-            const auto count = used(s, path);
-            if (!count)
-                continue;
-            const auto& own = mixes[path.mix].stages[s];
-            k.accumulate(stage.re.data(), stage.im.data(), own.history.data(), job % own.partitions,
-                         own.partitions, path.stages[s].filters.data(), count, stage.bins);
-            inverse(stage, path, job);
-        }
-    }
-    void begin(Stage& stage, std::size_t s, std::size_t job) noexcept {
+    // Start a stage's block `job`, to be done over `boundaries` boundaries of
+    // the first size: one for a block computed whole (the first size, or one
+    // no larger than the latency without slack to spread it), which then
+    // completes at its first advance().
+    void begin(Stage& stage, std::size_t s, std::size_t job, std::size_t boundaries) noexcept {
         stage.active = true;
         stage.job = job;
-        stage.boundaries = stage.block / first;
+        stage.boundaries = boundaries;
         stage.boundary = 0;
         stage.next_mix = stage.next_path = stage.next_partition = 0;
         stage.done = 0;
@@ -556,10 +533,20 @@ struct Engine::Impl {
             const auto& path = paths[stage.next_path];
             const auto count = used(s, path);
             if (stage.next_partition < count) {
-                if (!fits(stage.partition_cost))
+                // The partitions that fit, decided one at a time as for the
+                // other units, then summed by one kernel call (PERF-60).
+                auto to = stage.next_partition;
+                while (to < count && fits(stage.partition_cost)) {
+                    stage.done += stage.partition_cost;
+                    ++to;
+                }
+                if (to == stage.next_partition)
                     return;
-                multiply(stage, s, path, stage.job, stage.next_partition++);
-                stage.done += stage.partition_cost;
+                const auto& own = mixes[path.mix].stages[s];
+                k.accumulate(stage.re.data(), stage.im.data(), own.history.data(),
+                             stage.job % own.partitions, own.partitions,
+                             path.stages[s].filters.data(), stage.next_partition, to, stage.bins);
+                stage.next_partition = to;
                 continue;
             }
             if (count) {
@@ -573,33 +560,23 @@ struct Engine::Impl {
         }
         stage.active = false;
     }
-    // Tests only: the cost of the block run() has just computed.
-    double whole_cost(const Stage& stage, std::size_t s) const noexcept {
-        double cost = 0;
-        for (const auto& mix : mixes)
-            if (mix.stages[s].partitions)
-                cost += stage.transform_cost;
-        for (const auto& path : paths)
-            if (const auto count = used(s, path))
-                cost += static_cast<double>(count) * stage.partition_cost + stage.transform_cost;
-        return cost;
-    }
     void boundary() noexcept {
         for (std::size_t s = 0; s < stages.size(); ++s) {
             auto& stage = stages[s];
             if (time % stage.block)
                 continue;
             const auto job = static_cast<std::size_t>(time / stage.block - 1);
-            if (stage.whole) {
-                run(stage, s, job);
-                if (probe) {
-                    const auto cost = whole_cost(stage, s);
-                    probe({s, stage.block, job, 1, 1, true, cost, cost,
-                           std::max(stage.transform_cost, stage.partition_cost)});
-                }
-            } else {
-                begin(stage, s, job);
+            if (!stage.whole) {
+                begin(stage, s, job, stage.block / first);
+                continue;
             }
+            // Whole blocks are done here, before any spread block's share, in
+            // the order the output rings have always been added to.
+            begin(stage, s, job, 1);
+            advance(stage, s);
+            if (probe)
+                probe({s, stage.block, job, 1, 1, true, stage.done, stage.total,
+                       std::max(stage.transform_cost, stage.partition_cost)});
         }
         for (std::size_t s = 0; s < stages.size(); ++s) {
             auto& stage = stages[s];

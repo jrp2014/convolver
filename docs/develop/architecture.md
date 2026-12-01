@@ -136,7 +136,13 @@ Test programs link what they test; `convolver_native_test()` in
    (one to two blocks) is too short to spread it, as the uniform engine
    computed every block. Any other larger stage's block (n frames) is started
    and its transforms and multiply-adds are spread over the n/64 boundaries
-   that follow, by cost, so no callback carries a whole large block. The
+   that follow, by cost, so no callback carries a whole large block. Both
+   kinds take the same steps in the same order: every forward transform, then
+   each path's partitions in increasing order and its inverse transform. A
+   whole block takes them all at its boundary (a spread block with one
+   boundary); a spread block takes those its share allows, summing each run
+   of partitions with one `accumulate` call. So the output does not depend on
+   how a block is split. The
    layout leaves each spread stage a block period of slack (an offset of at
    least 2n).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.

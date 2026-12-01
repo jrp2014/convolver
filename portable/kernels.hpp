@@ -19,10 +19,11 @@ struct Kernels {
                      std::size_t bins) noexcept;
     void (*multiply_accumulate)(float* re, float* im, const float* x, const float* h,
                                 std::size_t bins) noexcept;
-    // A path's whole partition sum, so the loop over partitions is in the kernel too.
+    // A range [from, to) of a path's partition sum, so the loop over partitions
+    // is in the kernel too: assigned when from is 0, added otherwise.
     void (*accumulate)(float* re, float* im, const float* history, std::size_t head,
-                       std::size_t ring_size, const float* filters, std::size_t partitions,
-                       std::size_t bins) noexcept;
+                       std::size_t ring_size, const float* filters, std::size_t from,
+                       std::size_t to, std::size_t bins) noexcept;
     // The direct sum of a filter's first taps over a chunk (kernels.inc).
     void (*direct)(float* out, const float* x, const float* h, std::size_t taps,
                    std::size_t frames) noexcept;
