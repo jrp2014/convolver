@@ -8,6 +8,7 @@
 #include "convolver/io.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -26,7 +27,7 @@ class SoundFile {
     // The frame count the file declares, when it declares one.
     virtual std::optional<std::size_t> declared_frames() const noexcept = 0;
     // EDGE-16: whether the header marks the file as Ambisonics B-format
-    // (ambisonic_b_format()), read once when the file is opened.
+    // (HeaderInspection::ambisonic), read once when the file is opened.
     virtual bool ambisonic() const noexcept = 0;
     // Fills whole frames, interleaved; returns the frames read, zero at the end.
     // Throws std::runtime_error on a read failure or a nonfinite sample.
@@ -94,25 +95,6 @@ struct WaveSizes {
 // short unless it is shown the sizes (audio_toolbox.cpp).
 void fill_in_sizes(const WaveSizes&, std::uint64_t position,
                    std::span<unsigned char> bytes) noexcept;
-// Rejects a RIFF/WAVE file whose chunks or data are truncated, which libsndfile
-// would accept with fewer frames, naming the file and damaged_file_advice.
-// Other files pass unchecked. Returns the sizes of a WAV whose header never
-// got them, which is read to the end of the file.
-std::optional<WaveSizes> validate_wave(const std::filesystem::path&);
-// EDGE-3: whether a file's format chunk marks it as Ambisonics B-format (the
-// extensible format's B-format subtypes, as .amb files carry), which is never
-// played as true stereo. EDGE-16: in a WAV, RF64, BW64 or Wave64 file,
-// wherever the chunk is among the others. False for anything else, a file
-// that cannot be read included: its reader explains that. Each reader asks
-// once, as it opens the file (SoundFile::ambisonic()).
-bool ambisonic_b_format(const std::filesystem::path&) noexcept;
-// The rate and channel limits every reader applies (1 to max_sample_rate Hz,
-// 1 to max_channel_count channels); throws std::invalid_argument, for values
-// a caller gave.
-void validate_audio_info(AudioInfo);
-// The same for what a file's own header says, a data error: throws
-// std::runtime_error naming the file.
-void validate_file_info(const std::filesystem::path&, AudioInfo);
 // IO-12: samples stored as plain numbers, `frames` frames of info.channels
 // samples each in `encoding`, from byte `offset` of a file. `ambisonic`:
 // the header marks them as B-format (SoundFile::ambisonic()).
@@ -123,20 +105,64 @@ struct StoredSamples {
     std::uint64_t frames = 0;
     bool ambisonic = false;
 };
-// IO-12: libsndfile 1.2.2 decodes every subtype of a Wave64 file with
-// WAVE_FORMAT_EXTENSIBLE as integer PCM, so 32-bit float 1.0 reads as 0.496,
-// A-law and µ-law come out as noise, and 64-bit float does not open. For a
-// Wave64 file whose extensible subtype is 32- or 64-bit float (FFmpeg writes
-// pcm_f32le and pcm_f64le so), returns where its samples are, and whether
-// they are B-format, for open_stored_samples(); both readers decode them so,
-// reading the header once. Throws an AdvisedError
-// naming the file for a subtype that is neither PCM nor such float. Returns
-// nothing for every other file, a Wave64 file it cannot parse included: its
-// reader explains that.
-std::optional<StoredSamples> extensible_wave64_float(const std::filesystem::path&);
+// PERF-40: what a file's header says, read with one open and one walk over
+// its chunks. Each reader inspects a file once, as it opens it; libsndfile or
+// AudioToolbox then opens it a second time to decode it. Only regular files
+// are opened; anything else, or a file that cannot be read, gives the
+// defaults, and its reader explains why it cannot be read.
+struct HeaderInspection {
+    // What its first bytes say (header_marker()).
+    HeaderMarker marker = HeaderMarker::none;
+    // The sizes a WAV whose header never got them should have had, as
+    // fill_in_sizes() writes them; such a file is read to its end.
+    std::optional<WaveSizes> unsized;
+    // IO-12: libsndfile 1.2.2 decodes every subtype of a Wave64 file with
+    // WAVE_FORMAT_EXTENSIBLE as integer PCM, so 32-bit float 1.0 reads as
+    // 0.496, A-law and µ-law come out as noise, and 64-bit float does not
+    // open. For a Wave64 file whose extensible subtype is 32- or 64-bit float
+    // (FFmpeg writes pcm_f32le and pcm_f64le so): where its samples are, for
+    // open_stored_samples(); both readers decode them so.
+    std::optional<StoredSamples> stored;
+    // EDGE-3: whether its format chunk marks it as Ambisonics B-format (the
+    // extensible format's B-format subtypes, as .amb files carry), which is
+    // never played as true stereo. EDGE-16: in a WAV, RF64, BW64 or Wave64
+    // file, wherever the chunk is among the others (SoundFile::ambisonic()).
+    bool ambisonic = false;
+    // Why the reader must refuse the file, an AdvisedError naming it: a
+    // RIFF/WAVE file whose chunks or data are truncated, which libsndfile
+    // would accept with fewer frames, or a Wave64 file with an extensible
+    // subtype that is neither PCM nor such float. Other files pass unchecked.
+    std::exception_ptr refusal;
+    // Throws the refusal, if there is one.
+    void check() const {
+        if (refusal)
+            std::rethrow_exception(refusal);
+    }
+};
+HeaderInspection inspect_header(const std::filesystem::path&);
+// The inspection's refusal, thrown, or else its unsized sizes.
+std::optional<WaveSizes> validate_wave(const std::filesystem::path&);
+// The inspection's B-format marking; false for a file that cannot be read.
+bool ambisonic_b_format(const std::filesystem::path&) noexcept;
+// The WAVE_FORMAT_EXTENSIBLE fields a RIFF/WAVE, RF64 or BW64 file's first
+// format chunk declares, if it has them, found by the same walk over its
+// chunks: for the writer, which checks what libsndfile wrote.
+struct ExtensibleFields {
+    std::uint16_t valid_bits = 0;
+    std::uint32_t channel_mask = 0;
+    std::uint64_t valid_bits_offset = 0; // File offset of wValidBitsPerSample.
+};
+std::optional<ExtensibleFields> declared_extensible(const std::filesystem::path&);
+// The rate and channel limits every reader applies (1 to max_sample_rate Hz,
+// 1 to max_channel_count channels); throws std::invalid_argument, for values
+// a caller gave.
+void validate_audio_info(AudioInfo);
+// The same for what a file's own header says, a data error: throws
+// std::runtime_error naming the file.
+void validate_file_info(const std::filesystem::path&, AudioInfo);
 // Reads `samples` from `path` itself, needing no sound-file library: the
-// headerless files of the AudioToolbox reader, and extensible_wave64_float()
-// files on both readers. `headerless` says the samples were read as the type
+// headerless files of the AudioToolbox reader, and the stored samples
+// inspect_header() finds, on both readers. `headerless` says the samples were read as the type
 // a .cfg gave (invalid_sample_message()); `hint` follows the reason a file
 // cannot be opened. Throws std::runtime_error for a rate or channel count
 // out of range (validate_file_info()).

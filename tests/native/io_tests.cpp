@@ -1626,7 +1626,17 @@ void run(const fs::path& dir) {
         // EDGE-16 (jrp's review of 7bd024f): in an RF64 or Wave64 file too,
         // and after 64 or more other chunks in a WAV.
         require(!detail::ambisonic_b_format(dir / "hall.wav"), "hall.wav taken for B-format");
-        for (const auto& file : convolver::test::b_format_files(dir)) {
+        auto b_format_names = convolver::test::b_format_files(dir);
+        // PERF-40's review: damaged files libsndfile still reads.
+        for (const auto& [name, form] :
+             {std::pair{"b-format-fmt-past-end.rf64",
+                        convolver::test::BFormatFile::rf64_format_past_end},
+              std::pair{"b-format-short-riff.wav",
+                        convolver::test::BFormatFile::riff_short_size}}) {
+            convolver::test::b_format_wave(dir / name, form);
+            b_format_names.emplace_back(name);
+        }
+        for (const auto& file : b_format_names) {
             const auto* name = file.c_str();
             require(detail::ambisonic_b_format(dir / name),
                     "the B-format marking is not recognised in " + file);
