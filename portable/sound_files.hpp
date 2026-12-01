@@ -197,4 +197,8 @@ std::size_t raw_sample_bytes(SampleType);
 // as NaN, which the readers refuse. Integers are scaled by 2^-(bits-1), as
 // libsndfile does.
 float decode_raw(const std::byte*, RawEncoding, std::size_t width) noexcept;
+// PERF-42: `count` samples from `p` into `out`, each exactly as decode_raw()
+// decodes it, a block at a time (native-order 32-bit float is copied).
+void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding, std::size_t width,
+                        float* out) noexcept;
 } // namespace convolver::detail
