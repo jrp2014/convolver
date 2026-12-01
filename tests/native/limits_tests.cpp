@@ -94,10 +94,34 @@ void canonical_errors(const fs::path& dir) {
                         errors[0].include_chain()[0].line == 1,
                     "canonical error must carry its file and include chain");
         } else {
-            require(visited.empty() && errors.size() == 2 &&
-                        errors[1].location().file == dir / "good.cfg" &&
-                        errors[1].location().line == 4 && errors[1].code() == "unreadable",
-                    "IR canonical error must carry the reference location");
+            // PERF-46 (jrp, 1 December 2026): an IR that cannot be resolved,
+            // like a missing one, does not stop the list while its entry is
+            // passed over; only bad.cfg, which is missing, is reported, and
+            // the IR is watched as named.
+            const auto& sources = resolver.sources();
+            require(visited == std::vector<fs::path>{dir / "good.cfg"} && errors.size() == 1 &&
+                        errors[0].location().file == dir / "bad.cfg" &&
+                        std::find(sources.begin(), sources.end(), dir / "ir.wav") != sources.end(),
+                    "an IR that cannot be resolved stops the list while its entry is passed over");
+            // Chosen, it is reported at its line before its IRs are decoded.
+            std::vector<ConfigurationError> chosen_errors;
+            Resolver chooser(
+                [&](const Resolver::Leaf& leaf) {
+                    if (leaf.choose)
+                        (*leaf.choose)();
+                    return true;
+                },
+                [&](const ConfigurationError& e) {
+                    chosen_errors.push_back(e);
+                    return true;
+                },
+                {}, files);
+            chooser.run(dir / "canonical-list.txt");
+            require(chosen_errors.size() == 2 &&
+                        chosen_errors[1].location().file == dir / "good.cfg" &&
+                        chosen_errors[1].location().line == 4 &&
+                        chosen_errors[1].code() == "unreadable",
+                    "a chosen entry's IR that cannot be resolved is not reported at its line");
         }
     }
     auto files = Resolver::from(libsndfile_files());
@@ -135,6 +159,26 @@ void run(const fs::path& dir) {
         require(parse_configuration_text(exact, "t").configuration.paths.size() == 1,
                 "text of exactly 1 MiB is accepted");
         rejection([&] { parse_configuration_text(exact + "x", "t"); }, "1 MiB + 1 byte");
+        // PERF-46: read in pieces, up to one byte past the limit, whatever
+        // the file's size relative to a piece.
+        for (const std::size_t size : {std::size_t{0}, cfg.size(), std::size_t{64 * 1024},
+                                       max_text_bytes, max_text_bytes + 1, max_text_bytes + 5}) {
+            std::string text = cfg;
+            text.resize(size, 'x');
+            text_file(dir / "sized.cfg", text);
+            require(read_configuration_text(dir / "sized.cfg") ==
+                        text.substr(0, std::min(size, max_text_bytes + 1)),
+                    "a file of " + std::to_string(size) + " bytes is not read as it is");
+        }
+        // A sound file's first piece shows it is not a configuration, so a
+        // caller that needs only that reads no further.
+        std::string binary(2 * max_text_bytes, 'x');
+        binary[100] = '\0';
+        text_file(dir / "binary.wav", binary);
+        const auto first = read_configuration_text(dir / "binary.wav", true);
+        require(first.size() <= 64 * 1024 && not_configuration_text(first) &&
+                    read_configuration_text(dir / "binary.wav").size() == max_text_bytes + 1,
+                "a binary file is read past its first piece");
     }
     // 16 active nesting levels: 15 lists then a configuration load; one more fails.
     for (const std::size_t depth : {max_list_depth, max_list_depth + 1}) {

@@ -12,6 +12,7 @@
 #include "attenuation.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
+#include "figure_cache.hpp"
 #include "filter_file.hpp"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
@@ -147,18 +148,22 @@ void parts(const std::vector<char>& bytes, int trials) {
         start = Clock::now();
         convolver::validate_configuration(c);
         const double v = ms_since(start);
+        // As HostFilter accepts a filter: both hashes, which also find any
+        // nonfinite tap, then the tail, validating without reading the taps
+        // (PERF-61).
         start = Clock::now();
-        volatile auto t = convolver::configuration_tail_frames(c);
+        std::size_t nonfinite = 0;
+        volatile auto id = convolver::detail::filter_key(c, &nonfinite).identity;
+        (void)id;
+        const double ident = ms_since(start);
+        start = Clock::now();
+        volatile auto t = convolver::detail::configuration_tail_frames(c, nonfinite);
         (void)t;
         const double tl = ms_since(start);
         start = Clock::now();
         volatile auto k = convolver::detail::kernel_sums(c).peak;
         (void)k;
         const double ks = ms_since(start);
-        start = Clock::now();
-        volatile auto id = convolver::configuration_identity(c);
-        (void)id;
-        const double ident = ms_since(start);
         start = Clock::now();
         {
             // At the restored latency, as setActive prepares it (the
@@ -182,10 +187,10 @@ void parts(const std::vector<char>& bytes, int trials) {
         engine.push_back(en);
         encode.push_back(ec);
     }
-    std::printf("  parts (ms): read_state %.1f, validate_configuration %.1f, "
-                "configuration_tail_frames %.1f, kernel_sums %.1f, configuration_identity %.1f, "
-                "Engine %.1f, encode_host_state %.1f\n",
-                median(decode), median(validate), median(tail), median(sums), median(identity),
+    std::printf("  parts (ms): read_state %.1f, validate_configuration %.1f, filter_key %.1f, "
+                "configuration_tail_frames from the key %.1f, kernel_sums %.1f, Engine %.1f, "
+                "encode_host_state %.1f\n",
+                median(decode), median(validate), median(identity), median(tail), median(sums),
                 median(engine), median(encode));
 }
 } // namespace
