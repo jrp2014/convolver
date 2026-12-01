@@ -9,7 +9,8 @@
   x86-64 baseline, or MSVC's `/arch:AVX*`. It used to catch only
   `-march=native`, `-mcpu=native` and `/arch:AVX*`. The build now also
   records the compile options of every target the packaged binaries are
-  built from and of their sources, and the same check applies to them,
+  built from (OBJECT libraries included), of their sources and of their
+  directories' flags, and the same check applies to them,
   except that `portable/kernels_avx2.cpp`, whose kernels are chosen at run
   time, may add AVX2 and FMA and nothing else
   ([candidates](../docs/develop/releasing.md#candidates)).
@@ -18,7 +19,10 @@
   stops a program at any such instruction), names the baseline kernels and
   renders the three first-use examples to their expected output
   (`tests/release/without_avx2.py`). A build with `-march=x86-64-v3` added
-  stops there at once.
+  stops there at once. It runs in a job of its own on `ubuntu-latest`,
+  since the QEMU of Ubuntu 22.04, where the candidate is built, ran an AVX2
+  instruction without stopping; a probe refuses such an emulator, and the
+  complete candidate waits for this job.
 
 ## Done
 

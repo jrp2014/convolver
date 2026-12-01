@@ -13,8 +13,10 @@ the check cannot pass only because the emulator ran it.
 
   python3 tests/release/without_avx2.py --archive build/assets/Convolver-X.Y.Z-linux-x86_64.zip
 
-It needs `qemu-x86_64` (Debian and Ubuntu: qemu-user) and a C compiler for
-the probe, `cc` unless --cc names another.
+It needs `qemu-x86_64` 7.2 or later (Debian and Ubuntu: qemu-user), whose
+decoder stops at instructions the chosen model lacks; Ubuntu 22.04's QEMU
+6.2 ran the probe's AVX2 instruction, and the probe refuses it. It also
+needs a C compiler for the probe, `cc` unless --cc names another.
 """
 
 import argparse

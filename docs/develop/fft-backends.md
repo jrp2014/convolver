@@ -514,7 +514,7 @@ Measured on x86-64 in October 2026 (PERF-4,
   non-finite input, filters and state are accepted.
 - `-march=native` and `-march=x86-64-v3` cannot be used for distributed
   binaries. The release check refuses any `-march` or `-mcpu`, AVX, FMA
-  and newer extensions, and `/arch:AVX*`, in the global flags and in every
+  and the other extensions it lists, and `/arch:AVX*`, in the global flags and in every
   packaged target's and source's compile options, except AVX2 and FMA on
   `portable/kernels_avx2.cpp`; the Linux candidate also renders the
   first-use examples on an emulated processor without AVX2 (REL-29,

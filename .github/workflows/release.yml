@@ -229,18 +229,6 @@ jobs:
           else
             "${command[@]}"
           fi
-      # REL-29: the Linux package's renderer on an emulated x86-64 processor
-      # without AVX2 or FMA (QEMU user mode, which stops at any such
-      # instruction): it must choose the baseline kernels and render the
-      # first-use examples. Windows and macOS packages have the release flag
-      # check (verify_artifact.py) only.
-      - name: Run the Linux package without AVX2
-        if: runner.os == 'Linux'
-        timeout-minutes: 10
-        run: |
-          sudo apt-get install -y --no-install-recommends qemu-user
-          python scripts/release/resolve.py packages qemu-user
-          python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-$CANDIDATE_PLATFORM.zip"
       # PLUG-5, AU-5: install the macOS package on this disposable runner,
       # check where each file lands, the signatures and the installed Audio
       # Unit (au.bundle's checks and auval -strict), then uninstall. An
@@ -380,12 +368,41 @@ jobs:
           python tests/release/macos_installer.py --archive "$archive" --installer "${archive%.zip}.pkg" \
             --team-id "$team"
 
+  # REL-29: the Linux package's renderer on an emulated x86-64 processor
+  # without AVX, AVX2 or FMA (QEMU user mode, which stops at any such
+  # instruction): it must choose the baseline kernels and render the
+  # first-use examples. On ubuntu-latest, whose QEMU (7.2 or later) stops at
+  # AVX2 instructions; Ubuntu 22.04's QEMU 6.2, where the candidate is built,
+  # ran them (run 46772222100). Windows and macOS packages have the release
+  # flag check (verify_artifact.py) only.
+  without-avx2:
+    needs: [scope, candidates]
+    if: needs.scope.outputs.package == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-linux-x86_64
+          path: build/assets
+      - name: Run the Linux package without AVX2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          python scripts/release/resolve.py packages qemu-user
+          python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-linux-x86_64.zip"
+
   collect:
-    needs: [scope, candidates, check-signed]
+    needs: [scope, candidates, without-avx2, check-signed]
     # The complete candidate needs every platform, which a draft does not
     # build (CI-54).
     if: >-
       !cancelled() && needs.scope.outputs.full == 'true' && needs.candidates.result == 'success' &&
+      needs.without-avx2.result == 'success' &&
       (needs.check-signed.result == 'success' || (!inputs.sign_macos && needs.check-signed.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15

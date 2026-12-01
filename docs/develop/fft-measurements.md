@@ -1896,7 +1896,9 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
 The [divergence table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence) is the output of `native.kernel_divergence` in a Release
 build (`ctest -R kernel_divergence -V`, or run `convolver_kernel_divergence_tests`).
 
-Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA.
+Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA,
+or on Windows (or with `--msvc`) the MSVC variants below; without
+`--compiler` it uses the compiler CMake finds.
 
 `--callback` compares the portable Release settings as the plug-ins run
 (PERF-65): `convolver_callback_benchmark` over stereo room correction, the

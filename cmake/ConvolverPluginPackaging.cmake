@@ -59,6 +59,11 @@ endif()
 # from, theirs and those of the libraries they link, and of each target's
 # sources, keyed "target" and "target source". verify_artifact.py refuses a
 # processor-specific option in any of them but the AVX2 kernels' own file.
+# Also each of those targets' directories' CMAKE_C(XX)_FLAGS(_RELEASE), keyed
+# "directory path", which a subdirectory can change. Not seen: an imported
+# target that is neither global nor visible here (one made by pkg-config in
+# a subdirectory, such as the LV2 headers'), whose options the Linux
+# candidate's run without AVX2 (without_avx2.py) covers at run time.
 # Unevaluated: a generator expression is recorded as written, with each $
 # escaped as \u0024 so that file(GENERATE) leaves it alone.
 function(convolver_record_options key)
@@ -108,10 +113,26 @@ while(convolver_scan_pending)
     endforeach()
     convolver_record_options("${convolver_scan_target}" ${convolver_scan_options})
     get_target_property(convolver_scan_dir "${convolver_scan_target}" SOURCE_DIR)
+    # A subdirectory can change the global flags for its own targets.
+    set(convolver_scan_options "")
+    foreach(convolver_scan_variable IN ITEMS CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_RELEASE CMAKE_C_FLAGS CMAKE_C_FLAGS_RELEASE)
+        get_directory_property(convolver_scan_value DIRECTORY "${convolver_scan_dir}"
+            DEFINITION ${convolver_scan_variable})
+        list(APPEND convolver_scan_options ${convolver_scan_value})
+    endforeach()
+    cmake_path(RELATIVE_PATH convolver_scan_dir BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        OUTPUT_VARIABLE convolver_scan_relative)
+    convolver_record_options("directory ${convolver_scan_relative}" ${convolver_scan_options})
     foreach(convolver_scan_source IN LISTS convolver_scan_sources)
-        if(convolver_scan_source MATCHES "\\$<")
+        if(convolver_scan_source MATCHES "^\\$<TARGET_OBJECTS:([^$<>]+)>$")
+            # An OBJECT library's code is in the package too.
+            list(APPEND convolver_scan_pending "${CMAKE_MATCH_1}")
+            continue()
+        elseif(convolver_scan_source MATCHES "\\$<")
             continue()
         endif()
+        # A relative name would be looked up in this directory, not the target's.
+        cmake_path(ABSOLUTE_PATH convolver_scan_source BASE_DIRECTORY "${convolver_scan_dir}" NORMALIZE)
         set(convolver_scan_options "")
         foreach(convolver_scan_property IN ITEMS COMPILE_OPTIONS COMPILE_FLAGS)
             get_source_file_property(convolver_scan_value "${convolver_scan_source}"
@@ -121,7 +142,6 @@ while(convolver_scan_pending)
             endif()
         endforeach()
         if(convolver_scan_options)
-            cmake_path(ABSOLUTE_PATH convolver_scan_source BASE_DIRECTORY "${convolver_scan_dir}" NORMALIZE)
             cmake_path(RELATIVE_PATH convolver_scan_source BASE_DIRECTORY "${PROJECT_SOURCE_DIR}")
             convolver_record_options("${convolver_scan_target} ${convolver_scan_source}" ${convolver_scan_options})
         endif()

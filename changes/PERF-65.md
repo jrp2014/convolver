@@ -13,10 +13,7 @@
   optimisation, or with MSVC `/O2 /Ob2`, `/Ob3` and link-time code
   generation. The Workload measurements workflow runs it by hand on the
   candidates' Linux and Windows images with PFFFT ("flags"), not in pull
-  request CI. On the Linux cloud VM (GCC 13, Ooura, three rounds) `-O3`
-  was 1.25 to 1.7 times as fast as `-O2` and up to 1.2 times as fast as
-  with link-time optimisation, with the same oracle error of 3.19 × 10⁻⁷
-  ([compiler flags](../docs/develop/fft-measurements.md#compiler-flags)).
+  request CI ([compiler flags](../docs/develop/fft-measurements.md#compiler-flags)).
 
 ## Done
 
