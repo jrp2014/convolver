@@ -5,9 +5,9 @@
 The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
-check that damage in the dropped frames fails it. Others check which
-retained renders a later release, built the same way, rendered differently,
-so that they keep only the bound. They run in pre-commit.
+check that damage in the dropped frames fails it. Others check that identical
+samples are asked only of the captured release's own version. They run in
+pre-commit.
 """
 
 import contextlib
@@ -92,53 +92,22 @@ class AudioUnitPrefix(unittest.TestCase):
         self.assertIn('sample 5 of channel 0 is nan', self.check(change) or '')
 
 
-BUILD = {'compiler': 'GNU 12.3.0', 'configuration': 'Release', 'flags': ' -O3 -DNDEBUG -g', 'backend': 'PFFFT'}
+class SameVersion(unittest.TestCase):
+    """Identical samples only from the release's own version; a later engine may round differently."""
 
+    def test_the_release_s_own_version(self):
+        lines = ['Convolver portable 0.22.41', 'FFT backend: PFFFT / 1.3.2, SSE1']
+        self.assertTrue(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
 
-class ChangedLater(unittest.TestCase):
-    """A render a later release built the same way changed keeps only the bound."""
+    def test_a_later_version(self):
+        lines = ['Convolver portable 0.22.42', 'FFT backend: PFFFT / 1.3.2, SSE1']
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
 
-    def write(self, root, version, digest, backend='FFT backend: PFFFT / 1.3.2, SSE1'):
-        folder = root / version
-        folder.mkdir()
-        record = {
-            'captured': {'build': BUILD, 'cli_version': [backend, 'CPU kernels: AVX2+FMA']},
-            'files': {'expected/a.wav': digest, 'package/a.cfg': 'same'},
-        }
-        (folder / 'manifest.json').write_text(json.dumps(record), encoding='utf-8')
-        return folder
+    def test_a_version_that_only_starts_the_same(self):
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.13.2'), ['Convolver portable 0.13.24']))
 
-    def changed(self, *specs):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
-            folders = [self.write(root, *spec) for spec in specs]
-            return run_upgrade.changed_later(folders)
-
-    def test_a_render_changed_by_a_later_release_is_found(self):
-        self.assertEqual(self.changed(('0.22.27', 'one'), ('0.22.33', 'two')), {('0.22.27', 'expected/a.wav')})
-
-    def test_the_later_release_keeps_its_check(self):
-        self.assertNotIn(('0.22.33', 'expected/a.wav'), self.changed(('0.22.27', 'one'), ('0.22.33', 'two')))
-
-    def test_versions_are_ordered_by_number(self):
-        # 0.13.12 is later than 0.13.2, though it sorts before it as text.
-        self.assertEqual(self.changed(('0.13.12', 'two'), ('0.13.2', 'one')), {('0.13.2', 'expected/a.wav')})
-
-    def test_a_different_build_changes_nothing(self):
-        other = 'FFT backend: Ooura / fftsg (built in)'
-        self.assertEqual(self.changed(('0.22.10', 'one', other), ('0.22.27', 'two')), set())
-
-    def test_the_same_render_changes_nothing(self):
-        self.assertEqual(self.changed(('0.22.33', 'one'), ('0.22.41', 'one')), set())
-
-    def test_exact_for_relaxes_only_the_changed_file(self):
-        folder = pathlib.Path('0.22.27')
-        changed = {('0.22.27', 'expected/a.wav')}
-        with contextlib.redirect_stdout(io.StringIO()) as printed:
-            self.assertFalse(run_upgrade.exact_for(folder, 'expected/a.wav', changed, exact=True))
-        self.assertIn('rendered it differently', printed.getvalue())
-        self.assertTrue(run_upgrade.exact_for(folder, 'expected/b.wav', changed, exact=True))
-        self.assertFalse(run_upgrade.exact_for(folder, 'expected/b.wav', changed, exact=False))
+    def test_no_version_lines(self):
+        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), []))
 
 
 if __name__ == '__main__':

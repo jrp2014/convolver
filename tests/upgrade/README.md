@@ -55,9 +55,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
   (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33 and 0.22.41 so far):
-  one folder per case, each
-  a session the release's own LV2 plug-in saved through lilv (`state.ttl` and `manifest.ttl`, as Jalv and
-  other lilv hosts save one), with a copy of the case's filter files, which
+  one folder per case, each a session the release's own LV2 plug-in saved
+  through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
+  save one), with a copy of the case's filter files, which
   the plug-in chose through its filter parameter as a host's file chooser
   does, so the state holds the filter's path relative to the folder. Each
   case at the default settings, and the first-use stereo and crossover
@@ -132,16 +132,15 @@ For each case, `run_upgrade.py`:
   peak when it is louder than full scale, since float rounding grows with the
   level. A newer compiler may change the samples within it (jrp's
   [decision](../../docs/project/decisions.md#releases)).
-- requires identical samples only when this build compiles and runs as the
+- requires identical samples only when this build is the captured
+  release's own version (its CLI's `Convolver portable X.Y.Z` line, as a
+  build of the release's tag reports it) and compiles and runs as the
   capture did: the same compiler and version, configuration, compiler flags
   (as the package manifest records them), FFT backend and CPU kernels
-  (PERF-4); the block sizes always are. CTest passes the compiler,
-  configuration and flags; run by hand without all three, the check uses the
-  bound. A render that a later release, built and run the same way, rendered
-  differently is held to the bound too: the engine's rounding has changed
-  since, so no current build can match it sample for sample, and the later
-  release's render keeps the identical-samples check. 0.22.27's first-use
-  stereo render is the one so far (PERF-52 changed it in 0.22.33). Each run
+  (PERF-4); the block sizes always are. A later version's engine may round
+  differently within the bound, as PERF-52 did between 0.22.27 and 0.22.33
+  (jrp, 1 December 2026). CTest passes the compiler, configuration and
+  flags; run by hand without all three, the check uses the bound. Each run
   prints which rule applies.
 - prints, for each check that is not identical, the first differing sample,
   the largest difference as a share of the bound and in float epsilons of the
@@ -174,8 +173,8 @@ reproduced them within 1.8% of the bound.
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
 capture without the check knowing (a different libm, which computes Ooura's
-twiddle factors, or a per-target flag), or the DSP changed; the message says
-so.
+twiddle factors, or a per-target flag), or the build's source is not the
+release's; the message says so.
 
 ## Rules
 
@@ -187,9 +186,9 @@ so.
   ([CI triggers](../../docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
   A deliberate incompatibility is jrp's decision, recorded in the
   [decisions log](../../docs/project/decisions.md), and the check it breaks is
-  changed in the same pull request, not the file. So is a deliberate
-  numerical change that stays within the bound (an optimisation, say) but
-  breaks an identical-samples check.
+  changed in the same pull request, not the file. A numerical change that
+  stays within the bound (an optimisation, say) needs neither: later versions
+  are held to the bound.
 - Capture each published preview once, after publication, with
   [`capture.py`](capture.py) on Linux x86-64 from that release's Linux ZIP
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)),
