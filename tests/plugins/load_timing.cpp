@@ -16,7 +16,15 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <sys/utsname.h>
 #include <time.h> // clock_gettime, gmtime_r
 #endif
@@ -147,6 +155,55 @@ double thread_cpu() {
 #endif
 }
 
+// PERF-62: sleeps until about `t`. Windows' default timer wakes a sleeping
+// thread only at its tick, about 15.6 ms, so std::this_thread::sleep_until
+// woke the audio thread 12-15 ms after a callback was due and every Windows
+// entry was not qualified. A high-resolution waitable timer (Windows 10 1803
+// and later) wakes within about a millisecond without changing the timer
+// resolution of the whole system, as timeBeginPeriod would; where one cannot
+// be made, this falls back to sleep_until.
+class Sleeper final {
+  public:
+    Sleeper() {
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                        TIMER_ALL_ACCESS);
+#endif
+    }
+    ~Sleeper() {
+#if defined(_WIN32)
+        if (timer_)
+            CloseHandle(timer_);
+#endif
+    }
+    Sleeper(const Sleeper&) = delete;
+    Sleeper& operator=(const Sleeper&) = delete;
+    void until(Clock::time_point t) const {
+#if defined(_WIN32)
+        if (timer_) {
+            const auto left = t - Clock::now();
+            if (left <= Clock::duration::zero())
+                return;
+            // A negative due time is relative, in units of 100 ns.
+            LARGE_INTEGER due;
+            due.QuadPart = -std::chrono::duration_cast<
+                                std::chrono::duration<long long, std::ratio<1, 10000000>>>(left)
+                                .count();
+            if (due.QuadPart < 0 &&
+                SetWaitableTimerEx(timer_, &due, 0, nullptr, nullptr, nullptr, 0))
+                WaitForSingleObject(timer_, INFINITE);
+            return;
+        }
+#endif
+        std::this_thread::sleep_until(t);
+    }
+
+  private:
+#if defined(_WIN32)
+    HANDLE timer_ = nullptr;
+#endif
+};
+
 // Calls the driver's process() every `block` frames of real time, as a
 // host's audio device does, and records each callback (CallbackRecord). A
 // callback is late when it finishes after the next one was due; the
@@ -265,6 +322,7 @@ class Renderer final : public Audio {
     }
 
     void loop() {
+        const Sleeper sleeper;
         auto due = Clock::now();
         while (!stop_) {
             if (fill_one()) {
@@ -272,9 +330,9 @@ class Renderer final : public Audio {
                 continue;
             }
             // Sleeps until just before the callback is due and waits out the
-            // rest: some timers (Windows) wake a millisecond or more late,
+            // rest: even a precise timer can wake a millisecond or so late,
             // which would show as late callbacks the plug-in did not cause.
-            std::this_thread::sleep_until(due - std::chrono::milliseconds(2));
+            sleeper.until(due - std::chrono::milliseconds(2));
             while (Clock::now() < due)
                 std::this_thread::yield();
             const std::function<void()>* task = nullptr;
