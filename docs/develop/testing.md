@@ -596,7 +596,11 @@ cases.
   takes the new preset's own name, and a name whose identity does not match
   the filter is dropped. A `--name` the state cannot hold is refused for
   every format with nothing written (PLUG-54), while a file name that long
-  gives a preset without a name.
+  gives a preset without a name. PERF-41: each `.aupreset` and LV2
+  `preset.ttl` must match, byte for byte, the form Python's `plistlib` and
+  lilv write; a folder named `.vstpreset` is refused with advice; and a
+  named pipe holding exactly the size limit is read and judged as a preset,
+  while one holding more is refused without being read to its end.
 
 - `export.equalizer_apo`: `convolver-equalizer-apo` exports the first-use
   examples and a configuration list, and a model of Equalizer APO 1.4.2 (written
