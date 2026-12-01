@@ -317,16 +317,19 @@ cases.
   callbacks, and after another 30 s filter replaces it while it rings; a
   configuration list with different left and right echoes at 44.1 and
   48 kHz plays its 48 kHz entry, then at 44.1 or 96 kHz plays silence and
-  names 48000 Hz, plays again at 48 kHz, and does the same when reopened
-  (the state keeps the entry chosen, EDGE-1); Estimated on a 2 s diffuse
+  names 48000 Hz, plays again at 48 kHz, and when reopened plays the same
+  entry at 48 kHz and refuses 44.1 kHz (the state keeps the entry chosen,
+  EDGE-1); Estimated on a 2 s diffuse
   reverb plays Clip-safe's output sample for sample until the estimate is
   found, then Clip-safe's times the difference of the two figures, history
   kept; a project saved with a `.cfg` and its WAVs plays the same output,
   bit for bit, after the folder is moved; and a mono file on each channel, a
   four-channel true-stereo file and a 2-in, 3-out matrix with gains and
   delays give each output exactly its own paths. How late callbacks are at
-  64 and 128 frames is for the load-timing tests' `--small-blocks` entries
-  ([load timing](load-timing.md)).
+  64 and 128 frames while a 30 s filter loads is for the load-timing tests'
+  `--small-blocks` entries ([load timing](load-timing.md)); the window's
+  entry for a list, deadlines while a full-history 30 s filter plays and a
+  host's exported tail remain HOST-17's.
 - `native.limits`: every resource limit accepted at its value and rejected just
   beyond it, using the production constants: 1 MiB per text file, 16 nesting
   levels, 4096 list visits, 16 MiB of configuration text per resolution (shared

@@ -10,13 +10,7 @@
   configuration list plays after a rate change and after reopening;
   Estimated on a long diffuse reverb before and after its estimate, beside
   Clip-safe; a moved IR library; and routing (a mono file on each channel,
-  true stereo and a general matrix). The load-timing tests take
-  `--small-blocks` for the 30 s filter at 64 and 128-frame callbacks. See
-  [native production tests](../docs/develop/testing.md#native-production-tests).
-
-## Done
-
-- [x] **HOST-17 — Host checks from what reverb users report.** 1 December
-  2026, each scenario tested automatically, with no defect found
-  ([native production tests](../docs/develop/testing.md#native-production-tests),
-  [load timing](../docs/develop/load-timing.md)).
+  true stereo and a general matrix). No defect was found. The load-timing
+  tests take `--small-blocks` to time callbacks at 64 and 128 frames while
+  the 30 s filter loads. What the shared layer cannot show stays in HOST-17.
+  See [native production tests](../docs/develop/testing.md#native-production-tests).

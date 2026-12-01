@@ -87,6 +87,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-5**, **PLUG-11** | Optimisation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though VST3-5 may for 60 s and large 96 kHz multichannel filters |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
+| **HOST-17** | What `native.journeys` cannot reach of five host checks drawn from what reverb users report: the window's entry for a list, deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | jrp's Mac session, after the checks left, or a machine the load-timing tests qualify |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
@@ -199,6 +200,30 @@ Foundation items are parked by owner decision instead.
   with a test, without the installer for the old 0.14.0 baseline, reusing
   the repository's audio generators where they fit; the kit used in earlier
   sessions stays as it was.
+- [ ] **HOST-17 — Host checks from what reverb users report.** Five
+  difficulties that user reports and vendor guidance repeat (jrp's review of
+  0.22.17, 29 November 2026; the sources are in the pull request that added
+  this item), the most common journeys first. Since 1 December 2026 `native.journeys`
+  ([native production tests](docs/develop/testing.md#native-production-tests))
+  checks, through the layer every format shares, the output of all five: a
+  30 s filter's whole tail at 64 and 128-frame callbacks and after a
+  replacement; which entry of a list plays after a rate change and after
+  reopening; Estimated beside Clip-safe either side of its estimate; a
+  moved IR library; and routing. The load-timing tests' `--small-blocks`
+  time callbacks at those buffers while the 30 s filter loads, outside CI
+  ([load timing](docs/develop/load-timing.md)). No defect was found.
+  **Remains:** (1) callback deadlines, not average CPU, while a
+  full-history 30 s filter plays at 64 and 128 frames, which needs a
+  machine the load-timing tests qualify (for example `--small-blocks
+  --warm` in the [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification),
+  or [check 9](docs/project/status.md#checks-left-before-publication)), and a
+  host's exported tail; (2) the window's entry for a list at selection,
+  after a rate change and after reopening; (3) for a boosting impulse, the
+  full-scale output against the gain the window recommends. Use the
+  command line, HOST-11's REAPER script or the adapter tests wherever they
+  reach the same behaviour. **Done when** each is tested automatically or
+  recorded from a host as [every report](docs/develop/host-testing.md#every-report)
+  asks, and each defect found has its own item.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.

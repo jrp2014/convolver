@@ -117,9 +117,15 @@ void add_response(Taps& into, const Taps& input, const Taps& taps, float gain = 
             into[t + k] += gain * x * h;
 }
 // Compares output frames [from, to) with `expected` (zero elsewhere), to a
-// thousandth of a percent of full scale: the transforms round.
+// thousandth of a percent of full scale: the transforms round. Every expected
+// tap from `from` on must fall in the range, so a play cut short fails.
 void compare(const std::vector<float>& output, const Taps& expected, std::size_t from,
              std::size_t to, const std::string& what) {
+    if (!expected.empty() && expected.rbegin()->first >= from &&
+        expected.rbegin()->first >= std::min(to, output.size()))
+        throw std::runtime_error(
+            what + ": the output ends at frame " + std::to_string(std::min(to, output.size())) +
+            ", before the tap expected at frame " + std::to_string(expected.rbegin()->first));
     for (std::size_t t = from; t < std::min(to, output.size()); ++t) {
         const auto e = expected.contains(t) ? expected.at(t) : 0.f;
         if (std::abs(output[t] - e) > 1e-5f) {
@@ -178,8 +184,8 @@ void long_reverb_small_buffers(const fs::path& dir) {
         for (std::size_t c = 0; c < 2; ++c) {
             Taps expected;
             add_response(expected, {{again + (c ? 7 : 0), c ? -1.f : 1.f}}, second[c]);
-            // From when the crossfade has surely ended (a block's warm-up
-            // and 256 frames) to the end of the second filter's tail.
+            // From well after the crossfade has ended (a block's warm-up and
+            // 256 frames, with 4096 to spare) to the second filter's tail end.
             compare(swapped[c], expected, replaced + 2 * block + 4096, swapped[c].size(),
                     "after a long filter replaced the 30 s one at " + tag + ", output " +
                         std::to_string(c + 1));
@@ -258,7 +264,6 @@ void list_after_rate_change(const fs::path& dir) {
     // Reopened as a project restores it: the same entry, at 48 kHz only.
     const auto saved = encode_host_state(l.filter.saved_view());
     HostFilter reopened;
-    std::optional<HostPlayback> installed;
     reopened.load(decode_host_state(saved), std::nullopt, {}, {}, nullptr,
                   HostLoadCheck::keep_until_suited);
     const auto at_rate = reopened.activation(at48);
@@ -337,21 +342,25 @@ void estimated_long_reverb(const fs::path& dir) {
     // After the ramp, the estimate's output is Clip-safe's times the ratio.
     for (std::size_t done = 0; done < 4096; done += 64)
         block(b0, b1);
-    double after = 0, worst = 0;
+    double after = 0, safe_level = 0, worst = 0;
     for (std::size_t done = 0; done < rate / 2; done += 64) {
         block(b0, b1);
         for (std::size_t t = 0; t < 64; ++t) {
             worst = std::max({worst, std::abs(double(b0[t]) - double(a0[t]) * ratio),
                               std::abs(double(b1[t]) - double(a1[t]) * ratio)});
-            if (done + 64 >= rate / 2)
+            if (done + 64 >= rate / 2) {
                 after += double(b0[t]) * b0[t];
+                safe_level += double(a0[t]) * a0[t];
+            }
         }
     }
+    // Silence would pass both comparisons: the reverb must sound.
+    require(before > 1e-6 && safe_level > 1e-6, "the reverb's output is silent");
     require(worst < 1e-5, "after its estimate, Estimated is not Clip-safe times " +
                               std::to_string(ratio) + ": off by " + std::to_string(worst));
     std::cout << "estimated reverb: bound " << *clip_db << " dB, estimate " << *estimate_db
               << " dB, shown " << shown_before << " then " << shown_after << ", level "
-              << 10 * std::log10(after / before) << " dB louder\n";
+              << 10 * std::log10(after / safe_level) << " dB above Clip-safe\n";
 }
 
 // (4) A moved IR library: a configuration and its impulse files chosen,

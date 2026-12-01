@@ -137,8 +137,9 @@ struct Options {
     int attempts = 3; // Runs of an entry, until one passes (when enforced).
 };
 
-// Sets long_filters and warm from "--long" and "--warm" among argv[first]
-// onwards, as the formats' load-timing commands take them.
+// Sets long_filters, warm and small_blocks from "--long", "--warm" and
+// "--small-blocks" among argv[first] onwards, as the formats' load-timing
+// commands take them.
 void read_flags(Options&, int argc, char** argv, int first);
 
 // The input the audio thread plays: noise from -0.1 to 0.1 on every channel,
