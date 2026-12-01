@@ -389,6 +389,7 @@ def main():
     parser.add_argument('--seconds', type=float, default=1.0, help='timed seconds per warm run')
     parser.add_argument('--csv', help='write every run here')
     parser.add_argument('--label', default=platform.node() or 'this machine')
+    parser.add_argument('--largest', help='PERF-49 experiment: the largest partition block')
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument('--quick', action='store_true', help='one round of three workloads')
     choice.add_argument(
@@ -437,6 +438,8 @@ def main():
                     '--seconds',
                     str(args.seconds if scenario == 'warm' else 0.001),
                 ]
+                if args.largest:
+                    command += ['--largest', args.largest]
                 result, peak = run(command)
                 row = {'round': number, **case, 'latency': latency, **result, 'peak_rss_bytes': peak, 'machine': host}
                 row['scenario'] = scenario

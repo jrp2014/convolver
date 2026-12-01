@@ -13,6 +13,7 @@
 #include "convolver/io.hpp"
 #include "denormals.hpp"
 #include "kernels.hpp"
+#include "partitions.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,7 +34,7 @@ double microseconds(Clock::duration d) {
 struct Options {
     std::string scenario = "warm", layout = "matrix", filter = "noise",
                 thread_denormals = "gradual";
-    std::size_t taps = 65536, inputs = 6, outputs = 6, block = 256, callback = 64;
+    std::size_t taps = 65536, inputs = 6, outputs = 6, block = 256, callback = 64, largest = 0;
     double seconds = 2;
 };
 const char* usage =
@@ -75,6 +76,8 @@ Options parse(int argc, char** argv) {
             o.filter = value;
         else if (key == "--thread-denormals")
             o.thread_denormals = value;
+        else if (key == "--largest") // PERF-49 experiment: the largest partition block.
+            o.largest = std::stoul(value);
         else
             throw std::invalid_argument(usage);
     }
@@ -205,6 +208,11 @@ void write_crossover(const Options& o, const std::filesystem::path& dir) {
 int main(int argc, char** argv) {
     try {
         const auto o = parse(argc, argv);
+        static convolver::detail::PartitionLayout layout = convolver::detail::partition_layout();
+        if (o.largest) {
+            layout.largest = o.largest;
+            convolver::detail::force_partition_layout(&layout);
+        }
         convolver::detail::set_denormals_flushed(o.thread_denormals == "flush");
         if (o.scenario == "load") {
             const auto dir = std::filesystem::temp_directory_path() /

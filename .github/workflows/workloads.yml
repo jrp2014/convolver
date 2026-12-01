@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   measure:
-    name: ${{ matrix.os }} / ${{ matrix.fft }}
+    name: ${{ matrix.os }} / ${{ matrix.fft }} / largest ${{ matrix.largest }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -37,10 +37,16 @@ jobs:
         include:
           - os: ubuntu-latest
             fft: PFFFT
-          - os: macos-latest
-            fft: ACCELERATE
+            largest: 8192
+          - os: ubuntu-latest
+            fft: PFFFT
+            largest: 16384
           - os: windows-latest
             fft: PFFFT
+            largest: 8192
+          - os: windows-latest
+            fft: PFFFT
+            largest: 16384
     env:
       ROUNDS: ${{ inputs.rounds }}
       BUDGET: ${{ inputs.budget && '--budget' || '' }}
@@ -103,7 +109,9 @@ jobs:
           status=0
           # shellcheck disable=SC2086 # BUDGET and the rounds option are empty or one word
           "$PYTHON" tests/native/benchmarks/workloads.py "$BENCHMARK" $BUDGET ${ROUNDS:+--rounds "$ROUNDS"} \
-            --label "${{ matrix.os }} runner, $(date -u +%Y-%m-%d)" --csv workloads.csv > workloads.md || status=$?
+            --largest ${{ matrix.largest }} \
+            --label "${{ matrix.os }} runner, largest ${{ matrix.largest }}, $(date -u +%Y-%m-%d)" \
+            --csv workloads.csv > workloads.md || status=$?
           cat workloads.md >> "$GITHUB_STEP_SUMMARY"
           cat workloads.md
           echo '--- raw CSV ---'
@@ -112,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: workloads-${{ matrix.os }}
+          name: workloads-${{ matrix.os }}-${{ matrix.largest }}
           path: |
             workloads.md
             workloads.csv
