@@ -36,7 +36,7 @@ yet folded in are in [`changes/`](changes/README.md).
   took 521 ms rather than 882, with the last estimate no later. The
   plug-ins also remember the figures of 64 filters rather than eight, so
   Audacity, which starts fresh plug-ins at every Play, no longer finds the
-  estimates again for a project of more than eight different filters
+  estimates again for a project of nine to 64 different filters
   (sixteen took 7 s of every processor at each Play; now 0.2 s). The figures
   themselves are unchanged. See
   [many estimates at once](docs/develop/fft-measurements.md#with-a-larger-cache-and-a-limit-on-searches).
