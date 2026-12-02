@@ -10,10 +10,16 @@
   `-march=native`, `-mcpu=native` and `/arch:AVX*`. The build now also
   records the compile options of every target the packaged binaries are
   built from (OBJECT libraries included), of their sources and of their
-  directories' flags, and the same check applies to them,
-  except that `portable/kernels_avx2.cpp`, whose kernels are chosen at run
-  time, may add AVX2 and FMA and nothing else
-  ([candidates](../docs/develop/releasing.md#candidates)).
+  directories' flags, as CMake resolves them for Release: options a linked
+  library gives, even one linked only in Release, count, and options
+  given only for Debug do not (`cmake/ConvolverCompileOptions.cmake`). The
+  same check applies to them, except that `portable/kernels_avx2.cpp`,
+  whose kernels are chosen at run time, may add AVX2 and FMA and nothing
+  else
+  ([candidates](../docs/develop/releasing.md#candidates)). A test configures
+  a small CMake project with the recording and checks what it records,
+  one case for each way an option reaches the compiler
+  (`tests/release/compile_options_tests.py`).
 - Release checks (REL-29): the Linux candidate's `convolver` runs on an
   emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which
   stops a program at any such instruction), names the baseline kernels and

@@ -55,102 +55,16 @@ else()
         endif()
     endif()
 endif()
-# REL-29: the compile options of every target the packaged binaries are built
-# from, theirs and those of the libraries they link, and of each target's
-# sources, keyed "target" and "target source". verify_artifact.py refuses a
-# processor-specific option in any of them but the AVX2 kernels' own file.
-# Also each of those targets' directories' CMAKE_C(XX)_FLAGS(_RELEASE), keyed
-# "directory path", which a subdirectory can change. Not seen: an imported
-# target that is neither global nor visible here (one made by pkg-config in
-# a subdirectory, such as the LV2 headers'), whose options the Linux
-# candidate's run without AVX2 (without_avx2.py) covers at run time.
-# Unevaluated: a generator expression is recorded as written, with each $
-# escaped as \u0024 so that file(GENERATE) leaves it alone.
-function(convolver_record_options key)
-    if(ARGN)
-        list(JOIN ARGN " " options)
-        string(REPLACE "\\" "\\\\" options "${options}")
-        string(REPLACE "\"" "\\\"" options "${options}")
-        string(JSON convolver_compile_options SET "${convolver_compile_options}" "${key}" "\"${options}\"")
-        set(convolver_compile_options "${convolver_compile_options}" PARENT_SCOPE)
-    endif()
-endfunction()
-set(convolver_scan_pending ${convolver_packaged_plugins} ${convolver_packaged_tools})
-set(convolver_scan_seen "")
-set(convolver_compile_options "{}")
-while(convolver_scan_pending)
-    list(POP_FRONT convolver_scan_pending convolver_scan_target)
-    # $<LINK_ONLY:Threads::Threads> and the like name a target too.
-    string(REGEX REPLACE "^\\$<[A-Z_]+:([^$<>]+)>$" "\\1" convolver_scan_target "${convolver_scan_target}")
-    if(NOT TARGET "${convolver_scan_target}" OR convolver_scan_target IN_LIST convolver_scan_seen)
-        continue()
-    endif()
-    list(APPEND convolver_scan_seen "${convolver_scan_target}")
-    get_target_property(convolver_scan_aliased "${convolver_scan_target}" ALIASED_TARGET)
-    if(convolver_scan_aliased)
-        list(APPEND convolver_scan_pending "${convolver_scan_aliased}")
-        continue()
-    endif()
-    get_target_property(convolver_scan_type "${convolver_scan_target}" TYPE)
-    set(convolver_scan_properties INTERFACE_COMPILE_OPTIONS INTERFACE_LINK_LIBRARIES)
-    get_target_property(convolver_scan_imported "${convolver_scan_target}" IMPORTED)
-    if(NOT convolver_scan_type STREQUAL "INTERFACE_LIBRARY" AND NOT convolver_scan_imported)
-        list(APPEND convolver_scan_properties COMPILE_OPTIONS COMPILE_FLAGS LINK_LIBRARIES SOURCES)
-    endif()
-    set(convolver_scan_options "")
-    set(convolver_scan_sources "")
-    foreach(convolver_scan_property IN LISTS convolver_scan_properties)
-        get_target_property(convolver_scan_value "${convolver_scan_target}" ${convolver_scan_property})
-        if(NOT convolver_scan_value)
-            continue()
-        elseif(convolver_scan_property MATCHES "LINK_LIBRARIES$")
-            list(APPEND convolver_scan_pending ${convolver_scan_value})
-        elseif(convolver_scan_property STREQUAL "SOURCES")
-            set(convolver_scan_sources ${convolver_scan_value})
-        else()
-            list(APPEND convolver_scan_options ${convolver_scan_value})
-        endif()
-    endforeach()
-    convolver_record_options("${convolver_scan_target}" ${convolver_scan_options})
-    get_target_property(convolver_scan_dir "${convolver_scan_target}" SOURCE_DIR)
-    # A subdirectory can change the global flags for its own targets.
-    set(convolver_scan_options "")
-    foreach(convolver_scan_variable IN ITEMS CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_RELEASE CMAKE_C_FLAGS CMAKE_C_FLAGS_RELEASE)
-        get_directory_property(convolver_scan_value DIRECTORY "${convolver_scan_dir}"
-            DEFINITION ${convolver_scan_variable})
-        list(APPEND convolver_scan_options ${convolver_scan_value})
-    endforeach()
-    cmake_path(RELATIVE_PATH convolver_scan_dir BASE_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        OUTPUT_VARIABLE convolver_scan_relative)
-    convolver_record_options("directory ${convolver_scan_relative}" ${convolver_scan_options})
-    foreach(convolver_scan_source IN LISTS convolver_scan_sources)
-        if(convolver_scan_source MATCHES "^\\$<TARGET_OBJECTS:([^$<>]+)>$")
-            # An OBJECT library's code is in the package too.
-            list(APPEND convolver_scan_pending "${CMAKE_MATCH_1}")
-            continue()
-        elseif(convolver_scan_source MATCHES "\\$<")
-            continue()
-        endif()
-        # A relative name would be looked up in this directory, not the target's.
-        cmake_path(ABSOLUTE_PATH convolver_scan_source BASE_DIRECTORY "${convolver_scan_dir}" NORMALIZE)
-        set(convolver_scan_options "")
-        foreach(convolver_scan_property IN ITEMS COMPILE_OPTIONS COMPILE_FLAGS)
-            get_source_file_property(convolver_scan_value "${convolver_scan_source}"
-                TARGET_DIRECTORY "${convolver_scan_target}" ${convolver_scan_property})
-            if(convolver_scan_value)
-                list(APPEND convolver_scan_options ${convolver_scan_value})
-            endif()
-        endforeach()
-        if(convolver_scan_options)
-            cmake_path(RELATIVE_PATH convolver_scan_source BASE_DIRECTORY "${PROJECT_SOURCE_DIR}")
-            convolver_record_options("${convolver_scan_target} ${convolver_scan_source}" ${convolver_scan_options})
-        endif()
-    endforeach()
-endwhile()
-string(REPLACE "$" "\\u0024" convolver_compile_options "${convolver_compile_options}")
+# REL-29: the compile options of every target the packaged binaries are
+# built from, as the compiler gets them in each configuration, for
+# verify_artifact.py, which refuses a processor-specific option in any of
+# them but the AVX2 kernels' own file.
+include(ConvolverCompileOptions)
+convolver_record_compile_options("${CMAKE_BINARY_DIR}/release-compile-options"
+    ${convolver_packaged_plugins} ${convolver_packaged_tools})
 # Generated from the actual configure/build, never hand-copied into policy.
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/release-build-info-$<CONFIG>.json" CONTENT
-"{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": \"${source_commit}\",\n  \"backend\": \"${fft_backend}\",\n  \"pffft_version\": \"${pffft_version}\",\n  \"pffft_revision\": \"${pffft_revision}\",\n  \"pffft_notice_sha256\": \"${pffft_notice_sha256}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": \"${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}\",\n  \"c_flags\": \"${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}\",\n  \"runtime\": \"${CMAKE_MSVC_RUNTIME_LIBRARY}\",\n  \"compile_options\": ${convolver_compile_options}\n}\n")
+"{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": \"${source_commit}\",\n  \"backend\": \"${fft_backend}\",\n  \"pffft_version\": \"${pffft_version}\",\n  \"pffft_revision\": \"${pffft_revision}\",\n  \"pffft_notice_sha256\": \"${pffft_notice_sha256}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": \"${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}\",\n  \"c_flags\": \"${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}\",\n  \"runtime\": \"${CMAKE_MSVC_RUNTIME_LIBRARY}\"\n}\n")
 # The SDK supplies the whole bundle path, including configuration expressions.
 install(DIRECTORY "${convolver_bundle}" DESTINATION VST3 COMPONENT PluginDistribution USE_SOURCE_PERMISSIONS)
 if(TARGET convolver_au)

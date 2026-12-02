@@ -15,20 +15,41 @@ from contract import load_policy, platform_policy, sha256, used_dependencies, ve
 # target (-march, -mcpu), an instruction set beyond the x86-64 baseline
 # (AVX in any width, FMA, and the x86-64-v2 to v4 and other extensions
 # newer processors add, as -m flags or clang's -target-feature) and MSVC's
-# /arch:AVX* (or -arch:AVX*). A token starts the flags or follows a space,
-# the colon of clang-cl's /clang: prefix or of a generator expression, or a
-# comma between $<IF:...> branches: the build records options unevaluated.
+# /arch:AVX* (or -arch:AVX*), however the name goes on (-mavx10.2-512). A
+# token starts the flags or follows a space or the colon of clang-cl's
+# /clang: prefix or of SHELL:.
 NONPORTABLE_FLAG = re.compile(
-    r'(?:^|(?<=[\s:,]))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature'
-    r'|-m(?:avx[\w.]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|sse3|ssse3|sse4[\w.]*|amx[\w-]*|xop'
+    r'(?:^|(?<=[\s:]))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature'
+    r'|-m(?:avx[\w.-]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|sse3|ssse3|sse4[\w.-]*|amx[\w-]*|xop'
     r'|cx16|sahf|adx|rdrnd|rdseed|xsave\w*|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))',
     re.IGNORECASE,
 )
 # The AVX2 kernels' one file, compiled for AVX2 and FMA alone and chosen at
 # run time (portable/kernels.cpp, PERF-4), and the only options it may add.
 DISPATCHED_KERNELS = 'convolver_core portable/kernels_avx2.cpp'
-# A token may also be a generator expression's branch or a SHELL: group's part.
-DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:,]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=[\s>,]|$)')
+# A token may also be a SHELL: group's part.
+DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=\s|$)')
+
+
+def recorded_compile_options(folder, configuration):
+    """The compile options the build recorded for one configuration (REL-29).
+
+    cmake/ConvolverCompileOptions.cmake writes, for every target in the
+    package, one file a language under <folder>/<configuration>-<language>/,
+    each line a scope and its options as the compiler gets them, a tab
+    between. A scope's options in every language are kept together.
+    """
+    found = {}
+    for path in sorted(Path(folder).glob(f'{configuration}-*/*.txt')):
+        for line in path.read_text(encoding='utf-8').splitlines():
+            scope, _, options = line.partition('\t')
+            options = ' '.join(options.split())
+            known = found.setdefault(scope, [])
+            if options and options not in known:
+                known.append(options)
+    if not found:
+        raise ValueError(f'no {configuration} compile options recorded in {folder}')
+    return {scope: ' '.join(options) for scope, options in found.items()}
 
 
 def check_build_flags(build):
@@ -36,16 +57,19 @@ def check_build_flags(build):
 
     The C flags count too: the PFFFT backend's FFT is C (FFT-2). So do the
     compile options of every target in the package and of each of their
-    sources (REL-29), which the build records: only the AVX2 kernels' file
-    may add AVX2 and FMA, and nothing more.
+    sources (REL-29), as the build resolved them for this configuration:
+    only the AVX2 kernels' file may add AVX2 and FMA, and nothing more.
     """
     flags = f'{build["flags"]} {build.get("c_flags", "")}'
     if build['configuration'] != 'Release' or NONPORTABLE_FLAG.search(flags):
         raise ValueError('nonportable release build flags or configuration')
-    for scope, options in build['compile_options'].items():
-        allowed = DISPATCHED_FLAG.sub(' ', options) if scope == DISPATCHED_KERNELS else options
-        if NONPORTABLE_FLAG.search(allowed):
-            raise ValueError(f'nonportable compile options on {scope}: {options}')
+    refused = [
+        f'{scope}: {options}'
+        for scope, options in build['compile_options'].items()
+        if NONPORTABLE_FLAG.search(DISPATCHED_FLAG.sub(' ', options) if scope == DISPATCHED_KERNELS else options)
+    ]
+    if refused:
+        raise ValueError('nonportable compile options on ' + '; on '.join(refused))
 
 
 def check_dependencies(system, dependencies, policy):
@@ -291,6 +315,9 @@ def main():
             or build['source_commit'] != source['source_commit']
         ):
             raise ValueError('actual build, source archive and policy disagree')
+        build['compile_options'] = recorded_compile_options(
+            args.build_info.parent / 'release-compile-options', build['configuration']
+        )
         check_build_flags(build)
         # FFT-2: the PFFFT backend compiles Ooura in too, for short transforms.
         notices = {
