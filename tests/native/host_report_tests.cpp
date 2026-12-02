@@ -2017,12 +2017,77 @@ void report_count() {
     require(other(copy, given) != last, "another instance gave the same count");
 }
 
+// PERF-64 (the independent review of 6c675f6): every call that may change
+// what a report reads moves HostFilter::revision(), including those whose
+// change no fact would show (a failed processor build, an estimate found
+// in the cache); the calls an open window makes at every read move it only
+// when something changed.
+void revision_moves() {
+    const HostLayout stereo{48000, 2, 2};
+    HostFilter f(8);
+    f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
+    const auto moves = [&](const std::string& what, const std::function<void()>& call) {
+        const auto before = f.revision();
+        call();
+        require(f.revision() != before, what + " left the revision");
+    };
+    const auto stays = [&](const std::string& what, const std::function<void()>& call) {
+        const auto before = f.revision();
+        call();
+        require(f.revision() == before, what + " moved the revision");
+    };
+    moves("activate()", [&] { static_cast<void>(test::started(f, stereo)); });
+    moves("start()", [&] { static_cast<void>(f.start(stereo, 512, {}, false)); });
+    moves("fail_activation(why)", [&] { f.fail_activation(std::string("no memory")); });
+    moves("fail_activation(error)", [&] {
+        const std::runtime_error error("no memory");
+        f.fail_activation(&error);
+    });
+    moves("start() again", [&] { static_cast<void>(f.start(stereo, 512, {}, false)); });
+    moves("estimate()", [&] { static_cast<void>(f.estimate(true)); });
+    moves("estimate_found()", [&] { static_cast<void>(f.estimate_found()); });
+    moves("estimate_found(found)", [&] {
+        static_cast<void>(f.estimate_found(HostEstimateFound{f.filter_identity(), 0, -3.0}));
+    });
+    moves("find_estimates_later()", [&] { f.find_estimates_later(true); });
+    moves("estimate(false)", [&] { static_cast<void>(f.estimate(false)); });
+    moves("offer_name()", [&] { f.offer_name("Hall", f.filter_identity()); });
+    moves("next_request()", [&] { static_cast<void>(f.next_request()); });
+    moves("load()",
+          [&] { f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {}); });
+    HostFaults totals;
+    totals.output_overflow = 1;
+    moves("observe() with new faults", [&] { static_cast<void>(f.observe(totals)); });
+    stays("observe() with the same totals", [&] { static_cast<void>(f.observe(totals)); });
+    moves("confirm() first seeing the host play", [&] { f.confirm(stereo); });
+    stays("confirm() with the same host", [&] { f.confirm(stereo); });
+    stays("confirm() with no host", [&] { f.confirm(); });
+    moves("confirm() with another host", [&] { f.confirm(HostLayout{44100, 2, 2}); });
+    stays("take_unsettled_list() with no list waiting",
+          [&] { require(f.take_unsettled_list().empty(), "a list to read again"); });
+    moves("reject()", [&] {
+        HostRequest list{HostFilterSource::file, "/filters/rates.txt", 0};
+        list.kind = HostRequestKind::chosen_file;
+        f.reject(HostFailureKind::settings_unknown, {"no entry selected", {}, {}, {}}, list);
+    });
+    moves("take_unsettled_list() with a list waiting",
+          [&] { require(!f.take_unsettled_list().empty(), "no list to read again"); });
+    stays("take_unsettled_list() once taken",
+          [&] { require(f.take_unsettled_list().empty(), "the list taken twice"); });
+    // fail_request() changes only a filter with none accepted.
+    HostFilter none(8);
+    const auto before = none.revision();
+    none.fail_request();
+    require(none.revision() != before && none.failed(), "fail_request() left the revision");
+}
+
 int main() {
     if (convolver::test::run_cases({
             {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
             {"unsettled_list", unsettled_list},
             {"report_count", report_count},
+            {"revision_moves", revision_moves},
             {"cases", cases},
             {"cases_in_comma_locale", [] { convolver::test::in_comma_locale("report", cases); }},
             {"actions", actions},

@@ -922,9 +922,10 @@ class HostFilter {
     // PERF-64: raised by every call that may change what the getters give,
     // so an unchanged revision means an unchanged report (host_report(),
     // HostReportCount). A call an open window makes at every read, such as
-    // confirm(), raises it only when something changed. Never 0, and never
-    // the same for two different states of any HostFilter in the process:
-    // a copy keeps its original's until either changes.
+    // confirm(), raises it only when something changed. Never 0. A new
+    // filter starts at 1; every later value is new to the process, so one
+    // filter never shows the same revision for two states. A copy keeps its
+    // original's until either changes (a moved-from filter is not read).
     std::uint64_t revision() const noexcept {
         return revision_;
     }

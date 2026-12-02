@@ -305,9 +305,9 @@ saved-state limit (PLUG-13) that is restored, given Gain −6 dB, saved and
 restored in a second instance, with one sample more refused. And the window's messages
 (VST3-3): the decoded report, a fresh report on request after a Gain
 change, no request for the host to reread the parameters while the
-Status line stays the same, no report built for four idle reads and one
-each for a Gain change from the host and a Latency change from the window
-(PERF-64), a chosen WAV accepted (the project marked changed, the status
+Status line stays the same, no report built for four idle reads, exactly
+one for a Gain change from the host, a Latency change from the window in the
+next report and none for the read after it (PERF-64), a chosen WAV accepted (the project marked changed, the status
 Active, the filter named and saved) or refused for its rate, and an empty
 path. PLUG-26's `chosen_preset()`, with a host that offers `setDirty` and one
 that does not (Audacity 4.0.2): a chosen `.vstpreset` plays its filter and
@@ -675,7 +675,10 @@ Five CTest tests run when the adapter is built (label `au`):
   track (and a preset restored again and again, whose identical failure is
   logged once), then the view the factory makes, attached to an off-screen
   window: its size fitted to the content whatever size the host offers
-  (between 300 and 680 points high), the message (problem, what plays, and
+  (between 300 and 680 points high), four idle refreshes building no
+  report and a Gain the host changed building exactly one at the next
+  refresh and none at the one after (PERF-64; the unit runs in the test's
+  process, so a host's cross-process transport is not covered), the message (problem, what plays, and
   the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
   second button in the message), the note's row, the Audio facts, and Copy Diagnostics and
   Show Log at the right of the disclosure row, in that order, the view

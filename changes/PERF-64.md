@@ -22,7 +22,8 @@
   count, which its view reads before the report (property 64000).
 - Tests (PERF-64): `native.host_report` (`report_count`), `vst3.adapter`
   (`report_and_files`: no report built for idle reads, one for each
-  change) and `au.adapter` (`report_count`).
+  change), `au.adapter` (`report_count`) and `au.editor` (the window's
+  idle refreshes build no report; a host's Gain change builds one).
 
 ## Done
 

@@ -122,17 +122,16 @@ NSDictionary<NSString*, id>* choice(AudioUnit unit, AudioUnitParameterID paramet
     // decoded again. The count is read first, so a change while the report
     // is read gives a new count, and the next read gets the report again.
     struct ReadLast {
-        UInt64 count = 0;
+        SInt64 count = 0;
         std::optional<convolver::HostReport> report;
     };
     auto last = std::make_shared<ReadLast>();
     ConvolverReportSource report = ^std::optional<convolver::HostReport>(void) {
-        UInt64 count = 0;
-        UInt32 size = sizeof count;
+        SInt64 count = 0;
+        id number = CFBridgingRelease(property_value(unit, convolver::au::report_count_property));
         const bool counted =
-            AudioUnitGetProperty(unit, convolver::au::report_count_property, kAudioUnitScope_Global,
-                                 0, &count, &size) == noErr &&
-            size == sizeof count;
+            [number isKindOfClass:[NSNumber class]] &&
+            CFNumberGetValue((__bridge CFNumberRef)number, kCFNumberSInt64Type, &count);
         if (counted && last->report && count == last->count)
             return last->report;
         last->report.reset();

@@ -527,13 +527,8 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
-    if (id == report_property || id == diagnostics_property) {
+    if (id == report_property || id == diagnostics_property || id == report_count_property) {
         size = sizeof(CFTypeRef);
-        writable = false;
-        return noErr;
-    }
-    if (id == report_count_property) {
-        size = sizeof(UInt64);
         writable = false;
         return noErr;
     }
@@ -601,13 +596,16 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         return noErr;
     }
     if (id == report_count_property) {
-        UInt64 count = 0;
+        SInt64 count = 0;
         try {
-            count = report_count();
+            count = static_cast<SInt64>(report_count());
         } catch (...) { // Out of memory.
             return kAudioUnitErr_InvalidPropertyValue;
         }
-        std::memcpy(data, &count, sizeof count);
+        const CFNumberRef value = CFNumberCreate(nullptr, kCFNumberSInt64Type, &count);
+        if (!value)
+            return kAudioUnitErr_InvalidPropertyValue;
+        std::memcpy(data, &value, sizeof value); // The caller releases it.
         return noErr;
     }
     if (id == load_property) {

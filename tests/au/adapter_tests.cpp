@@ -1775,20 +1775,26 @@ void chosen_preset() {
 
 // PERF-64: the window reads report_count_property twice a second, and the
 // report only when the count moved. It stays while nothing changes and
-// moves at once for a change from the host (Gain), a load and initialization;
-// the report read then shows the change.
+// moves at once for a change from the host (Gain), a load and initialization
+// (au.editor checks that the window then reads the report).
 void report_count() {
     Unit unit;
     const auto count = [&] {
-        UInt64 value = 0;
+        CFTypeRef value = nullptr;
         UInt32 size = sizeof value;
         check(AudioUnitGetProperty(unit.get(), au::report_count_property, kAudioUnitScope_Global, 0,
                                    &value, &size),
               "report count property");
-        require(size == sizeof value, "the report count is not a UInt64");
-        return value;
+        require(value && CFGetTypeID(value) == CFNumberGetTypeID(),
+                "the report count is not a number");
+        SInt64 number = 0;
+        const bool read =
+            CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &number);
+        CFRelease(value);
+        require(read, "the report count is not a 64-bit integer");
+        return number;
     };
-    const auto idle = [&](UInt64 last, const std::string& after) {
+    const auto idle = [&](SInt64 last, const std::string& after) {
         for (int i = 0; i < 4; ++i)
             require(count() == last, "the report count moved with nothing changed " + after);
     };
