@@ -54,6 +54,13 @@
   callback under 40% of the 50% ceiling (the 7.1 matrix, which does not
   reach the cap, is unchanged); the engine uses 16,384 since
   ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)).
+- Compiler flags (1 December 2026, jrp's M5 Max): neither `-O2` nor
+  link-time optimisation was consistently faster than the shipped `-O3`,
+  with the same oracle accuracy; jrp kept the release flags and the x86-64
+  baseline ([compiler flags on Apple silicon](#compiler-flags-on-apple-silicon)).
+  On the Linux and Windows runners GCC's `-O2` was 1.2 to 1.6 times slower
+  than `-O3`, and LTO and MSVC's other options were within the runners' noise
+  ([Linux and Windows runners](#compiler-flags-on-the-linux-and-windows-runners)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
@@ -81,6 +88,8 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [startup, reset and filter loading](#startup-reset-and-filter-loading) ·
 [long reverbs and zero latency](#long-reverbs-and-zero-latency) ·
 [the non-uniform engine](#the-non-uniform-engine) ·
+[compiler flags on Apple silicon](#compiler-flags-on-apple-silicon) ·
+[compiler flags on the Linux and Windows runners](#compiler-flags-on-the-linux-and-windows-runners) ·
 [idle after the tail](#idle-after-the-tail) ·
 [offline blocks](#offline-blocks) ·
 [many estimates at once](#many-estimates-at-once) ·
@@ -1042,6 +1051,75 @@ The engine's largest block is 16,384 frames since (jrp's decision of
 2 December 2026). The offline engine kept its measured 65,536-frame blocks,
 now four times the largest real-time block rather than eight
 ([offline blocks](#offline-blocks)).
+
+## Compiler flags on Apple silicon
+
+jrp's measurement on his M5 Max (1 December 2026), of `main` at
+`e31af0e` (0.22.58): `-O2`, the shipped `-O3`, and `-O3` with link-time
+optimisation, each built with Apple Clang 21 and Accelerate for the
+macOS 14 deployment target. Median processing time over six interleaved
+rounds, Latency 0, 64-frame callbacks; lower is better. The raw files are
+on jrp's Mac, not in the repository.
+
+| Workload | `-O2` | `-O3` (shipped) | `-O3` + LTO |
+| --- | ---: | ---: | ---: |
+| Stereo room correction | 72.7 ns/frame | 72.7 | 75.7 |
+| 2-to-6 crossover | 164.8 | 165.3 | 168.1 |
+| 30 s stereo reverb | 185.9 | 185.6 | 187.0 |
+
+- **No flag was consistently faster than `-O3`.** For the 30 s reverb the
+  99th-percentile callback was 22.1 µs with `-O3`, 23.7 µs with `-O2` and
+  22.2 µs with LTO. Over nine more engine workloads `-O2` and `-O3` were
+  within 0.1% in geometric mean time.
+- **The same accuracy.** All three builds passed the engine and host-report
+  tests, with the same worst engine error of 3.61 × 10⁻⁷ of the output peak.
+- **The x86-64 fallback.** The Intel Mac core, built with and without the
+  AVX2 kernels (only `portable/kernels_avx2.cpp` given AVX2 and FMA), chose
+  the baseline kernels under Rosetta and passed the engine and numerical
+  comparison tests, as did the build without them. Older Intel and AMD
+  machines themselves are not tested.
+- **Decision.** jrp kept the release flags (`-O3`, no link-time
+  optimisation) and the x86-64 baseline, with AVX2 and FMA only in the
+  kernels chosen at run time; the release check now enforces the last
+  (REL-29), and the Linux and Windows flags can be compared again with the
+  [Workload measurements](../../.github/workflows/workloads.yml) workflow's
+  "flags" run (PERF-65, [reproduce](#compiler-flags)).
+
+## Compiler flags on the Linux and Windows runners
+
+PERF-65's first [flags run](#compiler-flags) (1 December 2026, Workload
+measurements run 46774458849 on `1d6b741`, PR #487's branch): Release
+builds with PFFFT on the candidates' images, AMD EPYC 7763 runners with
+4 logical CPUs, six interleaved rounds, 48 kHz, Latency 0, 64-frame
+callbacks. Median mean time in ns a frame, then the median p99 callback in
+µs; lower is better. Shared runners: differences of a few percent are
+within their noise.
+
+Ubuntu 22.04, GCC 12.3.0:
+
+| Workload | `-O2` | `-O3` (shipped) | `-O3` + LTO |
+| --- | ---: | ---: | ---: |
+| Stereo room correction | 155.0, 26.6 | 109.0, 19.7 | 107.2, 19.6 |
+| 2-to-6 crossover | 366.5, 38.5 | 231.5, 26.1 | 229.3, 26.0 |
+| 30 s stereo reverb | 341.5, 49.2 | 283.2, 42.6 | 281.3, 42.2 |
+
+Windows Server 2022, MSVC 19.44:
+
+| Workload | `/O2 /Ob2` (shipped) | `/O2 /Ob3` | `/O2 /Ob2` + LTCG |
+| --- | ---: | ---: | ---: |
+| Stereo room correction | 136.2, 26.2 | 136.9, 26.3 | 135.6, 26.1 |
+| 2-to-6 crossover | 286.1, 33.8 | 285.3, 33.8 | 290.8, 34.4 |
+| 30 s stereo reverb | 332.9, 48.2 | 325.5, 48.6 | 328.9, 48.4 |
+
+- **GCC needs `-O3`.** `-O2` was 1.2 to 1.6 times slower, as in
+  October; link-time optimisation was 0.7 to 1.7% faster, within the
+  runners' noise and not worth a release change on one run.
+- **MSVC's options make no difference.** `/Ob3` and link-time code
+  generation were within 2.3% of the shipped settings either way.
+- **The same accuracy.** Every build passed the oracle tests with the same
+  worst error: 4.13 × 10⁻⁷ of the output peak on Linux (layouts,
+  AVX2+FMA) and 3.64 × 10⁻⁷ on Windows (history_validity, baseline).
+- Each job took 4 to 6 minutes.
 
 ## Idle after the tail
 
@@ -2009,7 +2087,33 @@ python3 tests/native/benchmarks/compiler_flags.py --compiler clang++ --backend O
 The [divergence table](../archive/reviews/2026-10-18-uniform-engine-measurements.md#divergence) is the output of `native.kernel_divergence` in a Release
 build (`ctest -R kernel_divergence -V`, or run `convolver_kernel_divergence_tests`).
 
-Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA.
+Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA,
+or on Windows (or with `--msvc`) the MSVC variants below; without
+`--compiler` it uses the compiler CMake finds.
+
+`--callback` compares the portable Release settings as the plug-ins run
+(PERF-65): `convolver_callback_benchmark` over stereo room correction, the
+2-to-6 crossover and the 30 s stereo reverb at 48 kHz, Latency 0 and
+64-frame callbacks, with the median mean time and p99 callback of each
+build, and each build's `convolver_engine_tests` with its worst oracle
+error. Without `--variant` it builds `-O2`, `-O3` and `-O3` with LTO, or
+with MSVC (the default on Windows) `/O2 /Ob2`, `/Ob3` and link-time code
+generation; the run fails if a build's oracle tests fail:
+
+```sh
+python3 tests/native/benchmarks/compiler_flags.py --callback --backend PFFFT --rounds 6 --cpu 2 \
+    --work /tmp/convolver-flags --output callback-flags.csv > callback-flags.md
+```
+
+On GitHub's runners, start the
+[Workload measurements](../../.github/workflows/workloads.yml) workflow by
+hand with "Instead, compare Release compiler flags on Linux and Windows"
+ticked (`gh workflow run workloads.yml -f flags=true`). It runs this on
+Ubuntu 22.04 with the newest GCC there and on Windows Server 2022 with
+Visual Studio 2022, the candidates' images and compilers, with PFFFT as
+those plug-ins ship it, in about 6 minutes; each job writes the summary to
+its log and job summary and keeps both files as an artifact. Run it after a
+new major compiler or a substantial engine change.
 
 ### Startup, reset and loading
 

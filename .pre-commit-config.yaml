@@ -197,6 +197,12 @@ repos:
         language: python
         pass_filenames: false
         files: ^tests/native/benchmarks/workloads(_tests)?\.py$
+      - id: compiler-flags-tests
+        name: Compiler flag comparison's reading and summary (PERF-65)
+        entry: python tests/native/benchmarks/compiler_flags_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(tests/native/benchmarks/(compiler_flags|workloads)(_tests)?\.py|scripts/release/verify_artifact\.py)$
       - id: fuzz-scheduler-tests
         name: Fuzz campaign scheduler failure paths
         entry: python tests/fuzz/scheduler_tests.py

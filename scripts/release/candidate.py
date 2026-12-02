@@ -24,6 +24,7 @@ from contract import load_policy, platform_policy, sha256, with_records
 from installers import prepare
 from sources import extract
 from symbols import check as check_symbols
+from verify_artifact import request_compile_options
 
 
 def run(command, **kwargs):
@@ -182,6 +183,8 @@ def build(archive, identifier, work, cmake, jobs=None):
     )
     build_dir = work / 'build'
     configure = configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candidate)
+    # REL-29: the compile options verify_artifact.py checks.
+    request_compile_options(build_dir)
     run(configure)
     run([cmake, '--build', build_dir, '--config', 'Release', *parallel(jobs)])
     ctest = str(Path(cmake).with_name('ctest')) if Path(cmake).is_absolute() else 'ctest'

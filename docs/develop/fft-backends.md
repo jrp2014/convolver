@@ -501,15 +501,26 @@ Measured on x86-64 in October 2026 (PERF-4,
 [measurements](../archive/reviews/2026-10-18-uniform-engine-measurements.md#compiler-flags-and-avx2-kernels)):
 
 - Keep `-O3`: GCC at `-O2` (the `RelWithDebInfo` default) is 1.8 times
-  slower. Release builds and packages must stay `Release`.
+  slower. Release builds and packages must stay `Release`. On Apple silicon
+  with Apple Clang 21 (1 December 2026), neither `-O2` nor LTO was
+  consistently faster than `-O3`
+  ([measurements](fft-measurements.md#compiler-flags-on-apple-silicon)).
+  To compare the Linux and Windows settings again, run the
+  [flags comparison](fft-measurements.md#compiler-flags) (PERF-65).
 - Only the vector width matters: AVX2 makes the multiply-accumulate 1.3–1.4
   times faster. AVX-512 adds nothing with Clang and loses the gain with GCC. LTO, PGO, unrolling and
   `-fno-math-errno` are within noise.
 - `-ffast-math` is unsafe: it lets the compiler remove `std::isfinite`, so
   non-finite input, filters and state are accepted.
 - `-march=native` and `-march=x86-64-v3` cannot be used for distributed
-  binaries; the release check rejects `-march=native` and `/arch:AVX`.
-  The kernels below give portable binaries the AVX2 gain instead.
+  binaries. The release check refuses any `-march` or `-mcpu`, AVX, FMA
+  and the other extensions it lists, and `/arch:AVX*`, in the global flags and in every
+  compile command the packaged binaries are built from, as CMake reports
+  it for Release, except AVX2 and FMA on
+  `portable/kernels_avx2.cpp`; the Linux candidate also renders the
+  first-use examples on an emulated processor without AVX2 (REL-29,
+  [candidates](releasing.md#candidates)). The kernels below give portable
+  binaries the AVX2 gain instead.
 
 #### AVX2 kernels chosen at run time
 

@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import platform
 import re
 import subprocess
@@ -11,17 +12,188 @@ from pathlib import Path
 
 from contract import load_policy, platform_policy, sha256, used_dependencies, version_lines, with_records
 
+# REL-29: what a release must not ask of every processor. Any processor
+# target (-march, -mcpu, clang's -target-cpu, Apple's x86_64h), an
+# instruction set beyond the x86-64 baseline (AVX in any width, FMA, and the
+# x86-64-v2 to v4 and other extensions newer processors add, as -m flags or
+# clang's -target-feature) and MSVC's /arch:AVX* (or -arch:AVX*), however
+# the name goes on (-mavx10.2-512). A token starts the flags or follows a
+# space, a quote or the colon of clang-cl's /clang: prefix.
+NONPORTABLE_FLAG = re.compile(
+    r'(?:^|(?<=[\s:"\']))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature|-target-cpu'
+    r'|-m(?:avx[\w.-]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|abm|tbm|sse3|ssse3|sse4[\w.-]*|amx[\w-]*|xop'
+    r'|apx[\w=,-]*|evex512|crc32|pku|prfchw'
+    r'|cx16|sahf|adx|rdrnd|rdseed|xsave\w*|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))'
+    r'|\bx86_64h\b',
+    re.IGNORECASE,
+)
+# The AVX2 kernels' one file, compiled for AVX2 and FMA alone and chosen at
+# run time (portable/kernels.cpp, PERF-4), and the only options it may add.
+DISPATCHED_KERNELS = 'convolver_core portable/kernels_avx2.cpp'
+DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=\s|$)')
+# The report candidate.py asks CMake's file API for before configuring.
+FILE_API_CLIENT = 'client-convolver'
+
+
+def request_compile_options(build_dir):
+    """Ask CMake, before it configures build_dir, to report its code model."""
+    query = Path(build_dir) / '.cmake/api/v1/query' / FILE_API_CLIENT / 'query.json'
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.write_text(json.dumps({'requests': [{'kind': 'codemodel', 'version': 2}]}) + '\n', encoding='utf-8')
+
+
+def _normal(base, text):
+    """A path as CMake writes it, made absolute against base, for comparing."""
+    path = Path(text.strip().strip('"').replace('\\', '/'))
+    return os.path.normcase(os.path.normpath(path if path.is_absolute() else Path(base) / path))
+
+
+OBJECT_FILE = re.compile(r'\.(?:a|lib|o|obj)$', re.IGNORECASE)
+LIBRARY_FILE = re.compile(r'\.(?:a|lib|so|dylib)$', re.IGNORECASE)
+LIBRARY_STEM = re.compile(r'^lib|\.(?:a|lib|so|dylib)$', re.IGNORECASE)
+
+
+def _link_words(fragment):
+    """The file names and -l names in a link command fragment."""
+    words = []
+    for part in re.split(r'[\s,]+', fragment.strip()):
+        # /WHOLEARCHIVE:x, --whole-archive=x
+        word = re.sub(r'^/[A-Za-z]+:|^-[\w-]+=', '', part.strip('"\''))
+        if word and (word.startswith('-l') or not word.startswith('-')):
+            words.append(word)
+    return words
+
+
+def _owner(text, configuration, bases, owners, named):
+    """The target that makes a link input or object file, if any."""
+    # Visual Studio names an OBJECT library's objects for every configuration
+    # at once (objects.dir/$(Configuration)/config.obj).
+    text = text.replace('$(Configuration)', configuration)
+    if text.startswith('-l'):
+        library = text[2:]
+        candidates = (f'lib{library}.a', f'{library}.lib', f'lib{library}.so', f'lib{library}.dylib')
+        return next((named[os.path.normcase(c)] for c in candidates if os.path.normcase(c) in named), None)
+    if '/' not in text and '\\' not in text:
+        return named.get(os.path.normcase(text))
+    return next((owners[path] for path in (_normal(base, text) for base in bases) if path in owners), None)
+
+
+def recorded_compile_options(build_dir, configuration, targets):
+    """What the compiler gets, for one configuration, for the code in the
+    named targets (REL-29).
+
+    CMake's file API reports each target's sources in groups that share one
+    compile command, every condition resolved: the targets' and linked
+    libraries' options, SHELL: groups, the directory's flags and definitions
+    and each source's options. The code in a target is its own groups, the
+    OBJECT libraries whose objects it takes and, for a binary, the libraries
+    on its link line in that configuration (every word of it, so a library
+    given in a linker flag or by -l name counts): a library linked only in
+    Debug is not in Release's. A prebuilt object or archive among a target's
+    sources, and a library on a link line that is in the build folder but
+    that no target makes, are refused. The scope of a group is its target and
+    its first source ("convolver_core portable/kernels_avx2.cpp"), with the
+    number of the others.
+    """
+    reply = Path(build_dir) / '.cmake/api/v1/reply'
+    indexes = sorted(reply.glob('index-*.json'))
+    if not indexes:
+        raise ValueError(f'CMake wrote no file API reply in {reply}; candidate.py asks for one before configuring')
+    index = json.loads(indexes[-1].read_text(encoding='utf-8'))
+    responses = index['reply'][FILE_API_CLIENT]['query.json']['responses']
+    model = json.loads((reply / responses[0]['jsonFile']).read_text(encoding='utf-8'))
+    found = [c for c in model['configurations'] if c['name'] == configuration]
+    if not found:
+        raise ValueError(f'no {configuration} configuration in the CMake code model')
+    loaded = {
+        entry['name']: json.loads((reply / entry['jsonFile']).read_text(encoding='utf-8'))
+        for entry in found[0]['targets']
+    }
+    missing = [name for name in targets if name not in loaded]
+    if missing:
+        raise ValueError(f'packaged targets not in the CMake code model: {", ".join(missing)}')
+    built = Path(model['paths']['build'])
+    inside = os.path.normcase(os.path.normpath(built)) + os.sep
+    # Each library and object file the build makes, and its target.
+    owners = {
+        _normal(built, artifact['path'].replace('$(Configuration)', configuration)): name
+        for name, target in loaded.items()
+        for artifact in target.get('artifacts', [])
+    }
+    # And by file name, for a library the linker finds by name (-lhidden,
+    # libhidden.a after -L or target_link_directories).
+    named = {Path(path).name: name for path, name in owners.items()}
+    libraries = {file.lower(): name for file, name in named.items() if LIBRARY_FILE.search(file)}
+    pending, seen, options = list(targets), set(), {}
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        target = loaded[name]
+        bases = (built, built / target['paths']['build'])
+        objects = [source['path'] for source in target['sources'] if 'compileGroupIndex' not in source]
+        for text in objects:
+            owner = _owner(text, configuration, bases, owners, named)
+            if owner:
+                pending.append(owner)
+            elif OBJECT_FILE.search(text):
+                # A prebuilt object or archive, anywhere, may hold any code.
+                raise ValueError(f'{name}: no target makes {text}')
+        # Every word of the link command (-Wl,-force_load lib.a,
+        # /WHOLEARCHIVE:lib.lib, link options), not only its libraries.
+        link = target.get('link', {}).get('commandFragments', []) if target['type'] != 'STATIC_LIBRARY' else []
+        for fragment in link:
+            for text in _link_words(fragment['fragment']):
+                owner = _owner(text, configuration, bases, owners, named)
+                if owner:
+                    pending.append(owner)
+                elif (
+                    OBJECT_FILE.search(text)
+                    and ('/' in text or '\\' in text)
+                    and any(
+                        _normal(base, text.replace('$(Configuration)', configuration)).startswith(inside)
+                        for base in bases
+                    )
+                ):
+                    # A bare name (kernel32.lib) or a file outside the build
+                    # (the prebuilt FFTW and libsndfile) is not the build's.
+                    raise ValueError(f'{name}: no target makes {text}, which is in the build folder')
+            # However else a library is named to the linker (-l:libx.a,
+            # --library=x, Apple's -weak-lx, MSVC's -WHOLEARCHIVE:x): any
+            # library whose file name, or that name without lib and its
+            # extension, is in the fragment. Following one too many can
+            # only check code more.
+            text = fragment['fragment'].lower()
+            for file, owner in libraries.items():
+                if file in text or re.search(rf'(?:^|[^\w.]|l){re.escape(LIBRARY_STEM.sub("", file))}(?![\w.])', text):
+                    pending.append(owner)
+        for group in target.get('compileGroups', []):
+            sources = [target['sources'][i]['path'] for i in group['sourceIndexes']]
+            scope = f'{name} {sources[0]}' + (f' and {len(sources) - 1} more' if len(sources) > 1 else '')
+            fragments = ' '.join(fragment['fragment'] for fragment in group.get('compileCommandFragments', []))
+            options[scope] = ' '.join(fragments.split())
+    return options
+
 
 def check_build_flags(build):
     """Refuse a candidate built for one machine's processor or not as Release.
 
-    The C flags count too: the PFFFT backend's FFT is C (FFT-2).
+    The C flags count too: the PFFFT backend's FFT is C (FFT-2). So do the
+    compile options of everything the packaged targets are built from
+    (REL-29), as CMake resolved them for this configuration: only the AVX2
+    kernels' file may add AVX2 and FMA, and nothing more.
     """
     flags = f'{build["flags"]} {build.get("c_flags", "")}'
-    if build['configuration'] != 'Release' or re.search(
-        r'(-march=native|-mcpu=native|/arch:AVX)', flags, re.IGNORECASE
-    ):
+    if build['configuration'] != 'Release' or NONPORTABLE_FLAG.search(flags):
         raise ValueError('nonportable release build flags or configuration')
+    refused = [
+        f'{scope}: {options}'
+        for scope, options in build['compile_options'].items()
+        if NONPORTABLE_FLAG.search(DISPATCHED_FLAG.sub(' ', options) if scope == DISPATCHED_KERNELS else options)
+    ]
+    if refused:
+        raise ValueError('nonportable compile options on ' + '; on '.join(refused))
 
 
 def check_dependencies(system, dependencies, policy):
@@ -267,6 +439,12 @@ def main():
             or build['source_commit'] != source['source_commit']
         ):
             raise ValueError('actual build, source archive and policy disagree')
+        build['compile_options'] = recorded_compile_options(
+            args.build_info.parent, build['configuration'], build['packaged_targets']
+        )
+        # Kept with the build information for a failed run's diagnostics.
+        record = args.build_info.with_name(f'release-compile-options-{build["configuration"]}.json')
+        record.write_text(json.dumps(build['compile_options'], indent=2) + '\n', encoding='utf-8')
         check_build_flags(build)
         # FFT-2: the PFFFT backend compiles Ooura in too, for short transforms.
         notices = {
