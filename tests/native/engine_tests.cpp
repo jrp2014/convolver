@@ -462,6 +462,61 @@ void offline_blocks() {
                     "the offline engine reaches its largest stage");
     }
 }
+// PERF-49 (jrp's review): a filter whose 16,384-frame stages would take the
+// engine past its storage limit, where the 8,192-frame stages that shipped
+// before fit, still loads, with those stages; inspection, validation and
+// construction agree. jrp's case was an 8x8 matrix of 1,035,000 taps per
+// path at the real limit (1 GiB); a lowered limit puts this 2x2 one at the
+// same edge. One float below what the smaller stages need, all three refuse.
+void fitting_layout() {
+    std::mt19937 random(0x49f1);
+    std::uniform_real_distribution<float> sample(-.6f, .6f);
+    Configuration c{48000, 2, 2, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < 2; ++i)
+        for (std::size_t o = 0; o < 2; ++o) {
+            FilterPath p;
+            p.impulse.resize(140000);
+            for (auto& x : p.impulse)
+                x = sample(random) / 64;
+            p.inputs = {{i, 1}};
+            p.outputs = {{o, 1}};
+            c.paths.push_back(std::move(p));
+        }
+    std::vector<float> in(2 * 512);
+    for (auto& x : in)
+        x = sample(random);
+    const auto expected = oracle(c, in, 0);
+    const auto frames = expected.size() / 2;
+    const detail::PartitionLayout before{64, detail::fitting_largest, 4};
+    detail::force_partition_layout(&before);
+    const auto smaller = analyze_configuration(c);
+    detail::force_partition_layout(nullptr);
+    const auto larger = analyze_configuration(c);
+    require(larger.fft_frames == 2 * detail::partition_layout().largest &&
+                smaller.fft_frames <= 2 * detail::fitting_largest &&
+                larger.accounted_buffer_bytes > smaller.accounted_buffer_bytes,
+            "the larger stages need more storage for this filter");
+    detail::force_storage_limit(smaller.accounted_buffer_bytes / sizeof(float));
+    const auto fitted = analyze_configuration(c);
+    require(fitted.fft_frames == smaller.fft_frames &&
+                fitted.accounted_buffer_bytes == smaller.accounted_buffer_bytes &&
+                fitted.partitions_per_path == smaller.partitions_per_path,
+            "inspection did not choose the stages that fit");
+    validate_configuration(c);
+    require(configuration_tail_frames(c) == larger.tail_frames, "the tail changed");
+    largest_offline_block = 0;
+    detail::probe_stage_work(&observe_offline_block);
+    Engine engine(c);
+    detail::probe_stage_work(nullptr);
+    close(run(engine, in, frames, {64, 1000, 4096}), expected, 0);
+    require(2 * largest_offline_block == smaller.fft_frames,
+            "the engine did not build the stages that fit");
+    detail::force_storage_limit(smaller.accounted_buffer_bytes / sizeof(float) - 1);
+    rejects([&] { (void)analyze_configuration(c); });
+    rejects([&] { validate_configuration(c); });
+    rejects([&] { Engine refused(c); });
+    detail::force_storage_limit(0);
+}
 // EDGE-11: an engine skips silent input once silence has outlasted
 // everything that reaches its output. Its output must stay bit-identical to
 // processing that silence, so compare it, sign of zero and NaN payloads
@@ -1396,6 +1451,11 @@ int main() {
                         defaults();
                         oracle_group = "offline_blocks";
                         offline_blocks();
+                    }});
+    list.push_back({"fitting_layout", [=] {
+                        defaults();
+                        oracle_group = "fitting_layout";
+                        fitting_layout();
                     }});
     list.push_back({"invalid", [=] {
                         defaults();

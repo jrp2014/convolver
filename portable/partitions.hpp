@@ -21,6 +21,12 @@ namespace convolver::detail {
 struct PartitionLayout {
     std::size_t first = 64, largest = 16384, growth = 4;
 };
+// PERF-49: the largest block before 2 December 2026. A filter whose larger
+// stages would take the engine past its storage limit is built with blocks
+// of at most this many frames when they fit, so every filter that loaded
+// before still loads (found by jrp's review: an 8x8 matrix of 1,035,000
+// taps per path). Inspection, validation and construction choose alike.
+inline constexpr std::size_t fitting_largest = 8192;
 const PartitionLayout& partition_layout() noexcept;
 // Tests only: smaller blocks, so short filters exercise every stage and
 // boundary. Powers of two, first <= largest, growth 2 or 4; nullptr restores

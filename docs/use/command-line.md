@@ -76,7 +76,8 @@ nearest-rate substitution.
 plug-ins) to 1048576. It is not the historical partition count, and since
 0.13.0 it does not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
-the latency, so any value works with every FFT backend. A larger latency can
+the latency (at most 8192 for a filter so large that the larger blocks would
+pass the storage limit), so any value works with every FFT backend. A larger latency can
 use somewhat less processor time; above 32768 frames it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
 FIR/routing tail. `--keep-latency` retains

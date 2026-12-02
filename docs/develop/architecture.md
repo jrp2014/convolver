@@ -125,6 +125,10 @@ Test programs link what they test; `convolver_native_test()` in
    the first block's output time, are summed directly (the `direct` kernel);
    the rest is covered by stages of uniform blocks that grow from 64 to 16384
    frames, chosen by an operation-count model for the longest active path.
+   A filter whose stages would then pass the storage limit gets blocks of at
+   most 8192 frames, the default before PERF-49, when those fit
+   (`fit()` in `engine.cpp`); inspection, validation and construction all
+   choose through it.
    Trailing exact zeros of either sign contribute to the declared tail and
    storage limit. The engine sizes each path to its last nonzero tap, including
    subnormals. A shorter FFT layout can round differently. Each stage is a

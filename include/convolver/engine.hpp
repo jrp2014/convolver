@@ -142,8 +142,9 @@ struct OfflineEngine; // portable/offline_engine.hpp (PERF-23).
 // block_frames is the latency in frames, from 0 to max_block_frames: the
 // first taps, up to the first block's output time, are summed directly, and
 // the rest by stages of uniform blocks that grow from 64 to 16384 frames
-// (portable/partitions.hpp), whose larger blocks spread their work over the
-// following callbacks. Latencies above 32768 frames add a plain delay.
+// (portable/partitions.hpp; at most 8192 for a filter whose larger stages
+// would pass the storage limit, when those fit), whose larger blocks spread
+// their work over the following callbacks. Latencies above 32768 frames add a plain delay.
 // Construction/destruction must be outside processing and are serialized for
 // FFTW planning. Each instance has independent processing state. Construction
 // and process() flush subnormal floats to zero while they run (x86-64 and

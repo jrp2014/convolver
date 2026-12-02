@@ -183,6 +183,29 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
     result.accounted_buffer_bytes = checked_mul(storage, sizeof(float));
     return result;
 }
+// PERF-49: the default layout, or, when its stages take the engine past the
+// storage limit, the same with blocks of at most fitting_largest frames;
+// what neither fits throws as validate() does with the default.
+struct Fitted {
+    detail::PartitionLayout sizes;
+    DeclaredResources resources;
+};
+Fitted fit(const Configuration& c, std::size_t latency, std::size_t nonfinite_path = read_taps) {
+    auto sizes = detail::partition_layout();
+    try {
+        return {sizes, validate(c, latency, sizes, nonfinite_path)};
+    } catch (const std::length_error&) {
+        if (sizes.largest <= detail::fitting_largest)
+            throw;
+        auto fallback = sizes;
+        fallback.largest = detail::fitting_largest;
+        try {
+            return {fallback, validate(c, latency, fallback, nonfinite_path)};
+        } catch (const std::length_error&) {
+        }
+        throw; // The default layout's error.
+    }
+}
 detail::StageWorkProbe stage_work_probe = nullptr;
 bool idle_disabled = false;
 } // namespace
@@ -221,8 +244,9 @@ Configuration on_each_channel(const Configuration& c, std::size_t channels) {
 }
 
 ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t latency) {
-    const auto resources = validate(c, latency);
-    const auto plan = active_plan(c, latency, detail::partition_layout());
+    const auto fitted = fit(c, latency);
+    const auto& resources = fitted.resources;
+    const auto plan = active_plan(c, latency, fitted.sizes);
     ConfigurationAnalysis result;
     result.latency_frames = latency;
     result.tail_frames = resources.tail_frames;
@@ -238,17 +262,16 @@ ConfigurationAnalysis analyze_configuration(const Configuration& c, std::size_t 
     return result;
 }
 std::size_t configuration_tail_frames(const Configuration& c, std::size_t latency) {
-    return validate(c, latency).tail_frames;
+    return fit(c, latency).resources.tail_frames;
 }
 std::size_t detail::configuration_tail_frames(const Configuration& c, std::size_t nonfinite_path) {
     // A path number beyond the filter's could only be a mistake: read the
     // taps then, so it costs a pass rather than the check.
-    return validate(c, 0, partition_layout(),
-                    nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps)
-        .tail_frames;
+    return fit(c, 0, nonfinite_path <= c.paths.size() ? nonfinite_path : read_taps)
+        .resources.tail_frames;
 }
 void validate_configuration(const Configuration& c, std::size_t latency) {
-    (void)validate(c, latency);
+    (void)fit(c, latency);
 }
 // Paths whose ordered input routes are identical (channel and gain bits) produce
 // the same mixed signal, so they share its forward transforms and spectrum history.
@@ -710,6 +733,10 @@ void tune_fft(std::size_t b, FftOptions options) {
         if (n == layout.largest)
             break;
     }
+    // PERF-49: and the largest block of a filter built with the stages that
+    // fit (fit() above), which the default steps pass over.
+    if (layout.largest > detail::fitting_largest)
+        detail::RealFft fft(2 * detail::fitting_largest, options);
 }
 // PERF-15: preparation flushes subnormals too. A long filter's decaying tail
 // has subnormal samples and spectra, and transforming them without flushing
@@ -720,7 +747,12 @@ void force_storage_limit(std::size_t floats) noexcept {
 }
 } // namespace detail
 Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
-    : Engine(c, b, options, detail::partition_layout().largest) {}
+    : impl_([&] {
+          const detail::ScopedFlushDenormals flush;
+          const auto fitted = fit(c, b);
+          detail::check_fft_options(options);
+          return std::make_unique<Impl>(c, b, fitted.resources, options, fitted.sizes);
+      }()) {}
 Engine::Engine(const Configuration& c, std::size_t b, FftOptions options, std::size_t largest)
     : impl_([&] {
           const detail::ScopedFlushDenormals flush;

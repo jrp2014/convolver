@@ -15,6 +15,10 @@
   only (the oracle tests' worst error, 5.2 × 10⁻⁷ of the output peak, is
   the same at both sizes). See
   [on the x86-64 runners](../docs/develop/fft-measurements.md#largest-block-on-the-x86-64-runners).
+  Every filter that loaded before still loads: one so large that 16,384-frame
+  blocks would take it past the 1 GiB storage limit, such as an 8×8 matrix of
+  1,035,000-tap paths, uses blocks of up to 8,192 frames as before (found by
+  jrp's review).
 - Command line (PERF-49): a wisdom file from `--tune-fft` by an earlier
   version lacks the 32,768-point plans that longer filters now use, so a
   run with it refuses such a filter; run `--tune-fft` again. Latencies up
@@ -26,6 +30,12 @@
 - Engine (PERF-49): `PartitionLayout::largest` is 16,384. The offline
   engine's blocks stay at their measured 65,536 frames: `OfflineEngine`
   grows to four times the largest real-time block rather than eight.
+  `fit()` in `engine.cpp` falls back to `detail::fitting_largest` (8,192)
+  when the default stages pass the storage limit; `analyze_configuration`,
+  `validate_configuration`, `configuration_tail_frames` and `Engine` all
+  use it, `tune_fft` plans the 16,384-point transform it needs, and
+  `native.engine`'s `fitting_layout` checks it at a lowered limit against
+  the oracle.
 
 ## Done
 
