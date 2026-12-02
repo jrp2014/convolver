@@ -9,7 +9,6 @@
 #include <condition_variable>
 #include <mutex>
 #include <random>
-#include <utility>
 
 namespace convolver::detail {
 namespace {

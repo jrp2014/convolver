@@ -1955,17 +1955,21 @@ void estimates_limited() {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         return c;
     };
-    // The slot is freed after 3 s whatever happens, so a failure is slow,
-    // not a hang.
+    // The slot is freed once the call returns, or after 3 s whatever
+    // happens, so a failure is slow, not a hang.
     const auto quickly = [&](auto f) {
+        std::atomic<bool> returned{false};
         std::thread freeing([&] {
-            std::this_thread::sleep_for(std::chrono::seconds(3));
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (!returned && std::chrono::steady_clock::now() < until)
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             limited.hold(false);
         });
         const auto start = std::chrono::steady_clock::now();
         f();
         const bool quick =
             std::chrono::steady_clock::now() - start < std::chrono::milliseconds(1500);
+        returned = true;
         freeing.join();
         return quick;
     };
