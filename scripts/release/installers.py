@@ -182,13 +182,47 @@ numbered() {
         ''|*[!0-9.]*) return 1 ;;
     esac
 }
-# plugin FOLDER BUNDLE IDENTIFIER RECEIPT: move the account's copy to its
-# Trash when the all-users copy is at least as new, so hosts load that one.
+# linked PATH...: one of the paths is a symbolic link. A linked folder
+# could lead to the all-users copy itself, or into another account.
+linked() {
+    for each in "$@"; do
+        [ -L "$each" ] && return 0
+    done
+    return 1
+}
+# away PATH LABEL EXTENSION: move PATH, as the account, to its Trash, or to
+# a folder hosts do not scan when there is no Trash or macOS refuses the
+# move; print where it went.
+away() {
+    for folder in "$home/.Trash" "$home/Library/Audio/Plug-Ins/Convolver older copies"; do
+        case "$folder" in
+            */.Trash) ;;
+            *) as_user /bin/mkdir -p -- "$folder" 2>/dev/null || continue ;;
+        esac
+        if [ -L "$folder" ] || [ ! -d "$folder" ]; then
+            continue
+        fi
+        target="$folder/$2.$3"
+        n=2
+        while [ -e "$target" ] || [ -L "$target" ]; do
+            target="$folder/$2 $n.$3"
+            n=$((n + 1))
+        done
+        if as_user /bin/mv -- "$1" "$target" 2>/dev/null; then
+            echo "$target"
+            return 0
+        fi
+    done
+    return 1
+}
+# plugin FOLDER BUNDLE IDENTIFIER RECEIPT: move the account's copy away when
+# the all-users copy is at least as new, so hosts load that one.
 plugin() {
     path="$home/Library/Audio/Plug-Ins/$1/$2"
     system="$system_root/Library/Audio/Plug-Ins/$1/$2"
-    if [ -L "$path" ]; then
-        say "left the link $path"
+    if linked "$home/Library" "$home/Library/Audio" "$home/Library/Audio/Plug-Ins" \
+        "$home/Library/Audio/Plug-Ins/$1" "$path"; then
+        say "left $path: it or a folder above it is a link"
         return
     fi
     [ -d "$path" ] || return 0
@@ -211,23 +245,11 @@ plugin() {
         say "kept the newer $path ($found); hosts load it before $system ($installed)"
         return
     fi
-    trash="$home/.Trash"
-    if [ -L "$trash" ] || [ ! -d "$trash" ]; then
-        say "left $path: no Trash folder at $trash"
-        return
-    fi
-    label="${2%.*} ${found:-version unknown}"
-    target="$trash/$label.${2##*.}"
-    n=2
-    while [ -e "$target" ] || [ -L "$target" ]; do
-        target="$trash/$label $n.${2##*.}"
-        n=$((n + 1))
-    done
-    if as_user /bin/mv -- "$path" "$target"; then
+    if target=$(away "$path" "${2%.*} ${found:-version unknown}" "${2##*.}"); then
         forget "$4"
         say "moved $path (${found:-version unknown}) to $target; hosts now load $system ($installed)"
     else
-        say "could not move $path to the Trash"
+        say "could not move $path; hosts may keep loading it instead of $system ($installed)"
     fi
 }
 # tools RECEIPT: remove the account's tools with their own uninstaller when
@@ -235,8 +257,8 @@ plugin() {
 # left for that uninstaller to remove. Files the account added stay.
 tools() {
     support="$home/Library/Application Support/Convolver"
-    if [ -L "$support" ]; then
-        say "left the link $support"
+    if linked "$home/Library" "$home/Library/Application Support" "$support"; then
+        say "left $support: it or a folder above it is a link"
         return
     fi
     [ -f "$support/uninstall.sh" ] || return 0
@@ -252,8 +274,11 @@ tools() {
         return
     fi
     found=$(home_receipt "$1") || found=
-    numbered "$found" || found=
-    if [ -n "$found" ] && newer "$found" "$installed"; then
+    if ! numbered "$found"; then
+        say "left the tools in $support: their version is unknown"
+        return
+    fi
+    if newer "$found" "$installed"; then
         say "kept the newer tools in $support ($found)"
         return
     fi
@@ -266,9 +291,9 @@ tools() {
     as_user /usr/bin/find "$support" -depth -type d -empty -delete 2>/dev/null || :
     forget "$1"
     if [ -e "$support" ]; then
-        say "removed the tools (${found:-version unknown}) from $support and kept your own files there"
+        say "removed the tools ($found) from $support and kept your own files there"
     else
-        say "removed the tools (${found:-version unknown}) and $support"
+        say "removed the tools ($found) and $support"
     fi
 }
 """.strip().splitlines()
@@ -278,10 +303,12 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     """REL-30: the postinstall of the macOS installer's choice that moves older
     copies. After an installation for all users, for each Convolver plug-in in
     the installing account's own Library: when the all-users copy is at least as
-    new, move the account's copy to its Trash (hosts look in the per-user folder
-    first, so they would keep loading it); a newer copy, a link, or a bundle with
-    another identifier stays. Then, when none of the account's plug-ins is left
-    and the all-users tools are at least as new, run the account's own
+    new, move the account's copy to its Trash, or to a folder hosts do not scan
+    when the Trash refuses it (hosts look in the per-user folder first, so they
+    would keep loading it); a newer copy, a bundle with another identifier, or
+    one reached through a link stays. Then, when none of the account's plug-ins is left
+    and the all-users tools are at least as new as the account's (by their
+    receipts, both readable), run the account's own
     uninstall.sh and remove what older uninstallers leave behind: the script,
     empty folders and the receipt. It never fails the installation; what it did
     goes to the installation log (/var/log/install.log).
@@ -293,6 +320,8 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
         '# REL-30: written by scripts/release/installers.py.',
         'set -u',
         f'say() {{ echo "Convolver {version}: $*"; }}',
+        "# Installer's working folder may be one the account cannot read.",
+        'cd / || exit 0',
         *(MACOS_ACCOUNT if account is None else account),
         *TIDY_BODY,
     ]
@@ -351,6 +380,8 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n')
         # REL-28: the installer's architecture (packaging/windows/installer.nsi).
         folders = windows_folders(architecture)
+        other = windows_folders('x86' if architecture == 'x86_64' else 'x86_64')
+        registry = json.loads(IDENTITIES.read_text(encoding='utf-8'))
         (output / 'architecture.nsh').write_text(
             '\n'.join(
                 [
@@ -363,6 +394,9 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
                     # Files, and the bundle folder of this architecture's binary.
                     '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',
                     f'!define CONVOLVER_PLUGIN_FOLDER "{folders["plugin"]}"',
+                    f'!define CONVOLVER_OTHER_PLUGIN_FOLDER "{other["plugin"]}"',
+                    # A per-user copy counts only with Convolver's processor class.
+                    f'!define CONVOLVER_PROCESSOR_CID "{registry["vst3"]["processor_class_id"]}"',
                 ]
             )
             + '\n'

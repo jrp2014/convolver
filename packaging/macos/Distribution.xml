@@ -32,6 +32,8 @@
   <script><![CDATA[
     var NEW = '@VERSION@';
     var NAMES = {vst3: 'VST3 plug-in', au: 'Audio Unit'};
+    // The bundles' identifiers (plugins/identities.json): the tidy script moves only these.
+    var IDS = {vst3: 'io.github.jrp2014.convolver.vst3', au: 'io.github.jrp2014.convolver.au'};
     function newer(a, b) {
         return system.compareVersions(a, b) > 0;
     }
@@ -39,7 +41,11 @@
         var path = root + '/Library/Audio/Plug-Ins/' + folder + '/' + name;
         if (!system.files.fileExistsAtPath(path)) return null;
         var info = system.files.plistAtPath(path + '/Contents/Info.plist');
-        return {path: path, version: info && (info.CFBundleShortVersionString || info.CFBundleVersion) || ''};
+        return {
+            path: path,
+            identifier: info && info.CFBundleIdentifier || '',
+            version: info && (info.CFBundleShortVersionString || info.CFBundleVersion) || ''
+        };
     }
     function toolsAt(root, receiptDir) {
         var path = root + '/Library/Application Support/Convolver';
@@ -79,14 +85,14 @@
         var movesPlugins = false, kept = [];
         ['vst3', 'au'].forEach(function (key) {
             var copy = mine[key];
-            if (!copy) return;
+            if (!copy || copy.identifier !== IDS[key]) return;
             var loaded = all[key] && all[key].version && newer(all[key].version, NEW) ? all[key].version : NEW;
             if (copy.version && newer(copy.version, loaded)) kept.push('your newer ' + NAMES[key] + ' (' + copy.version + ')');
             else movesPlugins = true;
         });
         if (movesPlugins) forAll += ' and puts your own older plug-ins in the Trash, so hosts load the new ones';
         forAll += '.';
-        if (mine.tools && !kept.length && !(mine.tools.version && newer(mine.tools.version, NEW))) {
+        if (mine.tools && !kept.length && mine.tools.version && !newer(mine.tools.version, NEW)) {
             forAll += ' Your own tools are removed; files you added stay.';
         }
         if (kept.length) forAll += ' Hosts keep using ' + kept.join(' and ') + ', which stays.';

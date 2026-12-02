@@ -5,6 +5,8 @@ the Recycle Bin."""
 
 import argparse
 import ctypes
+import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,14 +33,24 @@ def run(command, *, success=True):
         raise AssertionError(f'unexpected installer status {result.returncode}: {command}')
 
 
-def seed_user_copy(bundle, plugin_folder, version):
-    """A copied bundle as the SDK lays it out, with moduleinfo.json's version."""
-    binary = bundle / 'Contents' / plugin_folder / 'Convolver.vst3'
-    binary.parent.mkdir(parents=True)
-    binary.write_bytes(b'copied plugin fixture')
+def seed_user_copy(bundle, plugin_folder, version, cid, other_folder=None):
+    """A copied bundle as the SDK lays it out: this architecture's binary (and
+    the other's, for other_folder), and moduleinfo.json with the module's
+    version first and the classes, each with its own version, after it."""
+    for folder in filter(None, (plugin_folder, other_folder)):
+        binary = bundle / 'Contents' / folder / 'Convolver.vst3'
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b'copied plugin fixture')
     info = bundle / 'Contents/Resources/moduleinfo.json'
     info.parent.mkdir(parents=True)
-    info.write_text(f'{{\n  "Name": "Convolver",\n  "Version": "{version}",\n  "Classes": []\n}}\n', encoding='utf-8')
+    info.write_text(
+        '{\n  "Name": "Convolver",\n'
+        f'  "Version": "{version}",\n'
+        '  "Classes": [\n    {\n'
+        f'      "CID": "{cid}",\n'
+        '      "Version": "9.9.9"\n    }\n  ]\n}\n',
+        encoding='utf-8',
+    )
 
 
 def check(nsis, platform):
@@ -84,14 +96,15 @@ def check(nsis, platform):
         residue.parent.mkdir(parents=True)
         residue.write_bytes(b'old')
         copy = user / 'Convolver.vst3'
-        seed_user_copy(copy, plugin_folder, '0.0.1')
+        cid = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['vst3']['processor_class_id']
+        seed_user_copy(copy, plugin_folder, '0.0.1', cid)
         run([setup, '/S', '/D=' + str(old)])
         assert (old / 'bin/tool.exe').is_file(), 'installer did not create the requested destination'
         assert not residue.exists(), 'a copied bundle left a file inside the installed one'
         assert not copy.exists(), 'the older per-user copy was not moved to the Recycle Bin'
         assert user.is_dir(), 'the per-user VST3 folder itself was removed'
         # A newer copy stays: hosts would load it, and the installer says so.
-        seed_user_copy(copy, plugin_folder, '999.0.0')
+        seed_user_copy(copy, plugin_folder, '999.0.0', cid)
         custom = old / 'custom.vstpreset'
         custom.write_bytes(b'user')
         run([setup, '/S', '/D=' + str(new)])
@@ -99,6 +112,14 @@ def check(nsis, platform):
         assert not (old / 'bin/tool.exe').exists(), 'old owned tool survived upgrade'
         assert custom.read_bytes() == b'user' and plugin.exists()
         assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a newer per-user copy was moved'
+        # An older copy stays when it is another product's (another class ID),
+        # or when it also holds the other architecture's binary for other hosts.
+        other_folder = 'x86_64-win' if architecture == 'x86' else 'x86-win'
+        for kind, copy_cid, also in (('foreign', '0' * 32, None), ('shared', cid, other_folder)):
+            shutil.rmtree(copy)
+            seed_user_copy(copy, plugin_folder, '0.0.1', copy_cid, also)
+            run([setup, '/S', '/D=' + str(new)])
+            assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), f'a {kind} per-user copy was moved'
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,

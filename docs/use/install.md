@@ -169,8 +169,11 @@ with that for you:
   (`%LOCALAPPDATA%\Programs\Common\VST3`) holds a Convolver for the same
   processor type that is no newer, the installer shows a page that moves it
   to the Recycle Bin, ticked; untick it to keep the copy. If that copy is
-  newer, or you kept it, the installer says at the end that hosts will keep
-  using it.
+  newer, also holds the plug-in for the other kind of Windows host (32-bit
+  or 64-bit), or you kept it, the installer says at the end that hosts will
+  keep using it. The installer runs as an administrator, so if you sign in
+  with another account's password to install, it looks in that account's
+  folder, not yours.
 - **macOS:** see below.
 
 On macOS, choose the installer for your Mac's processor. In **Destination
@@ -188,7 +191,7 @@ Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
 
 | You have | You choose | What happens to your copies |
 | --- | --- | --- |
-| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. Then, if none of your plug-ins is left, your own tools are removed by their uninstaller, leaving any files you added. A newer copy of yours stays, and hosts keep using it. |
+| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left, your own tools are removed by their uninstaller, leaving any files you added. A newer copy of yours stays, and hosts keep using it, and so does a copy reached through a linked folder. |
 | Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
 | Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
 
@@ -214,7 +217,9 @@ older. On macOS, this lists every copy:
 
 ```sh
 find ~/Library/Audio/Plug-Ins /Library/Audio/Plug-Ins -maxdepth 2 -name 'Convolver.*'
-``` To remove a copied installation, delete only the bundle you copied
+```
+
+To remove a copied installation, delete only the bundle you copied
 and the extracted package folder. Uninstallers leave other plug-ins, projects
 and your own presets alone; on Windows, a file in use stops the uninstaller,
 which you can then run again.

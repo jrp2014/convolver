@@ -1,5 +1,5 @@
 Open your host again and rescan its plug-ins.
 
-With “All users”, any older copies of the plug-ins in your own Library are now in the Trash, named with their version, such as “Convolver 0.22.27.vst3”. To use one again, drag it back to Library/Audio/Plug-Ins/VST3 or Library/Audio/Plug-Ins/Components in your home folder. Window > Installer Log lists each step, under “Convolver”.
+With “All users”, any older copies of the plug-ins in your own Library are now in the Trash, named with their version, such as “Convolver 0.22.27.vst3” (or, if macOS did not allow that, in Library/Audio/Plug-Ins/Convolver older copies in your home folder). To use one again, drag it back to Library/Audio/Plug-Ins/VST3 or Library/Audio/Plug-Ins/Components in your home folder. Window > Installer Log lists each step, under “Convolver”.
 
 “Only for me” installs in your home folder’s Library and “All users” in /Library: the plug-ins in Audio/Plug-Ins, and the tools, examples and uninstaller in Application Support/Convolver.
