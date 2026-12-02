@@ -16,9 +16,10 @@ namespace convolver::detail {
 // latency may also be computed whole, as the uniform engine did before PERF-2,
 // where its offset leaves too little slack to spread it (an offset from one to
 // two blocks): otherwise those taps would need more, smaller blocks. Measured
-// on 7 and 8 November 2026: docs/develop/fft-measurements.md.
+// on 7 and 8 November 2026; the largest block raised from 8,192 to 16,384
+// frames on 2 December 2026 (PERF-49): docs/develop/fft-measurements.md.
 struct PartitionLayout {
-    std::size_t first = 64, largest = 8192, growth = 4;
+    std::size_t first = 64, largest = 16384, growth = 4;
 };
 const PartitionLayout& partition_layout() noexcept;
 // Tests only: smaller blocks, so short filters exercise every stage and

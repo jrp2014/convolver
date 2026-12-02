@@ -8,14 +8,13 @@
 
 namespace convolver::detail {
 // PERF-23: an Engine for work that never plays in real time, such as the noise
-// estimate (estimate_attenuation()). Its stages grow to eight times the
+// estimate (estimate_attenuation()). Its stages grow to four times the
 // largest block processing in real time uses (65,536 frames with the default
-// layout instead of 8,192), so a long filter is summed in far fewer
-// partitions, and the whole filter spectrum is read far less often: the
-// estimate of a 30 s filter took a third of the time (measured 26 November
-// 2026, docs/develop/fft-measurements.md#offline-blocks). Larger blocks need
-// a large latency to pay off, which costs nothing offline. The output differs
-// from Engine's only by float rounding.
+// layout instead of 16,384; eight times the 8,192 before PERF-49), so a long filter is summed in
+// far fewer partitions, and the whole filter spectrum is read far less often: the estimate of a 30
+// s filter took a third of the time (measured 26 November 2026,
+// docs/develop/fft-measurements.md#offline-blocks). Larger blocks need a large latency to pay off,
+// which costs nothing offline. The output differs from Engine's only by float rounding.
 //
 // Larger stages need more storage: longer input and output rings and, for a
 // filter that ends part-way through a block, up to one more large partition
@@ -24,7 +23,7 @@ namespace convolver::detail {
 // but the same figure up to float rounding, so whatever can play can also be estimated (found by
 // the independent review).
 struct OfflineEngine {
-    static constexpr std::size_t growth = 8;
+    static constexpr std::size_t growth = 4; // 65,536 frames, as measured.
     static Engine make(const Configuration& c, std::size_t block_frames) {
         try {
             return Engine(c, block_frames, {}, growth * partition_layout().largest);

@@ -75,7 +75,7 @@ nearest-rate substitution.
 `--block-size` is the engine's latency in frames, from 0 (the default, as the
 plug-ins) to 1048576. It is not the historical partition count, and since
 0.13.0 it does not set the transform size: the engine sums a filter's first
-taps directly and divides the rest into blocks of 64 to 8192 frames whatever
+taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency, so any value works with every FFT backend. A larger latency can
 use somewhat less processor time; above 16384 frames it only adds delay. The
 CLI trims the leading latency by default and always drains the complete

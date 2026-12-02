@@ -141,7 +141,7 @@ struct OfflineEngine; // portable/offline_engine.hpp (PERF-23).
 // Prepared single-precision non-uniformly partitioned convolution (PERF-2).
 // block_frames is the latency in frames, from 0 to max_block_frames: the
 // first taps, up to the first block's output time, are summed directly, and
-// the rest by stages of uniform blocks that grow from 64 to 8192 frames
+// the rest by stages of uniform blocks that grow from 64 to 16384 frames
 // (portable/partitions.hpp), whose larger blocks spread their work over the
 // following callbacks. Latencies above 16384 frames add a plain delay.
 // Construction/destruction must be outside processing and are serialized for

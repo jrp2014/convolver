@@ -123,7 +123,7 @@ Test programs link what they test; `convolver_native_test()` in
    their `1/N` normalization here. The engine's latency L (the CLI's
    `--block-size`, the plug-ins' Latency) may be 0. The first taps, up to
    the first block's output time, are summed directly (the `direct` kernel);
-   the rest is covered by stages of uniform blocks that grow from 64 to 8192
+   the rest is covered by stages of uniform blocks that grow from 64 to 16384
    frames, chosen by an operation-count model for the longest active path.
    Trailing exact zeros of either sign contribute to the declared tail and
    storage limit. The engine sizes each path to its last nonzero tap, including

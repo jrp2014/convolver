@@ -195,9 +195,12 @@ none qualifies a workload by itself ([responsiveness qualification](../develop/r
 - **The non-uniform engine** (PERF-2): 10 to 17 times less CPU than
   `v0.12.12` at the same latency for 10 and 30 s filters on an Apple M5 Max;
   Latency 0 costs 16 to 96% more than 256, most for short filters. jrp's
-  sweep of block sizes on Apple silicon (29 November 2026) kept the layout;
-  PERF-49 tests a largest block of 16,384 frames on the x86-64 runners
-  ([sweep](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
+  sweeps of block sizes on Apple silicon (29 November 2026) and on the
+  x86-64 runners (1 December 2026) raised the largest block from 8,192 to
+  16,384 frames: 16 to 47% less CPU on reverbs of 10 to 60 s, every p99
+  callback well under the ceiling at 96 kHz in 64-frame callbacks
+  ([sweep](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon),
+  [runners](../develop/fft-measurements.md#largest-block-on-the-x86-64-runners)).
 - **Idle after the tail** (EDGE-11): silence after the tail costs 93 to 99%
   less on the Linux cloud VM, music unchanged within the spread, and 96 to
   98% less on jrp's M5 Max; Windows not yet measured.
