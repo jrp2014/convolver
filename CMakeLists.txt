@@ -348,8 +348,14 @@ if(CONVOLVER_BUILD_NATIVE)
         # PERF-23: the noise estimate's time, through the public API only.
         add_executable(convolver_estimate_benchmark tests/native/benchmarks/estimate.cpp)
         target_link_libraries(convolver_estimate_benchmark PRIVATE convolver_core)
+        # PERF-54: many estimates at once, as a host opens a project.
+        add_executable(convolver_estimates_at_once_benchmark
+                       tests/native/benchmarks/estimates_at_once.cpp)
+        target_include_directories(convolver_estimates_at_once_benchmark PRIVATE portable)
+        target_link_libraries(convolver_estimates_at_once_benchmark PRIVATE Convolver::host
+                              Threads::Threads)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
-             convolver_estimate_benchmark)
+             convolver_estimate_benchmark convolver_estimates_at_once_benchmark)
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;

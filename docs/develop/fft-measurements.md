@@ -1112,6 +1112,45 @@ to ten digits. What remains of the estimate's time is the per-frame work
 (mixing the input and reading the output rings, 28% of instructions), the
 noise itself (14%) and the transforms and multiply-adds.
 
+## Many estimates at once
+
+PERF-54 (2 December 2026): opening a project whose instances are all in
+Gain mode Estimated, each with a different long filter, starts every
+instance's search at once, each on its own thread (PLUG-74), each holding a
+scaled copy of its filter and an offline engine. Audacity makes fresh
+instances at every Play, so a project of more filters than the figure cache
+keeps (eight) searches again at every Play.
+[`convolver_estimates_at_once_benchmark`](../../tests/native/benchmarks/estimates_at_once.cpp)
+loads one stereo 30 s filter of decaying noise per instance, one after
+another as a host restores them, starts each search, and times the last
+estimate; then it plays twice with fresh instances. Machine: the 4-vCPU
+Intel Xeon cloud VM at 2.10 GHz, Ubuntu 24.04, Clang 18.1, Release, FFTW
+with AVX2+FMA kernels (PFFFT, the Linux plug-ins' backend, could not be
+downloaded there), `main` at `1a63699`. Three runs; the table gives the
+median ([rows](../benchmarks/2026-12-02-perf54-estimates-at-once.csv)).
+
+| Filters | Last estimate | Host's loads | Peak memory | In Manual | At each later Play |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.23 s | 23 ms | 88 MiB | 37 MiB | cached, 18 ms |
+| 4 | 1.45 s | 93 ms | 346 MiB | 109 MiB | cached, 61 ms |
+| 8 | 3.01 s | 200 ms | 668 MiB | 197 MiB | cached, 116 ms |
+| 16 | 6.74 s | 925 ms | 1,312 MiB | 372 MiB | 16 searches, 6.3 s |
+
+- **Each search running holds about 59 MiB** for a 30 s stereo filter
+  (the peak in Estimated less the peak in Manual, per instance): the
+  scaled copy (11 MiB) and the offline engine. Sixteen at once held 940
+  MiB more than the same instances in Manual.
+- **Running them all at once does not bring the last estimate sooner.**
+  The searches share the four processors: four took 1.45 s, eight 3.0 s,
+  sixteen 6.7 s, about what four at a time would take. Meanwhile the host's
+  own loading slowed: sixteen loads took 925 ms beside the searches against
+  328 ms in Manual.
+- **Past eight filters the cache never helps a fresh instance.** With
+  sixteen filters every Play searched all sixteen again (6.3 s of all four
+  processors), since the cache replaces the filter used longest ago and
+  each Play asks for them in the same order; with eight or fewer every
+  Play took the cached figures.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -1948,6 +1987,19 @@ for case in "65536 stereo" "480000 stereo" "1440000 stereo" "1440000 true-stereo
     $build/convolver_estimate_benchmark $case 1 | tail -1
   done; done
 done
+```
+
+### Many estimates at once
+
+Build `convolver_estimates_at_once_benchmark` (Release,
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`; it uses the private host layer), then run
+each count in its own process, so that each peak is its own:
+
+```sh
+for run in 1 2 3; do for n in 1 4 8 16; do
+  build/convolver_estimates_at_once_benchmark $n 30 2 | tail -n +2
+done; done
+for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
 ```
 
 ### Supported workloads

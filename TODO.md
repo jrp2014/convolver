@@ -601,15 +601,19 @@ relevant to a convolver unless the product changes.
   `portable/figure_cache.hpp`) and replaces the one used longest ago, so
   Audacity, which makes fresh instances at every Play, misses it every time
   once a project plays more than eight different filters in Estimated.
-  Measure first: peak memory and the time to the last estimate when
-  opening a project with 4, 8 and 16 different 30 s filters in Estimated.
-  Then, as the measurement warrants: a larger cache (each entry holds a few
-  figures); a limit of a few searches at once across the process, with an
-  activation still running a queued search in place as
-  `HostEstimator::wait()` does; and the scaling applied as the offline
-  engine copies the taps, instead of in a copy of the filter. From the
-  resource audit of 29 November 2026. **Done when** the measurement is
-  recorded, each change kept shows its gain, the figures are bit-identical,
+  Measured on 2 December 2026 with 4, 8 and 16 different 30 s stereo
+  filters ([many estimates at once](docs/develop/fft-measurements.md#many-estimates-at-once)):
+  each running search held about 59 MiB, sixteen at once 940 MiB more than
+  in Manual, with the last estimate no sooner than four at a time would
+  give on four processors (6.7 s) and the host's own loads three times
+  slower beside them; past eight filters every Play searched every filter
+  again. **Remains**, as that warrants: a larger cache (each entry holds a
+  few figures); a limit of searches at once across the process, about the
+  processor count, with an activation still running a queued search in
+  place as `HostEstimator::wait()` does; and the scaling applied as the
+  offline engine copies the taps, instead of in a copy of the filter (11
+  of the 59 MiB). From the resource audit of 29 November 2026. **Done
+  when** each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack

@@ -1,0 +1,23 @@
+run,backend,kernels,mode,filters,seconds,pass,loading_ms,last_estimate_ms,estimates_found,peak_mib,filters_mib
+1,FFTW,AVX2+FMA,estimated,1,30,open,22.9,1229.0,1,87.7,14.7
+1,FFTW,AVX2+FMA,estimated,1,30,play 1,17.7,17.7,0,87.7,14.7
+1,FFTW,AVX2+FMA,estimated,1,30,play 2,17.3,17.3,0,87.7,14.7
+1,FFTW,AVX2+FMA,estimated,4,30,open,89.8,1375.5,4,345.9,47.7
+1,FFTW,AVX2+FMA,estimated,4,30,play 1,62.0,62.0,0,345.9,47.7
+1,FFTW,AVX2+FMA,estimated,4,30,play 2,60.3,60.3,0,345.9,47.7
+1,FFTW,AVX2+FMA,estimated,8,30,open,171.3,2853.1,8,667.7,91.7
+1,FFTW,AVX2+FMA,estimated,8,30,play 1,119.5,119.5,0,667.7,91.7
+1,FFTW,AVX2+FMA,estimated,8,30,play 2,111.6,111.6,0,667.7,91.7
+1,FFTW,AVX2+FMA,estimated,16,30,open,922.8,6429.8,16,1312.1,179.7
+1,FFTW,AVX2+FMA,estimated,16,30,play 1,857.6,6293.3,16,1312.1,179.7
+1,FFTW,AVX2+FMA,estimated,16,30,play 2,924.4,6255.1,16,1312.1,179.7
+1,FFTW,AVX2+FMA,manual,1,30,open,22.8,22.8,0,37.2,14.7
+1,FFTW,AVX2+FMA,manual,4,30,open,97.8,97.8,0,108.6,47.8
+1,FFTW,AVX2+FMA,manual,8,30,open,168.1,168.1,0,196.5,91.7
+1,FFTW,AVX2+FMA,manual,16,30,open,328.4,328.4,0,372.3,179.7
+2,FFTW,AVX2+FMA,estimated,4,30,open,101.1,1553.5,4,345.8,47.8
+2,FFTW,AVX2+FMA,estimated,8,30,open,199.6,3268.8,8,667.7,91.7
+2,FFTW,AVX2+FMA,estimated,16,30,open,954.0,7408.4,16,1312.0,179.6
+3,FFTW,AVX2+FMA,estimated,4,30,open,92.8,1452.1,4,345.7,47.8
+3,FFTW,AVX2+FMA,estimated,8,30,open,260.7,3011.1,8,667.8,91.7
+3,FFTW,AVX2+FMA,estimated,16,30,open,924.5,6735.0,16,1312.2,179.7
