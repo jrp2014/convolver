@@ -400,12 +400,12 @@ bool HostFilter::AcceptedFilter::find_estimate(FilterGains& into, bool search) c
 }
 
 HostEstimateFound detail::search_estimate(const HostEstimateSearch& s,
-                                          const std::atomic<bool>* stop) {
+                                          const std::atomic<bool>* stop, SlotWhileWaiting* slot) {
     HostEstimateFound found{s.identity, s.keyed, std::nullopt, false};
     // Another instance's search for the same filter may be finding it.
     const FilterKey key{s.identity, s.keyed};
     FilterGains cached;
-    const auto claim = claim_estimate(key, stop, cached);
+    const auto claim = claim_estimate(key, stop, cached, slot);
     if (claim == EstimateClaim::cached) {
         found.estimate_db = cached.estimate_db;
         found.estimate_failed = cached.estimate_failed;

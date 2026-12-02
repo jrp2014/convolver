@@ -83,6 +83,7 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [the non-uniform engine](#the-non-uniform-engine) ·
 [idle after the tail](#idle-after-the-tail) ·
 [offline blocks](#offline-blocks) ·
+[many estimates at once](#many-estimates-at-once) ·
 [supported workloads](#supported-workloads) ·
 [performance then and now](#performance-then-and-now) ·
 [extreme levels and the FFTW plan](#extreme-levels-and-the-fftw-plan) ·
@@ -1177,6 +1178,90 @@ to ten digits. What remains of the estimate's time is the per-frame work
 (mixing the input and reading the output rings, 28% of instructions), the
 noise itself (14%) and the transforms and multiply-adds.
 
+## Many estimates at once
+
+PERF-54 (2 December 2026): opening a project whose instances are all in
+Gain mode Estimated, each with a different long filter, starts every
+instance's search at once, each on its own thread (PLUG-74), each holding a
+scaled copy of its filter and an offline engine. Audacity makes fresh
+instances at every Play, so a project of more filters than the figure cache
+keeps (eight) may search again at every Play.
+[`convolver_estimates_at_once_benchmark`](../../tests/native/benchmarks/estimates_at_once.cpp)
+loads one stereo 30 s filter of decaying noise per instance, one after
+another as a host restores them, starts each search, and times the last
+estimate; then it plays twice with fresh instances. Machine: the 4-vCPU
+Intel Xeon cloud VM at 2.10 GHz, Ubuntu 24.04, Clang 18.1, Release, FFTW
+with AVX2+FMA kernels and estimated plans, the default (PFFFT, the Linux
+plug-ins' backend, could not be downloaded there), `main` at `1a63699`.
+Four, eight and sixteen filters in Estimated ran three times and the table
+gives the median; one filter, Manual and the two later Plays ran once (the
+Plays' mean) ([rows](../benchmarks/2026-12-02-perf54-estimates-at-once.csv);
+the `run` column was added to the program's output).
+
+| Filters | Last estimate | Host's loads | Peak memory | In Manual | At each later Play |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.23 s | 23 ms | 88 MiB | 37 MiB | cached, 18 ms |
+| 4 | 1.45 s | 93 ms | 346 MiB | 109 MiB | cached, 61 ms |
+| 8 | 3.01 s | 200 ms | 668 MiB | 197 MiB | cached, 116 ms |
+| 16 | 6.74 s | 925 ms | 1,312 MiB | 372 MiB | 16 searches, 6.3 s |
+
+- **Searches running together add about 59 MiB per instance** for a 30 s
+  stereo filter: the peak resident memory in Estimated less that in Manual,
+  per instance (51 MiB for a single filter). Each search holds an offline
+  engine, and a scaled copy of the filter (11 MiB) until that engine is
+  built, so removing the copy lowers the peak only as far as the searches'
+  preparations overlap. Sixteen at once peaked 940 MiB above the same
+  instances in Manual.
+- **Running them all at once does not bring the last estimate sooner.**
+  The searches share the 4 vCPUs: four took 1.45 s, eight 3.0 s and
+  sixteen 6.7 s, where four at a time would take about 4 × 1.45 = 5.8 s
+  for sixteen (an extrapolation, not measured). Meanwhile the host's
+  own loading slowed: sixteen loads took 925 ms beside the searches against
+  328 ms in Manual.
+- **Past eight filters the cache helps only some fresh instances.** With
+  sixteen 30 s filters both Plays searched all sixteen again (6.3 s of all
+  4 vCPUs); with eight or fewer every Play took the cached figures. Between
+  the two, estimates reach the cache in the order they finish, so the hits
+  depend on timing: in the independent review's shorter runs, nine filters
+  of 3 s searched 3 and then 7 again, twelve searched 12 and then 9.
+
+### With a larger cache and a limit on searches
+
+PERF-54's remedies (2 December 2026): the figure cache keeps 64 filters
+rather than eight, and the estimators' threads run no more searches at once
+than there are processors (four here), the rest waiting queued. The same
+benchmark ran three times, alternating a build of the branch before the
+remedies (`a518e6c`) with one after, on the same 4-vCPU VM (restarted
+since the runs above, and slower: one search took 1.35 s rather than 1.23);
+the table gives the medians
+([rows](../benchmarks/2026-12-02-perf54-remedies.csv)). Both builds' benchmark
+hands each filter to the instance as a host does; the runs above copied it
+once more, which added 11 MiB a filter while it loaded (jrp's review): in
+Manual (run once with the build after; the last rows), sixteen filters now
+peak at 356 MiB, one at 26.
+
+| Filters | Last estimate | Host's loads | Peak memory | Next Play |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1.72 → 1.71 s | 91 → 80 ms | 296 → 297 MiB | cached either way |
+| 8 | 3.47 → 3.10 s | 297 → 162 ms | 619 → 437 MiB | cached either way |
+| 12 | 5.18 → 4.73 s | 526 → 300 ms | 941 → 579 MiB | 10 or 11 searches, 4.2 s → cached, 0.13 s |
+| 16 | 6.65 → 6.26 s | 882 → 521 ms | 1,263 → 722 MiB | 16 searches, 7.0 s → cached, 0.19 s |
+
+- **The last estimate comes no later** (6 to 11% sooner from eight
+  filters up), as expected with the processors busy either way.
+- **The host's own loads took 41 to 46% less time** from eight filters up,
+  as the searches no longer crowd them out.
+- **Peak memory fell by 29 to 43%** from eight filters up. It stays above
+  four searches' worth (about 590 MiB for sixteen) because memory a
+  finished search freed stays resident for the next one, as the allocator
+  keeps it.
+- **A later Play takes the cached figures** with twelve or sixteen filters,
+  where it searched again for 4 to 7 s of all four processors.
+- **These filters are all different.** Since jrp's review, a search that
+  finds another instance searching for the same filter gives its slot back
+  while it waits, so a project with repeated filters is not held up behind
+  the duplicates; `native.host`'s `estimates_limited` checks it.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -2014,6 +2099,31 @@ for case in "65536 stereo" "480000 stereo" "1440000 stereo" "1440000 true-stereo
     $build/convolver_estimate_benchmark $case 1 | tail -1
   done; done
 done
+```
+
+### Many estimates at once
+
+Build `convolver_estimates_at_once_benchmark` (Release,
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`; it uses the private host layer), then run
+each count in its own process, so that each peak is its own:
+
+```sh
+for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 2 | tail -n +2; done
+for run in 2 3; do for n in 4 8 16; do
+  build/convolver_estimates_at_once_benchmark $n 30 0 | tail -1
+done; done
+for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
+```
+
+For the remedies, build the benchmark at `a518e6c` as `build-before`, with
+its `load(state, …)` changed to `load(std::move(state), …)` as now, and
+alternate it with the current build:
+
+```sh
+for run in 1 2 3; do for n in 4 8 12 16; do for b in build-before build; do
+  $b/convolver_estimates_at_once_benchmark $n 30 1 | tail -n +2
+done; done; done
+for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
 ```
 
 ### Supported workloads

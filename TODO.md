@@ -569,28 +569,6 @@ relevant to a convolver unless the product changes.
   without the 100 ms wait. Also: the engine is freed promptly in all three
   formats, and `lv2.lifecycle` takes about as long as before (9 s on the
   Linux candidate).
-- [ ] **PERF-54 — Estimates for many different filters at once.** Gain mode
-  Estimated searches on a thread that each instance keeps from its first
-  search until it closes (`portable/host_estimator.hpp`, PLUG-74). Opening
-  a project with many instances in Estimated, each with a different long
-  filter, runs every search at once, each holding a scaled copy of the
-  whole filter (`unit_scaled()` in `portable/attenuation.cpp`) and an
-  offline engine for it, so peak memory and processor load grow with the
-  number of instances while the host opens the project. The figure cache
-  keeps the last eight filters (`figure_cache_size` in
-  `portable/figure_cache.hpp`) and replaces the one used longest ago, so
-  Audacity, which makes fresh instances at every Play, misses it every time
-  once a project plays more than eight different filters in Estimated.
-  Measure first: peak memory and the time to the last estimate when
-  opening a project with 4, 8 and 16 different 30 s filters in Estimated.
-  Then, as the measurement warrants: a larger cache (each entry holds a few
-  figures); a limit of a few searches at once across the process, with an
-  activation still running a queued search in place as
-  `HostEstimator::wait()` does; and the scaling applied as the offline
-  engine copies the taps, instead of in a copy of the filter. From the
-  resource audit of 29 November 2026. **Done when** the measurement is
-  recorded, each change kept shows its gain, the figures are bit-identical,
-  and the attenuation, host and adapter tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
   each large block's work over the 64-frame boundaries of its slack
   (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units

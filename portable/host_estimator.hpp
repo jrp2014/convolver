@@ -69,9 +69,26 @@ class HostEstimator {
     std::optional<HostEstimateFound> found_; // The last estimate found.
     std::uint64_t running_keyed_ = 0;
     std::atomic<bool> stop_running_{false};
+    // PERF-54: set while wait() waits for the running search, which then
+    // runs without a slot rather than wait for one again.
+    std::atomic<bool> hurry_{false};
     bool quit_ = false;
     std::thread thread_;
 };
+
+namespace detail {
+// PERF-54: how many searches the estimators' threads run at once across the
+// instances in one plug-in binary (each links its own): the processor count (at least one). A
+// search beyond it waits on its thread, still queued, so wait() runs it in place for an activation,
+// as for any queued search; searches that wait() runs are not counted. Tests only:
+// force_search_limit() sets it (0 restores the processor count); hold_search_slot() takes (true) or
+// gives back (false) one slot as a search does, so a test can keep searches queued;
+// searches_at_once_peak() gives the most slots held at once since the last call, and resets it to
+// the slots held now. The hooks change process-wide state.
+void force_search_limit(std::size_t limit) noexcept;
+void hold_search_slot(bool hold);
+std::size_t searches_at_once_peak() noexcept;
+} // namespace detail
 
 // PLUG-74: after an accepted load or a Gain-mode change, under the adapter's
 // control lock: starts the search the filter wants; if none can start, finds
