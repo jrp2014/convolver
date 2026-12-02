@@ -427,14 +427,16 @@ if(CONVOLVER_BUILD_NATIVE)
         # the program timed out at 120 s on the macOS and Linux Ooura
         # runners (main's run 46900723976). They run as tests of their own,
         # beside the rest; a case added later joins native.engine.
-        set(engine_idle_cases "idle_after_tail (selected kernels, default layout)"
-            "idle_after_tail (baseline kernels, default layout)")
+        set(engine_idle_cases "")
+        foreach(kernels IN ITEMS selected baseline)
+            list(APPEND engine_idle_cases "idle_after_tail (${kernels} kernels, default layout)")
+        endforeach()
         convolver_native_test(native.engine convolver_engine_tests
             SOURCES tests/native/engine_tests.cpp LIBRARIES convolver_core
             ARGS --except ${engine_idle_cases})
         foreach(kernels IN ITEMS selected baseline)
-            add_test(NAME native.engine.idle_${kernels}
-                COMMAND convolver_engine_tests "idle_after_tail (${kernels} kernels, default layout)")
+            list(POP_FRONT engine_idle_cases idle_case)
+            add_test(NAME native.engine.idle_${kernels} COMMAND convolver_engine_tests "${idle_case}")
             set_tests_properties(native.engine.idle_${kernels} PROPERTIES
                 LABELS "native;real-libraries" TIMEOUT 300)
         endforeach()

@@ -126,6 +126,8 @@ void record(const std::vector<float>& actual, const std::vector<double>& expecte
         group_worst.back() = e;
 }
 void report_oracle_errors() {
+    if (group_worst.empty())
+        return;             // No case compared with the oracle (an idle case run alone).
     std::ostringstream out; // Keeps the formatting off std::cout.
     const auto line = [&out](const std::string& label, const OracleError& e) {
         out << "  " << std::left << std::setw(46) << label << std::right << std::setprecision(3)
