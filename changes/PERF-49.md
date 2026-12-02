@@ -36,6 +36,12 @@
   use it, `tune_fft` plans the 16,384-point transform it needs, and
   `native.engine`'s `fitting_layout` checks it at a lowered limit against
   the oracle.
+- Tests (PERF-49): the larger blocks made `native.engine` time out at 120 s
+  on the macOS and Linux Ooura runners after the merge (its default-layout
+  `idle_after_tail` cases went from about 5 s each to 12 to 15 s); those two
+  cases now run as `native.engine.idle_selected` and
+  `native.engine.idle_baseline`, and `native.engine` takes its arguments
+  through `select_cases()`.
 
 ## Done
 

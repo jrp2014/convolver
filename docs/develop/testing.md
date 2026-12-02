@@ -73,7 +73,9 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 of its own, beside the others, pass the program's arguments through
 `select_cases()` in the same header: names run those cases, `--except` and
 names run the rest, and an unknown name fails the program (CI-74;
-`native.journeys` does this). The lifecycle tests and
+`native.journeys` does this, and `native.engine` (PERF-49), whose
+default-layout `idle_after_tail` cases run as `native.engine.idle_selected`
+and `native.engine.idle_baseline`). The lifecycle tests and
 `lv2.adapter` count their failed sequences themselves; the other programs
 still stop at their first failure, which goes when one is next split into
 cases.
