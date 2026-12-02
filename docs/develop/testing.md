@@ -949,14 +949,18 @@ SDK validation. The macOS candidates also build and package the Audio Unit:
 `package_smoke.py` runs `au.bundle`'s checks on the packaged component, and
 `macos_installer.py` installs the `.pkg` on the runner, compares every
 installed file with the ZIP, verifies both installed bundles' signatures,
-runs `auval -strict` on the installed component and uninstalls it
+runs `auval -strict` on the installed component, checks that an
+installation for all users moves the runner account's own copies to its Trash
+and removes its own tools with nothing left behind (REL-30), and uninstalls it
 ([what a package holds](releasing.md#what-a-package-holds)). The Linux
 candidate also builds the LV2 plug-in against the lv2 headers in the
 archive, runs the `lv2.*` tests with the runner's lilv, and
 `package_smoke.py` loads the packaged LV2 library and checks its plug-ins
 and version against its Turtle files
 ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). Windows also compiles a fixture installer and exercises
-changed-directory upgrades and locked-file uninstall recovery. The Linux
+changed-directory upgrades, locked-file uninstall recovery, the replacement
+of a copied bundle and the move of an older per-user copy to the Recycle Bin
+while a newer one stays (REL-30). The Linux
 candidate is built with networking disabled, from the archive alone, with
 CMake's default generator (Unix Makefiles); the
 [earlier build](../archive/reviews/2026-11-08-testing-guide-evidence.md#how-the-candidates-were-built-before-november-2026)

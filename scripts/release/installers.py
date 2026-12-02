@@ -19,8 +19,16 @@ WINDOWS_FOLDERS = {
         'registry': 64,
         'other': 32,
         'runtime': 'x64',
+        'plugin': 'x86_64-win',
     },
-    'x86': {'common': '$COMMONFILES32', 'programs': '$PROGRAMFILES32', 'registry': 32, 'other': 64, 'runtime': 'x86'},
+    'x86': {
+        'common': '$COMMONFILES32',
+        'programs': '$PROGRAMFILES32',
+        'registry': 32,
+        'other': 64,
+        'runtime': 'x86',
+        'plugin': 'x86-win',
+    },
 }
 
 
@@ -126,6 +134,175 @@ def write_uninstaller(mapping, output):
     output.chmod(0o755)
 
 
+IDENTITIES = Path(__file__).resolve().parents[2] / 'plugins/identities.json'
+# REL-30: how the macOS tidy script finds the installing account and reads
+# bundles and receipts, as Installer runs it: as root after an installation
+# for all users, as the account itself after one just for it. Tests replace
+# these lines with stand-ins that run on any system.
+MACOS_ACCOUNT = r"""
+# Only an installation for all users can leave a shadowing copy behind.
+[ "$(id -u)" -eq 0 ] || exit 0
+system_root=
+# Installer.app names the account that ran it; installer(8) under sudo
+# leaves root, so take the account logged in at the console.
+user=${USER:-}
+if [ -z "$user" ] || [ "$user" = root ]; then
+    user=$(/usr/bin/stat -f %Su /dev/console 2>/dev/null || :)
+fi
+case "$user" in
+    ''|root|_*|*[!A-Za-z0-9._-]*) say 'no account to tidy'; exit 0 ;;
+esac
+home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
+case "$home" in
+    /*) ;;
+    *) say "no home folder for $user"; exit 0 ;;
+esac
+# Act as that account in its own folders, so a link it controls cannot
+# make root move or remove anything else.
+as_user() { /usr/bin/sudo -n -u "$user" -- "$@"; }
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null; }
+system_receipt() { /usr/sbin/pkgutil --pkg-info "$1" 2>/dev/null | /usr/bin/sed -n 's/^version: //p'; }
+home_receipt() {
+    as_user /usr/sbin/pkgutil --volume "$home" --pkg-info "$1" 2>/dev/null | /usr/bin/sed -n 's/^version: //p'
+}
+forget() { as_user /usr/sbin/pkgutil --volume "$home" --forget "$1" >/dev/null 2>&1 || :; }
+""".strip().splitlines()
+
+TIDY_BODY = r"""
+# newer A B: A is a later dotted version than B.
+newer() {
+    /usr/bin/awk -v a="$1" -v b="$2" 'BEGIN {
+        n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+        for (i = 1; i <= n; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0)
+        exit 1
+    }'
+}
+numbered() {
+    case "$1" in
+        ''|*[!0-9.]*) return 1 ;;
+    esac
+}
+# plugin FOLDER BUNDLE IDENTIFIER RECEIPT: move the account's copy to its
+# Trash when the all-users copy is at least as new, so hosts load that one.
+plugin() {
+    path="$home/Library/Audio/Plug-Ins/$1/$2"
+    system="$system_root/Library/Audio/Plug-Ins/$1/$2"
+    if [ -L "$path" ]; then
+        say "left the link $path"
+        return
+    fi
+    [ -d "$path" ] || return 0
+    identifier=$(plist CFBundleIdentifier "$path/Contents/Info.plist") || identifier=
+    if [ "$identifier" != "$3" ]; then
+        say "left $path: identifier ${identifier:-unreadable}, not $3"
+        return
+    fi
+    installed=
+    if [ "$(plist CFBundleIdentifier "$system/Contents/Info.plist")" = "$3" ]; then
+        installed=$(plist CFBundleShortVersionString "$system/Contents/Info.plist") || installed=
+    fi
+    if ! numbered "$installed"; then
+        say "left $path: no all-users $2 to load instead"
+        return
+    fi
+    found=$(plist CFBundleShortVersionString "$path/Contents/Info.plist") || found=
+    numbered "$found" || found=
+    if [ -n "$found" ] && newer "$found" "$installed"; then
+        say "kept the newer $path ($found); hosts load it before $system ($installed)"
+        return
+    fi
+    trash="$home/.Trash"
+    if [ -L "$trash" ] || [ ! -d "$trash" ]; then
+        say "left $path: no Trash folder at $trash"
+        return
+    fi
+    label="${2%.*} ${found:-version unknown}"
+    target="$trash/$label.${2##*.}"
+    n=2
+    while [ -e "$target" ] || [ -L "$target" ]; do
+        target="$trash/$label $n.${2##*.}"
+        n=$((n + 1))
+    done
+    if as_user /bin/mv -- "$path" "$target"; then
+        forget "$4"
+        say "moved $path (${found:-version unknown}) to $target; hosts now load $system ($installed)"
+    else
+        say "could not move $path to the Trash"
+    fi
+}
+# tools RECEIPT: remove the account's tools with their own uninstaller when
+# the all-users tools are at least as new and no plug-in of the account's is
+# left for that uninstaller to remove. Files the account added stay.
+tools() {
+    support="$home/Library/Application Support/Convolver"
+    if [ -L "$support" ]; then
+        say "left the link $support"
+        return
+    fi
+    [ -f "$support/uninstall.sh" ] || return 0
+    for kept in VST3/Convolver.vst3 Components/Convolver.component; do
+        if [ -e "$home/Library/Audio/Plug-Ins/$kept" ] || [ -L "$home/Library/Audio/Plug-Ins/$kept" ]; then
+            say "left the tools in $support: its uninstaller would also remove $home/Library/Audio/Plug-Ins/$kept"
+            return
+        fi
+    done
+    installed=$(system_receipt "$1") || installed=
+    if ! numbered "$installed"; then
+        say "left the tools in $support: no all-users tools"
+        return
+    fi
+    found=$(home_receipt "$1") || found=
+    numbered "$found" || found=
+    if [ -n "$found" ] && newer "$found" "$installed"; then
+        say "kept the newer tools in $support ($found)"
+        return
+    fi
+    if ! as_user /bin/sh "$support/uninstall.sh"; then
+        say "the uninstaller in $support failed; left the rest"
+        return
+    fi
+    # Older uninstallers leave themselves and the folders they emptied.
+    as_user /bin/rm -f -- "$support/uninstall.sh"
+    as_user /usr/bin/find "$support" -depth -type d -empty -delete 2>/dev/null || :
+    forget "$1"
+    if [ -e "$support" ]; then
+        say "removed the tools (${found:-version unknown}) from $support and kept your own files there"
+    else
+        say "removed the tools (${found:-version unknown}) and $support"
+    fi
+}
+""".strip().splitlines()
+
+
+def write_tidy_script(output, version, bundles, tools_receipt, account=None):
+    """REL-30: the postinstall of the macOS installer's choice that moves older
+    copies. After an installation for all users, for each Convolver plug-in in
+    the installing account's own Library: when the all-users copy is at least as
+    new, move the account's copy to its Trash (hosts look in the per-user folder
+    first, so they would keep loading it); a newer copy, a link, or a bundle with
+    another identifier stays. Then, when none of the account's plug-ins is left
+    and the all-users tools are at least as new, run the account's own
+    uninstall.sh and remove what older uninstallers leave behind: the script,
+    empty folders and the receipt. It never fails the installation; what it did
+    goes to the installation log (/var/log/install.log).
+
+    bundles: (folder below Library/Audio/Plug-Ins, bundle name, CFBundleIdentifier, receipt)."""
+    lines = [
+        '#!/bin/sh',
+        '# SPDX-License-Identifier: GPL-2.0-or-later',
+        '# REL-30: written by scripts/release/installers.py.',
+        'set -u',
+        f'say() {{ echo "Convolver {version}: $*"; }}',
+        *(MACOS_ACCOUNT if account is None else account),
+        *TIDY_BODY,
+    ]
+    lines += [f'plugin {" ".join(shlex.quote(part) for part in bundle)}' for bundle in bundles]
+    lines += [f'tools {shlex.quote(tools_receipt)}', 'exit 0']
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    output.chmod(0o755)
+
+
 def prepare(stage, output, system, policy, architecture='x86_64'):
     if output.exists():
         raise ValueError('installer output directory must be new')
@@ -136,7 +313,23 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
     output.mkdir(parents=True)
     (output / 'owned-files.json').write_text(json.dumps(mapping, indent=2) + '\n')
     if system == 'Windows':
-        install, uninstall, directories = [], [], set()
+        common = windows_folders(architecture)['common']
+        bundle = common + '\\VST3\\Convolver.vst3'
+        # REL-30: replace a copied bundle whole, so none of an older copy's
+        # files stay inside it. The previous installation's own uninstaller
+        # has already removed the files it owned.
+        install = [
+            f'${{If}} ${{FileExists}} "{bundle}\\*.*"',
+            'ClearErrors',
+            f'RMDir /r "{bundle}"',
+            '${If} ${Errors}',
+            f'${{OrIf}} ${{FileExists}} "{bundle}\\*.*"',
+            'SetErrorLevel 1',
+            f'Abort "Cannot replace {bundle}. Close plug-in hosts and retry."',
+            '${EndIf}',
+            '${EndIf}',
+        ]
+        uninstall, directories = [], set()
         for name, target in mapping.items():
             parent, basename = target.rsplit('\\', 1)
             source = str((stage / name).resolve()).replace('$', '$$').replace('"', '$\\"')
@@ -149,7 +342,6 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
                 'Abort "Close plug-in hosts and retry uninstall."',
                 '${EndIf}',
             ]
-            common = windows_folders(architecture)['common']
             while parent not in ('$INSTDIR', common + '\\VST3', common):
                 directories.add(parent)
                 parent = parent.rsplit('\\', 1)[0]
@@ -167,6 +359,10 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
                     f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
                     f'!define CONVOLVER_OTHER_REGISTRY_VIEW {folders["other"]}',
                     f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
+                    # REL-30: the per-user VST3 folder hosts scan before Common
+                    # Files, and the bundle folder of this architecture's binary.
+                    '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',
+                    f'!define CONVOLVER_PLUGIN_FOLDER "{folders["plugin"]}"',
                 ]
             )
             + '\n'
@@ -185,6 +381,15 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
             shutil.copy2(stage / name, target)
         write_uninstaller(mapping, output / 'uninstall.sh')
         shutil.copy2(output / 'uninstall.sh', output / 'tools-payload/uninstall.sh')
+        # REL-30: the "move older copies" choice moves only the formats this package installs.
+        registry = json.loads(IDENTITIES.read_text(encoding='utf-8'))
+        receipts = registry['macos_installer']
+        bundles = [
+            (folder, bundle, registry[key]['macos_bundle_id'], receipts[f'{key}_package_id'])
+            for folder, bundle, key in (('VST3', 'Convolver.vst3', 'vst3'), ('Components', 'Convolver.component', 'au'))
+            if any(name.startswith(f'{folder}/{bundle}/') for name in files)
+        ]
+        write_tidy_script(output / 'tidy-scripts/postinstall', policy['version'], bundles, receipts['tools_package_id'])
         # Prevent macOS Installer relocating the bundle to an old test build.
         import plistlib  # noqa: PLC0415 (only macOS packages need it)
 

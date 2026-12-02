@@ -157,21 +157,43 @@ Use these steps when the release notes identify your download as unsigned.
 Preview installers are also made for macOS and Windows; Linux has the ZIP
 archive only. They have not yet been tried by a person on a clean computer. The Windows installer puts the plug-in in the
 all-users VST3 folder and the tools in the Convolver folder you choose;
-upgrading removes the previous version's files first.
+upgrading removes the previous version's files first, and a bundle copied
+there by hand is replaced whole.
+
+Hosts look in your own account's plug-in folder before the all-users one
+and use the first Convolver they find there, so an older copy in your own
+folder would hide a new installation for all users. The installers deal
+with that for you:
+
+- **Windows:** if your account's VST3 folder
+  (`%LOCALAPPDATA%\Programs\Common\VST3`) holds a Convolver for the same
+  processor type that is no newer, the installer shows a page that moves it
+  to the Recycle Bin, ticked; untick it to keep the copy. If that copy is
+  newer, or you kept it, the installer says at the end that hosts will keep
+  using it.
+- **macOS:** see below.
 
 On macOS, choose the installer for your Mac's processor. In **Destination
 Select**, choose **Install for me only** for your home folder's `~/Library`
-or **Install for all users of this computer** for `/Library`. The installer
-shows existing Convolver versions in both locations before you choose. To
-update an existing copy, choose its location. The 0.22.27 installer offered
-only the all-users location.
+or **Install for all users of this computer** for `/Library`. Before you
+choose, the installer lists the Convolver versions already in both places
+and says, in a line for each choice, what it will do with them. The 0.22.27
+installer offered only the all-users location.
 
-Both plug-ins and the tools are selected by default. **Customize** shows the
-version and destination of each item and lets you leave items out. Inside the
-selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
+Both plug-ins, the tools and **Move older copies in your account to the
+Trash** are selected by default. **Customize** shows the version and
+destination of each item and lets you leave items out. Inside the selected
+Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
 `Audio/Plug-Ins/Components` and the tools in `Application Support/Convolver`.
-An update leaves copies in the other Library in place. A host may find those
-copies too.
+
+| You have | You choose | What happens to your copies |
+| --- | --- | --- |
+| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. Then, if none of your plug-ins is left, your own tools are removed by their uninstaller, leaving any files you added. A newer copy of yours stays, and hosts keep using it. |
+| Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
+| Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
+
+The installer moves nothing in other accounts' folders. Its log
+(**Window > Installer Log**) lists each step under "Convolver".
 
 To remove a per-user installation with the tools, close your host and run
 `sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
@@ -185,7 +207,14 @@ After installing, refresh the Audio Unit list as above.
 
 Close the host before replacing or removing a bundle, and keep backups of your
 projects. To replace a copied bundle, delete the old one first and then copy
-the new one, so no files from the old version stay inside it. To remove a copied installation, delete only the bundle you copied
+the new one, so no files from the old version stay inside it. Look in both
+folders of [the table above](#where-each-plug-in-goes) and keep one copy:
+hosts use the one in your own account's folder first, even when it is
+older. On macOS, this lists every copy:
+
+```sh
+find ~/Library/Audio/Plug-Ins /Library/Audio/Plug-Ins -maxdepth 2 -name 'Convolver.*'
+``` To remove a copied installation, delete only the bundle you copied
 and the extracted package folder. Uninstallers leave other plug-ins, projects
 and your own presets alone; on Windows, a file in use stops the uninstaller,
 which you can then run again.

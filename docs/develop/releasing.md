@@ -139,10 +139,17 @@ permanent receipt identity in
 `Audio/Plug-Ins/VST3`, the Audio Unit in `Audio/Plug-Ins/Components`, and
 the tools with `uninstall.sh` in `Application Support/Convolver`. The
 destination selected in Installer places all three under either `~/Library`
-or `/Library`. The signed package is assembled with the same distribution
-and payload layout as the unsigned candidate. The Windows
-installer (`…-unsigned-setup.exe`) puts the plug-in in the all-users VST3
-folder and the rest in the folder chosen.
+or `/Library`. A fourth package holds only a script: after an installation
+for all users it moves the installing account's own copies that are no
+newer to its Trash and removes that account's tools (REL-30;
+`write_tidy_script` in `scripts/release/installers.py`, the behaviour in
+[installers](../use/install.md#installers)). The signed package is
+assembled with the same distribution, scripts and payload layout as the
+unsigned candidate, so signed previews and releases behave the same. The
+Windows installer (`…-unsigned-setup.exe`) puts the plug-in in the
+all-users VST3 folder, replacing a copied bundle there whole, moves an older
+copy in the account's own VST3 folder to the Recycle Bin, and puts the rest
+in the folder chosen.
 
 The VST trademark wording jrp approved, and Steinberg's VST Compatible logo,
 are in the README, every packaged guide that mentions VST, the VST3 bundle's

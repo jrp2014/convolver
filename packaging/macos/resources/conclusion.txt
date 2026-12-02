@@ -1,3 +1,5 @@
-The selected items are available in the destination you chose. Open your host again and rescan its plug-ins.
+Open your host again and rescan its plug-ins.
 
-For “Only for me”, look in your home folder’s Library. For “All users”, look in /Library. The plug-ins are in Audio/Plug-Ins, and the tools, examples and uninstaller are in Application Support/Convolver.
+With “All users”, any older copies of the plug-ins in your own Library are now in the Trash, named with their version, such as “Convolver 0.22.27.vst3”. To use one again, drag it back to Library/Audio/Plug-Ins/VST3 or Library/Audio/Plug-Ins/Components in your home folder. Window > Installer Log lists each step, under “Convolver”.
+
+“Only for me” installs in your home folder’s Library and “All users” in /Library: the plug-ins in Audio/Plug-Ins, and the tools, examples and uninstaller in Application Support/Convolver.

@@ -56,6 +56,12 @@ incomplete.
 The host's scan log names the reason. Follow the host's rescan steps after the
 fix. Do not turn off the system's security checks.
 
+If the host lists an older version than the one you installed, an older
+copy is in your own account's plug-in folder, which hosts search first.
+Keep one copy ([replace or remove](install.md#replace-or-remove)); the
+installers move such a copy for you when you install for all users
+([installers](install.md#installers)).
+
 ## A plug-in plays silence
 
 A plug-in plays silence, rather than unfiltered audio, whenever its filter

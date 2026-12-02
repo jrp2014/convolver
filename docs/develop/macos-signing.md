@@ -55,7 +55,7 @@ Each macOS candidate (arm64 and x86_64 are separate packages) holds:
 | `VST3/Convolver.vst3` | Developer ID Application | Yes | Yes | Yes |
 | `Components/Convolver.component` | Developer ID Application | Yes | Yes | Yes |
 | `bin/convolver`, `bin/convolver-preset`, `bin/convolver-equalizer-apo` | Developer ID Application | Yes | Yes (inside the submissions) | Not possible for a standalone program |
-| The three component packages | Not signed separately | | Covered by the product package | |
+| The four component packages, one holding only a script (REL-30) | Not signed separately | | Covered by the product package | |
 | The product `.pkg` | Developer ID Installer (`productsign`) | Timestamp | Yes | Yes |
 | The ZIP | Not signable | | Its signed contents are, in a separate ZIP made only for the submission | Not possible: staple the bundles inside, then zip again |
 

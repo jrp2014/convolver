@@ -9,7 +9,9 @@ PLUG-5 and AU-5: the installer puts exactly the ZIP's files in their places
 installed bundles' signatures hold (including Developer ID and tickets for
 signed packages); the installed component passes au.bundle's checks and
 `auval -strict`, which lists and loads its window; the installed CLI runs;
-and the shipped uninstall.sh removes every installed file.
+an installation for all users moves the account's own copies to its Trash
+and removes its own tools (REL-30); and the shipped uninstall.sh removes
+every installed file.
 
 This is an automated package check, not clean-install qualification: the
 runner is not a fresh Mac, nothing is downloaded with quarantine, and no
@@ -140,16 +142,69 @@ def home_update(installer, expected, identities, version):
     print('Per-user mixed-version update and uninstall passed with the system installation in place')
 
 
-def check_choices(installer, target, version):
+def read_choices(installer, target):
+    """(the installation check's advisory, {choice identifier: choice})."""
     result = run(['installer', '-showChoicesXML', '-pkg', installer, '-target', target], capture_output=True)
     # Some Installer versions write the advisory to stdout ahead of the plist.
     before, declaration, plist = result.stdout.partition(b'<?xml')
     choices = {row['choiceIdentifier']: row for row in plistlib.loads(declaration + plist)[0]['childItems']}
+    return (before + result.stderr).decode(), choices
+
+
+def check_choices(installer, target, version):
+    notice, choices = read_choices(installer, target)
     for name in ('vst3', 'au', 'tools'):
         choice = choices[name]
         assert choice['choiceIsSelected'] == 1 and choice['choiceIsEnabled'], (target, name, choice)
         assert version in choice['choiceTitle'], (target, name, choice['choiceTitle'])
-    return (before + result.stderr).decode()
+    # REL-30: moving older copies is selected by default. Candidates made
+    # before REL-30, which a publishing dry run may check, have no such choice.
+    if 'tidy' in choices:
+        assert choices['tidy']['choiceIsSelected'] == 1 and choices['tidy']['choiceIsEnabled'], (
+            target,
+            choices['tidy'],
+        )
+    return notice
+
+
+def home_tidy(installer, identities, version):
+    """REL-30: with the account's own installation in place, an installation
+    for all users moves the account's plug-ins at the same version to its Trash
+    and removes its own tools with their uninstaller, keeping the account's
+    files and leaving no uninstaller, empty folder or receipt behind."""
+    if 'tidy' not in read_choices(installer, 'LocalSystem')[1]:
+        print('Candidate made before REL-30: no older copies to move')
+        return
+    home = Path.home()
+    support = home / SUPPORT.relative_to('/')
+    run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory'])
+    preset = support / 'presets/my-room.vstpreset'
+    preset.parent.mkdir(parents=True, exist_ok=True)
+    preset.write_bytes(b'user preset')
+    notice = check_choices(installer, 'LocalSystem', version)
+    for expected in ('puts your own older plug-ins in the Trash', 'Your own tools are removed'):
+        assert expected in notice, notice
+    trash = home / '.Trash'
+    moved = [trash / f'Convolver {version}.vst3', trash / f'Convolver {version}.component']
+    for path in moved:
+        if path.exists():
+            raise RuntimeError(f'refusing to run with an existing {path}')
+    try:
+        run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
+        for folder, name in ((VST3, 'Convolver.vst3'), (COMPONENTS, 'Convolver.component')):
+            assert not (home / folder.relative_to('/') / name).exists(), f'{name} left in the home Library'
+            assert (folder / name).is_dir(), f'the all-users {name} is missing'
+        for path in moved:
+            assert (path / 'Contents/Info.plist').is_file(), f'{path} is not in the Trash'
+        left = set(support.rglob('*'))
+        assert left == {preset.parent, preset}, f'the account tools left {sorted(left)}'
+        receipts = run(['pkgutil', '--volume', home, '--pkgs'], capture_output=True, text=True).stdout.split()
+        assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
+    finally:
+        for path in moved:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+    print('An installation for all users moved the per-user copies to the Trash and removed the per-user tools')
 
 
 def check(installer, archive, version=None, also=None, *, payload_team_id=None, require_home=False):
@@ -215,6 +270,7 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         if has_home:
             with disposable_home(Path.home(), identities):
                 home_update(installer, expected, identities, version)
+                home_tidy(installer, identities, version)
     finally:
         # REL-22: an uninstaller that removes itself must leave no folder. A
         # pull request's publishing dry run checks a candidate built before

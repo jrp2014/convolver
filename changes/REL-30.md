@@ -1,0 +1,43 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# REL-30
+
+## Changed
+
+- Installers (REL-30): installing for all users no longer leaves an older
+  Convolver in your own account's plug-in folder, where hosts look first
+  and would keep loading it. On macOS, the new choice **Move older copies in
+  your account to the Trash** (selected) moves each of your own plug-ins that
+  is no newer than the all-users one to your Trash, named with its version,
+  and then removes your own tools with their uninstaller, leaving files you
+  added and no empty folder or receipt behind. Before you choose a
+  destination, the installer says what each choice does to every copy it
+  found. On Windows, an older copy in your account's VST3 folder goes to the
+  Recycle Bin from a page that appears only when there is one, a newer copy
+  stays with a warning at the end, and a bundle copied by hand into Common
+  Files is replaced whole. See [installers](../docs/use/install.md#installers).
+
+## For contributors
+
+- Tests (REL-30): `installer_tests.py` runs the macOS tidy script on Linux
+  with stand-ins for its macOS commands; the macOS candidate's installer
+  check installs for one account and then for all users and checks the
+  Trash, the tools folder and the receipts; the Windows installer check
+  seeds a hand-copied bundle and older and newer per-user copies.
+
+## Done
+
+- [x] **REL-30 — Stop old versions lingering after an installation.**
+  2 December 2026, from jrp's 0.22.68 smoke test, where an older per-user
+  VST3 hid the new all-users one in REAPER
+  ([installers](../docs/use/install.md#installers)).
+
+## Decisions: Releases
+
+- **2 December 2026.** An installation for all users moves the installing
+  account's own Convolver plug-ins that are no newer than the all-users ones
+  to the Trash or Recycle Bin by default, with an opt-out, rather than only
+  warning; a newer copy is never moved. jrp chose "Move them to the Trash",
+  and asked that it also hold for release builds, that users can see what
+  happens with mixed per-user and all-users installations, that no
+  uninstall.sh or empty folder is left behind, and that a casual user can
+  simply click through. See [installers](../docs/use/install.md#installers).

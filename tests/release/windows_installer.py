@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner."""
+"""Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner,
+and (REL-30) the replacement of a copied bundle and the per-user copy's move to
+the Recycle Bin."""
 
 import argparse
 import ctypes
@@ -27,6 +29,16 @@ def run(command, *, success=True):
     result = subprocess.run(invocation, timeout=90, check=False)
     if (result.returncode == 0) != success:
         raise AssertionError(f'unexpected installer status {result.returncode}: {command}')
+
+
+def seed_user_copy(bundle, plugin_folder, version):
+    """A copied bundle as the SDK lays it out, with moduleinfo.json's version."""
+    binary = bundle / 'Contents' / plugin_folder / 'Convolver.vst3'
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b'copied plugin fixture')
+    info = bundle / 'Contents/Resources/moduleinfo.json'
+    info.parent.mkdir(parents=True)
+    info.write_text(f'{{\n  "Name": "Convolver",\n  "Version": "{version}",\n  "Classes": []\n}}\n', encoding='utf-8')
 
 
 def check(nsis, platform):
@@ -58,17 +70,35 @@ def check(nsis, platform):
         for file in ('install-files.nsh', 'uninstall-files.nsh'):
             path = generated / file
             path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
+        # REL-30: and the account's own VST3 folder, which hosts scan first.
+        user = root / 'User VST3'
+        path = generated / 'architecture.nsh'
+        path.write_text(path.read_text().replace('$LOCALAPPDATA\\Programs\\Common\\VST3', str(user)), encoding='utf-8')
+        assert str(user) in path.read_text(), 'per-user VST3 folder not redirected'
         setup = root / 'setup.exe'
         run([nsis, '/DGENERATED=' + str(generated), '/DOUTPUT=' + str(setup), ROOT / 'packaging/windows/installer.nsi'])
         old, new = root / 'Install A', root / 'Install B'
+        # REL-30: a file left from a copied bundle, and an older copied bundle
+        # for this architecture in the account's own folder.
+        residue = shared / 'VST3/Convolver.vst3/Contents/Resources/old-only.txt'
+        residue.parent.mkdir(parents=True)
+        residue.write_bytes(b'old')
+        copy = user / 'Convolver.vst3'
+        seed_user_copy(copy, plugin_folder, '0.0.1')
         run([setup, '/S', '/D=' + str(old)])
         assert (old / 'bin/tool.exe').is_file(), 'installer did not create the requested destination'
+        assert not residue.exists(), 'a copied bundle left a file inside the installed one'
+        assert not copy.exists(), 'the older per-user copy was not moved to the Recycle Bin'
+        assert user.is_dir(), 'the per-user VST3 folder itself was removed'
+        # A newer copy stays: hosts would load it, and the installer says so.
+        seed_user_copy(copy, plugin_folder, '999.0.0')
         custom = old / 'custom.vstpreset'
         custom.write_bytes(b'user')
         run([setup, '/S', '/D=' + str(new)])
         assert not (old / 'Uninstall.exe').exists(), 'obsolete uninstaller survived upgrade'
         assert not (old / 'bin/tool.exe').exists(), 'old owned tool survived upgrade'
         assert custom.read_bytes() == b'user' and plugin.exists()
+        assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a newer per-user copy was moved'
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,
@@ -93,7 +123,7 @@ def check(nsis, platform):
             kernel.CloseHandle(handle)
         run([new / 'Uninstall.exe', '/S', '_?=' + str(new)])
         assert not plugin.exists() and custom.read_bytes() == b'user'
-    print(f'NSIS changed-directory upgrade and locked-file recovery passed ({architecture})')
+    print(f'NSIS changed-directory upgrade, locked-file recovery and per-user copies passed ({architecture})')
 
 
 if __name__ == '__main__':

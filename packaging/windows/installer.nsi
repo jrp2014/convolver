@@ -2,6 +2,8 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "Sections.nsh"
+!include "WordFunc.nsh"
 !include "${GENERATED}\version.nsh"
 ; REL-28: x86_64, or x86 for the 32-bit package, which installs to the 32-bit
 ; folders and registry view, so both can be installed side by side.
@@ -19,8 +21,19 @@ InstallDir "${CONVOLVER_PROGRAM_FILES}\Convolver"
 ; package's folder. An upgrade removes the previous version wherever it is.
 RequestExecutionLevel admin
 Var PreviousInstallDir
+; REL-30: a Convolver.vst3 for this architecture in the account's own VST3
+; folder, which hosts scan before Common Files, so they would load it instead.
+Var UserCopy
+Var UserCopyVersion
+Var UserCopyNewer
+Var UserCopyMoved
 !define MUI_ABORTWARNING
+!define MUI_COMPONENTSPAGE_SMALLDESC
 !insertmacro MUI_PAGE_WELCOME
+; Components lists only the choice to move a per-user copy, so it shows only
+; when there is one to move.
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipComponents
+!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -48,9 +61,11 @@ Function .onInit
     SetErrorLevel 1
     Abort
   ${EndIf}
+  Call DescribeUserCopy
 FunctionEnd
 
-Section "Convolver"
+Section "Convolver" SecMain
+  SectionIn RO
   ; REL-28: never share a folder with the other architecture's installation,
   ; whose uninstaller would remove these files.
   SetRegView ${CONVOLVER_OTHER_REGISTRY_VIEW}
@@ -84,6 +99,105 @@ Section "Convolver"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion" "${CONVOLVER_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
+
+; REL-30: move an older copy in the account's own VST3 folder to the Recycle
+; Bin, where the account can restore it. A newer copy stays (see Report).
+Section "Move the older copy in your account to the Recycle Bin" SecTidy
+  ${If} $UserCopy == ""
+  ${OrIf} $UserCopyNewer == 1
+    Return
+  ${EndIf}
+  ; SHFileOperationW with FO_DELETE and FOF_ALLOWUNDO | FOF_NOCONFIRMATION |
+  ; FOF_SILENT | FOF_NOERRORUI | FOF_NOCONFIRMMKDIR. The zero-filled buffer
+  ; gives the double terminator pFrom needs; the 32-bit installer's structure
+  ; is packed, as shellapi.h declares it for 32-bit Windows.
+  System::Call '*(&w${NSIS_MAX_STRLEN} "$UserCopy")p.R2'
+  System::Call '*(p $HWNDPARENT, i 3, p R2, p 0, &i2 0x0654, i 0, p 0, p 0)p.R3'
+  System::Call 'shell32::SHFileOperationW(p R3)i.R4'
+  System::Free $R3
+  System::Free $R2
+  ${If} ${FileExists} "$UserCopy\*.*"
+    DetailPrint "Could not move $UserCopy to the Recycle Bin (error $R4)."
+  ${Else}
+    StrCpy $UserCopyMoved 1
+    DetailPrint "Moved $UserCopy ($UserCopyVersion) to the Recycle Bin."
+  ${EndIf}
+SectionEnd
+
+; REL-30: speak up only when hosts will still load the per-user copy. A
+; moved copy was described on the Components page and in the details list.
+Section "-Report"
+  ${If} $UserCopy == ""
+  ${OrIf} $UserCopyMoved == 1
+    Return
+  ${EndIf}
+  ${If} $UserCopyNewer == 1
+    MessageBox MB_ICONEXCLAMATION "Hosts will keep using the newer Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+  ${Else}
+    MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+  ${EndIf}
+SectionEnd
+
+!if ${NSIS_PTR_SIZE} != 4
+  !error "SecTidy's SHFILEOPSTRUCTW layout is for a 32-bit installer"
+!endif
+
+; Find the copy before the Components page, and describe it there.
+Function DescribeUserCopy
+  StrCpy $UserCopy ""
+  StrCpy $UserCopyVersion ""
+  StrCpy $UserCopyNewer 0
+  StrCpy $UserCopyMoved 0
+  StrCpy $0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
+  ${If} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
+    StrCpy $UserCopy $0
+    ; moduleinfo.json's first "Version" is the module's, as host_doctor.py reads it.
+    ClearErrors
+    FileOpen $1 "$0\Contents\Resources\moduleinfo.json" r
+    ${IfNot} ${Errors}
+      ${Do}
+        ClearErrors
+        FileRead $1 $2
+        ${If} ${Errors}
+          ${ExitDo}
+        ${EndIf}
+        ${WordFind2X} $2 '"Version": "' '"' "E+1" $3
+        ${IfNot} ${Errors}
+          StrCpy $UserCopyVersion $3
+          ${ExitDo}
+        ${EndIf}
+      ${Loop}
+      FileClose $1
+    ${EndIf}
+    ${If} $UserCopyVersion != ""
+      ${VersionCompare} $UserCopyVersion "${CONVOLVER_VERSION}" $3
+      ${If} $3 == 1
+        StrCpy $UserCopyNewer 1
+      ${EndIf}
+    ${Else}
+      StrCpy $UserCopyVersion "of unknown version"
+    ${EndIf}
+  ${EndIf}
+  ${If} $UserCopy == ""
+  ${OrIf} $UserCopyNewer == 1
+    SectionSetText ${SecTidy} ""
+    !insertmacro UnselectSection ${SecTidy}
+  ${Else}
+    SectionSetText ${SecTidy} "Move Convolver $UserCopyVersion in your account to the Recycle Bin"
+  ${EndIf}
+FunctionEnd
+
+Function SkipComponents
+  ${If} $UserCopy == ""
+  ${OrIf} $UserCopyNewer == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The VST3 plug-in for all accounts in Common Files, and the tools, examples and guides in the folder you choose next."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecTidy} "Hosts look in your account's VST3 folder first, so they would keep using the older copy there. It goes to the Recycle Bin, where you can restore it."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
   SetRegView ${CONVOLVER_REGISTRY_VIEW}
