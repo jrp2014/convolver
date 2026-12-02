@@ -1328,22 +1328,25 @@ void decimal_text(bool c_locale) {
         for (const bool plus : {false, true}) {
             for (int places = 0; places <= 8; ++places) {
                 const std::string text = detail::fixed_text(value, places, plus);
-                require(text == stream_text(value, places, true, plus) &&
-                            (!c_locale || std::isnan(value) ||
-                             text == printf_reference(value, places, true, plus)),
-                        "fixed_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(places) + (plus ? ", plus" : "") + ") wrote " + text +
-                            ", the stream " + stream_text(value, places, true, plus));
+                const std::string stream = stream_text(value, places, true, plus);
+                // The message only on a failure: built for each of the
+                // 375,000 texts in each locale, it took two thirds of the
+                // program's time (CI-75).
+                if (text != stream || (c_locale && !std::isnan(value) &&
+                                       text != printf_reference(value, places, true, plus)))
+                    require(false, "fixed_text(" + printf_reference(value, 17, false, false) +
+                                       ", " + std::to_string(places) + (plus ? ", plus" : "") +
+                                       ") wrote " + text + ", the stream " + stream);
                 ++compared;
             }
             for (int significant = 1; significant <= 8; ++significant) {
                 const std::string text = detail::general_text(value, significant, plus);
-                require(text == stream_text(value, significant, false, plus) &&
-                            (!c_locale || std::isnan(value) ||
-                             text == printf_reference(value, significant, false, plus)),
-                        "general_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(significant) + (plus ? ", plus" : "") + ") wrote " +
-                            text + ", the stream " + stream_text(value, significant, false, plus));
+                const std::string stream = stream_text(value, significant, false, plus);
+                if (text != stream || (c_locale && !std::isnan(value) &&
+                                       text != printf_reference(value, significant, false, plus)))
+                    require(false, "general_text(" + printf_reference(value, 17, false, false) +
+                                       ", " + std::to_string(significant) + (plus ? ", plus" : "") +
+                                       ") wrote " + text + ", the stream " + stream);
                 ++compared;
             }
         }
