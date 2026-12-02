@@ -26,12 +26,13 @@
   the search still queued meanwhile so that `wait()` runs it in place; a
   search gives its slot back while it waits for another instance's search
   for the same filter (`detail::SlotWhileWaiting`), and takes one again
-  unless an activation is waiting for it;
+  before it claims the filter, unless its activation is waiting for it;
   `detail::force_search_limit()`, `hold_search_slot()` and
   `searches_at_once_peak()` are for tests, and `native.host`'s
   `estimates_limited` checks the limit, the in-place run, a freed slot and
   `stop()` during the wait, and that a search waiting for another's claim
-  holds no slot. The benchmark now moves each filter's state into
+  holds no slot, that an activation never waits for a slot behind one
+  (another instance's or its own), and `stop()` during that wait. The benchmark now moves each filter's state into
   `load()`, as the adapters do. `figure_cache_size` is 64. The new
   `convolver_estimates_at_once_benchmark` measures it.
 

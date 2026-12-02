@@ -65,7 +65,7 @@ inline constexpr std::size_t figure_cache_size = 64;
 // PERF-54: an estimator's thread passes its search slot, so the search
 // gives it back while it waits for another instance's search for the same
 // filter, and takes one again (take(), which may throw EstimateStopped)
-// before it finds the estimate itself.
+// before it claims the filter (claim_estimate()).
 struct SlotWhileWaiting {
     virtual void give() noexcept = 0;
     virtual void take() = 0;
@@ -86,7 +86,9 @@ HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::a
 // loses the sharing. `stop` set ends it with EstimateStopped: it is read
 // first (PLUG-75), so a search stopped in advance ends here, and while
 // another search finds the estimate, every 20 ms. `slot`, when given, is
-// given back before the first such wait. May throw what a lock throws.
+// given back while another search for the filter runs, and taken again
+// (take(), which may throw EstimateStopped) before this one claims it, so
+// no claim waits for a slot. May throw what a lock throws.
 enum class EstimateClaim { cached, claimed, unclaimed };
 EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop,
                              FilterGains& found, SlotWhileWaiting* slot = nullptr);

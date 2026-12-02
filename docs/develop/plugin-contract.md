@@ -675,8 +675,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   or the instance's end also ends a wait for a slot, while a newer search
   replaces the queued one, which keeps waiting. A search that finds
   another instance searching for the same filter gives its slot back while
-  it waits, and takes one again before it finds the estimate itself, unless
-  an activation is waiting for it, when it runs without one. Instances of the same filter share
+  it waits, and takes one again before it claims the filter itself, so no
+  claim waits for a slot (an activation running another instance's search
+  in place would wait behind it); if its own activation is waiting for it,
+  it runs without one. Instances of the same filter share
   one search: the figure cache lets one search at a time claim a filter
   (`detail::claim_estimate()`), and another waits for it and takes the
   cached estimate, so opening a project with several instances of one

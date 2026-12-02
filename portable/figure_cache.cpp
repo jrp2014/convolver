@@ -187,6 +187,7 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
                              FilterGains& found, SlotWhileWaiting* slot) {
     auto& c = cache();
     std::unique_lock lock(c.mutex);
+    bool given = false; // The slot, given back while another search ran.
     for (;;) {
         // PLUG-75: before anything else, so a search stopped in advance ends
         // here, and after each wait for another instance's search.
@@ -199,6 +200,16 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
                 return EstimateClaim::cached;
             }
         const auto mine = std::find(c.claimed.begin(), c.claimed.end(), key);
+        if (mine == c.claimed.end() && given) {
+            // PERF-54: a slot again before claiming, so that no claim waits
+            // for a slot (an activation running the same filter's search in
+            // place would wait for it too); then look again.
+            lock.unlock();
+            slot->take();
+            lock.lock();
+            given = false;
+            continue;
+        }
         if (mine == c.claimed.end()) {
             const auto free = std::find(c.claimed.begin(), c.claimed.end(), std::nullopt);
             if (free == c.claimed.end())
@@ -206,10 +217,11 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
             *free = key;
             return EstimateClaim::claimed;
         }
-        if (slot) { // PERF-54: another filter's search may use it meanwhile.
+        if (slot && !given) { // PERF-54: another filter's search may use it meanwhile.
             lock.unlock();
-            std::exchange(slot, nullptr)->give();
+            slot->give();
             lock.lock();
+            given = true;
             continue;
         }
         c.released.wait_for(lock, std::chrono::milliseconds(20));

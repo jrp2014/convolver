@@ -1172,18 +1172,19 @@ the table gives the medians
 ([rows](../benchmarks/2026-12-02-perf54-remedies.csv)). Both builds' benchmark
 hands each filter to the instance as a host does; the runs above copied it
 once more, which added 11 MiB a filter while it loaded (jrp's review): in
-Manual, sixteen filters now peak at 356 MiB, one at 26.
+Manual (run once with the build after; the last rows), sixteen filters now
+peak at 356 MiB, one at 26.
 
 | Filters | Last estimate | Host's loads | Peak memory | Next Play |
 | ---: | ---: | ---: | ---: | ---: |
 | 4 | 1.72 → 1.71 s | 91 → 80 ms | 296 → 297 MiB | cached either way |
 | 8 | 3.47 → 3.10 s | 297 → 162 ms | 619 → 437 MiB | cached either way |
-| 12 | 5.18 → 4.73 s | 526 → 300 ms | 941 → 579 MiB | 10 or 11 searches, 4.3 s → cached, 0.13 s |
+| 12 | 5.18 → 4.73 s | 526 → 300 ms | 941 → 579 MiB | 10 or 11 searches, 4.2 s → cached, 0.13 s |
 | 16 | 6.65 → 6.26 s | 882 → 521 ms | 1,263 → 722 MiB | 16 searches, 7.0 s → cached, 0.19 s |
 
 - **The last estimate comes no later** (6 to 11% sooner from eight
   filters up), as expected with the processors busy either way.
-- **The host's own loads took 41 to 45% less time** from eight filters up,
+- **The host's own loads took 41 to 46% less time** from eight filters up,
   as the searches no longer crowd them out.
 - **Peak memory fell by 29 to 43%** from eight filters up. It stays above
   four searches' worth (about 590 MiB for sixteen) because memory a
@@ -2056,6 +2057,7 @@ alternate it with the current build:
 for run in 1 2 3; do for n in 4 8 12 16; do for b in build-before build; do
   $b/convolver_estimates_at_once_benchmark $n 30 1 | tail -n +2
 done; done; done
+for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
 ```
 
 ### Supported workloads

@@ -418,8 +418,6 @@ HostEstimateFound detail::search_estimate(const HostEstimateSearch& s,
                 release_estimate(key);
         }
     } release{key, claim == EstimateClaim::claimed};
-    if (slot) // Given back while it waited for another search, if it did.
-        slot->take();
     auto gains = s.gains;
     convolver::find_estimate(gains, *s.filter, s.peak, stop);
     count_estimate();

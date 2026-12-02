@@ -1933,6 +1933,77 @@ void estimates_limited() {
         first.stop();
         second.stop();
     }
+    // When the other search lets go without an estimate (stopped, or it
+    // failed) while every slot is taken, the waiting search does not claim
+    // the filter before it has a slot again: an activation of another
+    // instance of the filter runs it in place at once (jrp's case: a second
+    // instance's activation waited for a slot). An activation of the same
+    // instance lets its search run without a slot, and stop() ends the
+    // wait. `filter` numbers 45 to 47 are claimed by the test first.
+    const auto waiting_for_slot = [&](std::uint32_t number, HostEstimator& estimator,
+                                      HostFilter& f) {
+        const auto c = filter(number);
+        const auto key = detail::filter_key(c);
+        FilterGains unused;
+        require(detail::claim_estimate(key, nullptr, unused) == detail::EstimateClaim::claimed,
+                "the test could not claim a filter");
+        load(f, c);
+        require(estimator.search(f), "a search for a claimed filter did not start");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        limited.hold(true);
+        detail::release_estimate(key); // As a stopped search does: nothing cached.
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        return c;
+    };
+    // The slot is freed after 3 s whatever happens, so a failure is slow,
+    // not a hang.
+    const auto quickly = [&](auto f) {
+        std::thread freeing([&] {
+            std::this_thread::sleep_for(std::chrono::seconds(3));
+            limited.hold(false);
+        });
+        const auto start = std::chrono::steady_clock::now();
+        f();
+        const bool quick =
+            std::chrono::steady_clock::now() - start < std::chrono::milliseconds(1500);
+        freeing.join();
+        return quick;
+    };
+    {
+        HostEstimator waiting(ready);
+        HostEstimator other(ready);
+        HostFilter fw;
+        HostFilter fo;
+        const auto before = count();
+        const auto c = waiting_for_slot(45, waiting, fw);
+        load(fo, c);
+        require(other.search(fo), "another instance's search did not start");
+        require(quickly([&] { finish_estimate(other, fo); }) && fo.gains() == filter_gains(c) &&
+                    figure_cache_counts().estimates == 8,
+                "an activation waited for a slot behind a search waiting for one");
+        require(answered(before + 1) && figure_cache_counts().estimates == 8,
+                "the waiting search did not take the cached estimate");
+        waiting.stop();
+        other.stop();
+    }
+    {
+        HostEstimator estimator(ready);
+        HostFilter f;
+        const auto c = waiting_for_slot(46, estimator, f);
+        require(quickly([&] { finish_estimate(estimator, f); }) && f.gains() == filter_gains(c) &&
+                    figure_cache_counts().estimates == 9,
+                "an activation waited for its own search to get a slot");
+        estimator.stop();
+    }
+    {
+        HostEstimator estimator(ready);
+        HostFilter f;
+        const auto before = count();
+        static_cast<void>(waiting_for_slot(47, estimator, f));
+        require(quickly([&] { estimator.stop(); }) && count() == before &&
+                    figure_cache_counts().estimates == 9,
+                "stop() did not end a search waiting for a slot again");
+    }
     // The first call returns the peak since the last; the second, the slots
     // held now.
     static_cast<void>(detail::searches_at_once_peak());

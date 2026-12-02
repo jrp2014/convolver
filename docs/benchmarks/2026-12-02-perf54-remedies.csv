@@ -47,3 +47,7 @@ run,build,backend,kernels,mode,filters,seconds,pass,loading_ms,last_estimate_ms,
 3,before,FFTW,AVX2+FMA,estimated,16,30,play 1,980.1,6992.3,16,1295.4,179.7
 3,after,FFTW,AVX2+FMA,estimated,16,30,open,520.6,7104.5,16,721.7,179.7
 3,after,FFTW,AVX2+FMA,estimated,16,30,play 1,191.5,191.5,0,721.7,179.7
+1,after,FFTW,AVX2+FMA,manual,1,30,open,23.3,23.3,0,26.2,14.8
+1,after,FFTW,AVX2+FMA,manual,4,30,open,85.0,85.0,0,92.0,47.8
+1,after,FFTW,AVX2+FMA,manual,8,30,open,188.7,188.7,0,180.0,91.7
+1,after,FFTW,AVX2+FMA,manual,16,30,open,438.3,438.3,0,355.9,179.7
