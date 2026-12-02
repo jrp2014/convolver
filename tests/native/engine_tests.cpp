@@ -466,27 +466,24 @@ void offline_blocks() {
 // engine past its storage limit, where the 8,192-frame stages that shipped
 // before fit, still loads, with those stages; inspection, validation and
 // construction agree. jrp's case was an 8x8 matrix of 1,035,000 taps per
-// path at the real limit (1 GiB); a lowered limit puts this 2x2 one at the
-// same edge. One float below what the smaller stages need, all three refuse.
+// path at the real limit (1 GiB); a lowered limit puts this one-path filter
+// at the same edge (the storage is counted per path, so more paths would add
+// only time). One float below what the smaller stages need, all three refuse.
 void fitting_layout() {
     std::mt19937 random(0x49f1);
     std::uniform_real_distribution<float> sample(-.6f, .6f);
-    Configuration c{48000, 2, 2, 0, {}, {}, {}};
-    for (std::size_t i = 0; i < 2; ++i)
-        for (std::size_t o = 0; o < 2; ++o) {
-            FilterPath p;
-            p.impulse.resize(140000);
-            for (auto& x : p.impulse)
-                x = sample(random) / 64;
-            p.inputs = {{i, 1}};
-            p.outputs = {{o, 1}};
-            c.paths.push_back(std::move(p));
-        }
-    std::vector<float> in(2 * 512);
+    Configuration c{48000, 1, 1, 0, {}, {}, {}};
+    FilterPath p;
+    p.impulse.resize(140000); // Reaches the 16,384-frame stage.
+    for (auto& x : p.impulse)
+        x = sample(random) / 64;
+    p.inputs = p.outputs = {{0, 1}};
+    c.paths.push_back(std::move(p));
+    std::vector<float> in(256);
     for (auto& x : in)
         x = sample(random);
     const auto expected = oracle(c, in, 0);
-    const auto frames = expected.size() / 2;
+    const auto frames = expected.size();
     const detail::PartitionLayout before{64, detail::fitting_largest, 4};
     detail::force_partition_layout(&before);
     const auto smaller = analyze_configuration(c);
