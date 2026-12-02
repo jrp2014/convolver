@@ -515,8 +515,8 @@ Measured on x86-64 in October 2026 (PERF-4,
 - `-march=native` and `-march=x86-64-v3` cannot be used for distributed
   binaries. The release check refuses any `-march` or `-mcpu`, AVX, FMA
   and the other extensions it lists, and `/arch:AVX*`, in the global flags and in every
-  packaged target's and source's compile options as CMake resolves them
-  for Release, except AVX2 and FMA on
+  compile command the packaged binaries are built from, as CMake reports
+  it for Release, except AVX2 and FMA on
   `portable/kernels_avx2.cpp`; the Linux candidate also renders the
   first-use examples on an emulated processor without AVX2 (REL-29,
   [candidates](releasing.md#candidates)). The kernels below give portable

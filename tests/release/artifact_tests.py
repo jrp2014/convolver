@@ -104,7 +104,12 @@ class ArtifactTests(unittest.TestCase):
             'SHELL:-mavx2 -mfma -ffp-contract=off',
         ):
             self.verifier.check_build_flags({**build, 'compile_options': {kernels: options}})
-        for flags in (' -O3 -mtune=generic -msse2 -mno-avx', '/O2 /Ob2 /DNDEBUG /arch:SSE2', '-O2 -mshared'):
+        for flags in (
+            ' -O3 -mtune=generic -msse2 -mno-avx',
+            '/O2 /Ob2 /DNDEBUG /arch:SSE2',
+            '-O2 -mshared',
+            '-arch x86_64 -arch arm64',
+        ):
             self.verifier.check_build_flags({**build, 'flags': flags})
         nonportable = (
             '-march=native',
@@ -133,7 +138,19 @@ class ArtifactTests(unittest.TestCase):
             '-mrdrnd',
             '-mxsave',
             '-Xclang -target-feature -Xclang +avx2',
+            '-Xclang -target-cpu -Xclang haswell',
             'SHELL:-mavx2',
+            '"-mavx512f"',
+            '-mabm',
+            '-mtbm',
+            '-mapxf',
+            '-mapx-features=egpr,push2pop2',
+            '-mcrc32',
+            '-mpku',
+            '-mprfchw',
+            '-mevex512',
+            '-arch x86_64h',
+            '--target=x86_64h-apple-macos14',
         )
         for flag in nonportable:
             for key in ('flags', 'c_flags'):  # FFT-2: PFFFT is compiled as C.

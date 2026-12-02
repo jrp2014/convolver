@@ -55,16 +55,14 @@ else()
         endif()
     endif()
 endif()
-# REL-29: the compile options of every target the packaged binaries are
-# built from, as the compiler gets them in each configuration, for
-# verify_artifact.py, which refuses a processor-specific option in any of
-# them but the AVX2 kernels' own file.
-include(ConvolverCompileOptions)
-convolver_record_compile_options("${CMAKE_BINARY_DIR}/release-compile-options"
-    ${convolver_packaged_plugins} ${convolver_packaged_tools})
+# REL-29: verify_artifact.py checks the compile options of these targets and
+# of everything they are built from, as CMake's file API reports them for
+# Release (candidate.py asks for that report before configuring).
+set(convolver_packaged_json ${convolver_packaged_plugins} ${convolver_packaged_tools})
+list(JOIN convolver_packaged_json "\", \"" convolver_packaged_json)
 # Generated from the actual configure/build, never hand-copied into policy.
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/release-build-info-$<CONFIG>.json" CONTENT
-"{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": \"${source_commit}\",\n  \"backend\": \"${fft_backend}\",\n  \"pffft_version\": \"${pffft_version}\",\n  \"pffft_revision\": \"${pffft_revision}\",\n  \"pffft_notice_sha256\": \"${pffft_notice_sha256}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": \"${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}\",\n  \"c_flags\": \"${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}\",\n  \"runtime\": \"${CMAKE_MSVC_RUNTIME_LIBRARY}\"\n}\n")
+"{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"source_dirty\": ${source_dirty},\n  \"source_commit\": \"${source_commit}\",\n  \"backend\": \"${fft_backend}\",\n  \"pffft_version\": \"${pffft_version}\",\n  \"pffft_revision\": \"${pffft_revision}\",\n  \"pffft_notice_sha256\": \"${pffft_notice_sha256}\",\n  \"compiler\": \"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\",\n  \"configuration\": \"$<CONFIG>\",\n  \"flags\": \"${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}\",\n  \"c_flags\": \"${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_RELEASE}\",\n  \"runtime\": \"${CMAKE_MSVC_RUNTIME_LIBRARY}\",\n  \"packaged_targets\": [\"${convolver_packaged_json}\"]\n}\n")
 # The SDK supplies the whole bundle path, including configuration expressions.
 install(DIRECTORY "${convolver_bundle}" DESTINATION VST3 COMPONENT PluginDistribution USE_SOURCE_PERMISSIONS)
 if(TARGET convolver_au)

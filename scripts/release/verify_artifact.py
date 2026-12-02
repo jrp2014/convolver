@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import platform
 import re
 import subprocess
@@ -12,53 +13,120 @@ from pathlib import Path
 from contract import load_policy, platform_policy, sha256, used_dependencies, version_lines, with_records
 
 # REL-29: what a release must not ask of every processor. Any processor
-# target (-march, -mcpu), an instruction set beyond the x86-64 baseline
-# (AVX in any width, FMA, and the x86-64-v2 to v4 and other extensions
-# newer processors add, as -m flags or clang's -target-feature) and MSVC's
-# /arch:AVX* (or -arch:AVX*), however the name goes on (-mavx10.2-512). A
-# token starts the flags or follows a space or the colon of clang-cl's
-# /clang: prefix or of SHELL:.
+# target (-march, -mcpu, clang's -target-cpu, Apple's x86_64h), an
+# instruction set beyond the x86-64 baseline (AVX in any width, FMA, and the
+# x86-64-v2 to v4 and other extensions newer processors add, as -m flags or
+# clang's -target-feature) and MSVC's /arch:AVX* (or -arch:AVX*), however
+# the name goes on (-mavx10.2-512). A token starts the flags or follows a
+# space, a quote or the colon of clang-cl's /clang: prefix.
 NONPORTABLE_FLAG = re.compile(
-    r'(?:^|(?<=[\s:]))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature'
-    r'|-m(?:avx[\w.-]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|sse3|ssse3|sse4[\w.-]*|amx[\w-]*|xop'
-    r'|cx16|sahf|adx|rdrnd|rdseed|xsave\w*|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))',
+    r'(?:^|(?<=[\s:"\']))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature|-target-cpu'
+    r'|-m(?:avx[\w.-]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|abm|tbm|sse3|ssse3|sse4[\w.-]*|amx[\w-]*|xop'
+    r'|apx[\w=,-]*|evex512|crc32|pku|prfchw'
+    r'|cx16|sahf|adx|rdrnd|rdseed|xsave\w*|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))'
+    r'|\bx86_64h\b',
     re.IGNORECASE,
 )
 # The AVX2 kernels' one file, compiled for AVX2 and FMA alone and chosen at
 # run time (portable/kernels.cpp, PERF-4), and the only options it may add.
 DISPATCHED_KERNELS = 'convolver_core portable/kernels_avx2.cpp'
-# A token may also be a SHELL: group's part.
 DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=\s|$)')
+# The report candidate.py asks CMake's file API for before configuring.
+FILE_API_CLIENT = 'client-convolver'
 
 
-def recorded_compile_options(folder, configuration):
-    """The compile options the build recorded for one configuration (REL-29).
+def request_compile_options(build_dir):
+    """Ask CMake, before it configures build_dir, to report its code model."""
+    query = Path(build_dir) / '.cmake/api/v1/query' / FILE_API_CLIENT / 'query.json'
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.write_text(json.dumps({'requests': [{'kind': 'codemodel', 'version': 2}]}) + '\n', encoding='utf-8')
 
-    cmake/ConvolverCompileOptions.cmake writes, for every target in the
-    package, one file a language under <folder>/<configuration>-<language>/,
-    each line a scope and its options as the compiler gets them, a tab
-    between. A scope's options in every language are kept together.
+
+def _normal(base, text):
+    """A path as CMake writes it, made absolute against base, for comparing."""
+    path = Path(text.strip().strip('"').replace('\\', '/'))
+    return os.path.normcase(os.path.normpath(path if path.is_absolute() else Path(base) / path))
+
+
+def recorded_compile_options(build_dir, configuration, targets):
+    """What the compiler gets, for one configuration, for the code in the
+    named targets (REL-29).
+
+    CMake's file API reports each target's sources in groups that share one
+    compile command, every condition resolved: the targets' and linked
+    libraries' options, SHELL: groups, the directory's flags and definitions
+    and each source's options. The code in a target is its own groups, the
+    OBJECT libraries whose objects it takes and, for a binary, the libraries
+    on its link line in that configuration: a library linked only in Debug
+    is not in Release's. A link input or object file in the build folder
+    that names no target is refused. The scope of a group is its target and
+    its first source ("convolver_core portable/kernels_avx2.cpp"), with the
+    number of the others.
     """
-    found = {}
-    for path in sorted(Path(folder).glob(f'{configuration}-*/*.txt')):
-        for line in path.read_text(encoding='utf-8').splitlines():
-            scope, _, options = line.partition('\t')
-            options = ' '.join(options.split())
-            known = found.setdefault(scope, [])
-            if options and options not in known:
-                known.append(options)
+    reply = Path(build_dir) / '.cmake/api/v1/reply'
+    indexes = sorted(reply.glob('index-*.json'))
+    if not indexes:
+        raise ValueError(f'CMake wrote no file API reply in {reply}; candidate.py asks for one before configuring')
+    index = json.loads(indexes[-1].read_text(encoding='utf-8'))
+    responses = index['reply'][FILE_API_CLIENT]['query.json']['responses']
+    model = json.loads((reply / responses[0]['jsonFile']).read_text(encoding='utf-8'))
+    found = [c for c in model['configurations'] if c['name'] == configuration]
     if not found:
-        raise ValueError(f'no {configuration} compile options recorded in {folder}')
-    return {scope: ' '.join(options) for scope, options in found.items()}
+        raise ValueError(f'no {configuration} configuration in the CMake code model')
+    loaded = {
+        entry['name']: json.loads((reply / entry['jsonFile']).read_text(encoding='utf-8'))
+        for entry in found[0]['targets']
+    }
+    missing = [name for name in targets if name not in loaded]
+    if missing:
+        raise ValueError(f'packaged targets not in the CMake code model: {", ".join(missing)}')
+    built = Path(model['paths']['build'])
+    inside = os.path.normcase(os.path.normpath(built)) + os.sep
+    # Each library and object file the build makes, and its target.
+    owners = {
+        _normal(built, artifact['path']): name
+        for name, target in loaded.items()
+        for artifact in target.get('artifacts', [])
+    }
+    pending, seen, options = list(targets), set(), {}
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        target = loaded[name]
+        inputs = [source['path'] for source in target['sources'] if 'compileGroupIndex' not in source]
+        if target['type'] != 'STATIC_LIBRARY':
+            link = target.get('link', {}).get('commandFragments', [])
+            inputs += [fragment['fragment'] for fragment in link if fragment['role'] == 'libraries']
+        for text in inputs:
+            if text.startswith('-'):
+                continue  # A flag or a system library (-lm, -framework).
+            paths = {_normal(built, text), _normal(built / target['paths']['build'], text)}
+            owner = next((owners[path] for path in paths if path in owners), None)
+            if owner:
+                pending.append(owner)
+            elif ('/' in text or '\\' in text) and any(
+                path.startswith(inside) and re.search(r'\.(?:a|lib|o|obj)$', path, re.IGNORECASE) for path in paths
+            ):
+                # A bare name (kernel32.lib) is the system's; a path into the
+                # build folder that no target makes may hold any code.
+                raise ValueError(f'{name}: no target makes {text}, which is in the build folder')
+        for group in target.get('compileGroups', []):
+            sources = [target['sources'][i]['path'] for i in group['sourceIndexes']]
+            scope = f'{name} {sources[0]}' + (f' and {len(sources) - 1} more' if len(sources) > 1 else '')
+            fragments = ' '.join(fragment['fragment'] for fragment in group.get('compileCommandFragments', []))
+            options[scope] = ' '.join(fragments.split())
+    return options
 
 
 def check_build_flags(build):
     """Refuse a candidate built for one machine's processor or not as Release.
 
     The C flags count too: the PFFFT backend's FFT is C (FFT-2). So do the
-    compile options of every target in the package and of each of their
-    sources (REL-29), as the build resolved them for this configuration:
-    only the AVX2 kernels' file may add AVX2 and FMA, and nothing more.
+    compile options of everything the packaged targets are built from
+    (REL-29), as CMake resolved them for this configuration: only the AVX2
+    kernels' file may add AVX2 and FMA, and nothing more.
     """
     flags = f'{build["flags"]} {build.get("c_flags", "")}'
     if build['configuration'] != 'Release' or NONPORTABLE_FLAG.search(flags):
@@ -316,8 +384,11 @@ def main():
         ):
             raise ValueError('actual build, source archive and policy disagree')
         build['compile_options'] = recorded_compile_options(
-            args.build_info.parent / 'release-compile-options', build['configuration']
+            args.build_info.parent, build['configuration'], build['packaged_targets']
         )
+        # Kept with the build information for a failed run's diagnostics.
+        record = args.build_info.with_name(f'release-compile-options-{build["configuration"]}.json')
+        record.write_text(json.dumps(build['compile_options'], indent=2) + '\n', encoding='utf-8')
         check_build_flags(build)
         # FFT-2: the PFFFT backend compiles Ooura in too, for short transforms.
         notices = {

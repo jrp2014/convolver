@@ -278,7 +278,7 @@ jobs:
           path: |
             build/candidate/**/LastTest.log
             build/candidate/**/release-build-info-*.json
-            build/candidate/**/release-compile-options/Release-*/*.txt
+            build/candidate/**/release-compile-options-*.json
 
   sign-macos:
     needs: candidates
