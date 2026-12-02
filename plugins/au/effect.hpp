@@ -209,6 +209,9 @@ class Effect final : public ausdk::AUBase {
     HostSettings settings();
     // AU-6: the editor report, after explaining any new faults (PLUG-9).
     HostReport report();
+    // PERF-64: what report() does first, then the report's count
+    // (report_count_property), without building it.
+    std::uint64_t report_count();
 
   private:
     HostLayout layout();
@@ -303,15 +306,21 @@ class Effect final : public ausdk::AUBase {
     std::shared_ptr<const Diagnostics> diagnostics() const;
     // The Status line and the report from a snapshot and the values read now.
     HostStatusLine status_line(const Diagnostics&);
-    HostReport report_of(const Diagnostics&);
+    HostReportFacts report_facts(const Diagnostics&);
+    // PERF-64: the count for a snapshot's report, and the report itself
+    // into `report` if not null.
+    std::uint64_t publish(const Diagnostics&, HostReport* report);
+    // report() and report_count(): `report` as for publish().
+    std::uint64_t poll(HostReport* report);
     // DIAG-1, under `control_`: takes the processor's fault counts into
     // filter_ and returns their explanation, to log; empty if none are new.
     std::string observe_faults() noexcept;
-    // AU-6, under `control_`: the report as it stands; `faults` receives the
-    // explanation of faults counted since the last look, to log. The window
-    // reads it twice a second, so while faults go on it takes them in at most
-    // every report_fault_interval, once Render's Fault is explained.
-    HostReport report_locked(std::string& faults, bool& confirmed);
+    // AU-6, under `control_`: the snapshot the report is made from, as it
+    // stands; `faults` receives the explanation of faults counted since the
+    // last look, to log. The window reads it twice a second, so while faults
+    // go on it takes them in at most every report_fault_interval, once
+    // Render's Fault is explained.
+    std::shared_ptr<const Diagnostics> report_locked(std::string& faults, bool& confirmed);
     // PLUG-27: when the host renders a chosen filter that awaits validation,
     // its check stands (HostFilter::confirm()) and the status is updated.
     // Under the control lock; says whether it confirmed, so the caller can
@@ -425,6 +434,8 @@ class Effect final : public ausdk::AUBase {
     HostSettling settling_{HostBinding::rendering};
     std::chrono::steady_clock::time_point
         report_faults_at_{}; // Last report_locked() look; under control_.
+    std::mutex report_count_lock_;
+    HostReportCount report_count_; // PERF-64, under report_count_lock_.
     mutable std::mutex diagnostics_lock_;
     std::shared_ptr<const Diagnostics> diagnostics_; // Under diagnostics_lock_.
     std::mutex logging_;

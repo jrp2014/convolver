@@ -781,10 +781,11 @@ cases; no measured DAW deadline envelope is advertised.
 CI opens the Windows window in a test host and works its controls with
 window messages (`vst3.editor`), which shows that they are wired up but not
 that a person meets them as intended: where the keyboard focus goes, whether
-tooltips appear, and what a real mouse click on a trackbar does to typing not
-yet set (PLUG-68). These steps check those in REAPER 7 for Windows, with the
+tooltips appear, what a real mouse click on a trackbar does to typing not
+yet set (PLUG-68), and what Narrator and NVDA say for the trackbars
+(VST3-33). These steps check those in REAPER 7 for Windows, with the
 echo example, which is easy to hear and shows on the meters. They take about
-ten minutes; record the result under VST3-12, and anything that differs from
+fifteen minutes; record the result under VST3-12, and anything that differs from
 macOS under VST3-33, in [TODO](../../TODO.md), with the details in
 [every report](#every-report).
 
@@ -821,6 +822,14 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    with Choose Filter: the echo keeps playing, the status reads **Load
    failed** in black beside a filled red dot, and the message sits in a
    faintly red box.
+9. Turn on Narrator (Windows logo key + Ctrl + Enter) and Tab to the Gain
+   trackbar. Record what Narrator says when the trackbar takes the focus
+   (CI checks that UI Automation gives its value as the setting, such as
+   "-12 dB"), and after each of two presses of the Right arrow key. Do the
+   same for the Mix trackbar ("100% wet" at first), then turn Narrator off.
+   With NVDA installed, repeat this step with NVDA. Record the exact words,
+   and anything said instead of the setting, such as a bare number or a
+   percentage of the trackbar's travel.
 
 ## Equalizer APO on a real device
 

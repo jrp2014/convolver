@@ -69,7 +69,11 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`,
-`vst3.adapter` and `au.adapter` use it. The lifecycle tests and
+`vst3.adapter` and `au.adapter` use it. To run a long case as a CTest test
+of its own, beside the others, pass the program's arguments through
+`select_cases()` in the same header: names run those cases, `--except` and
+names run the rest, and an unknown name fails the program (CI-74;
+`native.journeys` does this). The lifecycle tests and
 `lv2.adapter` count their failed sequences themselves; the other programs
 still stop at their first failure, which goes when one is next split into
 cases.
@@ -120,8 +124,8 @@ cases.
   Each filter is sparse apart from a dense start, with a tap at and beside
   every block boundary the engine plans for its longest path, so a direct double-precision
   sum over the nonzero taps checks every output frame of filters up to
-  hundreds of thousands of taps. Random latencies (0 to 20000, including
-  every Latency choice and both sides of the planned limit), routing, delays,
+  hundreds of thousands of taps. Random latencies (0 to 40000, including
+  every Latency choice and both sides of the planned limit, 32768), routing, delays,
   filter lengths at and beside block boundaries, and host callback patterns
   from 1 to 16384 frames; each trial also requires two callback patterns to
   give identical samples after a reset part-way through, and a reset engine
@@ -309,15 +313,27 @@ cases.
   WAV, a 48 kHz WAV, a 2-in 6-out `.cfg` and a list; the command line keeps
   `--output-channels` advice. An accepted `.cfg` gives the files it was read
   from (itself first, then its WAV) for the window's watch; a refused file
-  gives none.
+  gives none. With the host's channels settled, a single filter file is
+  opened once (PERF-63), counted through the sound-file reader: a stereo IR
+  on a stereo track, a mono one kept to play on each channel, a
+  four-channel one as true stereo, a mono one on a 2-in, 1-out bus
+  (PLUG-33's fewer inputs), and a file refused for its channels, its rate
+  or as B-format, with the explanation it had; a 1-in, 2-out `.cfg` on a
+  stereo track is visited once, and at a fractional rate refused for its
+  rate before its IR is read. A list with a default-routing entry and a
+  PLUG-33 entry still plays the PLUG-33 entry, named, from its input to
+  both outputs, opening its files no more times than before.
 - `native.journeys` (HOST-17): what reverb users report going wrong, through
   the layer every plug-in format shares: a filter file read as a window reads
   it, accepted by `HostFilter`, played by `HostProcessor` and saved and
   restored as the formats save it. Filters with a few taps at known frames
   and an impulse on each input give the exact output, so a swapped channel,
-  crossfeed, a missing path or a cut tail fails at a known frame. Each of a
+  crossfeed, a missing path or a cut tail fails at a known frame, and so
+  does a NaN or infinite sample anywhere in the compared range. Each of a
   30 s stereo filter's taps arrives, the last included, at 64 and 128-frame
-  callbacks, and after another 30 s filter replaces it while it rings; a
+  callbacks, and after another 30 s filter replaces it while it rings
+  (`native.journeys.long_reverb_64` and `native.journeys.long_reverb_128`,
+  tests of their own so that CTest runs them side by side, CI-74); a
   configuration list with different left and right echoes at 44.1 and
   48 kHz plays its 48 kHz entry, then at 44.1 or 96 kHz plays silence and
   names 48000 Hz, plays again at 48 kHz, and when reopened plays the same
@@ -476,7 +492,12 @@ cases.
   opens never refused. Audio Unit: an unrendered 44.1 kHz probe binds
   nothing; formats that rendered stay known while they match, and every
   request is then refused if it does not suit them.
-- `native.host_report`: the editor report (PLUG-9), one case per state a
+- `native.host_report`: PERF-64's `report_count`: `HostReportCount` stays
+  the same, building no report, over the reads an open window makes
+  (confirming the same host, observing no new faults, no list to read
+  again), and moves at once for a first confirmation, a load, Gain, bypass,
+  a host rate, new faults and a refusal; a copy of the filter keeps the
+  count, and another instance never gives it. The editor report (PLUG-9), one case per state a
   window shows (no filter, before and after the host starts; Gain −20 dB
   with no filter; a stereo filter on a mono track; a wrong rate; a failed
   first load at Mix 50%; a refused replacement; playing; not checked yet; a

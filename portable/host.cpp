@@ -11,6 +11,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cctype>
 #include <charconv>
@@ -529,6 +530,7 @@ std::string HostFilter::error() const {
 }
 
 std::uint64_t HostFilter::next_request() noexcept {
+    touch();
     return ++requests_;
 }
 
@@ -540,6 +542,7 @@ std::string filter_file_name(const HostRequest& r) {
 }
 
 void HostFilter::offer_name(std::string name, std::uint64_t identity) {
+    touch();
     OfferedName next{std::move(name), identity};
     // State of this filter is playing without a name: it takes this one.
     std::string shown;
@@ -575,7 +578,8 @@ bool HostFilter::list_waits() const noexcept {
 
 std::string HostFilter::take_unsettled_list() {
     if (!list_waits())
-        return {};
+        return {}; // PERF-64: an open window asks at every read.
+    touch();
     const auto& r = load_failure_;
     auto path = r->request.path;
     list_retaken_ = r->request.number;
@@ -589,6 +593,7 @@ HostRequest HostFilter::numbered(HostRequest request) {
 }
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
+    touch();
     if (current_.filter)
         return;
     failed_ = true;
@@ -675,6 +680,7 @@ void HostFilter::refuse(HostFailureKind kind, Advice why, const HostRequest& req
 HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& host,
                             const std::function<void(const HostPlayback&)>& install,
                             HostRequest request, HostProcessor* counting, HostLoadCheck check) {
+    touch();
     // PLUG-42: a filter that does not suit a host that may start the plug-in
     // with another configuration later is refused only where that keeps
     // something playing: an accepted filter that suits the host (no failure
@@ -923,6 +929,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
 
 void HostFilter::reject(HostFailureKind kind, Advice why, HostRequest request,
                         const Configuration* carried) noexcept {
+    touch();
     try {
         record(kind, std::move(why), numbered(std::move(request)), carried);
     } catch (...) { // Out of memory for the path: recorded without it (ROBUST-7).
@@ -954,6 +961,7 @@ static_assert(std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
               "HostFilter::activate() must not throw");
 
 void HostFilter::activate(HostActivation&& a) noexcept {
+    touch();
     activation_failure_ = std::move(a.failure);
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
@@ -962,6 +970,7 @@ void HostFilter::activate(HostActivation&& a) noexcept {
 
 std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::size_t max_frames,
                                                  const HostSettings& settings, bool bypassed) {
+    touch();
     auto found = activation(host);
     auto processor =
         std::make_unique<HostProcessor>(found.playback, max_frames, settings, host.inputs);
@@ -974,6 +983,7 @@ std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::si
 }
 
 bool HostFilter::estimate(bool on, const std::function<void(const FilterGains&)>& apply) {
+    touch();
     estimating_ = on;
     if (!on || !current_.filter || current_.gains.estimate_db || current_.gains.estimate_failed)
         return false;
@@ -1004,6 +1014,7 @@ std::optional<HostEstimateSearch> HostFilter::estimate_wanted() const {
 }
 
 bool HostFilter::estimate_found(const std::function<void(const FilterGains&)>& apply) {
+    touch();
     if (!estimating_)
         return false;
     const bool later = later_;
@@ -1020,6 +1031,7 @@ bool HostFilter::estimate_found(const std::function<void(const FilterGains&)>& a
 
 bool HostFilter::estimate_found(const HostEstimateFound& found,
                                 const std::function<void(const FilterGains&)>& apply) {
+    touch();
     auto& c = current_;
     if (!estimating_ || !c.filter || found.identity != c.identity || found.keyed != c.keyed ||
         c.gains.estimate_db || c.gains.estimate_failed ||
@@ -1034,6 +1046,7 @@ bool HostFilter::estimate_found(const HostEstimateFound& found,
 }
 
 void HostFilter::fail_activation(const std::exception* error) noexcept {
+    touch();
     // ROBUST-9: the record first, then its reason, which needs memory that
     // may have run out with the activation itself.
     fail_activation_unexplained();
@@ -1045,6 +1058,7 @@ void HostFilter::fail_activation(const std::exception* error) noexcept {
 }
 
 void HostFilter::fail_activation(std::string why) noexcept {
+    touch();
     fail_activation_unexplained();
     try {
         explain_activation(std::move(why));
@@ -1102,9 +1116,19 @@ std::string times(std::uint64_t n) {
 HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
     HostFaultReport report{since(totals, observed_), changed_, failure_shown()};
     observed_ = totals;
-    faults_ = since(totals, cleared_);
+    const auto faults = since(totals, cleared_);
+    if (faults != faults_) // PERF-64: an open window observes every ten seconds.
+        touch();
+    faults_ = faults;
     changed_ = false;
     return report;
+}
+
+void HostFilter::touch() noexcept {
+    // Shared by every HostFilter, so a copy's revision is never another
+    // state's. Not on the audio thread: only control calls change one.
+    static std::atomic<std::uint64_t> last{1};
+    revision_ = last.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
 namespace {

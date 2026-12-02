@@ -379,6 +379,38 @@ void window() {
     check(unit.configure(44100, 1, 1, 512), "mono formats");
     check(unit.initialize(), "mono initialization");
     [view refresh];
+    // PERF-64 (jrp's review of 6c675f6): the window reads the report's count
+    // twice a second and the report only when it moved. Idle refreshes
+    // build no report; a Gain the host changed builds exactly one at the
+    // next refresh, and the refresh after it none. First until a refresh
+    // builds none, at most for a few seconds: the Latency work initialization
+    // started may still change what the report says.
+    for (int i = 0; i < 50; ++i) {
+        const auto before = convolver::host_reports_built();
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [view refresh];
+        if (convolver::host_reports_built() == before)
+            break;
+    }
+    const auto built = convolver::host_reports_built();
+    for (int i = 0; i < 4; ++i)
+        [view refresh];
+    require(convolver::host_reports_built() == built,
+            "four idle refreshes built " + std::to_string(convolver::host_reports_built() - built) +
+                " reports");
+    for (const AudioUnitParameterValue gain : {-6.0F, 0.0F}) {
+        const auto before = convolver::host_reports_built();
+        check(AudioUnitSetParameter(unit.get(), au::gain_parameter, kAudioUnitScope_Global, 0, gain,
+                                    0),
+              "Gain from the host");
+        [view refresh];
+        require(convolver::host_reports_built() == before + 1,
+                "the refresh after a Gain change built " +
+                    std::to_string(convolver::host_reports_built() - before) + " reports, not one");
+        [view refresh];
+        require(convolver::host_reports_built() == before + 1,
+                "the refresh after that built a report");
+    }
     const auto r = report(unit);
     require([view.statusField.stringValue isEqualToString:@"Waiting"],
             "window status " + text(view.statusField.stringValue));

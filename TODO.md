@@ -414,8 +414,10 @@ relevant to a convolver unless the product changes.
   28 November 2026): a person has not yet checked its focus, tooltips and
   trackbar click in a real host
   ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host); CI's
-  window messages are not evidence for them, jrp, 28 November 2026); screen
-  readers get the trackbars' raw positions, not "−6 dB" and "50% wet"; no
+  window messages are not evidence for them, jrp, 28 November 2026), nor
+  what Narrator and NVDA announce for the Gain and Mix trackbars on focus
+  and after an arrow key (step 9 of those steps; CI checks the values UI
+  Automation gives them); no
   tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix are plain lines, not in the label
   column with Fix in bold (needs a rich edit control); a dot or ring, not a
@@ -431,22 +433,9 @@ relevant to a convolver unless the product changes.
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
   the CPU indication beside the Latency menu
   ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine));
-  the block sizes were measured on Apple silicon on 29 November 2026, and
-  PERF-49 tests the one change they suggest.
-- [ ] **PERF-49 — Test a largest real-time block of 16,384 frames.** On
-  jrp's M5 Max a 30 s stereo reverb cost 33% less CPU with a largest block
-  of 16,384 frames than with 8,192 (0.76 → 0.51% of a core at Latency 0),
-  for 0.8 MiB and 1.4 ms more, and a p99.9 callback of 48 µs against 26;
-  filters up to about 1.4 s never reach the cap
-  ([sweep](docs/develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
-  **First** measure 8,192 against 16,384 on the Linux and Windows x86-64 runners (the
-  [workload measurements](docs/develop/fft-measurements.md#supported-workloads))
-  at 96 kHz in 64-frame callbacks (667 µs), where one 32,768-point
-  transform has the least room. **Done when** the change is made with every
-  supported workload's p99 callback well under the 50% ceiling on every
-  runner and the oracle tests passing, or the measurements rule it out. It
-  changes a default (processor load, and output by float rounding), so ask
-  jrp before changing it.
+  the block sizes were measured on Apple silicon on 29 November 2026 and on
+  the x86-64 runners on 1 December 2026, and the largest block is 16,384
+  frames since PERF-49.
 - [ ] **PERF-29 — A quicker start for long filters in Audacity.** Audacity 4
   makes a fresh plug-in pair at every Play, so the filter is prepared from
   scratch each time: a 120 s filter adds 0.40 s from Play to first sound on
@@ -519,18 +508,9 @@ relevant to a convolver unless the product changes.
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
-- [ ] **PERF-64 — Build the window's report only when it changes.** An
-  open window still asks for the report every 500 ms: VST3's controller
-  takes its control lock three times to build it, and the Audio Unit's
-  view has all of it encoded and sent across processes, then decodes it,
-  only to find it unchanged (PERF-33 stopped the window formatting and
-  setting anything then). A count the plug-in raises when anything in the
-  report may have changed would let the window skip the rest. From PERF-33.
-  **Done when** an unchanged report is neither built nor sent, and the
-  window and editor tests pass.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
-  (`portable/kernels.inc`) sweeps every bin of each partition: at an
-  8,192-frame block its sums spill a typical L1 data cache, and offline at
+  (`portable/kernels.inc`) sweeps every bin of each partition: at a
+  16,384-frame block its sums spill a typical L1 data cache, and offline at
   65,536 frames a 30 s filter streams about 22 MiB of accumulator traffic per
   path per block. Tiles of 512 to 1,024 bins keep the sums in cache with
   the same order of additions. The audit of 26 November 2026 found
@@ -564,16 +544,6 @@ relevant to a convolver unless the product changes.
   when** preparation time and filter memory for such filters fall by about
   the channel count, output is bit-identical, and the engine and host tests
   pass.
-- [ ] **PERF-63 — Read a single filter file once in a playing plug-in.**
-  With the host's channels settled, `read_for()` in
-  `portable/filter_file.cpp` reads a chosen file once for an exact match
-  and, failing that, again for PLUG-33's fewer inputs or EDGE-3's default
-  routings, so a mono or four-channel IR file on a stereo track, or a
-  refused one, is opened twice (PERF-44 removed a third read). For a file
-  that is not a list, PLUG-33's rule and the default routings cannot both
-  fit, so it could be read once with the default routings first. Found by
-  PERF-44's review. **Done when** such a file is opened once, the same
-  layout is chosen, and a host test counts the opens.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.

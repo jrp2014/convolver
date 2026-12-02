@@ -49,8 +49,11 @@ inline constexpr const char* changed_message = "ConvolverChanged";
 // What the controller reads from the processor, all under one lock, so the
 // parts agree.
 struct PairView {
-    HostReport report;  // The window's report, which holds the Status line.
-    std::string format; // The processor's log tag ("VST3 #2").
+    // The window's report, which holds the Status line; PERF-64: none when
+    // report_count is the one the controller passed, so it has this report.
+    std::optional<HostReport> report;
+    std::uint64_t report_count = 0; // HostReportCount's for that report.
+    std::string format;             // The processor's log tag ("VST3 #2").
     HostSettings settings;
     bool bypass = false; // As the Status shows it.
     // Counts the times something other than the host's process() set the
@@ -75,7 +78,9 @@ struct LoadAnswer {
 // controller's thread and takes the processor's lock itself.
 class ProcessorLink {
   public:
-    virtual PairView view() = 0;
+    // PERF-64: `report_shown` is the report_count of the report the
+    // controller holds (0 for none); the report is built only if it changed.
+    virtual PairView view(std::uint64_t report_shown = 0) = 0;
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
     virtual LoadAnswer load_chosen(const std::string& path) = 0;

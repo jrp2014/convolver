@@ -1072,7 +1072,8 @@ Configuration load_configuration(const std::filesystem::path& path,
                                  std::vector<std::filesystem::path>* source_paths,
                                  std::vector<std::filesystem::path>* raw_filters, bool plugin,
                                  bool options, std::vector<std::filesystem::path>* chosen_paths,
-                                 FilterLayout* chosen_layout, bool default_layouts) {
+                                 FilterLayout* chosen_layout, bool default_layouts,
+                                 bool fewer_inputs) {
     if (raw_filters)
         raw_filters->clear(); // Also empty for a sound file or on failure.
     if (selection.sample_rate < 0 || selection.sample_rate > max_sample_rate ||
@@ -1098,14 +1099,34 @@ Configuration load_configuration(const std::filesystem::path& path,
     const bool second_pass = selection.input_channels && default_layouts;
     // PERF-44: a file that is not a list is the only entry either pass
     // visits, so the first pass also takes it as the second would, and the
-    // file is read once.
+    // file is read once. PERF-63: also without `default_layouts`, which
+    // only keeps a list's entries to exact matches: for a file that is not
+    // a list, PLUG-33's fewer inputs and the default routings cannot both
+    // fit (a default routing needs as many outputs as inputs, and the
+    // filter's own outputs for those are not the host's), so its order
+    // cannot change what plays.
+    const bool root_defaults = selection.input_channels != 0;
     const auto fits = [&](bool root, bool sound_file, bool ambisonic, int rate, std::size_t inputs,
                           std::size_t outputs) -> std::optional<FilterLayout> {
         if (!defaults) {
             if (detail::matches(rate, inputs, outputs, selection))
                 return FilterLayout::as_is;
-            if (!root || !second_pass)
+            if (!root || !root_defaults)
                 return std::nullopt;
+            if (auto layout = detail::candidate_layout(
+                    sound_file, ambisonic, rate, inputs, outputs, selection.sample_rate,
+                    selection.input_channels, selection.output_channels))
+                return layout;
+            // PERF-63: PLUG-33's fewer inputs, as read_for() would read the
+            // file again for, taken in this read (jrp's review of 5a7bdb1);
+            // the rule wider_bus_inputs() (filter_file.cpp) applies to lists.
+            // It cannot fit where a default routing does, which needs as
+            // many outputs as inputs.
+            if (fewer_inputs && rate == selection.sample_rate &&
+                outputs == selection.output_channels && inputs > 0 &&
+                inputs < selection.input_channels)
+                return FilterLayout::as_is;
+            return std::nullopt;
         }
         return detail::candidate_layout(sound_file, ambisonic, rate, inputs, outputs,
                                         selection.sample_rate, selection.input_channels,

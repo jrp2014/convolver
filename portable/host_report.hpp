@@ -56,6 +56,7 @@ struct HostReportFacts {
     // How that window reads sound files, for the Software detail, such as
     // "macOS AudioToolbox"; empty when the format reads none.
     std::string file_reader;
+    bool operator==(const HostReportFacts&) const = default;
 };
 
 // One line of the window's Audio section: a fact about what plays, in plain
@@ -165,6 +166,26 @@ struct HostReport {
 };
 
 HostReport host_report(const HostFilter&, const HostReportFacts&);
+// PERF-64: how many reports host_report() has built in this process, so
+// tests can tell that an unchanged report was not built again.
+std::uint64_t host_reports_built() noexcept;
+
+// PERF-64: a count an adapter raises when anything in its report may have
+// changed, so an open window, which asks twice a second, can skip building,
+// sending and reading an unchanged one. Not thread-safe: an adapter calls
+// it under the lock that guards its HostFilter or snapshot.
+class HostReportCount {
+  public:
+    // The count for host_report(filter, facts): the last call's while
+    // neither the filter's revision() nor the facts changed, otherwise a new
+    // one. Never 0, and never one this or any other instance gave before,
+    // so a window that paired with another processor reads again.
+    std::uint64_t operator()(const HostFilter& filter, const HostReportFacts& facts);
+
+  private:
+    std::uint64_t revision_ = 0, count_ = 0;
+    HostReportFacts facts_;
+};
 // PLUG-44: a Latency value as hosts' own controls name it: "0 frames",
 // "256 frames (5.3 ms)" at a known rate (`sample_rate` > 0), else
 // "256 frames". ASCII, as VST3's parameter text is.

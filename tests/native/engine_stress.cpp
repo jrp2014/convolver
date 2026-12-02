@@ -180,9 +180,9 @@ std::string describe(const std::vector<std::size_t>& v) {
 void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
     std::mt19937 random(seed);
     std::uniform_real_distribution<float> sample(-.6f, .6f);
-    static const std::size_t latencies[] = {0,    1,    17,    63,    64,    65,
-                                            100,  128,  256,   512,   1024,  2048,
-                                            4096, 8191, 16383, 16384, 16385, 20000};
+    static const std::size_t latencies[] = {0,     1,     17,    63,    64,    65,   100,   128,
+                                            256,   512,   1024,  2048,  4096,  8191, 16383, 16384,
+                                            16385, 20000, 32767, 32768, 32769, 40000};
     Worst worst;
     for (std::size_t trial = 0; trial < trials; ++trial) {
         const auto latency = latencies[random() % std::size(latencies)];
@@ -523,7 +523,7 @@ void soak(double seconds, std::uint32_t seed) {
                     }
                 // Relative to this callback's peak, or to -20 dBFS when it is
                 // quieter: transform rounding follows the signal in each block
-                // (up to 8192 frames), so a full-scale click or passage leaves
+                // (up to the largest block, 16,384 frames), so a full-scale click or passage leaves
                 // errors near one float step of its own level in frames whose
                 // true value is far smaller. A misplaced tap still shows: even
                 // in the -60 dBFS passage its error is about 2e-4.

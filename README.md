@@ -167,6 +167,11 @@ replaces it.
 | 30 s true-stereo reverb | 1.6% | 2.8% | 9% | 85 ms | 87 MiB |
 | 60 s stereo reverb | 1.4% | 2.6% | 8% | 53 ms | 109 MiB |
 
+Since these measurements, Convolver sums reverbs of 10 s and more in larger
+blocks, which cost 16 to 47% less of a core on the Linux and Windows test
+machines at 96 kHz; the slowest buffers of a 10 s reverb take a little
+longer, still well within their time.
+
 Your computer, host and other plug-ins differ, so treat these as a guide.
 [Limits](docs/use/limits.md#filter-length-channels-and-processor-load)
 gives 96 kHz, the larger multichannel filters and what does not fit, and

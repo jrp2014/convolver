@@ -254,11 +254,13 @@ format.
   version. Unlike the archived editor plan's rule that the window copies reports
   pushed to it ([threads](../archive/plans/2026-10-24-plugin-editor.md#threads),
   rule 2), the AU window reads 64000 itself, as Audio Unit views do: twice a
-  second while its window is on screen, on the main thread. A read builds
-  the report under the unit's control lock when the lock is free, and keeps
-  a copy; while a load holds the lock (a state restore or a chosen file,
-  preparing its filter), a read returns that copy at once instead of
-  waiting; the window's next timed read shows the result. Only a read
+  second while its window is on screen, on the main thread, after 64003, a
+  count (a `CFNumber`, `SInt64`) that moves whenever the report may have changed, and only
+  when that count moved (PERF-64). A read of either takes the unit's
+  control lock when the lock is free and works from a snapshot of the
+  unit's state, which it keeps; while a load holds the lock (a state
+  restore or a chosen file, preparing its filter), a read uses that
+  snapshot at once instead of waiting; the window's next timed read shows the result. Only a read
   before any other waits. This keeps the window prompt while the host
   restores a state on another thread; a file chosen in the window is
   loaded on the main thread itself, so the window waits for it. Property 64002 (read and write, a `CFString`)

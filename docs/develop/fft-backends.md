@@ -195,7 +195,7 @@ library. jrp chose it on 28 November 2026 from the
   made long reverbs 11% slower than the engine's AVX2 multiply-add.
 - **Lengths:** PFFFT's SIMD real transform takes multiples of 32 with no
   prime factors but 2, 3 and 5. The engine's transforms are powers of two
-  from 128 points (Latency 0's 64-frame first block) to 16,384 in real time
+  from 128 points (Latency 0's 64-frame first block) to 32,768 in real time
   and 131,072 offline. Shorter ones, which only the tests' tiny partition
   layouts ask for, use the Ooura transform, so a PFFFT build compiles both
   and ships both notices. `native.fft` checks lengths on both sides of 32
@@ -354,7 +354,7 @@ fits our forward/inverse scaling. Its ordered real spectrum packs Nyquist
 into the imaginary DC slot; an adapter must unpack/repack those two values.
 It also needs aligned buffers and explicit prepared workspace, and its SIMD
 real transform requires supported factors and a multiple of 32. The PERF-2
-production stage lengths (128 through 16,384) fit; tiny test partition
+production stage lengths (128 through 16,384 then; 32,768 since PERF-49) fit; tiny test partition
 layouts need an existing Ooura fallback or a deliberately supported policy.
 
 The [isolated Mac trial](fft-measurements.md#pffft-ordered-transform-experiment)

@@ -193,6 +193,12 @@ std::string watch_note(const std::string& path, bool watching);
 // mode, Gain stays as it was. The Gain setting itself is kept for Manual.
 bool gain_moded(double mode, std::string_view played, std::string_view note);
 
+// VST3-33: the value a screen reader reads for the Gain or Mix slider: the
+// number its box shows (setting_text(), or the gain a Gain mode plays) with
+// its unit, "-6 dB" and "50% wet", rather than the slider's position. Empty
+// for no number.
+std::string spoken_setting(std::string_view number, std::string_view unit);
+
 // A value typed in a setting's box: a decimal comma reads as a point and a
 // minus sign as a hyphen, whatever the host's locale; a unit after the
 // number ("-6 dB") is ignored. Clamped to [minimum, maximum]; nullopt when

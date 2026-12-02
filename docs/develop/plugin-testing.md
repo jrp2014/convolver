@@ -305,7 +305,9 @@ saved-state limit (PLUG-13) that is restored, given Gain −6 dB, saved and
 restored in a second instance, with one sample more refused. And the window's messages
 (VST3-3): the decoded report, a fresh report on request after a Gain
 change, no request for the host to reread the parameters while the
-Status line stays the same, a chosen WAV accepted (the project marked changed, the status
+Status line stays the same, no report built for four idle reads, exactly
+one for a Gain change from the host, a Latency change from the window in the
+next report and none for the read after it (PERF-64), a chosen WAV accepted (the project marked changed, the status
 Active, the filter named and saved) or refused for its rate, and an empty
 path. PLUG-26's `chosen_preset()`, with a host that offers `setDirty` and one
 that does not (Audacity 4.0.2): a chosen `.vstpreset` plays its filter and
@@ -408,7 +410,10 @@ project marked changed, the Choose Filter menu's commands (sent as
 second check (not with the automatic reload unticked, nor afterwards) and a
 recent file loaded, Copy
 Diagnostics on the clipboard, the names UI Automation gives the controls
-(what Narrator and NVDA read), Tab from control to control, a resize request
+(what Narrator and NVDA read), the values they read for the Gain and Mix
+trackbars after a Gain the host set, a typed Gain, a key and a Mix the host
+set (VST3-33: "-6 dB", "50% wet", through UI Automation and its MSAA
+bridge), Tab from control to control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
 Filter drawn as the fix, the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
@@ -426,8 +431,8 @@ click, and the box then shows the setting.
 It keeps two pictures of the window, `vst3-editor.bmp` and
 `vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
 workflow keeps with the run. Under Wine, where a Linux session can run it
-cross-compiled with MinGW, it skips the UI Automation names, which Wine does
-not give.
+cross-compiled with MinGW, it skips the UI Automation names and values, which
+Wine does not give.
 
 The SDK validator runs in default and extensive (`-e`) modes. Extensive mode
 pairs 15 speaker arrangements (the adapter must accept or refuse each cleanly)
@@ -618,7 +623,9 @@ Five CTest tests run when the adapter is built (label `au`):
   the file details, `ClassInfo` keeps both and a second unit restores
   them, a WAV chosen afterwards shows its own name and clears the preset
   name, a named `.vstpreset` from Choose Filter shows its name and an older
-  one its file's, and an older `.aupreset` its saved name. Where a check needs the Latency work to have
+  one its file's, and an older `.aupreset` its saved name. PERF-64's
+  `report_count()`: property 64003 stays the same over idle reads and
+  moves for a Gain change, a load and initialization. Where a check needs the Latency work to have
   finished (no second notification for an unchanged choice; the log line
   after an allocation failure), it waits for a completion witness rather
   than a fixed time (AU-14, from jrp's reviews of `db54160` and `5f47ecb`):
@@ -671,7 +678,10 @@ Five CTest tests run when the adapter is built (label `au`):
   track (and a preset restored again and again, whose identical failure is
   logged once), then the view the factory makes, attached to an off-screen
   window: its size fitted to the content whatever size the host offers
-  (between 300 and 680 points high), the message (problem, what plays, and
+  (between 300 and 680 points high), four idle refreshes building no
+  report and a Gain the host changed building exactly one at the next
+  refresh and none at the one after (PERF-64; the unit runs in the test's
+  process, so a host's cross-process transport is not covered), the message (problem, what plays, and
   the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
   second button in the message), the note's row, the Audio facts, and Copy Diagnostics and
   Show Log at the right of the disclosure row, in that order, the view

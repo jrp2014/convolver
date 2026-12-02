@@ -360,8 +360,13 @@ ParamValue PLUGIN_API Controller::getParamNormalized(ParamID id) {
     return EditController::getParamNormalized(id);
 }
 void Controller::refresh(bool adopt_all, Announce announce) {
+    std::uint64_t shown = 0;
+    {
+        std::lock_guard lock(status_lock_);
+        shown = report_ ? report_count_ : 0;
+    }
     PairView view;
-    if (!with_processor([&](ProcessorLink& p) { view = p.view(); }))
+    if (!with_processor([&](ProcessorLink& p) { view = p.view(shown); }))
         return;
     if (const auto bridge = this->bridge(); bridge && on_ui_thread())
         bridge->take_changed(); // Read now; off it, read again on it.
@@ -369,17 +374,20 @@ void Controller::refresh(bool adopt_all, Announce announce) {
     if (!status) // Not initialized, or terminated: nothing to show it on.
         return;
     bool changed = false;
-    const auto shown = view.report.status.status;
-    {
-        std::lock_guard lock(status_lock_);
-        changed = !report_ || report_->status.text != view.report.status.text ||
-                  report_->status.status != shown;
-        report_ = std::move(view.report);
-        format_ = std::move(view.format);
+    if (view.report) { // PERF-64: else the report held is still the processor's.
+        const auto status_shown = view.report->status.status;
+        {
+            std::lock_guard lock(status_lock_);
+            changed = !report_ || report_->status.text != view.report->status.text ||
+                      report_->status.status != status_shown;
+            report_ = std::move(view.report);
+            report_count_ = view.report_count;
+            format_ = std::move(view.format);
+        }
+        if (changed)
+            EditController::setParamNormalized(
+                status_id, status->toNormalized(static_cast<ParamValue>(status_shown)));
     }
-    if (changed)
-        EditController::setParamNormalized(status_id,
-                                           status->toNormalized(static_cast<ParamValue>(shown)));
     const auto set = [&](ParamID id, ParamValue value) {
         if (EditController::getParamNormalized(id) == value)
             return;
