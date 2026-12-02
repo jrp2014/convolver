@@ -1169,25 +1169,32 @@ benchmark ran three times, alternating a build of the branch before the
 remedies (`a518e6c`) with one after, on the same 4-vCPU VM (restarted
 since the runs above, and slower: one search took 1.35 s rather than 1.23);
 the table gives the medians
-([rows](../benchmarks/2026-12-02-perf54-remedies.csv)).
+([rows](../benchmarks/2026-12-02-perf54-remedies.csv)). Both builds' benchmark
+hands each filter to the instance as a host does; the runs above copied it
+once more, which added 11 MiB a filter while it loaded (jrp's review): in
+Manual, sixteen filters now peak at 356 MiB, one at 26.
 
 | Filters | Last estimate | Host's loads | Peak memory | Next Play |
 | ---: | ---: | ---: | ---: | ---: |
-| 4 | 1.71 → 1.65 s | 104 → 88 ms | 346 → 346 MiB | cached either way |
-| 8 | 3.10 → 3.02 s | 247 → 213 ms | 668 → 492 MiB | cached either way |
-| 12 | 4.55 → 4.71 s | 537 → 256 ms | 990 → 634 MiB | 10 to 12 searches, 4.1 s → cached, 0.16 s |
-| 16 | 6.44 → 5.52 s | 863 → 334 ms | 1,312 → 777 MiB | 15 or 16 searches, 6.2 s → cached, 0.21 s |
+| 4 | 1.72 → 1.71 s | 91 → 80 ms | 296 → 297 MiB | cached either way |
+| 8 | 3.47 → 3.10 s | 297 → 162 ms | 619 → 437 MiB | cached either way |
+| 12 | 5.18 → 4.73 s | 526 → 300 ms | 941 → 579 MiB | 10 or 11 searches, 4.3 s → cached, 0.13 s |
+| 16 | 6.65 → 6.26 s | 882 → 521 ms | 1,263 → 722 MiB | 16 searches, 7.0 s → cached, 0.19 s |
 
-- **The last estimate comes no later** (within the runs' spread), as
-  expected with the processors busy either way.
-- **The host's own loads took about half the time** (52 and 61% less)
-  beside twelve or sixteen searches, as the searches no longer crowd them out.
-- **Peak memory fell by a quarter to two fifths** from eight filters up.
-  It stays above four searches' worth (about 610 MiB for sixteen) because
-  memory a finished search freed stays resident for the next one, as the
-  allocator keeps it.
+- **The last estimate comes no later** (6 to 11% sooner from eight
+  filters up), as expected with the processors busy either way.
+- **The host's own loads took 41 to 45% less time** from eight filters up,
+  as the searches no longer crowd them out.
+- **Peak memory fell by 29 to 43%** from eight filters up. It stays above
+  four searches' worth (about 590 MiB for sixteen) because memory a
+  finished search freed stays resident for the next one, as the allocator
+  keeps it.
 - **A later Play takes the cached figures** with twelve or sixteen filters,
-  where it searched again for 4 to 6 s of all four processors.
+  where it searched again for 4 to 7 s of all four processors.
+- **These filters are all different.** Since jrp's review, a search that
+  finds another instance searching for the same filter gives its slot back
+  while it waits, so a project with repeated filters is not held up behind
+  the duplicates; `native.host`'s `estimates_limited` checks it.
 
 ## Supported workloads
 
@@ -2041,7 +2048,8 @@ done; done
 for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
 ```
 
-For the remedies, build the benchmark at `a518e6c` as `build-before` and
+For the remedies, build the benchmark at `a518e6c` as `build-before`, with
+its `load(state, …)` changed to `load(std::move(state), …)` as now, and
 alternate it with the current build:
 
 ```sh

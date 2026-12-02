@@ -20,6 +20,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -102,7 +103,8 @@ double open(const std::vector<Configuration>& filters, GainMode mode, double& lo
         {
             const std::lock_guard lock(instance->mutex);
             instance->filter.find_estimates_later(true);
-            instance->filter.load(state, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+            instance->filter.load(std::move(state), HostLayout{48000, 2, 2},
+                                  [](const HostPlayback&) {});
             if (!instance->filter.filter())
                 throw std::runtime_error("a filter was not accepted");
             // None wanted when the figure cache had the estimate.

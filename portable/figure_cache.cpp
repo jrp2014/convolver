@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <random>
+#include <utility>
 
 namespace convolver::detail {
 namespace {
@@ -183,7 +184,7 @@ void cache_figures(const FilterKey& key, const FilterFigures& figures) noexcept 
 }
 
 EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop,
-                             FilterGains& found) {
+                             FilterGains& found, SlotWhileWaiting* slot) {
     auto& c = cache();
     std::unique_lock lock(c.mutex);
     for (;;) {
@@ -204,6 +205,12 @@ EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop
                 return EstimateClaim::unclaimed;
             *free = key;
             return EstimateClaim::claimed;
+        }
+        if (slot) { // PERF-54: another filter's search may use it meanwhile.
+            lock.unlock();
+            std::exchange(slot, nullptr)->give();
+            lock.lock();
+            continue;
         }
         c.released.wait_for(lock, std::chrono::milliseconds(20));
     }

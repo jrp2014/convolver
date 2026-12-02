@@ -5,6 +5,7 @@
 #include "figure_cache.hpp"
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <utility>
 
 namespace convolver {
@@ -179,7 +180,21 @@ std::optional<HostEstimateFound> HostEstimator::wait() noexcept {
         // `ready` for the last one returns, and `ready` may be waiting for
         // the lock our caller holds. Such a search runs here instead, on the
         // thread that would wait for it anyway.
-        finished_.wait(lock, [this] { return !running_; });
+        struct Hurry {
+            std::atomic<bool>& hurry;
+            explicit Hurry(std::atomic<bool>& h) : hurry(h) {
+                hurry = true;
+            }
+            ~Hurry() {
+                hurry = false;
+            }
+            Hurry(const Hurry&) = delete;
+            Hurry& operator=(const Hurry&) = delete;
+        };
+        {
+            const Hurry hurry(hurry_);
+            finished_.wait(lock, [this] { return !running_; });
+        }
         if (!waiting_)
             return found_;
         auto next = std::move(*waiting_);
@@ -219,14 +234,15 @@ void HostEstimator::run() noexcept {
             // wait() can run it in place and stop() or a Manual choice ends
             // the wait within 20 ms.
             lock.unlock();
-            const bool slot = search_slots().take([this] {
-                const std::lock_guard waiting(mutex_);
-                return quit_ || !waiting_;
-            });
+            std::optional<HeldSlot> held; // Before the relock, which may throw.
+            if (search_slots().take([this] {
+                    const std::lock_guard waiting(mutex_);
+                    return quit_ || !waiting_;
+                }))
+                held.emplace();
             lock.lock();
-            if (!slot)
+            if (!held)
                 continue;
-            HeldSlot held;
             if (quit_ || !waiting_)
                 continue; // Run in place by wait(), or no longer wanted.
             // Before anything is taken: constructing it may allocate (MSVC's
@@ -240,8 +256,30 @@ void HostEstimator::run() noexcept {
             lock.unlock();
             bool stopped = false;
             HostEstimateFound found{next.identity, next.keyed, std::nullopt, false};
+            // Given back while the search waits for another instance's
+            // search for the same filter; taken again before it finds the
+            // estimate itself, unless it is stopped or an activation waits
+            // for it, when it runs without one.
+            struct Slot final : detail::SlotWhileWaiting {
+                HeldSlot& held;
+                const std::atomic<bool>& stop;
+                const std::atomic<bool>& hurry;
+                Slot(HeldSlot& h, const std::atomic<bool>& s, const std::atomic<bool>& u)
+                    : held(h), stop(s), hurry(u) {}
+                void give() noexcept override {
+                    held.give();
+                }
+                void take() override {
+                    if (held.held)
+                        return;
+                    if (search_slots().take([this] { return stop || hurry; }))
+                        held.held = true;
+                    else if (stop)
+                        throw detail::EstimateStopped();
+                }
+            } slot(*held, stop_running_, hurry_);
             try {
-                found = detail::search_estimate(next, &stop_running_);
+                found = detail::search_estimate(next, &stop_running_, &slot);
             } catch (const detail::EstimateStopped&) {
                 stopped = true;
             } catch (const std::exception& e) {
@@ -258,7 +296,7 @@ void HostEstimator::run() noexcept {
                 }
             }
             next.filter.reset(); // The search's copy of the filter goes now.
-            held.give();
+            held->give();
             lock.lock();
             running_.reset();
             if (!stopped && why.empty())

@@ -666,12 +666,17 @@ the plan's Gain modes (12 November 2026); its meters follow later
   repeats the work, costing only time; a search and `finish_estimate()`
   there instead would log the Clip-safe line first, then apply it silently. Each instance has one thread
   for it, started at its first search and idle between searches until the
-  instance ends. PERF-54: across the process, those threads run no more
-  searches at once than there are processors; a search beyond that stays
+  instance ends. PERF-54: across the instances of one plug-in format in a
+  host (each binary has its own limit, as its own figure cache), those
+  threads run no more searches at once than there are processors; a search beyond that stays
   queued until a slot is free, and `finish_estimate()` still runs a queued
-  one in place, so an activation never waits for other instances'
-  searches. A newer search, Manual or the instance's end stops a
-  running one between blocks of noise, or ends its wait for a slot. Instances of the same filter share
+  one in place, so an activation never waits for a slot. A newer search, Manual or
+  the instance's end stops a running one between blocks of noise; Manual
+  or the instance's end also ends a wait for a slot, while a newer search
+  replaces the queued one, which keeps waiting. A search that finds
+  another instance searching for the same filter gives its slot back while
+  it waits, and takes one again before it finds the estimate itself, unless
+  an activation is waiting for it, when it runs without one. Instances of the same filter share
   one search: the figure cache lets one search at a time claim a filter
   (`detail::claim_estimate()`), and another waits for it and takes the
   cached estimate, so opening a project with several instances of one

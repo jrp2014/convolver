@@ -62,7 +62,22 @@ inline constexpr std::size_t figure_cache_size = 64;
 // attenuation.hpp names (PLUG-75). Throws what finding it
 // throws (std::bad_alloc); an estimate that overflows is cached and
 // returned as failed, as HostFilter keeps it.
-HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::atomic<bool>* stop);
+// PERF-54: an estimator's thread passes its search slot, so the search
+// gives it back while it waits for another instance's search for the same
+// filter, and takes one again (take(), which may throw EstimateStopped)
+// before it finds the estimate itself.
+struct SlotWhileWaiting {
+    virtual void give() noexcept = 0;
+    virtual void take() = 0;
+    SlotWhileWaiting() = default;
+    SlotWhileWaiting(const SlotWhileWaiting&) = delete;
+    SlotWhileWaiting& operator=(const SlotWhileWaiting&) = delete;
+
+  protected:
+    ~SlotWhileWaiting() = default;
+};
+HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::atomic<bool>* stop,
+                                  SlotWhileWaiting* slot = nullptr);
 // PLUG-74: one search for each filter's estimate at a time. `cached` once
 // the cache has it, which is copied into `found` (estimate_db and
 // estimate_failed); `claimed` when the caller is to find it and has claimed
@@ -70,11 +85,11 @@ HostEstimateFound search_estimate(const HostEstimateSearch& search, const std::a
 // every claim is taken (figure_cache_size searches at once), which only
 // loses the sharing. `stop` set ends it with EstimateStopped: it is read
 // first (PLUG-75), so a search stopped in advance ends here, and while
-// another search finds the estimate, every 20 ms. May throw what a lock
-// throws.
+// another search finds the estimate, every 20 ms. `slot`, when given, is
+// given back before the first such wait. May throw what a lock throws.
 enum class EstimateClaim { cached, claimed, unclaimed };
 EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop,
-                             FilterGains& found);
+                             FilterGains& found, SlotWhileWaiting* slot = nullptr);
 // Assumes the lock does not fail (std::mutex::lock throws only on system
 // errors): a claim not released keeps other searches for the filter waiting.
 void release_estimate(const FilterKey& key) noexcept;
