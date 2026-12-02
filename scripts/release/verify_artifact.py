@@ -49,6 +49,8 @@ def _normal(base, text):
 
 
 OBJECT_FILE = re.compile(r'\.(?:a|lib|o|obj)$', re.IGNORECASE)
+LIBRARY_FILE = re.compile(r'\.(?:a|lib|so|dylib)$', re.IGNORECASE)
+LIBRARY_STEM = re.compile(r'^lib|\.(?:a|lib|so|dylib)$', re.IGNORECASE)
 
 
 def _link_words(fragment):
@@ -121,6 +123,7 @@ def recorded_compile_options(build_dir, configuration, targets):
     # And by file name, for a library the linker finds by name (-lhidden,
     # libhidden.a after -L or target_link_directories).
     named = {Path(path).name: name for path, name in owners.items()}
+    libraries = {file.lower(): name for file, name in named.items() if LIBRARY_FILE.search(file)}
     pending, seen, options = list(targets), set(), {}
     while pending:
         name = pending.pop()
@@ -156,6 +159,15 @@ def recorded_compile_options(build_dir, configuration, targets):
                     # A bare name (kernel32.lib) or a file outside the build
                     # (the prebuilt FFTW and libsndfile) is not the build's.
                     raise ValueError(f'{name}: no target makes {text}, which is in the build folder')
+            # However else a library is named to the linker (-l:libx.a,
+            # --library=x, Apple's -weak-lx, MSVC's -WHOLEARCHIVE:x): any
+            # library whose file name, or that name without lib and its
+            # extension, is in the fragment. Following one too many can
+            # only check code more.
+            text = fragment['fragment'].lower()
+            for file, owner in libraries.items():
+                if file in text or re.search(rf'(?:^|[^\w.]|l){re.escape(LIBRARY_STEM.sub("", file))}(?![\w.])', text):
+                    pending.append(owner)
         for group in target.get('compileGroups', []):
             sources = [target['sources'][i]['path'] for i in group['sourceIndexes']]
             scope = f'{name} {sources[0]}' + (f' and {len(sources) - 1} more' if len(sources) > 1 else '')

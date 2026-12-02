@@ -20,7 +20,8 @@
   a small CMake project as a candidate is configured and checks the
   report, with cases for the ways options reach the compiler
   (`tests/release/compile_options_tests.py`). A prebuilt object among a
-  target's sources is refused. Not covered: FFTW and libsndfile, which
+  target's sources is refused. Not covered: prebuilt libraries linked from
+  outside the build folder, such as FFTW and libsndfile, which
   `build_dependencies.py` builds apart with their own options; what a
   response file given as an option holds; compiler wrappers; and
   processor-specific code that needs no option (`__attribute__((target))`,

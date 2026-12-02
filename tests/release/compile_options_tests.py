@@ -171,6 +171,23 @@ REFUSED = {
         [*HIDDEN, 'target_link_libraries(convolver PRIVATE -L$<TARGET_FILE_DIR:hidden> -lhidden)'],
         'hidden objects.cpp',
     ),
+    # The third review: other ways to name a library to the linker.
+    'library by exact -l name': (
+        [*HIDDEN, 'target_link_libraries(convolver PRIVATE -L$<TARGET_FILE_DIR:hidden> -l:libhidden.a)'],
+        'hidden objects.cpp',
+    ),
+    'library by --library': (
+        [*HIDDEN, 'target_link_options(convolver PRIVATE -L$<TARGET_FILE_DIR:hidden> -Wl,--library=hidden)'],
+        'hidden objects.cpp',
+    ),
+    'library by Apple weak -l name': (
+        [*HIDDEN, 'target_link_options(convolver PRIVATE -L$<TARGET_FILE_DIR:hidden> -Wl,-weak-lhidden)'],
+        'hidden objects.cpp',
+    ),
+    'whole archive in MSVC dash spelling': (
+        [*HIDDEN, 'target_link_options(convolver PRIVATE -WHOLEARCHIVE:$<TARGET_FILE:hidden>)'],
+        'hidden objects.cpp',
+    ),
     'library by file name in a link folder': (
         [
             *HIDDEN,
