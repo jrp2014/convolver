@@ -284,7 +284,9 @@ class InstallerTests(unittest.TestCase):
             )
             home, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
             self.assertFalse(support.exists(), log)
-            self.assertIn(f'and {support}', log)
+            # The script joins with /, which a Windows temporary folder does not use.
+            self.assertIn('removed the tools (1.2.2) and ', log)
+            self.assertTrue(log.rstrip().endswith('Library/Application Support/Convolver'), log)
 
     def test_tidy_keeps_newer_unreplaced_and_foreign_copies(self):
         with tempfile.TemporaryDirectory() as temporary:
