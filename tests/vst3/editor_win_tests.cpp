@@ -209,6 +209,34 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
+// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
+// MSAA value", so a failure shows both.
+std::wstring spoken_value(HWND control) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))))
+        return L"(no UI Automation)";
+    std::wstring spoken;
+    IUIAutomationElement* element = nullptr;
+    if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
+        for (const PROPERTYID id :
+             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
+            VARIANT value;
+            VariantInit(&value);
+            if (!spoken.empty())
+                spoken += L" | ";
+            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
+                value.bstrVal)
+                spoken += value.bstrVal;
+            VariantClear(&value);
+        }
+        element->Release();
+    }
+    automation->Release();
+    return spoken;
+}
+
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     return ntdll && GetProcAddress(ntdll, "wine_get_version");
@@ -439,6 +467,16 @@ void window(const fs::path& picture) {
     tick(shown, win::refresh_timer);
     require(text(gain_box) == L"-6" && SendMessageW(gain, TBM_GETPOS, 0, 0) == track(-6),
             "Gain from the host: " + utf8(text(gain_box)));
+    // VST3-33: a screen reader reads the setting, not the trackbar's
+    // position (Wine does not give values set through IAccPropServices).
+    const auto reads = [&](HWND control, const std::wstring& value, const std::string& what) {
+        if (under_wine())
+            return;
+        const auto spoken = spoken_value(control);
+        require(spoken == value + L" | " + value,
+                what + ": a screen reader reads " + utf8(spoken) + ", not " + utf8(value));
+    };
+    reads(gain, L"-6 dB", "Gain from the host");
     // A typed value, with a decimal comma: one edit.
     handler.edits.clear();
     type(gain_box, L"-3,5");
@@ -446,6 +484,7 @@ void window(const fs::path& picture) {
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3.5)) < 1e-12 &&
                 text(gain_box) == L"-3.5",
             "typed Gain: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
+    reads(gain, L"-3.5 dB", "typed Gain");
     // A key on the trackbar: one edit, 1% of its travel.
     handler.edits.clear();
     SetFocus(gain);
@@ -458,6 +497,10 @@ void window(const fs::path& picture) {
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(stepped)) < 1e-9 &&
                 utf8(text(gain_box)) == convolver::setting_text(stepped, -100, 24),
             "Gain from a key: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
+    reads(gain, text(gain_box) + L" dB", "Gain from a key");
+    c.setParamNormalized(mix_id, 0.5);
+    tick(shown, win::refresh_timer);
+    reads(setting(shown, 2, win::control), L"50% wet", "Mix from the host");
     // PLUG-52: Ctrl-click puts the default back, as Option-click does on
     // the Mac: one edit, and the trackbar does not take the click. PLUG-67:
     // also while a value typed in the box was not set with Return: the

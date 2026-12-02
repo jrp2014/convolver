@@ -342,7 +342,9 @@ as the VST3 window above, except:
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
 - Each control has a name that screen readers (Narrator, NVDA) read
-  through UI Automation. The window follows the screen's scaling, and uses only the
+  through UI Automation, and the Gain and Mix sliders read as their
+  settings ("-6 dB", "50% wet"), also after a key, a drag or the host's
+  automation moves them. The window follows the screen's scaling, and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - Show Log selects the log in File Explorer. The software line names

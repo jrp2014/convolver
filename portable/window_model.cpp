@@ -338,6 +338,16 @@ bool gain_moded(double mode, std::string_view played, std::string_view note) {
     return !std::isnan(mode) && std::lround(mode) != 0 && (!played.empty() || !note.empty());
 }
 
+std::string spoken_setting(std::string_view number, std::string_view unit) {
+    std::string spoken(number);
+    if (spoken.empty() || unit.empty())
+        return spoken;
+    if (unit.front() != '%' && unit.front() != ' ')
+        spoken += ' '; // "-6 dB", but "50% wet".
+    spoken += unit;
+    return spoken;
+}
+
 std::optional<double> typed_value(std::string_view text, double minimum, double maximum) {
     std::string typed(text);
     replace_all(typed, "−", "-"); // The minus sign.

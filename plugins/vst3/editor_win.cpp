@@ -31,7 +31,9 @@
 //   high-contrast mode the window uses the system's colours only.
 // - Accessibility: each trackbar, box and list is named by its setting
 //   (IAccPropServices), so Narrator and NVDA read "Gain" through UI
-//   Automation; the status is a word, never only a colour.
+//   Automation; the Gain and Mix trackbars' values are their settings' ("-6
+//   dB", "50% wet"), not their positions (VST3-33); the status is a word,
+//   never only a colour.
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00 // Windows 10: GetDpiForWindow and the rest.
 #endif
@@ -88,6 +90,11 @@ constexpr CLSID access_services = {
     0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
 constexpr MSAAPROPID accessible_name = {
     0x608d3df8, 0x8128, 0x4aa7, {0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91}};
+constexpr MSAAPROPID accessible_value = {// PROPID_ACC_VALUE
+                                         0x123fe443,
+                                         0x211a,
+                                         0x4615,
+                                         {0x95, 0x27, 0xc4, 0x5a, 0x7e, 0x93, 0x71, 0x7a}};
 // IAccPropServices takes the object and child IDs as DWORD, while winuser.h
 // defines OBJID_CLIENT as a (negative) LONG: the same 32 bits, as the DWORD
 // the interface expects.
@@ -266,7 +273,8 @@ struct Setting {
     std::vector<std::wstring> choices;
     HWND label = nullptr, control = nullptr, value = nullptr, unit_label = nullptr;
     HWND low_label = nullptr, high_label = nullptr;
-    bool typed = false; // The user has changed the text in its box.
+    bool typed = false;  // The user has changed the text in its box.
+    std::wstring spoken; // VST3-33: the trackbar's value as screen readers last got it.
 };
 
 // One Audio fact's row.
@@ -313,6 +321,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
               DWORD extended = 0);
     void name_for_screen_readers(HWND control, const std::wstring& name);
+    void value_for_screen_readers(Setting& s, const std::string& spoken);
     void scale_to(double scale);
     void make_fonts();
     void delete_fonts();
@@ -587,9 +596,10 @@ void Editor::forget_controls() {
         if (SUCCEEDED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
                                        IID_IAccPropServices,
                                        reinterpret_cast<void**>(&services)))) {
-            MSAAPROPID name = accessible_name;
+            std::array<MSAAPROPID, 2> props{accessible_name, accessible_value};
             for (HWND control : named_)
-                services->ClearHwndProps(control, client_object, self_child, &name, 1);
+                services->ClearHwndProps(control, client_object, self_child, props.data(),
+                                         static_cast<int>(props.size()));
             services->Release();
         }
         named_.clear();
@@ -849,6 +859,35 @@ void Editor::name_for_screen_readers(HWND control, const std::wstring& name) {
                                            name.c_str())))
         named_.push_back(control);
     services->Release();
+}
+
+// VST3-33: the value Narrator and NVDA read for the Gain or Mix trackbar, its
+// setting with the unit ("-6 dB", "50% wet"), not the trackbar's position,
+// which for Gain is not even in decibels (PLUG-52's taper). Set whenever the
+// value changes, from the keyboard, a drag, the box or the host's
+// automation; the trackbar's own notice of a move can come first, so a
+// screen reader is told again once the value is in place.
+void Editor::value_for_screen_readers(Setting& s, const std::string& text) {
+    if (!s.control)
+        return;
+    const std::wstring spoken = wide(text);
+    if (spoken == s.spoken)
+        return;
+    Com com;
+    IAccPropServices* services = nullptr;
+    if (FAILED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IAccPropServices, reinterpret_cast<void**>(&services))))
+        return;
+    const MSAAPROPID value = accessible_value;
+    const HRESULT set =
+        spoken.empty()
+            ? services->ClearHwndProps(s.control, client_object, self_child, &value, 1)
+            : services->SetHwndPropStr(s.control, client_object, self_child, value, spoken.c_str());
+    services->Release();
+    if (FAILED(set))
+        return;
+    s.spoken = spoken;
+    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, s.control, OBJID_CLIENT, CHILDID_SELF);
 }
 
 void Editor::create_controls() {
@@ -1637,6 +1676,10 @@ void Editor::read_settings() {
                 setting_text_ = true;
                 set_text(s.value, wide(played));
                 setting_text_ = false;
+                // Or, with no figure, what the mode cannot say (PLUG-50), as
+                // the macOS window has it.
+                value_for_screen_readers(s, played.empty() ? content_.gain_note
+                                                           : spoken_setting(played, utf8(s.unit)));
                 continue;
             }
         }
@@ -1661,12 +1704,14 @@ void Editor::read_settings() {
         }
         if (static_cast<int>(i) != gesture_)
             SendMessageW(s.control, TBM_SETPOS, TRUE, position(s, value));
+        const auto number = setting_text(value, s.minimum, s.maximum);
         if (!(s.typed && GetFocus() == s.value)) {
             s.typed = false;
             setting_text_ = true;
-            set_text(s.value, wide(setting_text(value, s.minimum, s.maximum)));
+            set_text(s.value, wide(number));
             setting_text_ = false;
         }
+        value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
     }
 }
 
@@ -1759,9 +1804,11 @@ void Editor::scrolled(HWND control, int code) {
             return;
         s.typed = false;
         set_value(i, value_at(s, at));
+        const auto number = setting_text(plain(s), s.minimum, s.maximum);
         setting_text_ = true;
-        set_text(s.value, wide(setting_text(plain(s), s.minimum, s.maximum)));
+        set_text(s.value, wide(number));
         setting_text_ = false;
+        value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
         return;
     }
 }

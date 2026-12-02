@@ -408,7 +408,10 @@ project marked changed, the Choose Filter menu's commands (sent as
 second check (not with the automatic reload unticked, nor afterwards) and a
 recent file loaded, Copy
 Diagnostics on the clipboard, the names UI Automation gives the controls
-(what Narrator and NVDA read), Tab from control to control, a resize request
+(what Narrator and NVDA read), the values they read for the Gain and Mix
+trackbars after a Gain the host set, a typed Gain, a key and a Mix the host
+set (VST3-33: "-6 dB", "50% wet", through UI Automation and its MSAA
+bridge), Tab from control to control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
 Filter drawn as the fix, the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
