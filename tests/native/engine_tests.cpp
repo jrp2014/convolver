@@ -395,7 +395,7 @@ void layouts() {
         for (int i = 0; i < 9; ++i)
             chunks.push_back(1 + random() % (3 * largest));
         close(run(engine, in, expected.size() / c.output_channels, chunks), expected, latency);
-        // PERF-23: the offline engine, whose stages grow to eight times the
+        // PERF-23: the offline engine, whose stages grow to four times the
         // largest block, against the same oracle.
         auto offline = detail::OfflineEngine::make(c, latency);
         require(offline.latency_frames() == latency && offline.tail_frames() == tail(c),

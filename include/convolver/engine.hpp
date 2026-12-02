@@ -143,7 +143,7 @@ struct OfflineEngine; // portable/offline_engine.hpp (PERF-23).
 // first taps, up to the first block's output time, are summed directly, and
 // the rest by stages of uniform blocks that grow from 64 to 16384 frames
 // (portable/partitions.hpp), whose larger blocks spread their work over the
-// following callbacks. Latencies above 16384 frames add a plain delay.
+// following callbacks. Latencies above 32768 frames add a plain delay.
 // Construction/destruction must be outside processing and are serialized for
 // FFTW planning. Each instance has independent processing state. Construction
 // and process() flush subnormal floats to zero while they run (x86-64 and

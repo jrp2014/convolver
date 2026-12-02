@@ -197,8 +197,9 @@ none qualifies a workload by itself ([responsiveness qualification](../develop/r
   Latency 0 costs 16 to 96% more than 256, most for short filters. jrp's
   sweeps of block sizes on Apple silicon (29 November 2026) and on the
   x86-64 runners (1 December 2026) raised the largest block from 8,192 to
-  16,384 frames: 16 to 47% less CPU on reverbs of 10 to 60 s, every p99
-  callback well under the ceiling at 96 kHz in 64-frame callbacks
+  16,384 frames: 16 to 47% less CPU on reverbs of 10 to 60 s, every
+  reverb's p99 callback well under the ceiling at 96 kHz in 64-frame
+  callbacks
   ([sweep](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon),
   [runners](../develop/fft-measurements.md#largest-block-on-the-x86-64-runners)).
 - **Idle after the tail** (EDGE-11): silence after the tail costs 93 to 99%

@@ -20,7 +20,10 @@
   core, checked before each preview
   ([the everyday budget](#the-everyday-budget)). Measured again at 0.22.17
   (29 November 2026), with PFFFT the full 7.1 matrix at 96 kHz is also
-  within the ceiling on the Linux and Windows runners, and room correction
+  within the ceiling on the Linux and Windows runners (though not on the
+  AMD EPYC 7763 Windows runner of 1 December, at 28.6% of a core at
+  Latency 0 in 64-frame callbacks:
+  [on the x86-64 runners](#largest-block-on-the-x86-64-runners)), and room correction
   costs about half as much as on 21 November, on runners with other CPUs
   ([again at 0.22.17](#again-at-02217-with-pffft)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
@@ -47,8 +50,9 @@
   ([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
 - Largest block on x86-64 (PERF-49, 1 December 2026, GitHub's Linux and
   Windows runners, 96 kHz in 64-frame callbacks): 16,384 frames cost 16 to
-  47% less CPU than 8,192 on reverbs of 10 to 60 s, with every p99 callback
-  under 40% of the 50% ceiling; the engine uses 16,384 since
+  47% less CPU than 8,192 on reverbs of 10 to 60 s, with every reverb's p99
+  callback under 40% of the 50% ceiling (the 7.1 matrix, which does not
+  reach the cap, is unchanged); the engine uses 16,384 since
   ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
@@ -989,35 +993,40 @@ What the sweep shows:
 
 PERF-49 (1 December 2026) measured a largest block of 8,192 against 16,384
 frames where one 32,768-point transform has the least room: 96 kHz in
-64-frame callbacks (667 µs), Latency 0, on GitHub's `ubuntu-latest` (AMD
-EPYC 9V74, 4 logical CPUs) and `windows-latest` (AMD EPYC 7763) runners,
-PFFFT with AVX2+FMA. Each job ran the
+64-frame callbacks (667 µs), Latency 0, warm, on GitHub's `ubuntu-latest`
+(AMD EPYC 9V74, 4 logical CPUs, GCC 15.2) and `windows-latest` (AMD EPYC
+7763, MSVC 19.52) runners: Release builds of `main` at `30ca632` with
+PFFFT 1.3.2 and the AVX2+FMA kernels, in Actions run 46767280045 of an
+experiment branch (commit `2b81910`). Each job ran the
 [supported workloads](#supported-workloads) four times on one machine, in the
 order 8,192, 16,384, 16,384, 8,192, so that neither size had the machine
 alone or first; three rounds each, so six results per size, of which the
-medians are below ([rows](../benchmarks/2026-12-01-perf49-largest-block.csv);
-an experiment branch, not kept, forced the layout through a `--largest`
-option of the workloads script). A first run without the pairing put each
+medians are below ([rows](../benchmarks/2026-12-01-perf49-largest-block.csv),
+only the 96 kHz, 64-frame, warm results; the experiment branch, not kept,
+forced the layout through a `--largest` option of the workloads script). A first run without the pairing put each
 size on a different processor model and was discarded.
 
 | Workload | Linux CPU, ns/frame (8,192 → 16,384) | Linux p99, µs | Windows CPU, ns/frame | Windows p99, µs |
 | --- | --- | --- | --- | --- |
-| Stereo, 5.1 and 7.1 correction, 2-to-6 crossover | within 1% | unchanged | within 4% | unchanged |
+| Stereo, 5.1 and 7.1 correction, 2-to-6 crossover | within 1% | unchanged | within 5% | unchanged |
 | 7.1 matrix | 2,283 → 2,280 | 165 → 166 | 3,000 → 2,982 | 287 → 291 |
-| Stereo reverb 10 s | 192 → 138 (−28%) | 31 → 48 | 246 → 207 (−16%) | 57 → 83 |
-| Stereo reverb 30 s | 525 → 298 (−43%) | 48 → 49 | 505 → 344 (−32%) | 67 → 79 |
+| Stereo reverb 10 s | 192 → 137 (−28%) | 31 → 48 | 246 → 207 (−16%) | 57 → 83 |
+| Stereo reverb 30 s | 525 → 298 (−43%) | 48 → 48 | 504 → 344 (−32%) | 67 → 79 |
 | Stereo reverb 60 s | 990 → 531 (−46%) | 81 → 58 | 909 → 551 (−39%) | 90 → 88 |
-| True stereo reverb 10 s | 387 → 253 (−35%) | 43 → 54 | 431 → 341 (−21%) | 68 → 92 |
+| True stereo reverb 10 s | 387 → 252 (−35%) | 43 → 54 | 430 → 340 (−21%) | 68 → 92 |
 | True stereo reverb 30 s | 1,015 → 555 (−45%) | 84 → 66 | 944 → 604 (−36%) | 97 → 103 |
 | True stereo reverb 60 s | 1,919 → 1,013 (−47%) | 145 → 87 | 1,763 → 997 (−43%) | 158 → 114 |
 | 7.1 reverb 10 s | 902 → 605 (−33%) | 80 → 70 | 1,067 → 828 (−22%) | 116 → 121 |
 
-- **Every p99 stayed well under the 50% ceiling (333 µs).** The worst
-  reverb p99 at 16,384 was 122 µs (7.1 reverb on Windows); the 7.1
-  matrix, which does not reach the cap, is the costliest at either size.
+- **Every reverb's p99 stayed well under the 50% ceiling (333 µs).** The
+  worst at 16,384 was 121 µs (7.1 reverb on Windows). The 7.1 matrix, which
+  does not reach the cap, is the costliest at either size: p99 291 µs on
+  Windows, 87% of the ceiling, and 28.6% of a core there, over the 25%
+  mean ceiling at either size, on a different processor from the runs of
+  [again at 0.22.17](#again-at-02217-with-pffft).
 - **Short reverbs' peaks rose and long ones' fell.** One transform of
-  32,768 points cannot be split across callbacks, so a 10 s reverb's p99
-  and p99.9 rose (stereo p99.9 37 → 61 µs on Linux, 79 → 112 µs on
+  32,768 points cannot be split across callbacks, so the stereo and true
+  stereo 10 s reverbs' p99 and p99.9 rose (stereo p99.9 37 → 61 µs on Linux, 79 → 112 µs on
   Windows); a 60 s reverb had fewer 8,192-frame partitions to sum, so its
   p99.9 fell (true stereo 157 → 97 µs on Linux, 210 → 148 µs on Windows).
 - **Single callbacks above the period** (667 µs) were as rare at either
@@ -1454,7 +1463,7 @@ What this means for the items waiting on PERF-3:
 - **PERF-2's tuning:** a largest block above 8,192 frames was the evident
   experiment for filters longer than about 30 s; PERF-49 raised it to
   16,384 ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)). Latency 0's extra cost on
-  room-correction filters (20 to 40% on the quieter runners) is the other. Both need jrp's Apple
+  room-correction filters (20 to 40% on the quieter runners) is the other, and needs jrp's Apple
   silicon measurements; the virtual M1 here is indicative only.
 - **EDGE-11's other candidates:** no supported workload needs them to play
   in real time. The one that falls short, the full 7.1 matrix at 96 kHz,

@@ -120,8 +120,8 @@ cases.
   Each filter is sparse apart from a dense start, with a tap at and beside
   every block boundary the engine plans for its longest path, so a direct double-precision
   sum over the nonzero taps checks every output frame of filters up to
-  hundreds of thousands of taps. Random latencies (0 to 20000, including
-  every Latency choice and both sides of the planned limit), routing, delays,
+  hundreds of thousands of taps. Random latencies (0 to 40000, including
+  every Latency choice and both sides of the planned limit, 32768), routing, delays,
   filter lengths at and beside block boundaries, and host callback patterns
   from 1 to 16384 frames; each trial also requires two callback patterns to
   give identical samples after a reset part-way through, and a reset engine
