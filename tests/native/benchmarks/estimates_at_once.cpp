@@ -25,8 +25,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <psapi.h>
 #include <windows.h>
+
+#include <psapi.h>
 #else
 #include <sys/resource.h>
 #endif
@@ -102,7 +103,12 @@ double open(const std::vector<Configuration>& filters, GainMode mode, double& lo
             const std::lock_guard lock(instance->mutex);
             instance->filter.find_estimates_later(true);
             instance->filter.load(state, HostLayout{48000, 2, 2}, [](const HostPlayback&) {});
+            if (!instance->filter.filter())
+                throw std::runtime_error("a filter was not accepted");
             // None wanted when the figure cache had the estimate.
+            if (mode == GainMode::estimate && !instance->filter.gains().estimate_db &&
+                !instance->filter.gains().estimate_failed && !instance->filter.estimate_wanted())
+                throw std::runtime_error("no estimate and no search for one");
             if (instance->filter.estimate_wanted()) {
                 ++searches;
                 if (!instance->estimator->search(instance->filter))

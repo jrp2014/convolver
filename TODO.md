@@ -65,7 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-64** | From PERF-33: an open window's report built and sent only when it changes | Small and bit-identical; changes neither the API, saved state nor sound |
 | **PERF-41**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI | None changes the API, saved state or sound, so none blocks 1.0 |
-| **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
+| **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured on 2 December 2026 | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
@@ -603,16 +603,16 @@ relevant to a convolver unless the product changes.
   once a project plays more than eight different filters in Estimated.
   Measured on 2 December 2026 with 4, 8 and 16 different 30 s stereo
   filters ([many estimates at once](docs/develop/fft-measurements.md#many-estimates-at-once)):
-  each running search held about 59 MiB, sixteen at once 940 MiB more than
-  in Manual, with the last estimate no sooner than four at a time would
-  give on four processors (6.7 s) and the host's own loads three times
-  slower beside them; past eight filters every Play searched every filter
-  again. **Remains**, as that warrants: a larger cache (each entry holds a
+  searches running together peaked about 59 MiB per instance above Manual,
+  sixteen at once 940 MiB, with the last estimate (6.7 s) no sooner than
+  four at a time would give on 4 vCPUs and the host's own loads about three
+  times slower beside them; with sixteen filters every Play searched every
+  filter again, and past eight the cache helps only some. **Remains**, as that warrants: a larger cache (each entry holds a
   few figures); a limit of searches at once across the process, about the
   processor count, with an activation still running a queued search in
   place as `HostEstimator::wait()` does; and the scaling applied as the
   offline engine copies the taps, instead of in a copy of the filter (11
-  of the 59 MiB). From the resource audit of 29 November 2026. **Done
+  MiB, held only while the engine is built). From the resource audit of 29 November 2026. **Done
   when** each change kept shows its gain, the figures are bit-identical,
   and the attenuation, host and adapter tests pass.
 - [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
