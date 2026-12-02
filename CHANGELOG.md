@@ -24,6 +24,499 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Plug-ins (PERF-54): opening a project with many instances in Gain mode
+  Estimated, each with a different long filter, uses less memory and leaves
+  the host more of the processor while it loads. Across the instances of one
+  plug-in format in a host, no more estimates are found at once than there
+  are processors; the rest wait their turn, and an instance that starts
+  playing finds its own without waiting its turn. With sixteen 30 s stereo filters on a 4-processor Linux
+  machine, peak memory fell from 1,263 to 722 MiB and the host's own loading
+  took 521 ms rather than 882, with the last estimate no later. The
+  plug-ins also remember the figures of 64 filters rather than eight, so
+  Audacity, which starts fresh plug-ins at every Play, no longer finds the
+  estimates again for a project of more than eight different filters
+  (sixteen took 7 s of every processor at each Play; now 0.2 s). The figures
+  themselves are unchanged. See
+  [many estimates at once](docs/develop/fft-measurements.md#with-a-larger-cache-and-a-limit-on-searches).
+- Engine (PERF-49): long reverbs use less processor. The largest block the
+  engine sums a filter in is 16,384 frames rather than 8,192, which cost 16
+  to 47% less CPU on reverbs of 10 to 60 s on GitHub's Linux and Windows
+  runners at 96 kHz in 64-frame callbacks, and 33% less on a 30 s reverb on
+  an Apple M5 Max; filters of up to about 135,000 taps (1.4 s at 96 kHz,
+  2.8 s at 48 kHz), such as room corrections, are summed as before. One
+  callback in each 16,384 frames does a larger transform, so a 10 s stereo
+  reverb's slowest callbacks take a little longer (99th percentile 31 → 48
+  µs on Linux), still far within the period; a 60 s reverb's take less. The output changes by float rounding
+  only (the oracle tests' worst error, 5.2 × 10⁻⁷ of the output peak, is
+  the same at both sizes). See
+  [on the x86-64 runners](docs/develop/fft-measurements.md#largest-block-on-the-x86-64-runners).
+  Every filter that loaded before still loads: one so large that 16,384-frame
+  blocks would take it past the 1 GiB storage limit, such as an 8×8 matrix of
+  1,035,000-tap paths, uses blocks of up to 8,192 frames as before (found by
+  jrp's review).
+- Command line (PERF-49): a wisdom file from `--tune-fft` by an earlier
+  version lacks the 32,768-point plans that longer filters now use, so a
+  run with it refuses such a filter; run `--tune-fft` again. Latencies up
+  to 32,768 frames, not 16,384, now lower the processor time before adding
+  only delay.
+- VST3 on Windows (VST3-33, part 1): the Gain and Mix sliders give screen
+  readers their settings as their values, "-6 dB" and "50% wet", as on
+  macOS, rather than the slider's position, also after a key, a drag, a
+  typed value or the host's automation moves them; in a Gain mode other
+  than Manual, Gain gives the gain the mode plays. What Narrator and NVDA
+  announce from them waits for a check in a host.
+- Plug-ins (PERF-64): an open window, which asks for its report twice a
+  second, no longer has an unchanged report built, nor, in the Audio Unit,
+  encoded, sent across processes and decoded. A count that moves whenever
+  anything in the report may have changed (the filter's state, the host's
+  rate and channels, Gain, Mix, Latency, bypass, faults) tells the window
+  when to read it, so a change from the host or the window still shows at
+  the next read. What the window shows is unchanged.
+- Plug-ins (PERF-63): a single filter file chosen while the host plays is
+  read once rather than twice when it plays by a default routing (a mono IR
+  file on a stereo track, a four-channel one as true stereo), plays with
+  fewer inputs than the host's (a mono IR file on a 2-in, 1-out bus, a
+  1-in, 2-out `.cfg` on a stereo track) or is refused; the same layout
+  plays and a refusal explains the same. A configuration
+  list still tries its entries in the same order, so an entry for fewer
+  inputs than the host's still plays before a mono entry on each channel.
+- Plug-in windows (PERF-33): an open window reads the report twice a
+  second; when it has not changed, the window no longer formats its text
+  or sets its heading, Status, symbol and tooltips again, which the macOS
+  window did every time. Only the settings and Bypass, which the host can
+  change on its own, are read. The macOS and Windows windows' timers allow
+  a tenth of their interval, so the system can wake for them with other
+  timers. Numbers written for people (the window, the plug-ins' messages
+  and log, the command-line tools' times and levels) are written with
+  `std::to_chars` (about 50 ns each, against 350 ns with a string
+  stream, on a Linux cloud machine), byte for byte as before. Building and sending the report while
+  nothing changes is PERF-64.
+- Command line (PERF-45): quicker tools, with the same output.
+  `convolver-equalizer-apo` exports the filters its check decoded rather
+  than decoding every IR again, so a file cannot change between the two;
+  `--inspect` and `--validate` look for text that is not UTF-8 without
+  writing a JSON report they will not print, and write the report once when
+  they do; and `--profile portable-paths` lists each folder once for each way a
+  reference spells it, and opens each raw filter once to check its header.
+  Listing a whole folder once makes many references into a large folder
+  much quicker, but one reference found early in it a little slower: with
+  18,000 names, 25 references to a late one took 19.3 ms instead of 275,
+  and one early exact match 12.5 ms instead of 6.7 (jrp's warm Release
+  runs on a Mac, 1 December 2026).
+- Presets (PERF-41): writing an Audio Unit or LV2 preset of the largest
+  filter (64 MiB of state) needs much less memory: in `convolver-preset`
+  converting a `.vstpreset` (a Release build on Linux), 211 MiB rather than
+  477 MiB for an `.aupreset` and 209 MiB rather than 372 MiB for an LV2
+  preset. The presets are byte-identical. A `.vstpreset` is read in a few
+  large reads, never past its size limit, so a named pipe or other file
+  whose size cannot be read is refused after 64 MiB rather than read to its
+  end; a folder with a preset's name, or a read that fails part-way, is
+  refused with advice rather than a library message.
+- Library (ROBUST-12): `estimate_attenuation()` no longer fails with an
+  overflow for a filter whose worst-case peak is finite because one of its
+  paths has no input gain but taps whose transform overflows; such a path
+  is left out, as its output is. Only the library can build one: a `.cfg`
+  route of zero gain reads as ±1.
+- Command line and plug-ins (PERF-42): headerless (raw) IR files and raw
+  input (`--raw-format`, standard input included), and Wave64 and
+  AudioToolbox files read the same way, decode a block at a time rather
+  than one sample per call; native-order 32-bit float is copied as it is.
+  For a 30 s stereo IR on a cloud Xeon (clang 18, `-O2`), decoding took 1.0
+  to 5.2 ms rather than 7.2 to 23.5 ms, depending on the sample type.
+  Samples are bit-identical.
+- Command line and plug-ins (PERF-44): a file that is not a list and
+  plays by a default routing (a mono IR file on each channel, a
+  four-channel one as true stereo), or is refused, is read once rather than
+  twice by the command line, `--inspect` and `convolver-preset`, and once
+  fewer by a plug-in; a list is read a second time only when one of its
+  entries could play by a default routing. The same entry is chosen and
+  `--inspect` reports the same.
+- Command line and plug-ins (PERF-46): an entry of a configuration list
+  that is not chosen no longer stops a load when its IR's name cannot be
+  followed (a symbolic link loop, or a folder that cannot be entered), as a
+  missing IR already did not. The chosen entry's IRs are reported as
+  before. See
+  [paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists).
+- Command line and plug-ins (PERF-46): loading and rendering do a little
+  less work. A short `.cfg` no longer costs 1 MiB set to zero; a sound file
+  a plug-in opens is known not to be a configuration list after its first
+  64 KiB rather than 1 MiB; an IR's channels are copied whole rather than
+  one sample at a time; the IR paths of entries a list passes over are
+  resolved only when asked for, and a path named more than once once; and
+  the command line no longer divides twice for each sample it writes.
+  Output is bit-identical; none of this was timed.
+- Plug-ins (PERF-61): a long filter loads a little sooner, most of all in
+  32-bit hosts. A new filter's taps are read once fewer, and the 32-bit
+  build works out the filter's identity in two thirds to four fifths of the
+  time: for a 30 s stereo filter, those passes took 3.0 to 8.3 ms less on
+  32-bit Windows CI runners, and 1.2 ms less in the 64-bit build. Sound, saved state and the
+  filter's identity are unchanged. See
+  [32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59).
+- Command line (PERF-39): `--compare` reads both files a block at a time to
+  find the largest difference, so it no longer refuses a file over
+  67,108,864 samples; a three-minute 8-channel file compares with itself in
+  about 13 MiB (20 MiB in a sanitizer build), where it had been refused. A
+  rate or channel mismatch between files on disk is found from the headers
+  before any samples are read, showing the lengths the files declare. Only when the files
+  differ does it read them whole to look for a cause, within the old limit;
+  past it, it says at once that it cannot look for one. Verdicts and
+  explanations are otherwise unchanged. When either file comes from a pipe,
+  each is still read whole in turn, within the old limit. See
+  [comparing two files](docs/use/command-line.md#comparing-two-files).
+- Loading (PERF-40): a WAV filter, whether chosen directly or named in a
+  `.cfg` or list, is opened twice instead of four times, and a sound file
+  given to `--input` or `--compare` twice instead of three times: once to
+  read its header and once to decode it. What is read, and what is refused,
+  is unchanged.
+- Plug-ins (PLUG-75): in Gain mode Estimated, an estimate's search reads
+  its stop flag (set when the instance closes or its filter is replaced)
+  before it claims the estimate and before each stage of preparing it:
+  validating the filter, scaling a copy of it, and preparing the offline
+  engine. A search stopped before it starts now ends at once, allocating
+  nothing, where it had validated, scaled and prepared the whole filter
+  first (32 to 43 ms and 291 allocations for a 120 s stereo filter); one
+  stopped while validating or scaling ends before the engine is prepared.
+  One stopped while the engine is being prepared still finishes that
+  stage. Figures are unchanged.
+- Command line (DIAG-20): `--compare` no longer prints "Warning:" before a
+  nonzero difference that is within the limit, right before saying the
+  files match. The line gives the difference and says "within the limit",
+  then `Match:` follows. See
+  [comparing two files](docs/use/command-line.md#comparing-two-files).
+- Command line (DIAG-18): when `--compare` explains a difference as another
+  level or reversed polarity and the output also ends while the expected
+  file's sound goes on, it now says both. A 6.02 dB quieter render that was
+  also cut short had been told only to change its level, which would still
+  have failed. A short render whose missing samples are all within the
+  limit still names only the level. See
+  [comparing two files](docs/use/command-line.md#comparing-two-files).
+- Plug-ins (PERF-53): saving and restoring a long filter's state holds it
+  once. The VST3 plug-in writes its state to the host's stream as it
+  encodes it, and decodes a restore from the stream as it reads it, instead
+  of building the whole state in memory first; the Audio Unit encodes its
+  state straight into the data it hands the host, instead of into a copy
+  that was then copied again. Up to 64 MiB less memory each time a host
+  saves or restores an instance, autosaves included. The saved bytes are
+  unchanged, and the same damaged states are refused.
+
+### Fixed
+
+- 32-bit Windows hosts on some Intel processors load long filters that fade
+  out several times faster. Checking that every tap of a filter was a finite number
+  took about 100 ns for each very small (subnormal) tap there, and loading
+  checks every tap several times, so a 30-second filter that fades out
+  held the host for up to 390 ms; it now takes 63 to 80 ms. Loading,
+  processing and output are otherwise unchanged
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+
+### For contributors
+
+- Release checks (REL-29): `verify_artifact.py` refuses a candidate whose
+  global C or C++ flags ask for a particular processor: any `-march` or
+  `-mcpu`, AVX in any width, FMA and the other extensions beyond the
+  x86-64 baseline, or MSVC's `/arch:AVX*`. It used to catch only
+  `-march=native`, `-mcpu=native` and `/arch:AVX*`. It now applies the
+  same rule to the compile commands of everything the packaged binaries
+  are built from, as CMake's file API reports them for Release:
+  `candidate.py` asks for the report before configuring, and the check
+  follows each binary's Release link line and the OBJECT libraries whose
+  objects it takes. So options a library gives, even one linked only in
+  Release, count, and options and libraries given only for Debug do not.
+  `portable/kernels_avx2.cpp`, whose kernels are chosen at run time, may
+  add AVX2 and FMA and nothing else
+  ([candidates](docs/develop/releasing.md#candidates)). A test configures
+  a small CMake project as a candidate is configured and checks the
+  report, with cases for the ways options reach the compiler
+  (`tests/release/compile_options_tests.py`). A prebuilt object among a
+  target's sources is refused. Not covered: prebuilt libraries linked from
+  outside the build folder, such as FFTW and libsndfile, which
+  `build_dependencies.py` builds apart with their own options; what a
+  response file given as an option holds; compiler wrappers; and
+  processor-specific code that needs no option (`__attribute__((target))`,
+  `#pragma GCC target`, assembly). The Linux command-line renderer's run
+  without AVX2 covers some of that at run time, on Linux only.
+- Release checks (REL-29): the Linux candidate's `convolver` runs on an
+  emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which
+  stops a program at any such instruction), names the baseline kernels and
+  renders the three first-use examples to their expected output
+  (`tests/release/without_avx2.py`). A build with `-march=x86-64-v3` added
+  stops there at once. It runs in a job of its own on Ubuntu 24.04: the
+  QEMU of Ubuntu 22.04, where the candidate is built, ran an AVX2
+  instruction without stopping, and Ubuntu 26.04's amd64v3 libraries need
+  AVX2 themselves. Two probes refuse either kind of system, and the
+  complete candidate waits for this job.
+- Benchmarks (PERF-65): `compiler_flags.py --callback` compares Release
+  compiler settings as the plug-ins run: `convolver_callback_benchmark`
+  over stereo room correction, the 2-to-6 crossover and the 30 s stereo
+  reverb at 48 kHz, Latency 0 and 64-frame callbacks, with the median mean
+  time and 99th-percentile callback of each build, and each build's
+  double-precision oracle tests with their worst error. Its defaults are
+  the portable settings: `-O2`, `-O3` and `-O3` with link-time
+  optimisation, or with MSVC `/O2 /Ob2`, `/Ob3` and link-time code
+  generation. The Workload measurements workflow runs it by hand on the
+  candidates' Linux and Windows images with PFFFT ("flags"), not in pull
+  request CI. Its first run, on 1 December 2026, found GCC's `-O2` 1.2 to
+  1.6 times slower than `-O3`, and link-time optimisation and MSVC's
+  `/Ob3` and link-time code generation within the runners' noise, with the
+  same oracle error for every build
+  ([Linux and Windows runners](docs/develop/fft-measurements.md#compiler-flags-on-the-linux-and-windows-runners)).
+- Host layer (PERF-54): `HostEstimator`'s threads take a slot, shared by
+  the plug-in binary's instances, before each search (`host_estimator.cpp`,
+  one per processor), with
+  the search still queued meanwhile so that `wait()` runs it in place; a
+  search gives its slot back while it waits for another instance's search
+  for the same filter (`detail::SlotWhileWaiting`), and takes one again
+  before it claims the filter, unless its activation is waiting for it;
+  `detail::force_search_limit()`, `hold_search_slot()` and
+  `searches_at_once_peak()` are for tests, and `native.host`'s
+  `estimates_limited` checks the limit, the in-place run, a freed slot and
+  `stop()` during the wait, and that a search waiting for another's claim
+  holds no slot, that an activation never waits for a slot behind one
+  (another instance's or its own), and `stop()` during that wait. The benchmark now moves each filter's state into
+  `load()`, as the adapters do. `figure_cache_size` is 64. The new
+  `convolver_estimates_at_once_benchmark` measures it.
+- Engine (PERF-49): `PartitionLayout::largest` is 16,384. The offline
+  engine's blocks stay at their measured 65,536 frames: `OfflineEngine`
+  grows to four times the largest real-time block rather than eight.
+  `fit()` in `engine.cpp` falls back to `detail::fitting_largest` (8,192)
+  when the default stages pass the storage limit; `analyze_configuration`,
+  `validate_configuration`, `configuration_tail_frames` and `Engine` all
+  use it, `tune_fft` plans the 16,384-point transform it needs, and
+  `native.engine`'s `fitting_layout` checks it at a lowered limit against
+  the oracle.
+- Tests (PERF-49): the larger blocks made `native.engine` time out at 120 s
+  on the macOS and Linux Ooura runners after the merge (its default-layout
+  `idle_after_tail` cases went from about 5 s each to 12 to 15 s); those two
+  cases now run as `native.engine.idle_selected` and
+  `native.engine.idle_baseline`, and `native.engine` takes its arguments
+  through `select_cases()`.
+- VST3 on Windows (VST3-33): the window gives each trackbar its value
+  through `IAccPropServices` (`PROPID_ACC_VALUE`) with
+  `spoken_setting()` (`portable/window_model.hpp`) and announces the change
+  (`EVENT_OBJECT_VALUECHANGE`); `vst3.editor` reads it back through UI
+  Automation and its MSAA bridge. The rest of VST3-33 stays open.
+- Plug-ins (PERF-64): `HostFilter::revision()` moves with every call that
+  may change what its getters give (calls a window makes at every read
+  only when something changed), `HostReportFacts` compares equal, and
+  `HostReportCount` (`portable/host_report.hpp`) gives a report's count.
+  VST3's `ProcessorLink::view()` builds the report only for a count other
+  than the controller's; the Audio Unit's private property 64003 gives the
+  count, which its view reads before the report (property 64000).
+- Tests (PERF-64): `native.host_report` (`report_count`), `vst3.adapter`
+  (`report_and_files`: no report built for idle reads, one for each
+  change), `au.adapter` (`report_count`) and `au.editor` (the window's
+  idle refreshes build no report; a host's Gain change builds one).
+- Tests (CI-74): the 30 s reverb journey at 64 and at 128-frame callbacks
+  is now a CTest test of its own each, `native.journeys.long_reverb_64` and
+  `native.journeys.long_reverb_128`, each in its own temporary directory,
+  so CTest runs them side by side; both keep the full play, the live
+  replacement and the comparison through the final tail tap.
+  `native.journeys` runs the other cases. Test programs pick cases from
+  their arguments through `select_cases()` in `tests/native/cases.hpp`.
+  Each half peaked at about 280 MiB in a Linux sanitizer build, against
+  about 450 MiB for the program playing both. See
+  [native production tests](docs/develop/testing.md#native-production-tests).
+- Tests (CI-74): the journeys' sample comparison now fails on a NaN
+  output sample, which it had passed (any comparison with NaN is false),
+  and so does the Estimated journey's largest-difference check, which
+  `std::max` had let a later number replace. A new case checks both.
+- Tests (CI-73): CTest's schedule in each native test run. The package
+  consumer cases that only configure a consumer (a missing component's
+  refusal) and the one that starts the installed tools now count one CPU
+  instead of two; the four that build a consumer with `--parallel 2` still
+  count two. CTest starts a two-CPU test only when two CPUs are free at
+  once, so the checks had waited for the end of each run and then run
+  alone. `upgrade.cli`, `versioning`, `native.compare_cli`,
+  `native.load_timing_harness` and `native.fft` gain a `COST`, and
+  `native.engine`, `native.cli` and `native.fft_planning` a higher one,
+  from the slowest macOS and Windows runs on main of 1 December 2026, so
+  that they start early instead of finishing last. Assertions, test
+  programs and runner counts are unchanged. See
+  [CI](docs/develop/ci.md).
+- Tests (PERF-63): `native.filter_file` counts the sound files opened when
+  a single filter is chosen on a playing host (once for each of six cases
+  that opened twice before, plus a stereo IR, and a 1-in, 2-out `.cfg`
+  visited once) and when a list is, which plays the same entry and opens
+  no more than before.
+- `native.host_report` compares `fixed_text()` and `general_text()` with
+  the string stream they replaced and with `printf` in the C locale for
+  0 to 8 places and 1 to 8 significant digits, both signs, the edges (zero, -0,
+  subnormals, the largest double, infinities, NaN), every tenth from -100
+  to 100 and 5,000 random values; the VST3 window test on macOS checks that
+  an unchanged report leaves the title and Status as they are and a
+  changed one shows, and the Windows window test guards the same, which
+  that window already did. See the
+  [plug-in contract](docs/develop/plugin-contract.md#format-notes).
+- CI (CI-62): a pull request that changes only the release evidence
+  (`packaging/evidence/`) or `scripts/release/prepare_release.py` and its
+  tests no longer builds the candidates on all four platforms (about 25
+  minutes): `candidate.py` reads none of them, the publish workflow's dry
+  run checks them, and lint's pre-commit runs the tests.
+  `tests/ci_scope_tests.py` covers it. See
+  [when pull requests build the candidates](docs/develop/ci.md#when-pull-requests-build-the-candidates).
+- CI (CI-63): the Windows jobs of the native, VST3 and workload workflows
+  set up and cache vcpkg's binary archives through one local action,
+  `.github/actions/vcpkg-cache`, instead of three copies of the same two
+  steps. The cache keys are unchanged, so existing caches still restore.
+  See [CI](docs/develop/ci.md).
+- Tests (PERF-45): `native.inspection` checks that the filters inspection
+  hands back beside its entries are those loading each entry gives, and
+  that a list that will be refused keeps none of them.
+- Tests (PERF-41): `plugins.presets` compares each `.aupreset` and LV2
+  `preset.ttl` byte for byte with the form a plist writer and lilv lay out,
+  refuses a folder named `.vstpreset`, and feeds a named pipe exactly the
+  size limit (judged as a preset) and then more (refused, and not read to
+  its end).
+- Robustness (ROBUST-12): three defensive checks from the second release
+  audit of 0.22.0. The Windows window moves the keyboard focus to itself
+  for a click on a label only when the command came from a control, which
+  `vst3.editor_win` now checks. The noise estimate zeroes a silent path's
+  taps: they may all be subnormal, which a CPU that does not flush them
+  would still play, and the engine's plan counts them, so a filter with
+  such a path longer than its others now has the noise figure of the same
+  filter with that path zeroed (on x86-64 a float rounding of the figure,
+  about 1e-6 dB, changes); `native.engine` checks both.
+  `scripts/maintenance/delete_merged_branches.py` takes the default branch
+  from its tests' stand-in for GitHub (`CONVOLVER_PULLS_JSON`) too, which
+  `tests/maintenance_tests.py` now checks.
+- Releases (REL-26): a package's `VERSION.txt` names the release policy's
+  channel. The developer previews keep "Developer preview; production
+  qualification incomplete."; a package built for any other channel, as
+  1.0's production candidates will be, says "Release." instead.
+  `candidate.py` passes the channel to CMake
+  (`CONVOLVER_RELEASE_CHANNEL`, written by
+  `cmake/ConvolverVersionText.cmake`), and `verify_artifact.py` refuses a
+  staged package whose file is not exactly its version's and channel's
+  text, or one sealed for a channel other than the policy's. `release.artifact` holds the CMake script and the verifier to the
+  same text for both channels, and `release.candidate` checks that the
+  configure command passes the channel; every candidate's seal step reads
+  its staged file, so a production one is first read for real by 1.0's
+  first production candidate. See
+  [what a package holds](docs/develop/releasing.md#what-a-package-holds).
+- Tests (PERF-42): `native.io` checks that a block decodes as each sample
+  did, bit for bit, for every sample type, both byte orders and the widths
+  no reader keeps, and that an empty extensible float Wave64 file decodes
+  nothing (also a fuzz regression input).
+- Tests (PERF-44): `native.io` counts the sound files opened when a single
+  IR file plays by a default routing or is refused, and for lists with and
+  without an entry a default routing fits.
+- Performance (PERF-32): closed without a change. A first block of 4,096
+  frames instead of 64 for the noise estimate's offline engine saved
+  nothing on the measured workloads: the estimate's stages, transforms and
+  multiply-adds stayed the same, and the per-frame work does not depend on
+  the step. Recorded in
+  [offline blocks](docs/develop/fft-measurements.md#offline-blocks).
+- Tests (PERF-46): `native.limits` checks that a configuration file of each
+  size around a 64 KiB piece and the 1 MiB limit reads as it is, that a
+  binary file read only to refuse it stops after its first piece, and that
+  an IR that cannot be resolved stops nothing in an entry passed over and
+  is reported at its line in one chosen;
+  `native.inspection_cli` checks the same with a symbolic link loop;
+  `native.cli` checks the frame and channel an overflow names on a later
+  frame of the second channel.
+- Tests (HOST-17): `native.journeys` checks five journeys reverb users
+  report going wrong through the layer every plug-in format shares, with
+  filters whose output is known at every frame: a 30 s filter's whole tail
+  at 64 and 128-frame callbacks, also after a replacement; which entry of a
+  configuration list plays after a rate change and after reopening;
+  Estimated on a long diffuse reverb before and after its estimate, beside
+  Clip-safe; a moved IR library; and routing (a mono file on each channel,
+  true stereo and a general matrix). No defect was found. The load-timing
+  tests take `--small-blocks` to time callbacks at 64 and 128 frames while
+  the 30 s filter loads. What the shared layer cannot show stays in HOST-17.
+  See [native production tests](docs/develop/testing.md#native-production-tests).
+- Benchmarks (PERF-61): `convolver_vst3_restore_benchmark` times the
+  identity's hash and the tail as HostFilter now finds them.
+- VST3 tests (CI-61): the adapter, its window and the SDK's memory stream
+  are compiled once, as `convolver_vst3_test_adapter`, for the eight test,
+  probe and benchmark programs that each compiled them before; the
+  restore benchmark now has the warning flags too. A Linux sanitizer build
+  with the VST3 SDK and benchmarks went from 210 compile steps to 190 and
+  from 81 to 66 s on 4 cores; the shipped bundle still compiles its own
+  sources, uninstrumented. The ThreadSanitizer job's check that the
+  adapter is instrumented now looks for its object in the library. See the
+  [build targets](docs/develop/architecture.md#build-targets).
+- Tests (PERF-62): the load-timing tests judge callbacks on Windows too.
+  Their audio thread now sleeps on a high-resolution waitable timer there,
+  instead of waking at the scheduler's 15.6 ms tick, as much as 12–15 ms
+  after a callback was due, which had left every Windows entry not qualified. Both
+  Windows VST3 jobs then passed all 6 entries, with no late callback
+  ([load timing](docs/develop/load-timing.md)).
+- `native.compare_cli` (PERF-39) compares a three-minute 8-channel 16-bit
+  file with itself and, outside Windows, checks the child's peak memory
+  stays under 100 MiB; it also checks the header-only rate refusal (a
+  file whose samples cannot be decoded), a difference past the limit, a
+  short render and a tie beyond the first block, a file through a pipe,
+  and two pipes one program writes in turn (which hung when both were
+  opened before either was read).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  0.22.27, 0.22.33 and 0.22.41: each release's example presets, the audio
+  its own command-line tool and VST3 plug-in rendered, its LV2 state and its
+  macOS arm64 Audio Unit state. 0.22.27's and 0.22.33's were missed when
+  they were published. See [upgrade tests](tests/upgrade/README.md).
+- Tests (COMPAT-1): the upgrade check asks for identical samples only from a
+  build of the captured release's own version, compiled and run as the
+  capture was; later versions are held to the 1e-5 bound, since a later
+  engine may round differently (PERF-52 changed one of 0.22.27's renders).
+  See [the checks](tests/upgrade/README.md#the-checks).
+- Sound files (PERF-40): `inspect_header()` in `portable/sound_files.cpp`
+  reads a file's header with one open and one walk over its chunks, and
+  gives what `validate_wave()`, `extensible_wave64_float()` and
+  `ambisonic_b_format()` each found before; both readers (`io.cpp` and
+  `audio_toolbox.cpp`) inspect a file once as they open it. One RIFF chunk
+  walker remains, `walk_riff()`, which also serves the writer's check of
+  the extensible fields libsndfile wrote (`declared_extensible()`, moved
+  from `io.cpp`). `validate_wave()` and `ambisonic_b_format()` remain for
+  the tests, built on the inspection. `native.io` now also checks two
+  damaged B-format files libsndfile still reads (an RF64 format chunk whose
+  size runs past the end of the file, and a WAV whose RIFF size ends before
+  its format chunk), whose marking must still keep them from playing as
+  true stereo.
+- Engine (PERF-60): a block computed whole now goes through the same steps
+  as a spread block, with one boundary, so the engine's separate whole-block
+  routine and its tests-only cost count are gone. The `accumulate` kernel
+  takes a range of partitions, so spread blocks sum each run of partitions
+  due at a boundary in one call, as whole blocks already did. The output is
+  bit-identical: it adds in the same order as before.
+- Tests (PLUG-75): `native.host` stops a search in advance (with an
+  estimate cached, and with no allocation allowed), and at each allocation
+  an unstopped search makes, and checks that each stoppage ends at the next
+  stage, caches no estimate and keeps no claim.
+  `detail::estimate_claimed()` tells the tests whether a claim is held.
+- Load timing (PERF-59): the 32-bit Windows VST3 job's 30 s load failures
+  (271–385 ms on 30 November 2026, 246–394 ms on 1 December) came only on
+  Intel Xeon Platinum 8573C runners, where `std::isfinite(float)` in a
+  32-bit build costs about 100 ns for each subnormal sample, with or without
+  flush-to-zero. Samples are now checked from their exponent bits
+  (`detail::finite_sample()` in `portable/denormals.hpp`), which the
+  denormal tests compare with `std::isfinite` for every sign and exponent,
+  with flushing on and off. The item asked for three full CI runs within
+  250 ms or a documented limitation; the cause, fixed and checked on the
+  processor that failed (63–80 ms), stands in for those runs. PERF-61
+  (fewer passes over the taps) and PERF-62 (Windows callbacks never
+  qualify) were opened from it.
+- State codec (PERF-53): `encode_host_state()` also writes through a
+  callback or into storage of the state's size, and `decode_host_state()`
+  also reads through a callback. `native.state` checks that each gives the
+  same bytes, and that streamed decoding refuses every truncation and
+  flipped bit that decoding in memory refuses; for a 4 MiB filter, streamed
+  encoding allocated about 1 KiB and streamed decoding the filter once.
+  What the codec adds is fixed (a 4 KiB buffer on the stack and the
+  callback), so the same holds up to the 64 MiB limit. `vst3.adapter`
+  checks the VST3 stream's length word and refusals, and that saving
+  allocates almost nothing and restoring holds the filter once (both fail
+  with the earlier buffered adapter). The host-state fuzz target also
+  decodes through a callback and requires the same verdict.
+- Tests (CI-72): `native.fft_planning` tunes every transform size
+  patiently once instead of twice, as the default tuning, and its
+  time-limited exhaustive search once, with a limit of 0.1 s instead of
+  0.5 s. It checks the same mechanics, and now also that the default
+  tuning is patient and that time-limited exhaustive wisdom is refused, in
+  23 s instead of 52 s in a Linux sanitizer build; it was the
+  longest test in CTest, ahead of `native.engine` (40 s).
+
 ## [0.22.41] - 2026-12-01
 
 The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.41) adds a 32-bit Windows package for 32-bit hosts beside the signed and notarized Mac installers and ZIPs.
