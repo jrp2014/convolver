@@ -255,7 +255,7 @@ format.
   pushed to it ([threads](../archive/plans/2026-10-24-plugin-editor.md#threads),
   rule 2), the AU window reads 64000 itself, as Audio Unit views do: twice a
   second while its window is on screen, on the main thread, after 64003, a
-  `UInt64` count that moves whenever the report may have changed, and only
+  count (a `CFNumber`, `SInt64`) that moves whenever the report may have changed, and only
   when that count moved (PERF-64). A read of either takes the unit's
   control lock when the lock is free and works from a snapshot of the
   unit's state, which it keeps; while a load holds the lock (a state
