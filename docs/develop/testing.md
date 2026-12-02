@@ -69,7 +69,11 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`,
-`vst3.adapter` and `au.adapter` use it. The lifecycle tests and
+`vst3.adapter` and `au.adapter` use it. To run a long case as a CTest test
+of its own, beside the others, pass the program's arguments through
+`select_cases()` in the same header: names run those cases, `--except` and
+names run the rest, and an unknown name fails the program (CI-74;
+`native.journeys` does this). The lifecycle tests and
 `lv2.adapter` count their failed sequences themselves; the other programs
 still stop at their first failure, which goes when one is next split into
 cases.
@@ -324,9 +328,12 @@ cases.
   it, accepted by `HostFilter`, played by `HostProcessor` and saved and
   restored as the formats save it. Filters with a few taps at known frames
   and an impulse on each input give the exact output, so a swapped channel,
-  crossfeed, a missing path or a cut tail fails at a known frame. Each of a
+  crossfeed, a missing path or a cut tail fails at a known frame, and so
+  does a NaN or infinite sample anywhere in the compared range. Each of a
   30 s stereo filter's taps arrives, the last included, at 64 and 128-frame
-  callbacks, and after another 30 s filter replaces it while it rings; a
+  callbacks, and after another 30 s filter replaces it while it rings
+  (`native.journeys.long_reverb_64` and `native.journeys.long_reverb_128`,
+  tests of their own so that CTest runs them side by side, CI-74); a
   configuration list with different left and right echoes at 44.1 and
   48 kHz plays its 48 kHz entry, then at 44.1 or 96 kHz plays silence and
   names 48000 Hz, plays again at 48 kHz, and when reopened plays the same

@@ -9,6 +9,7 @@
 #include <exception>
 #include <functional>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,38 @@ struct Case {
     std::string name;
     std::function<void()> run;
 };
+// CI-74: the cases a command line names, so that CTest can run a long case
+// as a test of its own, beside the others. With no arguments, every case;
+// with names, those cases; after --except, every case but those. A name no
+// case has throws std::invalid_argument, so a renamed case cannot leave a
+// CTest entry that runs nothing, and neither can a selection left empty.
+inline std::vector<Case> select_cases(const std::vector<Case>& cases, int argc,
+                                      const char* const* argv) {
+    std::vector<std::string> names(argv + (argc > 0 ? 1 : 0), argv + argc);
+    const bool except = !names.empty() && names.front() == "--except";
+    if (except)
+        names.erase(names.begin());
+    for (const auto& name : names) {
+        bool known = false;
+        for (const auto& c : cases)
+            known = known || c.name == name;
+        if (!known)
+            throw std::invalid_argument("no case is called '" + name + "'");
+    }
+    if (names.empty() && !except)
+        return cases;
+    std::vector<Case> chosen;
+    for (const auto& c : cases) {
+        bool named = false;
+        for (const auto& name : names)
+            named = named || c.name == name;
+        if (named != except)
+            chosen.push_back(c);
+    }
+    if (chosen.empty())
+        throw std::invalid_argument("the arguments leave no case to run");
+    return chosen;
+}
 // Runs `cases` in order and returns how many failed. `after_failure`, when
 // given, runs first after a failed case, to undo what the case may have left
 // set (an allocation guard, a forced code path) before the report is printed

@@ -118,7 +118,10 @@ void add_response(Taps& into, const Taps& input, const Taps& taps, float gain = 
 }
 // Compares output frames [from, to) with `expected` (zero elsewhere), to a
 // thousandth of a percent of full scale: the transforms round. Every expected
-// tap from `from` on must fall in the range, so a play cut short fails.
+// tap from `from` on must fall in the range, so a play cut short fails. A
+// NaN or infinite sample fails too: each test asks whether the difference
+// is within the bound, which is false for NaN, rather than whether it is
+// beyond it, which is also false for NaN and would pass it (CI-74).
 void compare(const std::vector<float>& output, const Taps& expected, std::size_t from,
              std::size_t to, const std::string& what) {
     if (!expected.empty() && expected.rbegin()->first >= from &&
@@ -128,12 +131,12 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
             ", before the tap expected at frame " + std::to_string(expected.rbegin()->first));
     for (std::size_t t = from; t < std::min(to, output.size()); ++t) {
         const auto e = expected.contains(t) ? expected.at(t) : 0.f;
-        if (std::abs(output[t] - e) > 1e-5f) {
+        if (!(std::abs(output[t] - e) <= 1e-5f)) {
             // The output's first sounding frames, to show where it went.
             std::string heard;
             int shown = 0;
             for (std::size_t u = from; u < std::min(to, output.size()) && shown < 8; ++u)
-                if (std::abs(output[u]) > 1e-5f) {
+                if (!(std::abs(output[u]) <= 1e-5f)) {
                     heard += " " + std::to_string(u) + ":" + std::to_string(output[u]);
                     ++shown;
                 }
@@ -144,15 +147,52 @@ void compare(const std::vector<float>& output, const Taps& expected, std::size_t
     }
 }
 
+// The larger of a largest difference so far and a new one, where a NaN,
+// once seen, stays the largest whatever follows, so that a check that the
+// result is within a bound fails (CI-74). std::max, or a test of whether
+// the new one is not within the old, would let a later number replace it.
+double worst_of(double worst, double off) {
+    if (std::isnan(worst))
+        return worst;
+    return std::isnan(off) || off > worst ? off : worst;
+}
+
 constexpr int rate = 48000;
 
+// (0) compare() refuses a NaN or infinite sample, wherever it falls, and
+// worst_of() keeps a NaN however many numbers follow it (CI-74).
+void comparison_refuses_nonfinite(const fs::path&) {
+    const Taps expected{{2, .5f}};
+    for (const float bad : {std::nanf(""), INFINITY, -INFINITY})
+        for (const std::size_t at : {std::size_t{1}, std::size_t{2}}) {
+            std::vector<float> output{0, 0, .5f, 0};
+            output[at] = bad;
+            bool refused = false;
+            try {
+                compare(output, expected, 0, output.size(), "a nonfinite output");
+            } catch (const std::runtime_error&) {
+                refused = true;
+            }
+            require(refused,
+                    "compare() passed " + std::to_string(bad) + " at frame " + std::to_string(at));
+        }
+    for (std::size_t at = 0; at < 3; ++at) {
+        double worst = 0;
+        for (std::size_t i = 0; i < 3; ++i)
+            worst = worst_of(worst, i == at ? std::nan("") : 1e-7 * double(i));
+        require(!(worst < 1e-5), "worst_of() lost a NaN at position " + std::to_string(at));
+    }
+    require(worst_of(worst_of(0, 2e-6), 1e-6) == 2e-6, "worst_of() is not the largest");
+}
+
 // (1) A long reverb at the small buffers of live monitoring: every tap of a
-// 30 s filter arrives at its frame, the last included, at 64 and 128-frame
-// callbacks, and also after a long filter replaces it while one plays. How
-// late each callback is at those buffers is measured by the load-timing
+// 30 s filter arrives at its frame, the last included, at `block`-frame
+// callbacks (64 and 128, each a CTest test of its own so that they run side
+// by side, CI-74), and also after a long filter replaces it while one plays.
+// How late each callback is at those buffers is measured by the load-timing
 // tests' --small-blocks entries (docs/develop/load-timing.md), which only an
 // optimised build without sanitizers can judge.
-void long_reverb_small_buffers(const fs::path& dir) {
+void long_reverb_small_buffers(const fs::path& dir, std::size_t block) {
     constexpr std::size_t length = 30 * rate;
     const std::vector<Taps> first{{{0, .5f}, {24000, .25f}, {length - 1, .125f}},
                                   {{1000, .5f}, {720000, -.25f}, {length - 1, .0625f}}};
@@ -166,31 +206,29 @@ void long_reverb_small_buffers(const fs::path& dir) {
     choose(b, dir / "second.wav", host);
     require(a.filter.filter_tail() == length - 1, "the 30 s filter's tail is not its length");
     const std::vector<Taps> input{{{0, 1.f}}, {{100, 1.f}}};
-    for (const std::size_t block : {64, 128}) {
-        const auto tag = std::to_string(block) + "-frame callbacks";
-        const auto out = play(*a.playback, host, input, 100 + length, block);
-        for (std::size_t c = 0; c < 2; ++c) {
-            Taps expected;
-            add_response(expected, input[c], first[c]);
-            compare(out[c], expected, 0, out[c].size(),
-                    "the 30 s filter at " + tag + ", output " + std::to_string(c + 1));
-        }
-        // Replaced 1 s in, while the first filter rings (its taps at 15 and
-        // 30 s still to come); a new impulse half a second later meets only
-        // the second filter, through to its last tap.
-        const std::size_t replaced = rate / block * block, again = replaced + rate / 2;
-        const std::vector<Taps> later{{{0, 1.f}, {again, 1.f}}, {{100, 1.f}, {again + 7, -1.f}}};
-        const auto swapped = play(*a.playback, host, later, again + 8 + length, block,
-                                  {{replaced, [&](HostProcessor& p) { p.replace(*b.playback); }}});
-        for (std::size_t c = 0; c < 2; ++c) {
-            Taps expected;
-            add_response(expected, {{again + (c ? 7 : 0), c ? -1.f : 1.f}}, second[c]);
-            // From well after the crossfade has ended (a block's warm-up and
-            // 256 frames, with 4096 to spare) to the second filter's tail end.
-            compare(swapped[c], expected, replaced + 2 * block + 4096, swapped[c].size(),
-                    "after a long filter replaced the 30 s one at " + tag + ", output " +
-                        std::to_string(c + 1));
-        }
+    const auto tag = std::to_string(block) + "-frame callbacks";
+    const auto out = play(*a.playback, host, input, 100 + length, block);
+    for (std::size_t c = 0; c < 2; ++c) {
+        Taps expected;
+        add_response(expected, input[c], first[c]);
+        compare(out[c], expected, 0, out[c].size(),
+                "the 30 s filter at " + tag + ", output " + std::to_string(c + 1));
+    }
+    // Replaced 1 s in, while the first filter rings (its taps at 15 and
+    // 30 s still to come); a new impulse half a second later meets only
+    // the second filter, through to its last tap.
+    const std::size_t replaced = rate / block * block, again = replaced + rate / 2;
+    const std::vector<Taps> later{{{0, 1.f}, {again, 1.f}}, {{100, 1.f}, {again + 7, -1.f}}};
+    const auto swapped = play(*a.playback, host, later, again + 8 + length, block,
+                              {{replaced, [&](HostProcessor& p) { p.replace(*b.playback); }}});
+    for (std::size_t c = 0; c < 2; ++c) {
+        Taps expected;
+        add_response(expected, {{again + (c ? 7 : 0), c ? -1.f : 1.f}}, second[c]);
+        // From well after the crossfade has ended (a block's warm-up and
+        // 256 frames, with 4096 to spare) to the second filter's tail end.
+        compare(swapped[c], expected, replaced + 2 * block + 4096, swapped[c].size(),
+                "after a long filter replaced the 30 s one at " + tag + ", output " +
+                    std::to_string(c + 1));
     }
 }
 
@@ -347,8 +385,9 @@ void estimated_long_reverb(const fs::path& dir) {
     for (std::size_t done = 0; done < rate / 2; done += 64) {
         block(b0, b1);
         for (std::size_t t = 0; t < 64; ++t) {
-            worst = std::max({worst, std::abs(double(b0[t]) - double(a0[t]) * ratio),
-                              std::abs(double(b1[t]) - double(a1[t]) * ratio)});
+            // A NaN difference stays the worst and fails below (CI-74).
+            worst = worst_of(worst, std::abs(double(b0[t]) - double(a0[t]) * ratio));
+            worst = worst_of(worst, std::abs(double(b1[t]) - double(a1[t]) * ratio));
             if (done + 64 >= rate / 2) {
                 after += double(b0[t]) * b0[t];
                 safe_level += double(a0[t]) * a0[t];
@@ -440,23 +479,40 @@ void routing(const fs::path& dir) {
 }
 } // namespace
 
-int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-journeys-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+// Arguments choose the cases (select_cases()): CTest runs each 30 s reverb
+// case as a test of its own and the rest as native.journeys (CI-74).
+int main(int argc, char** argv) {
+    // A new directory for each run, so that runs side by side never share
+    // one: create_directory() makes it only if no other run has.
+    const auto base = fs::temp_directory_path() /
+                      ("convolver-journeys-" +
+                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
+    std::vector<convolver::test::Case> cases;
     try {
-        fs::create_directory(dir);
+        for (int n = 0; dir.empty(); ++n)
+            if (const auto tried = fs::path(base.string() + "-" + std::to_string(n));
+                fs::create_directory(tried))
+                dir = tried;
+        cases = convolver::test::select_cases(
+            {
+                {"comparison_refuses_nonfinite", [&] { comparison_refuses_nonfinite(dir); }},
+                {"long_reverb_64", [&] { long_reverb_small_buffers(dir, 64); }},
+                {"long_reverb_128", [&] { long_reverb_small_buffers(dir, 128); }},
+                {"list_after_rate_change", [&] { list_after_rate_change(dir); }},
+                {"estimated_long_reverb", [&] { estimated_long_reverb(dir); }},
+                {"moved_library", [&] { moved_library(dir); }},
+                {"routing", [&] { routing(dir); }},
+            },
+            argc, argv);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
+        std::error_code ec;
+        if (!dir.empty())
+            fs::remove_all(dir, ec);
         return 1;
     }
-    const auto failed = convolver::test::run_cases({
-        {"long_reverb_small_buffers", [&] { long_reverb_small_buffers(dir); }},
-        {"list_after_rate_change", [&] { list_after_rate_change(dir); }},
-        {"estimated_long_reverb", [&] { estimated_long_reverb(dir); }},
-        {"moved_library", [&] { moved_library(dir); }},
-        {"routing", [&] { routing(dir); }},
-    });
+    const auto failed = convolver::test::run_cases(cases);
     std::error_code ec;
     fs::remove_all(dir, ec);
     if (failed)

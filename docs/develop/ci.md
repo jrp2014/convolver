@@ -109,8 +109,11 @@ by one (`same_audio` in `tests/native/cli_tests.py`), and on failure report
 the first differing sample and the largest difference. Compare file bytes,
 or any other metadata, only where a requirement says what it must contain.
 
-The package consumer tests each build with `--parallel 2`, so CTest counts
-two CPUs for each (`PROCESSORS 2`) and runs fewer other tests beside them.
+The package consumer tests that build a consumer do so with `--parallel 2`,
+so CTest counts two CPUs for each (`PROCESSORS 2`) and runs fewer other
+tests beside them. Those that only configure a consumer, which a missing
+component's refusal stops, and the one that starts the installed tools run
+one process and count one CPU (CI-73).
 
 Every job but the few-second `scope` jobs has a time limit
 (`timeout-minutes`): 10 to 30 minutes for most; 45 for the Audio Unit job,
@@ -519,9 +522,16 @@ keep `jobs: 2` for local builds; CI passes the count to the core-only preset.
 Under `ctest --parallel`, CTest starts the tests that others need first (a
 fixture's setup), then the ready tests in decreasing `COST`. The long tests
 carry a `COST` of about their longest CI time in seconds, so they start at
-once instead of last. Plug-in tests set it where they are defined; the core's
+once instead of last. Plug-in tests set `COST` where they are defined; the core's
 are one list in the top-level `CMakeLists.txt`, before the `check` target,
-which skips a name no longer defined, so rename a test there too. Static
+which skips a name no longer defined, so rename a test there too. Once a
+run is under way, CTest fills each CPU that comes free with the costliest
+ready test that fits, so a test counted as two CPUs that waits for a
+fixture, as the package consumers do, starts only when two are free at
+once, near the end of the run, whatever its `COST`. The 30 s reverb
+journeys at 64 and 128 frames are separate tests, so that each starts
+early on a CPU of its own: one program playing both took up to 152 s on
+macOS and finished last (CI-74). Static
 analysis runs LLVM's `run-clang-tidy.py` on every portable source the build
 compiles, one file per CPU, and fails if any file did
 ([lint checks](../../CONTRIBUTING.md#formatting-and-analysis)).
