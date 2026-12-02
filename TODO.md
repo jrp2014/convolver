@@ -775,6 +775,11 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **CI-75 — A quicker decimal text check.** 2 December 2026
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
+- [x] **CI-76 — Give each plug-in test its own log folder, so that no test
+  shares the recent filters.** 2 December 2026
+  ([evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs)).
 - [x] **REL-29 — Check that releases ask for no particular processor.**
   1 December 2026, from jrp's compiler-flag review
   ([candidates](docs/develop/releasing.md#candidates)).

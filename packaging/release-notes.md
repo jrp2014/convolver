@@ -24,22 +24,48 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.33
+0.22.41
 
 ## What changed
 
-- A 32-bit Windows package for hosts that are themselves 32-bit programs,
-  as a ZIP and an unsigned installer. It holds the same VST3 plug-in,
-  tools, examples and guides as the x64 package and installs beside it.
-  Every other Windows host needs the x64 package. Like the 64-bit builds,
-  it flushes very small numbers to zero while processing, so quiet tails
-  and long filters do not slow it down. The 64-bit packages process audio
-  exactly as before.
-- The guides show how to check a download's SHA-256 on each system, list
-  every known hard limit on the limits page, and give Convolver's window
-  its own page. The plug-in guide gains host notes, a section on projects
-  from earlier previews, and how to share one room between tracks with a
-  single instance on an auxiliary bus.
+- Long reverbs use less processor. The engine now sums a long filter in
+  blocks of up to 16,384 frames rather than 8,192, which cost 16 to 47%
+  less CPU on reverbs of 10 to 60 seconds on GitHub's Linux and Windows
+  machines at 96 kHz in 64-frame callbacks, and 33% less on a 30-second
+  reverb on an Apple M5 Max. A 10-second reverb's slowest callbacks take a
+  little longer, still far within the audio period. Filters of up to about
+  135,000 taps, such as room corrections, are processed as before. The
+  sound changes only by float rounding.
+- Filters load, and projects save and restore, with less work. A filter
+  file is read and opened fewer times; saving or restoring a long filter's
+  state needs up to 64 MiB less memory; a project with many instances in
+  Gain mode Estimated loads with less memory and leaves the host more of
+  the processor; and Audacity no longer works out the estimates again at
+  every Play for a project of nine to 64 different filters (in a test on a
+  4-processor machine, sixteen 30-second filters took 7 seconds of every
+  processor at each Play, now 0.2 seconds). In 32-bit Windows hosts on
+  some Intel processors, a long filter that fades out loads several times
+  faster (a 30-second one took up to 390 ms, now 63 to 80 ms).
+- An entry of a configuration list that is not chosen no longer stops a
+  load when its IR's path cannot be followed (a symbolic link loop, or a
+  folder that cannot be entered), as a missing IR already did not.
+- An open plug-in window costs the host less: it no longer redoes its text
+  twice a second when nothing has changed. What it shows is the same.
+- On Windows, the plug-in window's Gain and Mix sliders give screen
+  readers their settings, such as "-6 dB" and "50% wet", as on macOS,
+  rather than the slider's position.
+- The command-line tool's `--compare` compares files on disk of any length
+  a block at a time (a file from a pipe keeps the old limit), says "within
+  the limit" rather than "Warning:" for a difference it accepts, and says
+  when a render is both at another level and cut short.
+  `convolver-preset` needs much less memory to write Audio Unit and LV2
+  presets of the largest filters.
+- If you build the command-line tools with FFTW yourself, a wisdom file
+  saved by `--tune-fft` with an earlier version lacks the plans that
+  filters longer than about 135,000 taps now use, and a run with it
+  refuses such a filter: run `--tune-fft` again ([FFTW plan
+  tuning]({docs}/command-line.md#fftw-plan-tuning)). The packaged tools do
+  not use FFTW.
 
 ## Known limitations
 
@@ -134,11 +160,15 @@ pre-commit runs it whenever the file changes.
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
-- Checks of the changes since 0.22.33 include automated tests: the 32-bit
-  Windows build passed the core, command-line and VST3 tests on Windows CI
-  machines, and a 32-bit Linux build passed the audio engine's tests
-  against an exact reference. Nobody has used the 32-bit plug-in in a host
-  yet. For 0.22.33 and 0.22.27, see
+- Checks of the changes since 0.22.41 include automated tests: the larger
+  blocks passed the audio engine's tests against an exact reference on
+  macOS, Windows and Linux, and the Windows sliders' values are checked on
+  Windows CI machines; nobody has listened to them with Narrator or NVDA
+  yet. Automated tests check that saved states are byte for byte as
+  before and that a window's idle updates no longer rebuild its text while
+  a change still shows, in the VST3 plug-in and the Audio Unit. Nobody has used the 32-bit plug-in in a host yet. For 0.22.41,
+  0.22.33 and 0.22.27, see
+  [0.22.41's notes]({base}/releases/tag/v0.22.41),
   [0.22.33's notes]({base}/releases/tag/v0.22.33) and
   [0.22.27's notes]({base}/releases/tag/v0.22.27). Earlier automated checks covered: new in
   0.22.10, the changes [its notes]({base}/releases/tag/v0.22.10) list; new

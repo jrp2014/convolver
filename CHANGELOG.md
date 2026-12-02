@@ -36,7 +36,7 @@ yet folded in are in [`changes/`](changes/README.md).
   took 521 ms rather than 882, with the last estimate no later. The
   plug-ins also remember the figures of 64 filters rather than eight, so
   Audacity, which starts fresh plug-ins at every Play, no longer finds the
-  estimates again for a project of more than eight different filters
+  estimates again for a project of nine to 64 different filters
   (sixteen took 7 s of every processor at each Play; now 0.2 s). The figures
   themselves are unchanged. See
   [many estimates at once](docs/develop/fft-measurements.md#with-a-larger-cache-and-a-limit-on-searches).
@@ -213,6 +213,35 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (CI-75): `native.host_report`'s decimal text cases, added by
+  PERF-33, built each check's failure message, with a second stream and
+  printf rendering, for every one of about 375,000 texts in each locale,
+  passing or not, and the printf rendering allocated a `std::vector` for
+  each call, slow under libc++ (the library macOS uses) with sanitizers.
+  They now build the message only on a failure and render into a buffer
+  on the stack, and check the same texts. The program now takes 1.2 s
+  instead of 5.3 s in a Linux sanitizer build, and one libc++ ASan and
+  UBSan run in a de_DE locale measured 1.6 s, against 18.6 s on main; on
+  macOS in CI it had taken 11 to 21 s since PERF-33, against under 0.7 s
+  before. See
+  [native production tests](docs/develop/testing.md#native-production-tests).
+- Tests (CI-76): each VST3 and Audio Unit test writes its Convolver log in
+  a folder of its own, `plugins/<format>/test-logs/<test>/convolver-tests.log`
+  in the build folder, set by `convolver_test_logs()` for every test the
+  folder adds. The plug-ins keep the recent filters beside the log, so the
+  tests that shared one folder shared that list: `vst3.editor`, which
+  counts it, failed now and then on macOS and 32-bit Windows when another
+  test added a filter while it ran (`vst3.adapter` and `vst3.preset` load
+  lists, and so write it), and `vst3.adapter` and `au.editor` were open to
+  the same race. `au.lifecycle`
+  and `au.load_timing`, which set no log, wrote to the user's own
+  Convolver log, and so could add to the user's recent filters; they now
+  write in the build folder too, as does `release.stage`, whose probe
+  starts the staged plug-in. The call is deferred to the end of each
+  plug-in folder, so a test added later is covered, and a test that sets
+  `CONVOLVER_LOG` through `ENVIRONMENT` or `ENVIRONMENT_MODIFICATION`
+  stops the configuration. See
+  [evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs).
 - Release checks (REL-29): `verify_artifact.py` refuses a candidate whose
   global C or C++ flags ask for a particular processor: any `-march` or
   `-mcpu`, AVX in any width, FMA and the other extensions beyond the
