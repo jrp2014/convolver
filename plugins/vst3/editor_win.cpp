@@ -84,7 +84,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
 
-// oleacc.h declares these two but the Windows SDK's import libraries do not
+// oleacc.h declares these three but the Windows SDK's import libraries do not
 // define them (MinGW's do), so the window carries its own copies.
 constexpr CLSID access_services = {
     0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
@@ -321,7 +321,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
               DWORD extended = 0);
     void name_for_screen_readers(HWND control, const std::wstring& name);
-    void value_for_screen_readers(Setting& s, const std::string& spoken);
+    void value_for_screen_readers(Setting& s, const std::string& text);
     void scale_to(double scale);
     void make_fonts();
     void delete_fonts();
@@ -604,6 +604,8 @@ void Editor::forget_controls() {
         }
         named_.clear();
     }
+    for (auto& s : settings_)
+        s.spoken.clear(); // The next window's trackbars have no value yet.
     audio_.clear();
     colours_.clear();
     separators_.clear();

@@ -429,8 +429,8 @@ click, and the box then shows the setting.
 It keeps two pictures of the window, `vst3-editor.bmp` and
 `vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
 workflow keeps with the run. Under Wine, where a Linux session can run it
-cross-compiled with MinGW, it skips the UI Automation names, which Wine does
-not give.
+cross-compiled with MinGW, it skips the UI Automation names and values, which
+Wine does not give.
 
 The SDK validator runs in default and extensive (`-e`) modes. Extensive mode
 pairs 15 speaker arrangements (the adapter must accept or refuse each cleanly)
