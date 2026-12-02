@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import ci_evidence  # noqa: E402
 
 LARGEST_LOG = 1024 * 1024  # host_log moves the log to ".old" past this.
-LOG = Path('plugins/au/convolver-adapter-tests.log')
+LOG = Path('plugins/au/test-logs/au.adapter/convolver-tests.log')
 EARLIER = 'An earlier run of the adapter test.\n'
 
 

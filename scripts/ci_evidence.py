@@ -8,7 +8,8 @@ build folder given, this copies CTest's full output (Testing/Temporary/
 LastTest*.log, which holds every test's output, sanitizer reports and the
 lifecycle tests' failing operation sequences included), the JUnit report
 (junit.xml, written by ctest --output-junit), the Convolver logs the plug-in
-tests write (convolver-tests.log, convolver-adapter-tests.log and the like,
+tests write (test-logs/<test>/convolver-tests.log under CTest, CI-76, or
+convolver-adapter-tests.log and the like when run by hand,
 with the ".old" file each rotates to past 1 MiB; CI-27), the load-timing
 records (PERF-13) and CMakeCache.txt (compiler, flags and options).
 identity.txt records the commit, runner image and compiler.
