@@ -555,7 +555,7 @@ Which Gain mode to choose:
   does), choosing Estimated or a file there plays its estimate from the
   next block. Otherwise, Estimated chosen during a render plays the
   Clip-safe figure until the estimate is ready. The plug-in remembers the
-  figures of the eight filters it used most recently while the host runs: another
+  figures of the 64 filters it used most recently while the host runs: another
   instance of the same filter, the same project reopened, or Audacity's
   next Play (which starts a fresh plug-in each time) uses the figures
   already found, the estimate included, without the wait. Each plug-in

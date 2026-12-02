@@ -51,7 +51,10 @@ std::optional<FilterFigures> cached_figures(const FilterKey& key) noexcept;
 // one. The cache holds the last few filters (figure_cache_size); a new one
 // replaces the one used longest ago. Allocates nothing and does not throw.
 void cache_figures(const FilterKey& key, const FilterFigures& figures) noexcept;
-inline constexpr std::size_t figure_cache_size = 8;
+// PERF-54: 64, from 8, so that a host that makes fresh instances at every
+// Play (Audacity) finds the figures of a project with more than eight
+// different filters; each entry holds only a few figures.
+inline constexpr std::size_t figure_cache_size = 64;
 
 // PLUG-74: finds the estimate a HostEstimator searches for, caches it with
 // the figures `search` carries and returns it, for the instance that asked;

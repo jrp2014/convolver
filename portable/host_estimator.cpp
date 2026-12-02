@@ -3,9 +3,111 @@
 #include "advice.hpp"
 #include "attenuation.hpp"
 #include "figure_cache.hpp"
+#include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace convolver {
+namespace {
+// PERF-54: the slots searches take on the estimators' threads. Opening a
+// project with many instances in Estimated, each with a different filter,
+// otherwise started every search at once, each holding an offline engine
+// (about 59 MiB for a 30 s stereo filter), for no earlier last estimate,
+// and slowed the host's own loading meanwhile.
+class SearchSlots {
+  public:
+    // Waits for a slot; false, holding none, once `give_up` says so (asked
+    // every 20 ms, outside this lock).
+    template <class GiveUp> bool take(const GiveUp& give_up) {
+        for (;;) {
+            {
+                std::unique_lock lock(mutex_);
+                if (freed_.wait_for(lock, std::chrono::milliseconds(20),
+                                    [this] { return taken_ < limit(); })) {
+                    ++taken_;
+                    peak_ = std::max(peak_, taken_);
+                    return true;
+                }
+            }
+            if (give_up())
+                return false;
+        }
+    }
+    void give() noexcept {
+        try {
+            {
+                const std::lock_guard lock(mutex_);
+                --taken_;
+            }
+            freed_.notify_one();
+        } catch (...) { // The lock failed: the slot stays taken.
+        }
+    }
+    void force(std::size_t limit) noexcept {
+        try {
+            {
+                const std::lock_guard lock(mutex_);
+                forced_ = limit;
+            }
+            freed_.notify_all();
+        } catch (...) {
+        }
+    }
+    std::size_t peak() noexcept {
+        try {
+            const std::lock_guard lock(mutex_);
+            return std::exchange(peak_, taken_);
+        } catch (...) {
+            return 0;
+        }
+    }
+
+  private:
+    std::size_t limit() const noexcept {
+        if (forced_)
+            return forced_;
+        static const std::size_t processors = std::max(1U, std::thread::hardware_concurrency());
+        return processors;
+    }
+    std::mutex mutex_;
+    std::condition_variable freed_;
+    std::size_t taken_ = 0, peak_ = 0, forced_ = 0;
+};
+SearchSlots& search_slots() noexcept {
+    static SearchSlots slots;
+    return slots;
+}
+// Gives the slot back when the search ends, whatever happens.
+struct HeldSlot {
+    bool held = true;
+    void give() noexcept {
+        if (std::exchange(held, false))
+            search_slots().give();
+    }
+    ~HeldSlot() {
+        give();
+    }
+    HeldSlot() = default;
+    HeldSlot(const HeldSlot&) = delete;
+    HeldSlot& operator=(const HeldSlot&) = delete;
+};
+} // namespace
+
+namespace detail {
+void force_search_limit(std::size_t limit) noexcept {
+    search_slots().force(limit);
+}
+void hold_search_slot(bool hold) {
+    if (hold)
+        static_cast<void>(search_slots().take([] { return false; }));
+    else
+        search_slots().give();
+}
+std::size_t searches_at_once_peak() noexcept {
+    return search_slots().peak();
+}
+} // namespace detail
+
 HostEstimator::HostEstimator(Ready ready) : ready_(std::move(ready)) {}
 
 HostEstimator::~HostEstimator() {
@@ -113,6 +215,20 @@ void HostEstimator::run() noexcept {
             wake_.wait(lock, [this] { return quit_ || waiting_.has_value(); });
             if (quit_)
                 return;
+            // PERF-54: a slot first, the search still queued meanwhile, so
+            // wait() can run it in place and stop() or a Manual choice ends
+            // the wait within 20 ms.
+            lock.unlock();
+            const bool slot = search_slots().take([this] {
+                const std::lock_guard waiting(mutex_);
+                return quit_ || !waiting_;
+            });
+            lock.lock();
+            if (!slot)
+                continue;
+            HeldSlot held;
+            if (quit_ || !waiting_)
+                continue; // Run in place by wait(), or no longer wanted.
             // Before anything is taken: constructing it may allocate (MSVC's
             // debug library), and running_ must not be left set if it fails.
             std::string why;
@@ -142,6 +258,7 @@ void HostEstimator::run() noexcept {
                 }
             }
             next.filter.reset(); // The search's copy of the filter goes now.
+            held.give();
             lock.lock();
             running_.reset();
             if (!stopped && why.empty())

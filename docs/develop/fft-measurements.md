@@ -1160,6 +1160,35 @@ the `run` column was added to the program's output).
   depend on timing: in the independent review's shorter runs, nine filters
   of 3 s searched 3 and then 7 again, twelve searched 12 and then 9.
 
+### With a larger cache and a limit on searches
+
+PERF-54's remedies (2 December 2026): the figure cache keeps 64 filters
+rather than eight, and the estimators' threads run no more searches at once
+than there are processors (four here), the rest waiting queued. The same
+benchmark ran three times, alternating a build of the branch before the
+remedies (`a518e6c`) with one after, on the same 4-vCPU VM (restarted
+since the runs above, and slower: one search took 1.35 s rather than 1.23);
+the table gives the medians
+([rows](../benchmarks/2026-12-02-perf54-remedies.csv)).
+
+| Filters | Last estimate | Host's loads | Peak memory | Next Play |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1.71 → 1.65 s | 104 → 88 ms | 346 → 346 MiB | cached either way |
+| 8 | 3.10 → 3.02 s | 247 → 213 ms | 668 → 492 MiB | cached either way |
+| 12 | 4.55 → 4.71 s | 537 → 256 ms | 990 → 634 MiB | 10 to 12 searches, 4.1 s → cached, 0.16 s |
+| 16 | 6.44 → 5.52 s | 863 → 334 ms | 1,312 → 777 MiB | 15 or 16 searches, 6.2 s → cached, 0.21 s |
+
+- **The last estimate comes no later** (within the runs' spread), as
+  expected with the processors busy either way.
+- **The host's own loads took about half the time** (52 and 61% less)
+  beside twelve or sixteen searches, as the searches no longer crowd them out.
+- **Peak memory fell by a quarter to two fifths** from eight filters up.
+  It stays above four searches' worth (about 610 MiB for sixteen) because
+  memory a finished search freed stays resident for the next one, as the
+  allocator keeps it.
+- **A later Play takes the cached figures** with twelve or sixteen filters,
+  where it searched again for 4 to 6 s of all four processors.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -2010,6 +2039,15 @@ for run in 2 3; do for n in 4 8 16; do
   build/convolver_estimates_at_once_benchmark $n 30 0 | tail -1
 done; done
 for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
+```
+
+For the remedies, build the benchmark at `a518e6c` as `build-before` and
+alternate it with the current build:
+
+```sh
+for run in 1 2 3; do for n in 4 8 12 16; do for b in build-before build; do
+  $b/convolver_estimates_at_once_benchmark $n 30 1 | tail -n +2
+done; done; done
 ```
 
 ### Supported workloads
