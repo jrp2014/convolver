@@ -102,6 +102,7 @@ class ArtifactTests(unittest.TestCase):
             '/arch:AVX2',
             '/arch:AVX2 /clang:-mfma',
             '$<$<COMPILE_LANGUAGE:CXX>:-mavx2> SHELL:-mfma -ffp-contract=off',
+            '$<IF:$<CXX_COMPILER_ID:MSVC>,/arch:AVX2,-mavx2> -mfma',
         ):
             self.verifier.check_build_flags({**build, 'compile_options': {kernels: options}})
         for flags in (' -O3 -mtune=generic -msse2 -mno-avx', '/O2 /Ob2 /DNDEBUG /arch:SSE2', '-O2 -mshared'):
@@ -132,6 +133,8 @@ class ArtifactTests(unittest.TestCase):
             '-mxsave',
             '-Xclang -target-feature -Xclang +avx2',
             '$<$<CONFIG:Release>:-mavx2>',
+            '$<IF:$<CONFIG:Release>,/arch:AVX2,/arch:SSE2>',
+            '$<IF:$<CONFIG:Debug>,-O0,-mavx2>',
         )
         for flag in nonportable:
             for key in ('flags', 'c_flags'):  # FFT-2: PFFFT is compiled as C.

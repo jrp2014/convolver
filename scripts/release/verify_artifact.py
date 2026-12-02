@@ -15,10 +15,11 @@ from contract import load_policy, platform_policy, sha256, used_dependencies, ve
 # target (-march, -mcpu), an instruction set beyond the x86-64 baseline
 # (AVX in any width, FMA, and the x86-64-v2 to v4 and other extensions
 # newer processors add, as -m flags or clang's -target-feature) and MSVC's
-# /arch:AVX* (or -arch:AVX*). A token starts the flags or follows a space, or the colon
-# of clang-cl's /clang: prefix.
+# /arch:AVX* (or -arch:AVX*). A token starts the flags or follows a space,
+# the colon of clang-cl's /clang: prefix or of a generator expression, or a
+# comma between $<IF:...> branches: the build records options unevaluated.
 NONPORTABLE_FLAG = re.compile(
-    r'(?:^|(?<=[\s:]))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature'
+    r'(?:^|(?<=[\s:,]))(?:-march=|-mcpu=|[-/]arch:AVX|-target-feature'
     r'|-m(?:avx[\w.]*|fma4?|f16c|bmi2?|lzcnt|movbe|popcnt|sse3|ssse3|sse4[\w.]*|amx[\w-]*|xop'
     r'|cx16|sahf|adx|rdrnd|rdseed|xsave\w*|sha|sha512|aes|pclmul|vaes|vpclmulqdq|gfni)(?![\w.-]))',
     re.IGNORECASE,
@@ -26,8 +27,8 @@ NONPORTABLE_FLAG = re.compile(
 # The AVX2 kernels' one file, compiled for AVX2 and FMA alone and chosen at
 # run time (portable/kernels.cpp, PERF-4), and the only options it may add.
 DISPATCHED_KERNELS = 'convolver_core portable/kernels_avx2.cpp'
-# A token may also be the last part of a generator expression or SHELL: group.
-DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=[\s>]|$)')
+# A token may also be a generator expression's branch or a SHELL: group's part.
+DISPATCHED_FLAG = re.compile(r'(?:^|(?<=[\s:,]))(?:-mavx2|-mfma|/arch:AVX2|/clang:-mfma)(?=[\s>,]|$)')
 
 
 def check_build_flags(build):
