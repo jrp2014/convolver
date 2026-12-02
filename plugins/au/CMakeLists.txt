@@ -190,8 +190,7 @@ if(CONVOLVER_BUILD_TESTS)
     target_link_libraries(convolver_au_editor_tests PRIVATE convolver_au_adapter convolver_presets
         "-framework AppKit")
     add_test(NAME au.editor COMMAND convolver_au_editor_tests)
-    set_tests_properties(au.editor PROPERTIES LABELS "au;real-libraries" TIMEOUT 180
-        ENVIRONMENT "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/convolver-editor-tests.log")
+    set_tests_properties(au.editor PROPERTIES LABELS "au;real-libraries" TIMEOUT 180)
     list(APPEND au_test_targets convolver_au_editor_tests)
     # PLUG-7: lifecycle sequences against the reference model.
     add_executable(convolver_au_lifecycle "${PROJECT_SOURCE_DIR}/tests/au/lifecycle_tests.cpp"
@@ -228,16 +227,11 @@ if(CONVOLVER_BUILD_TESTS)
     if(TARGET convolver_cli)
         add_dependencies(convolver_au_suite convolver_cli)
     endif()
-    # DIAG-1: tests write the Convolver log in the build folder, never the user's.
-    # au.adapter reads what its own log gained, so it has a file of its own (CI-27).
-    set_property(TEST au.bundle APPEND PROPERTY ENVIRONMENT
-        "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/convolver-tests.log")
-    set_property(TEST au.adapter APPEND PROPERTY ENVIRONMENT
-        "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/convolver-adapter-tests.log")
-    if(TEST au.harness)
-        set_property(TEST au.harness APPEND PROPERTY ENVIRONMENT
-            "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/convolver-tests.log")
-    endif()
+    # DIAG-1: each test's Convolver log, and the recent filters beside it, in a
+    # folder of its own in the build folder (CI-76), au.lifecycle's included.
+    # au.adapter and au.editor read what their log gained (CI-27); au.editor
+    # counts the recent filters.
+    convolver_test_logs()
 endif()
 
 # The adapter, the SDK (only Convolver's targets link it) and the tests.

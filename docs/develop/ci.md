@@ -61,10 +61,16 @@ A test's Convolver log should be the file CTest names in the build folder
 (`convolver-*tests.log`), written there from the start and never moved or
 deleted, so a crash, a sanitizer abort or a timeout that kills the test
 leaves it for the collector; a test that copied its log at exit would lose
-it then (CI-27, from jrp's review of `f2dc691`). The Audio Unit adapter and
-window tests and `vst3.adapter` work this way (CI-28), set `CONVOLVER_LOG`
-once, only when run by hand without it, and read what each case added from
-an offset (`LogSince` in `tests/plugins/test_log.hpp`). `au.log_evidence`
+it then (CI-27, from jrp's review of `f2dc691`). Each VST3 and Audio Unit
+test has a folder of its own for it,
+`plugins/<format>/test-logs/<test>/convolver-tests.log`, set by
+`convolver_test_logs()` in the top-level `CMakeLists.txt`, because the
+plug-ins keep the recent filters beside the log: tests that shared a folder
+shared that list, and `vst3.editor`, which counts it, failed when
+`vst3.lifecycle` or `vst3.sync` added a filter meanwhile (CI-76). The Audio
+Unit adapter and window tests and `vst3.adapter` set `CONVOLVER_LOG` once,
+only when run by hand without it, and read what each case added from an
+offset (`LogSince` in `tests/plugins/test_log.hpp`) (CI-28). `au.log_evidence`
 checks the adapter test's log after an abort and a kill, and
 `tests/ci_evidence_tests.py` (in pre-commit) what the collector takes.
 
