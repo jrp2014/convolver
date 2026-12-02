@@ -1396,7 +1396,10 @@ void trailing_zero_trimming() {
         require(std::bit_cast<std::uint32_t>(v) == 0u, "all-zero filter did not output +0.0f");
 }
 } // namespace
-int main() {
+// Arguments choose the cases (select_cases()): CTest runs the default
+// layout's idle_after_tail cases as tests of their own and the rest as
+// native.engine (PERF-49).
+int main(int argc, char** argv) {
     // Oracle checks with the kernels this CPU selects, then with the baseline set.
     const auto* selected = detail::kernels().name;
     // The default layout, then small ones in which short filters reach
@@ -1462,7 +1465,14 @@ int main() {
                         invalid();
                     }});
     list.push_back({"no_processing_allocation", with_defaults(no_processing_allocation)});
-    const auto failed = convolver::test::run_cases(list, defaults);
+    std::vector<convolver::test::Case> chosen;
+    try {
+        chosen = convolver::test::select_cases(list, argc, argv);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+    const auto failed = convolver::test::run_cases(chosen, defaults);
     report_oracle_errors();
     if (failed)
         return 1;
