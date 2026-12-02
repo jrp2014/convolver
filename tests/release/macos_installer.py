@@ -198,7 +198,11 @@ def home_tidy(installer, identities, version):
             assert (path / 'Contents/Info.plist').is_file(), f'{path} is not in the Trash'
         left = set(support.rglob('*'))
         assert left == {preset.parent, preset}, f'the account tools left {sorted(left)}'
-        receipts = run(['pkgutil', '--volume', home, '--pkgs'], capture_output=True, text=True).stdout.split()
+        # pkgutil exits 1 when a volume holds no receipts at all.
+        listed = subprocess.run(
+            ['pkgutil', '--volume', str(home), '--pkgs'], capture_output=True, text=True, check=False
+        )
+        receipts = listed.stdout.split()
         assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
     finally:
         for path in moved:
