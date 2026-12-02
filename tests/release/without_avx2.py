@@ -7,16 +7,19 @@ and stops it with SIGILL at the first such instruction. Under it, the
 packaged `convolver` must name the baseline kernels and render every
 first-use example to its expected output. So the run-time choice of kernels
 (portable/kernels.cpp) works on such a processor, and no global compiler
-flag has put AVX2 or FMA code on the path the examples take. The probe
-first shows that this QEMU does stop a program at an AVX2 instruction, so
-the check cannot pass only because the emulator ran it.
+flag has put AVX2 or FMA code on the path the examples take. Two probes
+come first. One, using the C and C++ libraries, must run: the package uses
+the system's own libraries, and on a system built for newer processors
+(Ubuntu 26.04's amd64v3 packages) they stop the program themselves. The
+other must stop at an AVX2 instruction, so the check cannot pass only
+because the emulator ran it.
 
   python3 tests/release/without_avx2.py --archive build/assets/Convolver-X.Y.Z-linux-x86_64.zip
 
 It needs `qemu-x86_64` 7.2 or later (Debian and Ubuntu: qemu-user), whose
 decoder stops at instructions the chosen model lacks; Ubuntu 22.04's QEMU
 6.2 ran the probe's AVX2 instruction, and the probe refuses it. It also
-needs a C compiler for the probe, `cc` unless --cc names another.
+needs a C++ compiler for the probes, `c++` unless --cxx names another.
 """
 
 import argparse
@@ -33,8 +36,15 @@ from candidate import extract_zip  # noqa: E402
 CPU = 'qemu64'
 EXAMPLES = (('mono', 'impulse.wav'), ('stereo', 'filter.cfg'), ('crossover', 'filter.cfg'))
 PROBE = r"""
-int main(void) {
+#include <cmath>
+#include <cstdio>
+#include <string>
+int main(int argc, char** argv) {
+#ifdef AVX2
     __asm__ volatile("vpaddd %%ymm0, %%ymm0, %%ymm0" ::: "xmm0");
+#endif
+    std::string text = std::to_string(std::sin(argc * 0.5)) + argv[0];
+    std::printf("%zu\n", text.size());
     return 0;
 }
 """
@@ -44,13 +54,21 @@ def emulated(*command):
     return subprocess.run(['qemu-x86_64', '-cpu', CPU, *map(str, command)], capture_output=True, text=True, check=False)
 
 
-def check_probe(folder, cc):
-    """This QEMU stops a program at an AVX2 instruction under the model."""
-    source = folder / 'probe.c'
+def check_probes(folder, cxx):
+    """The system's libraries run under the model, and QEMU stops a program at an AVX2 instruction."""
+    source = folder / 'probe.cpp'
     source.write_text(PROBE, encoding='utf-8')
-    probe = folder / 'probe'
-    subprocess.run([cc, '-O1', '-o', str(probe), str(source)], check=True)
-    result = emulated(probe)
+    plain, avx2 = folder / 'plain', folder / 'avx2'
+    subprocess.run([cxx, '-O1', '-o', str(plain), str(source)], check=True)
+    subprocess.run([cxx, '-O1', '-DAVX2', '-o', str(avx2), str(source)], check=True)
+    result = emulated(plain)
+    if result.returncode != 0:
+        raise SystemExit(
+            f'a plain C++ program stopped under qemu-x86_64 -cpu {CPU} (status {result.returncode}, -4 is '
+            "SIGILL), so this system's own libraries need more than the x86-64 baseline (Ubuntu's amd64v3 "
+            f'packages, say) and cannot show what the package needs:\n{result.stdout}{result.stderr}'
+        )
+    result = emulated(avx2)
     if result.returncode != -4:  # SIGILL
         raise SystemExit(
             f'qemu-x86_64 -cpu {CPU} ran an AVX2 instruction (status {result.returncode}), '
@@ -89,13 +107,13 @@ def check(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--archive', type=Path, required=True, help='the Linux x86-64 package (.zip)')
-    parser.add_argument('--cc', default='cc', help='C compiler for the probe')
+    parser.add_argument('--cxx', default='c++', help='C++ compiler for the probes')
     args = parser.parse_args()
     if not shutil.which('qemu-x86_64'):
         raise SystemExit('qemu-x86_64 is not installed (Debian and Ubuntu: qemu-user)')
     with tempfile.TemporaryDirectory(prefix='convolver-without-avx2-') as temporary:
         folder = Path(temporary)
-        check_probe(folder, args.cc)
+        check_probes(folder, args.cxx)
         root = folder / 'package'
         extract_zip(args.archive, root)
         check(root)

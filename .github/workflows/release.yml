@@ -371,14 +371,16 @@ jobs:
   # REL-29: the Linux package's renderer on an emulated x86-64 processor
   # without AVX, AVX2 or FMA (QEMU user mode, which stops at any such
   # instruction): it must choose the baseline kernels and render the
-  # first-use examples. On ubuntu-latest, whose QEMU (7.2 or later) stops at
-  # AVX2 instructions; Ubuntu 22.04's QEMU 6.2, where the candidate is built,
-  # ran them (run 46772222100). Windows and macOS packages have the release
-  # flag check (verify_artifact.py) only.
+  # first-use examples. Ubuntu 24.04 on purpose: its QEMU (8.2) stops at
+  # AVX2 instructions where Ubuntu 22.04's 6.2, which builds the candidate,
+  # ran them (run 46772222100); and its libraries, which the package uses,
+  # keep the x86-64 baseline, where ubuntu-latest (26.04) installs amd64v3
+  # libraries that need AVX2 themselves (run 46774467977). Windows and macOS
+  # packages have the release flag check (verify_artifact.py) only.
   without-avx2:
     needs: [scope, candidates]
     if: needs.scope.outputs.package == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
