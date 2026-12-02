@@ -414,8 +414,10 @@ relevant to a convolver unless the product changes.
   28 November 2026): a person has not yet checked its focus, tooltips and
   trackbar click in a real host
   ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host); CI's
-  window messages are not evidence for them, jrp, 28 November 2026); screen
-  readers get the trackbars' raw positions, not "−6 dB" and "50% wet"; no
+  window messages are not evidence for them, jrp, 28 November 2026), nor
+  what Narrator and NVDA announce for the Gain and Mix trackbars on focus
+  and after an arrow key (step 9 of those steps; CI checks the values UI
+  Automation gives them); no
   tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix are plain lines, not in the label
   column with Fix in bold (needs a rich edit control); a dot or ring, not a

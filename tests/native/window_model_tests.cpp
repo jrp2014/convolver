@@ -315,6 +315,11 @@ void shared_text_tests() {
     const auto room = (fs::path("filters") / "room.cfg").string();
     require(reload_title(room) == "Reload room.cfg" && reload_title("") == "Reload",
             "Reload's title: " + reload_title(room));
+    // VST3-33: what a screen reader reads for the Gain and Mix sliders.
+    require(spoken_setting("-6", "dB") == "-6 dB" && spoken_setting("50", "% wet") == "50% wet" &&
+                spoken_setting("-6", " dB") == "-6 dB" && spoken_setting("3.5", "") == "3.5" &&
+                spoken_setting("", "dB").empty(),
+            "spoken setting values");
     require(!gain_moded(0, "-7.3", "") && !gain_moded(NAN, "-7.3", "") && !gain_moded(1, "", "") &&
                 gain_moded(1, "-7.3", "") && gain_moded(2, "", "No figure for this filter.") &&
                 gain_moded(1.4, "-7.3", ""),

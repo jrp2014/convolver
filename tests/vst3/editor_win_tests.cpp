@@ -209,6 +209,36 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
+// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
+// MSAA value", so a failure shows both; "(none)" for one that gives no text.
+std::wstring spoken_value(HWND control) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                __uuidof(IUIAutomation), reinterpret_cast<void**>(&automation))))
+        return L"(no UI Automation)";
+    std::wstring spoken;
+    IUIAutomationElement* element = nullptr;
+    if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
+        for (const PROPERTYID id :
+             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
+            VARIANT value;
+            VariantInit(&value);
+            if (id != UIA_ValueValuePropertyId)
+                spoken += L" | ";
+            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
+                value.bstrVal)
+                spoken += value.bstrVal;
+            else
+                spoken += L"(none)";
+            VariantClear(&value);
+        }
+        element->Release();
+    }
+    automation->Release();
+    return spoken;
+}
+
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     return ntdll && GetProcAddress(ntdll, "wine_get_version");
@@ -401,6 +431,15 @@ void window(const fs::path& picture) {
                 mode_rect.right <= gain_rect.left && mode_rect.top < gain_rect.bottom &&
                 gain_rect.top < mode_rect.bottom && IsWindowEnabled(gain),
             "Gain mode in the Gain row");
+    // VST3-33: a screen reader reads the setting, not the trackbar's
+    // position (Wine does not give values set through IAccPropServices).
+    const auto reads = [&](HWND control, const std::wstring& value, const std::string& what) {
+        if (under_wine())
+            return;
+        const auto spoken = spoken_value(control);
+        require(spoken == value + L" | " + value,
+                what + ": a screen reader reads " + utf8(spoken) + ", not " + utf8(value));
+    };
     handler.edits.clear();
     SendMessageW(mode, CB_SETCURSEL, 2, 0);
     SendMessageW(shown, WM_COMMAND,
@@ -421,6 +460,7 @@ void window(const fs::path& picture) {
     require(font_of(setting(shown, 1, win::value)) == font_of(item(shown, win::mix_note)) &&
                 fits(setting(shown, 1, win::value)),
             "the note under the Gain row is not in the notes' small type, or is cut off");
+    reads(gain, L"Each filter plays at its own figure.", "Gain in No clipping");
     SendMessageW(mode, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND,
                  MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
@@ -429,6 +469,7 @@ void window(const fs::path& picture) {
     require(p.settings().gain_mode == convolver::GainMode::set && IsWindowEnabled(gain) &&
                 IsWindowEnabled(gain_box) && text(gain_box) == L"0",
             "Gain mode back to Manual: " + utf8(text(gain_box)));
+    reads(gain, L"0 dB", "Gain back in Manual");
 
     // A Gain the host set shows in the window, the trackbar on Gain's taper
     // (PLUG-52: thousandths of its travel, along gain_position()).
@@ -439,6 +480,7 @@ void window(const fs::path& picture) {
     tick(shown, win::refresh_timer);
     require(text(gain_box) == L"-6" && SendMessageW(gain, TBM_GETPOS, 0, 0) == track(-6),
             "Gain from the host: " + utf8(text(gain_box)));
+    reads(gain, L"-6 dB", "Gain from the host");
     // A typed value, with a decimal comma: one edit.
     handler.edits.clear();
     type(gain_box, L"-3,5");
@@ -446,6 +488,7 @@ void window(const fs::path& picture) {
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3.5)) < 1e-12 &&
                 text(gain_box) == L"-3.5",
             "typed Gain: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
+    reads(gain, L"-3.5 dB", "typed Gain");
     // A key on the trackbar: one edit, 1% of its travel.
     handler.edits.clear();
     SetFocus(gain);
@@ -458,6 +501,10 @@ void window(const fs::path& picture) {
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(stepped)) < 1e-9 &&
                 utf8(text(gain_box)) == convolver::setting_text(stepped, -100, 24),
             "Gain from a key: " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
+    reads(gain, text(gain_box) + L" dB", "Gain from a key");
+    c.setParamNormalized(mix_id, 0.5);
+    tick(shown, win::refresh_timer);
+    reads(setting(shown, 2, win::control), L"50% wet", "Mix from the host");
     // PLUG-52: Ctrl-click puts the default back, as Option-click does on
     // the Mac: one edit, and the trackbar does not take the click. PLUG-67:
     // also while a value typed in the box was not set with Return: the
@@ -479,6 +526,7 @@ void window(const fs::path& picture) {
                     text(gain_box) == L"0" && SendMessageW(gain, TBM_GETPOS, 0, 0) == track(0),
                 "Ctrl-click on Gain after typing \"" + utf8(typed) +
                     "\": " + handler.kinds(gain_id) + ", " + utf8(text(gain_box)));
+        reads(gain, L"0 dB", "Gain after Ctrl-click");
     }
     // PLUG-68 (pre-1.0 review of 0.19.21): a plain click on the track
     // after typing in the box without Return drops the typing too: nothing
@@ -768,6 +816,13 @@ void window(const fs::path& picture) {
     HWND first_fact = item(shown, win::audio_rows + 1);
     require(first_fact != nullptr && IsWindowVisible(first_fact) && !text(first_fact).empty(),
             "no Audio rows when attached again");
+    // VST3-33: the new trackbars read their settings too, though the values
+    // are those the closed window last gave screen readers.
+    require(!text(setting(shown, 0, win::value)).empty(), "no Gain when attached again");
+    reads(setting(shown, 0, win::control), text(setting(shown, 0, win::value)) + L" dB",
+          "Gain when attached again");
+    reads(setting(shown, 2, win::control), text(setting(shown, 2, win::value)) + L"% wet",
+          "Mix when attached again");
     require(!checked(item(shown, win::reference_toggle)) &&
                 !IsWindowVisible(item(shown, win::reference)),
             "the file lines show while their box is unticked");
