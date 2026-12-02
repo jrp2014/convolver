@@ -408,8 +408,9 @@ endif()
 # DIAG-1: each test's Convolver log, and the recent filters beside it, in a
 # folder of its own in the build folder (CI-76). vst3.adapter and vst3.preset
 # read what their log gained and that no other process wrote to it meanwhile
-# (CI-28); vst3.adapter and vst3.editor count the recent filters.
-convolver_test_logs()
+# (CI-28); vst3.adapter and vst3.editor count the recent filters. Deferred
+# to the end of this folder, after its last test.
+cmake_language(DEFER CALL convolver_test_logs)
 
 # CI-46: the warnings the core, the Audio Unit and the LV2 plug-in build
 # with, for the adapter, the bundle and every program that compiles them. The

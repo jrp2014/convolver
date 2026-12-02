@@ -230,8 +230,8 @@ if(CONVOLVER_BUILD_TESTS)
     # DIAG-1: each test's Convolver log, and the recent filters beside it, in a
     # folder of its own in the build folder (CI-76), au.lifecycle's included.
     # au.adapter and au.editor read what their log gained (CI-27); au.editor
-    # counts the recent filters.
-    convolver_test_logs()
+    # counts the recent filters. Deferred to the end of this folder.
+    cmake_language(DEFER CALL convolver_test_logs)
 endif()
 
 # The adapter, the SDK (only Convolver's targets link it) and the tests.

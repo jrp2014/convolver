@@ -29,6 +29,8 @@ class Collect(unittest.TestCase):
             'two/convolver-adapter-tests.log',
             'two/convolver-adapter-tests.log.old',
             'two/convolver-editor-tests.log',
+            'three/test-logs/some.test/convolver-tests.log',
+            'three/test-logs/some.test/convolver-tests.log.old',
             'vst3-load-timing/VST3-load-timing.json',
         ]
         left = ['two/test_binary', 'first-use/output.wav', 'two/other.log', 'vst3-load-timing/x.cfg']

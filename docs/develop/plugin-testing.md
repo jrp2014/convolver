@@ -668,7 +668,8 @@ Five CTest tests run when the adapter is built (label `au`):
   the control lock or from atomics. A new test that hands data to the
   Latency work must do the same.
 - `au.log_evidence`: the adapter test's Convolver log, the file CTest
-  names in the build folder (`test-logs/au.adapter/convolver-tests.log`), reaches the
+  names in the build folder
+  (`plugins/au/test-logs/au.adapter/convolver-tests.log`), reaches the
   [CI evidence](ci.md#evidence-from-failed-ci-runs) after the test aborts, as a
   sanitizer report does, and after it is killed (CI-27). Each run starts
   with a log past 1 MiB, so the line it writes rotates the earlier text to

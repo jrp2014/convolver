@@ -57,21 +57,32 @@ function(convolver_sanitize)
         endforeach()
     endif()
 endfunction()
-# DIAG-1, CI-76: every test a plug-in folder has added so far writes the
-# Convolver log in the build folder, never the user's, each in a folder of its
-# own (test-logs/<test>/convolver-tests.log, which CI's evidence collects).
-# The plug-ins keep the recent filters beside the log (recent-filters.txt), so
+# DIAG-1, CI-76: each test that loads a plug-in writes the Convolver log in
+# the build folder, never the user's, each in a folder of its own
+# (test-logs/<test>/convolver-tests.log, which CI's evidence collects). The
+# plug-ins keep the recent filters beside the log (recent-filters.txt), so
 # tests that shared a folder shared that list too: vst3.editor, which counts
-# it, failed when vst3.lifecycle or vst3.sync added a filter meanwhile. Call
-# it once, after the folder's last add_test.
+# it, failed when another test (vst3.adapter and vst3.preset load lists)
+# added a filter meanwhile. With
+# no arguments, every test of the calling folder: a plug-in folder defers the
+# call (cmake_language(DEFER CALL convolver_test_logs)), so it runs after the
+# folder's last add_test and set_tests_properties. A test that sets
+# CONVOLVER_LOG through ENVIRONMENT or ENVIRONMENT_MODIFICATION stops the
+# configuration.
 function(convolver_test_logs)
-    get_property(tests DIRECTORY PROPERTY TESTS)
+    if(ARGN)
+        set(tests ${ARGN})
+    else()
+        get_property(tests DIRECTORY PROPERTY TESTS)
+    endif()
     foreach(test IN LISTS tests)
-        get_test_property(${test} ENVIRONMENT environment)
-        if(environment MATCHES "CONVOLVER_LOG=")
-            message(FATAL_ERROR "${test} sets CONVOLVER_LOG itself; convolver_test_logs() gives "
-                "each test its own log and recent-filters.txt (CI-76)")
-        endif()
+        foreach(property IN ITEMS ENVIRONMENT ENVIRONMENT_MODIFICATION)
+            get_test_property(${test} ${property} environment)
+            if(environment MATCHES "CONVOLVER_LOG")
+                message(FATAL_ERROR "${test} sets CONVOLVER_LOG itself (${property}); "
+                    "convolver_test_logs() gives each test its own log and recent-filters.txt (CI-76)")
+            endif()
+        endforeach()
         set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT
             "CONVOLVER_LOG=${CMAKE_CURRENT_BINARY_DIR}/test-logs/${test}/convolver-tests.log")
     endforeach()
