@@ -467,7 +467,7 @@ bool Processor::chooses_files() const noexcept {
     return files_ != nullptr && has_editor();
 }
 HostStatusLine Processor::status_locked() const {
-    // DIAG-10: the latency that plays, as report_locked() gives it.
+    // DIAG-10: the latency that plays, as report_facts() gives it.
     return host_status(filter_, known_layout(), host_log_written(), settings(),
                        shown_bypass_.load(), chooses_files(),
                        host() ? host()->latency_frames() : settings().latency);
@@ -478,7 +478,7 @@ HostStatusLine Processor::status() {
         filter_.confirm(known_layout());
     return status_locked();
 }
-HostReport Processor::report_locked() const {
+HostReportFacts Processor::report_facts() const {
     HostReportFacts facts;
     facts.format = tag_;
     facts.host = known_layout();
@@ -497,7 +497,7 @@ HostReport Processor::report_locked() const {
 #else
     facts.file_reader = "libsndfile";
 #endif
-    return host_report(filter_, facts);
+    return facts;
 }
 void Processor::signal_change() noexcept {
     if (bridge_)
@@ -554,13 +554,25 @@ tresult PLUGIN_API Processor::notify(IMessage* message) {
     send_key(static_cast<std::uint64_t>(connection));
     return kResultOk;
 }
-PairView Processor::view() {
+PairView Processor::view(std::uint64_t report_shown) {
     const Locked lock(*this);
     if (settling_.playing()) // PLUG-27: the host plays the filter.
         filter_.confirm(known_layout());
-    // PLUG-39 step 5: the report holds the Status line too.
-    return {report_locked(),      tag_,        settings(),
-            shown_bypass_.load(), generation_, getLatencySamples(),
+    // PLUG-39 step 5: the report holds the Status line too. PERF-64: built
+    // only when something in it may have changed since the one the
+    // controller holds; an open window asks twice a second.
+    auto facts = report_facts();
+    const auto count = report_count_(filter_, facts);
+    std::optional<HostReport> report;
+    if (count != report_shown)
+        report = host_report(filter_, facts);
+    return {std::move(report),
+            count,
+            tag_,
+            settings(),
+            shown_bypass_.load(),
+            generation_,
+            getLatencySamples(),
             restored_at_.load()};
 }
 void Processor::chosen_latency(std::size_t frames) {

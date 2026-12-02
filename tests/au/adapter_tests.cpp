@@ -1773,6 +1773,51 @@ void chosen_preset() {
     std::filesystem::remove_all(folder);
 }
 
+// PERF-64: the window reads report_count_property twice a second, and the
+// report only when the count moved. It stays while nothing changes and
+// moves at once for a change from the host (Gain), a load and initialization
+// (au.editor checks that the window then reads the report).
+void report_count() {
+    Unit unit;
+    const auto count = [&] {
+        CFTypeRef value = nullptr;
+        UInt32 size = sizeof value;
+        check(AudioUnitGetProperty(unit.get(), au::report_count_property, kAudioUnitScope_Global, 0,
+                                   &value, &size),
+              "report count property");
+        require(value && CFGetTypeID(value) == CFNumberGetTypeID(),
+                "the report count is not a number");
+        SInt64 number = 0;
+        const bool read =
+            CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &number);
+        CFRelease(value);
+        require(read, "the report count is not a 64-bit integer");
+        return number;
+    };
+    const auto idle = [&](SInt64 last, const std::string& after) {
+        for (int i = 0; i < 4; ++i)
+            require(count() == last, "the report count moved with nothing changed " + after);
+    };
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    require(latency_settled(unit), "the Latency work did not finish");
+    auto last = count();
+    require(last != 0, "a report count of 0");
+    idle(last, "while empty");
+    const auto moved = [&](const std::string& what) {
+        const auto next = count();
+        require(next != last, "the report count stayed after " + what);
+        last = next;
+        idle(last, "after " + what);
+    };
+    set_parameter(unit, au::gain_parameter, -6);
+    moved("a Gain change");
+    check(unit.load(state_of(stereo(48000))), "load");
+    require(latency_settled(unit), "the Latency work the load woke did not finish");
+    moved("a load");
+    check(unit.initialize(), "initialization");
+    require(latency_settled(unit), "the Latency work after initialization did not finish");
+    moved("initialization");
+}
 // PLUG-53 (jrp, 26 November 2026): a named preset's own name heads the
 // window, from the host's preset menu or Choose Filter, and survives saving
 // and reopening the project; the filter file's name stays in the file
@@ -2646,6 +2691,7 @@ int main(int argc, char** argv) {
             {"wider_inputs", wider_inputs},
             {"chosen_preset", chosen_preset},
             {"preset_name_heading", preset_name_heading},
+            {"report_count", report_count},
             {"save_overlapping_replacement", save_overlapping_replacement},
             {"chosen_file_kept", chosen_file_kept},
             {"chosen_file_notices", chosen_file_notices},

@@ -492,7 +492,12 @@ cases.
   opens never refused. Audio Unit: an unrendered 44.1 kHz probe binds
   nothing; formats that rendered stay known while they match, and every
   request is then refused if it does not suit them.
-- `native.host_report`: the editor report (PLUG-9), one case per state a
+- `native.host_report`: PERF-64's `report_count`: `HostReportCount` stays
+  the same, building no report, over the reads an open window makes
+  (confirming the same host, observing no new faults, no list to read
+  again), and moves at once for a first confirmation, a load, Gain, bypass,
+  a host rate, new faults and a refusal; a copy of the filter keeps the
+  count, and another instance never gives it. The editor report (PLUG-9), one case per state a
   window shows (no filter, before and after the host starts; Gain −20 dB
   with no filter; a stereo filter on a mono track; a wrong rate; a failed
   first load at Mix 50%; a refused replacement; playing; not checked yet; a

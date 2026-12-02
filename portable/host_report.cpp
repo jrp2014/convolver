@@ -7,6 +7,7 @@
 #include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cctype>
 #include <cmath>
@@ -17,6 +18,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace convolver {
 namespace {
@@ -663,7 +665,28 @@ std::optional<std::uint64_t> parse_filter_identity_text(std::string_view text) n
     return value;
 }
 
+namespace {
+std::atomic<std::uint64_t> reports_built{0};
+} // namespace
+
+std::uint64_t host_reports_built() noexcept {
+    return reports_built.load(std::memory_order_relaxed);
+}
+
+std::uint64_t HostReportCount::operator()(const HostFilter& filter, const HostReportFacts& facts) {
+    if (count_ != 0 && filter.revision() == revision_ && facts == facts_)
+        return count_;
+    // Shared by every instance, as HostFilter::revision() is.
+    static std::atomic<std::uint64_t> last{0};
+    auto copied = facts; // First: it may throw, and nothing then changes.
+    facts_ = std::move(copied);
+    revision_ = filter.revision();
+    count_ = last.fetch_add(1, std::memory_order_relaxed) + 1;
+    return count_;
+}
+
 HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
+    reports_built.fetch_add(1, std::memory_order_relaxed);
     // PLUG-27: a chosen filter awaiting validation is not judged against a
     // start that may have been at a placeholder rate (HostFilter::waiting()).
     HostReportFacts facts = given;
