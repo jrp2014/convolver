@@ -61,13 +61,9 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
-| **VST3-33** | The Windows window's remaining differences from macOS, first the trackbars' values for screen readers; its real-host check waits for a Windows computer | Windows code is built only by CI |
+| **VST3-33** | The Windows window's remaining differences from macOS (the trackbars' values for screen readers are done); its real-host and screen-reader checks wait for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-64** | From PERF-33: an open window's report built and sent only when it changes | Small and bit-identical; changes neither the API, saved state nor sound |
-| **PERF-41**, **PERF-45**, **PERF-63**, **CI-62**, **CI-63** | From the release audits of 0.22.0 (PERF-63 from PERF-44's review): fewer copies and reads when loading, quicker tools; fewer release builds and one vcpkg cache step in CI | None changes the API, saved state or sound, so none blocks 1.0 |
-| **PERF-54** | From the resource audit of 29 November 2026: estimates for many different filters at once, measured first | It changes neither the API, saved state nor sound |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **PERF-49** | First measure a largest block of 8,192 against 16,384 frames on the Linux and Windows runners | Changes a default (processor load, and output by float rounding), so jrp decides before the change |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 
 ### Depends on
@@ -779,6 +775,95 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-29 — Check that releases ask for no particular processor.**
+  1 December 2026, from jrp's compiler-flag review
+  ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **PERF-65 — Compare the Linux and Windows release compiler flags
+  with the callback workloads.** 1 December 2026, from jrp's compiler-flag
+  review ([compiler flags](docs/develop/fft-measurements.md#compiler-flags)).
+- [x] **PERF-54 — Estimates for many different filters at once.**
+  2 December 2026, PR #490. Measured, then a larger figure cache and a
+  limit on searches at once, as jrp chose; scaling the taps as the offline
+  engine copies them was left out (it saves an 11 MiB copy only while each
+  engine is built)
+  ([measurements](docs/develop/fft-measurements.md#many-estimates-at-once)).
+- [x] **PERF-49 — Test a largest real-time block of 16,384 frames.**
+  2 December 2026, PR #489. Measured on the x86-64 runners, then made the
+  default ([measurements](docs/develop/fft-measurements.md#largest-block-on-the-x86-64-runners)).
+- [x] **PERF-64 — Build the window's report only when it changes.** 1
+  December 2026, PR #486
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **CI-74 — Run the 30 s reverb journeys side by side, and refuse NaN
+  in their comparison.** 1 December 2026, PR #485
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
+- [x] **CI-73 — Schedule the long tests and the consumer checks better.**
+  1 December 2026, PR #485 ([CI](docs/develop/ci.md)).
+- [x] **PERF-63 — Read a single filter file once in a playing plug-in.** 1
+  December 2026, PR #484
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
+- [x] **PERF-33 — An idle window does nothing.** 1 December 2026, PR #483
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **CI-62 — No candidate builds for evidence and notes changes.**
+  1 December 2026, PR #481
+  ([CI](docs/develop/ci.md#when-pull-requests-build-the-candidates)).
+- [x] **CI-63 — One vcpkg cache step.** 1 December 2026, PR #482
+  ([CI](docs/develop/ci.md)).
+- [x] **PERF-45 — Quicker command-line tools.** 1 December 2026, PR #476
+  ([command line](docs/use/command-line.md)).
+- [x] **PERF-41 — Read and write presets with less memory.** 1 December
+  2026, PR #478 ([plug-in presets](docs/use/presets.md)).
+- [x] **ROBUST-12 — Three small defensive checks.** 1 December 2026,
+  PR #479 ([maintenance scripts](scripts/maintenance/README.md)).
+- [x] **REL-26 — The packages' VERSION.txt names their release channel.**
+  1 December 2026, PR #480
+  ([what a package holds](docs/develop/releasing.md#what-a-package-holds)).
+- [x] **PERF-42 — Decode raw samples in blocks.** 1 December 2026, PR #475
+  ([filter files](docs/use/configuration.md#filter-files)).
+- [x] **PERF-44 — Skip the second pass for a layout that cannot match.**
+  1 December 2026, PR #474
+  ([configuration](docs/use/configuration.md)).
+- [x] **PERF-32 — Larger first blocks offline.** 1 December 2026, PR #477,
+  closed without a change
+  ([offline blocks](docs/develop/fft-measurements.md#offline-blocks)).
+- [x] **PERF-46 — Smaller loading and rendering costs.** 1 December 2026,
+  PR #473
+  ([paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists)).
+- [x] **PERF-61 — Load a long filter with fewer passes over its taps.**
+  1 December 2026, PR #471
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+- [x] **CI-61 — Build the VST3 adapter once for its tests.** 1 December
+  2026 ([build targets](docs/develop/architecture.md#build-targets)).
+- [x] **PERF-62 — Judge load-timing callbacks on Windows.** 1 December
+  2026. From PERF-59
+  ([load timing](docs/develop/load-timing.md)).
+- [x] **PERF-39 — Compare long files in blocks.** 1 December 2026, PR #463
+  ([comparing two files](docs/use/command-line.md#comparing-two-files)).
+- [x] **PERF-40 — Read each sound file's header once.** 1 December 2026
+  ([implementation map](docs/develop/architecture.md)).
+- [x] **PERF-60 — Whole blocks through the spread-block path.** 1 December
+  2026. From the optimisation audit of 26 November 2026 (finding 7)
+  ([processing](docs/develop/architecture.md#processing-data-flow)).
+- [x] **PLUG-75 — Stop an estimate before it prepares a long filter.**
+  30 November 2026.
+  The stop flag is read first in `claim_estimate()`, then before each stage
+  of preparation; `portable/attenuation.hpp` names the stages and which run
+  to their end ([locks and their order](docs/develop/architecture.md#locks-and-their-order)).
+- [x] **DIAG-20 — Say plainly that a matching difference is within the
+  limit.** 30 November 2026, PR #461, from the status audit of 30 November 2026
+  ([comparing two files](docs/use/command-line.md#comparing-two-files)).
+- [x] **DIAG-18 — `--compare` names a short render beside a level or
+  polarity difference.** 30 November 2026, PR #461
+  ([comparing two files](docs/use/command-line.md#comparing-two-files)).
+- [x] **PERF-59 — Long filters held a 32-bit host's thread too long on
+  Windows CI.** 1 December 2026
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+- [x] **PERF-53 — Save and restore state with one copy of the filter.**
+  30 November 2026, PR #462
+  ([host state](docs/develop/plugin-state-format.md#host-state)).
+- [x] **CI-72 — A quicker FFT planning test.** 30 November 2026.
+  From the optimisation audit of 26 November 2026, which found it taking 46
+  of 67 s of a Release CTest run
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
 - [x] **DOC-58 — Superseded records cleared after the signed previews.**
   30 November 2026, PR #457, from jrp's request to clear superseded material
   ([status: checks left](docs/project/status.md#checks-left-before-publication)).

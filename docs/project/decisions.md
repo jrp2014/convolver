@@ -309,6 +309,26 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **1 December 2026.** Keep the release compiler flags (`-O3`, no link-time
+  optimisation) and the x86-64 baseline, with AVX2 and FMA only in the
+  kernels chosen at run time: on jrp's M5 Max neither `-O2` nor link-time
+  optimisation was consistently faster than `-O3`, and nothing measured
+  justifies asking more of the processor. Two checks guard the choice: the
+  release flag check (REL-29) and a Linux and Windows flag comparison to
+  run after major compiler or engine changes (PERF-65). See
+  [compiler flags on Apple silicon](../develop/fft-measurements.md#compiler-flags-on-apple-silicon).
+- **1 December 2026 (REL-26).** A production package's `VERSION.txt`
+  reads `Convolver X.Y.Z` then `Release.`; developer previews keep
+  "Developer preview; production qualification incomplete." (jrp chose
+  "Release." from three wordings, including "Production release." and the
+  version line alone).
+- **1 December 2026.** The upgrade check asks for identical samples only from
+  a build of the captured release's own version; later versions are held to
+  the 1e-5 bound even when everything else that affects rounding matches the
+  capture, so that a later rounding change that stays within the bound does
+  not fail a release candidate (jrp, choosing "Only when rebuilding that
+  version" on PR #468, COMPAT-1). This narrows the 9 November 2026 rule. See
+  [Files from released builds](../../tests/upgrade/README.md#the-checks).
 - **30 November 2026.** The signed 0.22.33 replaces the published 0.19.21
   as the baseline for the checks left and COMPAT-1's REAPER project: they
   run on its exact files (jrp: "yes"). Results recorded on earlier builds
@@ -1482,6 +1502,17 @@ were recorded in the repository; this log is their first written record.
 - **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
   FFT rounding within the existing numerical bounds. Keep comparison failures
   outside those bounds and warn about small differences within them.
+- **1 December 2026 (PERF-46).** A configuration list's entry that is not
+  chosen does not stop a load because its IR cannot be resolved, just as a
+  missing IR does not: "they should both be treated in the same way (no
+  stop)". See
+  [paths and configuration lists](../use/configuration.md#paths-and-configuration-lists).
+- **2 December 2026 (PERF-49).** The engine's largest block is 16,384
+  frames rather than 8,192, after measurements on jrp's M5 Max and on the
+  Linux and Windows runners (jrp, choosing "Change to 16,384" in the
+  project thread; PR #489). It changes processor load
+  and the output by float rounding only; there is still no user setting
+  for it (29 November 2026).
 
 ## Diagnostics
 
@@ -1555,6 +1586,10 @@ were recorded in the repository; this log is their first written record.
   not "attenuation" ("Yes", to relabelling "no-clip attenuation", since
   the printed figure is a gain). See
   [gain](../use/command-line.md#gain-and-attenuation).
+- **30 November 2026.** john: `--compare` reports the largest difference,
+  says that it is within the limit, then prints `Match`, rather than a
+  warning before the match. That keeps the measured difference visible and
+  the verdict clear.
 
 ## Licences and dependencies
 
