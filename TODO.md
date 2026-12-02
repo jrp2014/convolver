@@ -415,7 +415,9 @@ relevant to a convolver unless the product changes.
   trackbar click in a real host
   ([steps](docs/develop/host-testing.md#the-windows-window-in-a-host); CI's
   window messages are not evidence for them, jrp, 28 November 2026), nor
-  what a screen reader says for the Gain and Mix trackbars' values; no
+  what Narrator and NVDA announce for the Gain and Mix trackbars on focus
+  and after an arrow key (step 9 of those steps; CI checks the values UI
+  Automation gives them); no
   tooltips on Reload, Reload When the File Changes or the recent files
   (Win32 menus take none); Cause and Fix are plain lines, not in the label
   column with Fix in bold (needs a rich edit control); a dot or ring, not a
