@@ -1283,8 +1283,8 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
 }
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
     const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
-    // On the stack: a std::vector here cost about 13 microseconds a call under
-    // libc++ with sanitizers, most of the case's time on macOS (CI-75).
+    // On the stack: a std::vector here cost about 13 microseconds a call
+    // under libc++ with sanitizers, the library macOS uses (CI-75).
     std::array<char, 512> text{};
     const int length = std::snprintf(text.data(), text.size(), format, precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
