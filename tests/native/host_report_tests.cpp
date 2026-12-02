@@ -11,6 +11,7 @@
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "window_model.hpp"
+#include <array>
 #include <bit>
 #include <cfenv>
 #include <cstdint>
@@ -1282,7 +1283,9 @@ std::string stream_text(double value, int precision, bool fixed, bool plus) {
 }
 std::string printf_reference(double value, int precision, bool fixed, bool plus) {
     const char* format = fixed ? (plus ? "%+.*f" : "%.*f") : (plus ? "%+.*g" : "%.*g");
-    std::vector<char> text(512);
+    // On the stack: a std::vector here cost about 13 microseconds a call
+    // under libc++ with sanitizers, the library macOS uses (CI-75).
+    std::array<char, 512> text{};
     const int length = std::snprintf(text.data(), text.size(), format, precision, value);
     return {text.data(), static_cast<std::size_t>(length)};
 }
@@ -1328,22 +1331,25 @@ void decimal_text(bool c_locale) {
         for (const bool plus : {false, true}) {
             for (int places = 0; places <= 8; ++places) {
                 const std::string text = detail::fixed_text(value, places, plus);
-                require(text == stream_text(value, places, true, plus) &&
-                            (!c_locale || std::isnan(value) ||
-                             text == printf_reference(value, places, true, plus)),
-                        "fixed_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(places) + (plus ? ", plus" : "") + ") wrote " + text +
-                            ", the stream " + stream_text(value, places, true, plus));
+                const std::string stream = stream_text(value, places, true, plus);
+                // The message only on a failure: built for each of the
+                // 375,000 texts in each locale, it took two thirds of the
+                // program's time (CI-75).
+                if (text != stream || (c_locale && !std::isnan(value) &&
+                                       text != printf_reference(value, places, true, plus)))
+                    require(false, "fixed_text(" + printf_reference(value, 17, false, false) +
+                                       ", " + std::to_string(places) + (plus ? ", plus" : "") +
+                                       ") wrote " + text + ", the stream " + stream);
                 ++compared;
             }
             for (int significant = 1; significant <= 8; ++significant) {
                 const std::string text = detail::general_text(value, significant, plus);
-                require(text == stream_text(value, significant, false, plus) &&
-                            (!c_locale || std::isnan(value) ||
-                             text == printf_reference(value, significant, false, plus)),
-                        "general_text(" + printf_reference(value, 17, false, false) + ", " +
-                            std::to_string(significant) + (plus ? ", plus" : "") + ") wrote " +
-                            text + ", the stream " + stream_text(value, significant, false, plus));
+                const std::string stream = stream_text(value, significant, false, plus);
+                if (text != stream || (c_locale && !std::isnan(value) &&
+                                       text != printf_reference(value, significant, false, plus)))
+                    require(false, "general_text(" + printf_reference(value, 17, false, false) +
+                                       ", " + std::to_string(significant) + (plus ? ", plus" : "") +
+                                       ") wrote " + text + ", the stream " + stream);
                 ++compared;
             }
         }
