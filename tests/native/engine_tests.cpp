@@ -503,7 +503,9 @@ void fitting_layout() {
                 fitted.partitions_per_path == smaller.partitions_per_path,
             "inspection did not choose the stages that fit");
     validate_configuration(c);
-    require(configuration_tail_frames(c) == larger.tail_frames, "the tail changed");
+    require(configuration_tail_frames(c) == larger.tail_frames &&
+                detail::configuration_tail_frames(c, c.paths.size()) == larger.tail_frames,
+            "the tail changed");
     largest_offline_block = 0;
     detail::probe_stage_work(&observe_offline_block);
     Engine engine(c);

@@ -78,7 +78,8 @@ plug-ins) to 1048576. It is not the historical partition count, and since
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
 pass the storage limit), so any value works with every FFT backend. A larger latency can
-use somewhat less processor time; above 32768 frames it only adds delay. The
+use somewhat less processor time; above 32768 frames (16384 with the smaller
+blocks) it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
 FIR/routing tail. `--keep-latency` retains
 it for callers that need the untrimmed stream. No input frames means no
@@ -755,8 +756,9 @@ limit when the wisdom is for `--fft-wisdom`. The wisdom
 destination must be a **new file**; existing files and aliases are never replaced.
 Use a different filename when retuning, then replace an older cache deliberately.
 A wisdom file tuned by a version before PERF-49 (December 2026) lacks the
-32,768-point plans that filters longer than about 135,000 taps now use, so a
-run with it refuses such a filter ("FFTW wisdom has no matching plans for
+32,768-point plans that filters longer than about 135,000 taps now use (all
+but those large enough to keep the smaller blocks), so a run with it refuses
+such a filter ("FFTW wisdom has no matching plans for
 this block size and planning mode"); run `--tune-fft` again.
 
 Normal rendering defaults to `estimate`, or accepts
