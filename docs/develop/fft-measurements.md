@@ -49,6 +49,9 @@
   link-time optimisation was consistently faster than the shipped `-O3`,
   with the same oracle accuracy; jrp kept the release flags and the x86-64
   baseline ([compiler flags on Apple silicon](#compiler-flags-on-apple-silicon)).
+  On the Linux and Windows runners GCC's `-O2` was 1.2 to 1.6 times slower
+  than `-O3`, and LTO and MSVC's other options were within the runners' noise
+  ([Linux and Windows runners](#compiler-flags-on-the-linux-and-windows-runners)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
@@ -77,6 +80,7 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 [long reverbs and zero latency](#long-reverbs-and-zero-latency) ·
 [the non-uniform engine](#the-non-uniform-engine) ·
 [compiler flags on Apple silicon](#compiler-flags-on-apple-silicon) ·
+[compiler flags on the Linux and Windows runners](#compiler-flags-on-the-linux-and-windows-runners) ·
 [idle after the tail](#idle-after-the-tail) ·
 [offline blocks](#offline-blocks) ·
 [supported workloads](#supported-workloads) ·
@@ -1017,6 +1021,42 @@ on jrp's Mac, not in the repository.
   [Workload measurements](../../.github/workflows/workloads.yml) workflow's
   "flags" run (PERF-65, [reproduce](#compiler-flags)).
 
+## Compiler flags on the Linux and Windows runners
+
+PERF-65's first [flags run](#compiler-flags) (1 December 2026, Workload
+measurements run 46774458849 on `1d6b741`, PR #487's branch): Release
+builds with PFFFT on the candidates' images, AMD EPYC 7763 runners with
+4 logical CPUs, six interleaved rounds, 48 kHz, Latency 0, 64-frame
+callbacks. Median mean time in ns a frame, then the median p99 callback in
+µs; lower is better. Shared runners: differences of a few percent are
+within their noise.
+
+Ubuntu 22.04, GCC 12.3.0:
+
+| Workload | `-O2` | `-O3` (shipped) | `-O3` + LTO |
+| --- | ---: | ---: | ---: |
+| Stereo room correction | 155.0, 26.6 | 109.0, 19.7 | 107.2, 19.6 |
+| 2-to-6 crossover | 366.5, 38.5 | 231.5, 26.1 | 229.3, 26.0 |
+| 30 s stereo reverb | 341.5, 49.2 | 283.2, 42.6 | 281.3, 42.2 |
+
+Windows Server 2022, MSVC 19.44:
+
+| Workload | `/O2 /Ob2` (shipped) | `/O2 /Ob3` | `/O2 /Ob2` + LTCG |
+| --- | ---: | ---: | ---: |
+| Stereo room correction | 136.2, 26.2 | 136.9, 26.3 | 135.6, 26.1 |
+| 2-to-6 crossover | 286.1, 33.8 | 285.3, 33.8 | 290.8, 34.4 |
+| 30 s stereo reverb | 332.9, 48.2 | 325.5, 48.6 | 328.9, 48.4 |
+
+- **GCC needs `-O3`.** `-O2` was 1.2 to 1.6 times slower, as in
+  October; link-time optimisation was 0.7 to 1.7% faster, within the
+  runners' noise and not worth a release change on one run.
+- **MSVC's options make no difference.** `/Ob3` and link-time code
+  generation were within 2.3% of the shipped settings either way.
+- **The same accuracy.** Every build passed the oracle tests with the same
+  worst error: 4.13 × 10⁻⁷ of the output peak on Linux (layouts,
+  AVX2+FMA) and 3.64 × 10⁻⁷ on Windows (history_validity, baseline).
+- Each job took 4 to 6 minutes.
+
 ## Idle after the tail
 
 EDGE-11's first candidate (18 November 2026): once silent input has
@@ -1920,7 +1960,7 @@ hand with "Instead, compare Release compiler flags on Linux and Windows"
 ticked (`gh workflow run workloads.yml -f flags=true`). It runs this on
 Ubuntu 22.04 with the newest GCC there and on Windows Server 2022 with
 Visual Studio 2022, the candidates' images and compilers, with PFFFT as
-those plug-ins ship it, in about 30 minutes; each job writes the summary to
+those plug-ins ship it, in about 6 minutes; each job writes the summary to
 its log and job summary and keeps both files as an artifact. Run it after a
 new major compiler or a substantial engine change.
 

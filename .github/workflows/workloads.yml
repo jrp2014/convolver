@@ -13,7 +13,7 @@ name: Workload measurements
 # check on the tag before each preview (docs/develop/releasing.md#candidates);
 # a job fails when a workload is over the budget.
 # With "flags", the flags job instead compares the portable Release compiler
-# settings on Linux and Windows (PERF-65, about 30 minutes).
+# settings on Linux and Windows (PERF-65, about 6 minutes).
 'on':
   workflow_dispatch:
     inputs:
