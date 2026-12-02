@@ -32,6 +32,6 @@
 
 - **2 December 2026 (PERF-49).** The engine's largest block is 16,384
   frames rather than 8,192, after measurements on jrp's M5 Max and on the
-  Linux and Windows runners (jrp, on PR #NNN). It changes processor load
+  Linux and Windows runners (jrp, on PR #489). It changes processor load
   and the output by float rounding only; there is still no user setting
   for it (29 November 2026).
