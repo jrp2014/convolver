@@ -19,11 +19,13 @@
   ([candidates](../docs/develop/releasing.md#candidates)). A test configures
   a small CMake project as a candidate is configured and checks the
   report, with cases for the ways options reach the compiler
-  (`tests/release/compile_options_tests.py`). Not covered: FFTW and
-  libsndfile, which `build_dependencies.py` builds apart with their own
-  options, and options that reach the compiler outside CMake's targets
-  (response files, compiler wrappers); the Linux run without AVX2 covers
-  them at run time.
+  (`tests/release/compile_options_tests.py`). A prebuilt object among a
+  target's sources is refused. Not covered: FFTW and libsndfile, which
+  `build_dependencies.py` builds apart with their own options; what a
+  response file given as an option holds; compiler wrappers; and
+  processor-specific code that needs no option (`__attribute__((target))`,
+  `#pragma GCC target`, assembly). The Linux command-line renderer's run
+  without AVX2 covers some of that at run time, on Linux only.
 - Release checks (REL-29): the Linux candidate's `convolver` runs on an
   emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which
   stops a program at any such instruction), names the baseline kernels and

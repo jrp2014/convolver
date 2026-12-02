@@ -11,6 +11,7 @@ the compiler gets, whatever the CMake that put it there looks like.
 """
 
 import importlib.util
+import json
 import re
 import shutil
 import subprocess
@@ -136,7 +137,47 @@ REFUSED = {
             'target_sources(convolver PRIVATE generated.cpp)',
             'set_source_files_properties(generated.cpp PROPERTIES COMPILE_OPTIONS -mavx512f)',
         ],
-        'convolver ',
+        re.compile(r'convolver \S*generated\.cpp'),
+    ),
+    # The re-review of 4d6e724: a library given to the linker in a flag.
+    # The link features are those of CMake 3.28's macOS and MSVC platforms.
+    'whole archive as on macOS': (
+        [
+            *HIDDEN,
+            'set(CMAKE_LINK_LIBRARY_USING_FORCE_LOAD "LINKER:-force_load <LIB_ITEM>")',
+            'set(CMAKE_LINK_LIBRARY_USING_FORCE_LOAD_SUPPORTED TRUE)',
+            'target_link_libraries(convolver PRIVATE $<LINK_LIBRARY:FORCE_LOAD,hidden>)',
+        ],
+        'hidden objects.cpp',
+    ),
+    'whole archive as with MSVC': (
+        [
+            *HIDDEN,
+            'set(CMAKE_LINK_LIBRARY_USING_MSVC_WHOLE "/WHOLEARCHIVE:<LIBRARY>")',
+            'set(CMAKE_LINK_LIBRARY_USING_MSVC_WHOLE_SUPPORTED TRUE)',
+            'target_link_libraries(convolver PRIVATE $<LINK_LIBRARY:MSVC_WHOLE,hidden>)',
+        ],
+        'hidden objects.cpp',
+    ),
+    'library file in a linker flag': (
+        [*HIDDEN, 'target_link_libraries(convolver PRIVATE "-Wl,$<TARGET_FILE:hidden>")'],
+        'hidden objects.cpp',
+    ),
+    'library file in the link options': (
+        [*HIDDEN, 'target_link_options(convolver PRIVATE $<TARGET_FILE:hidden>)'],
+        'hidden objects.cpp',
+    ),
+    'library by -l name': (
+        [*HIDDEN, 'target_link_libraries(convolver PRIVATE -L$<TARGET_FILE_DIR:hidden> -lhidden)'],
+        'hidden objects.cpp',
+    ),
+    'library by file name in a link folder': (
+        [
+            *HIDDEN,
+            'target_link_directories(convolver PRIVATE ${CMAKE_BINARY_DIR})',
+            'target_link_libraries(convolver PRIVATE libhidden.a)',
+        ],
+        'hidden objects.cpp',
     ),
     'Release flags of a subdirectory': (
         ['add_subdirectory(sub)', 'target_link_libraries(convolver PRIVATE sdk)'],
@@ -186,7 +227,7 @@ class CompileOptions(unittest.TestCase):
     def record(self, case, folder, configuration='Release', subdirectory=('', '')):
         """Configure the project with one case and read what it records."""
         source, build = folder / 'source', folder / 'build'
-        (source / 'portable').mkdir(parents=True)
+        (source / 'portable').mkdir(parents=True, exist_ok=True)
         (source / 'sub').mkdir()
         for name in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
             (source / name).write_text('int f() { return 0; }\n', encoding='utf-8')
@@ -216,7 +257,8 @@ class CompileOptions(unittest.TestCase):
         for name, (case, scope) in REFUSED.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
                 recorded = self.record(case, Path(temporary), subdirectory=subdirectories.get(name, ('', '')))
-                with self.assertRaisesRegex(ValueError, f'on {re.escape(scope)}'):
+                pattern = scope.pattern if isinstance(scope, re.Pattern) else re.escape(scope)
+                with self.assertRaisesRegex(ValueError, f'on {pattern}'):
                     self.check(recorded)
 
     def test_accepted(self):
@@ -233,6 +275,16 @@ class CompileOptions(unittest.TestCase):
         self.assertIn('-march=native -mavx2', recorded['convolver cli.cpp'])
         self.assertIn('-march=native', recorded['debug_code objects.cpp'])
 
+    def test_a_prebuilt_object_is_refused(self):
+        """Code compiled outside the build, with options nobody can see."""
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'source').mkdir()
+            (folder / 'source/prebuilt.o').write_bytes(b'')
+            case = ['target_sources(convolver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt.o)']
+            with self.assertRaisesRegex(ValueError, r'convolver: no target makes \S*prebuilt\.o'):
+                self.record(case, folder)
+
     def test_nothing_recorded_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'no file API reply'):
             self.verifier.recorded_compile_options(Path(temporary), 'Release', ['convolver'])
@@ -243,6 +295,68 @@ class CompileOptions(unittest.TestCase):
             self.record([], folder)
             with self.assertRaisesRegex(ValueError, 'not in the CMake code model: convolver_vst3'):
                 self.verifier.recorded_compile_options(folder / 'build', 'Release', ['convolver', 'convolver_vst3'])
+
+
+class VisualStudioModel(unittest.TestCase):
+    """Visual Studio's code model, as the Windows candidate's (4d6e724) gave it:
+    an OBJECT library's objects named for every configuration at once."""
+
+    def model(self, folder, objects):
+        reply = folder / 'build/.cmake/api/v1/reply'
+        reply.mkdir(parents=True)
+        targets = {
+            'convolver_io': {
+                'type': 'SHARED_LIBRARY',
+                'paths': {'build': '.', 'source': '.'},
+                'sources': [
+                    {'path': 'portable/io.cpp', 'compileGroupIndex': 0},
+                    {'path': f'{folder.as_posix()}/build/{objects}'},
+                ],
+                'compileGroups': [{'sourceIndexes': [0], 'compileCommandFragments': [{'fragment': '/O2 /Ob2'}]}],
+                'link': {'commandFragments': [{'fragment': 'kernel32.lib', 'role': 'libraries'}]},
+                'artifacts': [{'path': 'Release/convolver_io.dll'}],
+            },
+            'convolver_configuration_objects': {
+                'type': 'OBJECT_LIBRARY',
+                'paths': {'build': '.', 'source': '.'},
+                'sources': [{'path': 'portable/config.cpp', 'compileGroupIndex': 0}],
+                'compileGroups': [
+                    {'sourceIndexes': [0], 'compileCommandFragments': [{'fragment': '/O2 /Ob2 /arch:AVX2'}]}
+                ],
+                'artifacts': [{'path': 'convolver_configuration_objects.dir/Release/config.obj'}],
+            },
+        }
+        entries = []
+        for name, target in targets.items():
+            (reply / f'target-{name}.json').write_text(json.dumps({'name': name, **target}), encoding='utf-8')
+            entries.append({'name': name, 'jsonFile': f'target-{name}.json'})
+        model = {
+            'paths': {'build': f'{folder.as_posix()}/build'},
+            'configurations': [{'name': 'Release', 'targets': entries}],
+        }
+        (reply / 'codemodel-v2.json').write_text(json.dumps(model), encoding='utf-8')
+        responses = {'responses': [{'kind': 'codemodel', 'jsonFile': 'codemodel-v2.json'}]}
+        index = {'reply': {'client-convolver': {'query.json': responses}}}
+        (reply / 'index-1.json').write_text(json.dumps(index), encoding='utf-8')
+        return folder
+
+    def test_objects_named_for_every_configuration(self):
+        verifier = importlib.util.module_from_spec(SPEC)
+        SPEC.loader.exec_module(verifier)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.model(folder, 'convolver_configuration_objects.dir/$(Configuration)/config.obj')
+            recorded = verifier.recorded_compile_options(folder / 'build', 'Release', ['convolver_io'])
+        self.assertEqual(recorded['convolver_configuration_objects portable/config.cpp'], '/O2 /Ob2 /arch:AVX2')
+
+    def test_an_object_no_target_makes_is_refused(self):
+        verifier = importlib.util.module_from_spec(SPEC)
+        SPEC.loader.exec_module(verifier)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.model(folder, 'elsewhere.dir/Release/other.obj')
+            with self.assertRaisesRegex(ValueError, 'convolver_io: no target makes .*other.obj'):
+                verifier.recorded_compile_options(folder / 'build', 'Release', ['convolver_io'])
 
 
 if __name__ == '__main__':

@@ -48,6 +48,34 @@ def _normal(base, text):
     return os.path.normcase(os.path.normpath(path if path.is_absolute() else Path(base) / path))
 
 
+OBJECT_FILE = re.compile(r'\.(?:a|lib|o|obj)$', re.IGNORECASE)
+
+
+def _link_words(fragment):
+    """The file names and -l names in a link command fragment."""
+    words = []
+    for part in re.split(r'[\s,]+', fragment.strip()):
+        # /WHOLEARCHIVE:x, --whole-archive=x
+        word = re.sub(r'^/[A-Za-z]+:|^-[\w-]+=', '', part.strip('"\''))
+        if word and (word.startswith('-l') or not word.startswith('-')):
+            words.append(word)
+    return words
+
+
+def _owner(text, configuration, bases, owners, named):
+    """The target that makes a link input or object file, if any."""
+    # Visual Studio names an OBJECT library's objects for every configuration
+    # at once (objects.dir/$(Configuration)/config.obj).
+    text = text.replace('$(Configuration)', configuration)
+    if text.startswith('-l'):
+        library = text[2:]
+        candidates = (f'lib{library}.a', f'{library}.lib', f'lib{library}.so', f'lib{library}.dylib')
+        return next((named[os.path.normcase(c)] for c in candidates if os.path.normcase(c) in named), None)
+    if '/' not in text and '\\' not in text:
+        return named.get(os.path.normcase(text))
+    return next((owners[path] for path in (_normal(base, text) for base in bases) if path in owners), None)
+
+
 def recorded_compile_options(build_dir, configuration, targets):
     """What the compiler gets, for one configuration, for the code in the
     named targets (REL-29).
@@ -57,9 +85,11 @@ def recorded_compile_options(build_dir, configuration, targets):
     libraries' options, SHELL: groups, the directory's flags and definitions
     and each source's options. The code in a target is its own groups, the
     OBJECT libraries whose objects it takes and, for a binary, the libraries
-    on its link line in that configuration: a library linked only in Debug
-    is not in Release's. A link input or object file in the build folder
-    that names no target is refused. The scope of a group is its target and
+    on its link line in that configuration (every word of it, so a library
+    given in a linker flag or by -l name counts): a library linked only in
+    Debug is not in Release's. A prebuilt object or archive among a target's
+    sources, and a library on a link line that is in the build folder but
+    that no target makes, are refused. The scope of a group is its target and
     its first source ("convolver_core portable/kernels_avx2.cpp"), with the
     number of the others.
     """
@@ -84,10 +114,13 @@ def recorded_compile_options(build_dir, configuration, targets):
     inside = os.path.normcase(os.path.normpath(built)) + os.sep
     # Each library and object file the build makes, and its target.
     owners = {
-        _normal(built, artifact['path']): name
+        _normal(built, artifact['path'].replace('$(Configuration)', configuration)): name
         for name, target in loaded.items()
         for artifact in target.get('artifacts', [])
     }
+    # And by file name, for a library the linker finds by name (-lhidden,
+    # libhidden.a after -L or target_link_directories).
+    named = {Path(path).name: name for path, name in owners.items()}
     pending, seen, options = list(targets), set(), {}
     while pending:
         name = pending.pop()
@@ -95,23 +128,34 @@ def recorded_compile_options(build_dir, configuration, targets):
             continue
         seen.add(name)
         target = loaded[name]
-        inputs = [source['path'] for source in target['sources'] if 'compileGroupIndex' not in source]
-        if target['type'] != 'STATIC_LIBRARY':
-            link = target.get('link', {}).get('commandFragments', [])
-            inputs += [fragment['fragment'] for fragment in link if fragment['role'] == 'libraries']
-        for text in inputs:
-            if text.startswith('-'):
-                continue  # A flag or a system library (-lm, -framework).
-            paths = {_normal(built, text), _normal(built / target['paths']['build'], text)}
-            owner = next((owners[path] for path in paths if path in owners), None)
+        bases = (built, built / target['paths']['build'])
+        objects = [source['path'] for source in target['sources'] if 'compileGroupIndex' not in source]
+        for text in objects:
+            owner = _owner(text, configuration, bases, owners, named)
             if owner:
                 pending.append(owner)
-            elif ('/' in text or '\\' in text) and any(
-                path.startswith(inside) and re.search(r'\.(?:a|lib|o|obj)$', path, re.IGNORECASE) for path in paths
-            ):
-                # A bare name (kernel32.lib) is the system's; a path into the
-                # build folder that no target makes may hold any code.
-                raise ValueError(f'{name}: no target makes {text}, which is in the build folder')
+            elif OBJECT_FILE.search(text):
+                # A prebuilt object or archive, anywhere, may hold any code.
+                raise ValueError(f'{name}: no target makes {text}')
+        # Every word of the link command (-Wl,-force_load lib.a,
+        # /WHOLEARCHIVE:lib.lib, link options), not only its libraries.
+        link = target.get('link', {}).get('commandFragments', []) if target['type'] != 'STATIC_LIBRARY' else []
+        for fragment in link:
+            for text in _link_words(fragment['fragment']):
+                owner = _owner(text, configuration, bases, owners, named)
+                if owner:
+                    pending.append(owner)
+                elif (
+                    OBJECT_FILE.search(text)
+                    and ('/' in text or '\\' in text)
+                    and any(
+                        _normal(base, text.replace('$(Configuration)', configuration)).startswith(inside)
+                        for base in bases
+                    )
+                ):
+                    # A bare name (kernel32.lib) or a file outside the build
+                    # (the prebuilt FFTW and libsndfile) is not the build's.
+                    raise ValueError(f'{name}: no target makes {text}, which is in the build folder')
         for group in target.get('compileGroups', []):
             sources = [target['sources'][i]['path'] for i in group['sourceIndexes']]
             scope = f'{name} {sources[0]}' + (f' and {len(sources) - 1} more' if len(sources) > 1 else '')
