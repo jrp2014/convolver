@@ -75,9 +75,11 @@ nearest-rate substitution.
 `--block-size` is the engine's latency in frames, from 0 (the default, as the
 plug-ins) to 1048576. It is not the historical partition count, and since
 0.13.0 it does not set the transform size: the engine sums a filter's first
-taps directly and divides the rest into blocks of 64 to 8192 frames whatever
-the latency, so any value works with every FFT backend. A larger latency can
-use somewhat less processor time; above 16384 frames it only adds delay. The
+taps directly and divides the rest into blocks of 64 to 16384 frames whatever
+the latency (at most 8192 for a filter so large that the larger blocks would
+pass the storage limit), so any value works with every FFT backend. A larger latency can
+use somewhat less processor time; above 32768 frames (16384 with the smaller
+blocks) it only adds delay. The
 CLI trims the leading latency by default and always drains the complete
 FIR/routing tail. `--keep-latency` retains
 it for callers that need the untrimmed stream. No input frames means no
@@ -742,7 +744,7 @@ convolver --filter room.cfg --input music.wav --output corrected.wav \
 ```
 
 Tuning needs no input audio or IR. It prepares the forward and inverse
-transforms of every block size the engine uses (128 to 16384 points), so one
+transforms of every block size the engine uses (128 to 32768 points), so one
 file serves every `--block-size`, using `patient`
 planning by default; `--fft-plan measure` searches less extensively and
 `--fft-plan exhaustive` tries every algorithm FFTW has, which can take much
@@ -753,6 +755,11 @@ cuts short may not be stored as reusable wisdom for that mode; tune without a
 limit when the wisdom is for `--fft-wisdom`. The wisdom
 destination must be a **new file**; existing files and aliases are never replaced.
 Use a different filename when retuning, then replace an older cache deliberately.
+A wisdom file tuned by a version before PERF-49 (December 2026) lacks the
+32,768-point plans that filters longer than about 135,000 taps now use (all
+but those large enough to keep the smaller blocks), so a run with it refuses
+such a filter ("FFTW wisdom has no matching plans for
+this block size and planning mode"); run `--tune-fft` again.
 
 Normal rendering defaults to `estimate`, or accepts
 `--fft-plan measure|patient|exhaustive` (optionally with `--fft-time-limit`) to

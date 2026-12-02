@@ -433,22 +433,9 @@ relevant to a convolver unless the product changes.
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and
   the CPU indication beside the Latency menu
   ([measurements](docs/develop/fft-measurements.md#the-non-uniform-engine));
-  the block sizes were measured on Apple silicon on 29 November 2026, and
-  PERF-49 tests the one change they suggest.
-- [ ] **PERF-49 — Test a largest real-time block of 16,384 frames.** On
-  jrp's M5 Max a 30 s stereo reverb cost 33% less CPU with a largest block
-  of 16,384 frames than with 8,192 (0.76 → 0.51% of a core at Latency 0),
-  for 0.8 MiB and 1.4 ms more, and a p99.9 callback of 48 µs against 26;
-  filters up to about 1.4 s never reach the cap
-  ([sweep](docs/develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon)).
-  **First** measure 8,192 against 16,384 on the Linux and Windows x86-64 runners (the
-  [workload measurements](docs/develop/fft-measurements.md#supported-workloads))
-  at 96 kHz in 64-frame callbacks (667 µs), where one 32,768-point
-  transform has the least room. **Done when** the change is made with every
-  supported workload's p99 callback well under the 50% ceiling on every
-  runner and the oracle tests passing, or the measurements rule it out. It
-  changes a default (processor load, and output by float rounding), so ask
-  jrp before changing it.
+  the block sizes were measured on Apple silicon on 29 November 2026 and on
+  the x86-64 runners on 1 December 2026, and the largest block is 16,384
+  frames since PERF-49.
 - [ ] **PERF-29 — A quicker start for long filters in Audacity.** Audacity 4
   makes a fresh plug-in pair at every Play, so the filter is prepared from
   scratch each time: a 120 s filter adds 0.40 s from Play to first sound on
@@ -522,8 +509,8 @@ relevant to a convolver unless the product changes.
   the engine splits it. Split `forward`/`inverse` entry points on
   the internal `RealFft` would remove two passes per transform. After 1.0.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
-  (`portable/kernels.inc`) sweeps every bin of each partition: at an
-  8,192-frame block its sums spill a typical L1 data cache, and offline at
+  (`portable/kernels.inc`) sweeps every bin of each partition: at a
+  16,384-frame block its sums spill a typical L1 data cache, and offline at
   65,536 frames a 30 s filter streams about 22 MiB of accumulator traffic per
   path per block. Tiles of 512 to 1,024 bins keep the sums in cache with
   the same order of additions. The audit of 26 November 2026 found

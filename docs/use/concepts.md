@@ -104,7 +104,7 @@ up.
 ## How long filters are calculated
 
 The engine sums an IR's first taps directly, so that at Latency 0 it adds no
-delay. It divides the rest into blocks that grow from 64 to 8192 frames,
+delay. It divides the rest into blocks that grow from 64 to 16384 frames,
 choosing the sizes for each filter, and transforms them with an FFT. Each
 size of block is combined with a history of transformed input blocks,
 converted back to samples, and added to the output, with the part that

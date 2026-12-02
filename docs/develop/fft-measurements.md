@@ -20,7 +20,10 @@
   core, checked before each preview
   ([the everyday budget](#the-everyday-budget)). Measured again at 0.22.17
   (29 November 2026), with PFFFT the full 7.1 matrix at 96 kHz is also
-  within the ceiling on the Linux and Windows runners, and room correction
+  within the ceiling on the Linux and Windows runners (though not on the
+  AMD EPYC 7763 Windows runner of 1 December, at 28.6% of a core at
+  Latency 0 in 64-frame callbacks:
+  [on the x86-64 runners](#largest-block-on-the-x86-64-runners)), and room correction
   costs about half as much as on 21 November, on runners with other CPUs
   ([again at 0.22.17](#again-at-02217-with-pffft)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
@@ -41,10 +44,16 @@
   accuracy; jrp kept Accelerate as the Mac default
   ([on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon)).
 - Partition layout (29 November 2026, jrp's M5 Max): on a 30 s reverb a
-  largest block of 16,384 frames cost 33% less CPU than the shipped 8,192
-  with peaks still small there, larger ones little more for much larger
+  largest block of 16,384 frames cost 33% less CPU than the 8,192 shipped
+  then, with peaks still small there, larger ones little more for much larger
   peaks, and 1.4 s filters never reach the cap; no user setting
   ([largest block and Latency](#largest-block-and-latency-on-apple-silicon)).
+- Largest block on x86-64 (PERF-49, 1 December 2026, GitHub's Linux and
+  Windows runners, 96 kHz in 64-frame callbacks): 16,384 frames cost 16 to
+  47% less CPU than 8,192 on reverbs of 10 to 60 s, with every reverb's p99
+  callback under 40% of the 50% ceiling (the 7.1 matrix, which does not
+  reach the cap, is unchanged); the engine uses 16,384 since
+  ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 
@@ -934,7 +943,7 @@ the number of partitions at Latency 0:
 | 256 | 12.37 | 12.31 | 11.15 | — | — | 206 / 296 / 349 | 5.0 | 44.1 | 5,630 |
 | 1,024 | 3.42 | 3.44 | 3.25 | 3.26 | — | 62 / 116 / 162 | 5.5 | 44.1 | 1,418 |
 | 4,096 | 1.14 | 1.06 | 1.02 | 0.97 | 0.90 | 24 / 55 / 129 | 6.8 | 44.5 | 369 |
-| 8,192 (shipped) | 0.76 | 0.69 | 0.61 | 0.63 | 0.60 | 20.5 / 26.2 / 43.0 | 7.5 | 45.0 | 195 |
+| 8,192 (shipped then) | 0.76 | 0.69 | 0.61 | 0.63 | 0.60 | 20.5 / 26.2 / 43.0 | 7.5 | 45.0 | 195 |
 | 16,384 | 0.51 | 0.47 | 0.42 | 0.39 | 0.36 | 42.8 / 47.6 / 69.4 | 8.9 | 45.8 | 111 |
 | 32,768 | 0.44 | 0.39 | 0.35 | 0.33 | 0.29 | 51.5 / 118.5 / 140.9 | 9.1 | 48.0 | 69 |
 | 65,536 | 0.39 | 0.36 | 0.32 | 0.29 | 0.25 | 38.7 / 191.5 / 230.2 | 9.9 | 51.0 | 51 |
@@ -956,7 +965,8 @@ What the sweep shows:
   the period on this Mac. The next steps saved only 14 and 11% while the
   p99.9 rose 2.5 and 1.6 times. A slower x86-64 machine at 96 kHz in
   64-frame callbacks (667 µs) has a much smaller margin for one large
-  transform, so PERF-49 measures there before any change.
+  transform, so PERF-49 measured there before the change
+  ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)).
 - **Shorter filters do not reach the cap.** For the 1.4 s room correction
   the planner chose the same stages (direct 64, then blocks of 64, 256,
   1,024 and 4,096 frames) for every largest block from 4,096 to 32,768:
@@ -978,6 +988,59 @@ What the sweep shows:
   the planner nor the noise estimate knows, and timing at load would vary
   with the machine's load and between sessions. Latency is the user's
   setting for this trade-off.
+
+### Largest block on the x86-64 runners
+
+PERF-49 (1 December 2026) measured a largest block of 8,192 against 16,384
+frames where one 32,768-point transform has the least room: 96 kHz in
+64-frame callbacks (667 µs), Latency 0, warm, on GitHub's `ubuntu-latest`
+(AMD EPYC 9V74, 4 logical CPUs, GCC 15.2) and `windows-latest` (AMD EPYC
+7763, MSVC 19.52) runners: Release builds of `main` at `30ca632` with
+PFFFT 1.3.2 and the AVX2+FMA kernels, in Actions run 46767280045 of an
+experiment branch (commit `2b81910`). Each job ran the
+[supported workloads](#supported-workloads) four times on one machine, in the
+order 8,192, 16,384, 16,384, 8,192, so that neither size had the machine
+alone or first; three rounds each, so six results per size, of which the
+medians are below ([rows](../benchmarks/2026-12-01-perf49-largest-block.csv),
+only the 96 kHz, 64-frame, warm results; the experiment branch, not kept,
+forced the layout through a `--largest` option of the workloads script). A first run without the pairing put each
+size on a different processor model and was discarded.
+
+| Workload | Linux CPU, ns/frame (8,192 → 16,384) | Linux p99, µs | Windows CPU, ns/frame | Windows p99, µs |
+| --- | --- | --- | --- | --- |
+| Stereo, 5.1 and 7.1 correction, 2-to-6 crossover | within 1% | unchanged | within 5% | unchanged |
+| 7.1 matrix | 2,283 → 2,280 | 165 → 166 | 3,000 → 2,982 | 287 → 291 |
+| Stereo reverb 10 s | 192 → 137 (−28%) | 31 → 48 | 246 → 207 (−16%) | 57 → 83 |
+| Stereo reverb 30 s | 525 → 298 (−43%) | 48 → 48 | 504 → 344 (−32%) | 67 → 79 |
+| Stereo reverb 60 s | 990 → 531 (−46%) | 81 → 58 | 909 → 551 (−39%) | 90 → 88 |
+| True stereo reverb 10 s | 387 → 252 (−35%) | 43 → 54 | 430 → 340 (−21%) | 68 → 92 |
+| True stereo reverb 30 s | 1,015 → 555 (−45%) | 84 → 66 | 944 → 604 (−36%) | 97 → 103 |
+| True stereo reverb 60 s | 1,919 → 1,013 (−47%) | 145 → 87 | 1,763 → 997 (−43%) | 158 → 114 |
+| 7.1 reverb 10 s | 902 → 605 (−33%) | 80 → 70 | 1,067 → 828 (−22%) | 116 → 121 |
+
+- **Every reverb's p99 stayed well under the 50% ceiling (333 µs).** The
+  worst at 16,384 was 121 µs (7.1 reverb on Windows). The 7.1 matrix, which
+  does not reach the cap, is the costliest at either size: p99 291 µs on
+  Windows, 87% of the ceiling, and 28.6% of a core there, over the 25%
+  mean ceiling at either size, on a different processor from the runs of
+  [again at 0.22.17](#again-at-02217-with-pffft).
+- **Short reverbs' peaks rose and long ones' fell.** One transform of
+  32,768 points cannot be split across callbacks, so the stereo and true
+  stereo 10 s reverbs' p99 and p99.9 rose (stereo p99.9 37 → 61 µs on Linux, 79 → 112 µs on
+  Windows); a 60 s reverb had fewer 8,192-frame partitions to sum, so its
+  p99.9 fell (true stereo 157 → 97 µs on Linux, 210 → 148 µs on Windows).
+- **Single callbacks above the period** (667 µs) were as rare at either
+  size: 4 of 72 results at 8,192 and 2 of 72 at 16,384 on Windows, none
+  on Linux; the shared runners' outliers, as in the
+  [supported workloads](#supported-workloads).
+- **Memory and accuracy.** Peak memory rose by at most 2 MiB. The direct
+  double-precision oracle tests' worst error was 5.17 × 10⁻⁷ of the output
+  peak (4.34 float epsilons) at both sizes.
+
+The engine's largest block is 16,384 frames since (jrp's decision of
+2 December 2026). The offline engine kept its measured 65,536-frame blocks,
+now four times the largest real-time block rather than eight
+([offline blocks](#offline-blocks)).
 
 ## Idle after the tail
 
@@ -1042,12 +1105,14 @@ PERF-23 (26 November 2026): the noise estimate behind Gain mode Estimated
 (`estimate_attenuation`) runs a convolution of ten filter lengths of noise
 offline. Its engine asked for a latency near the filter length so that a
 long filter would be summed in large blocks, which the uniform engine gave.
-The non-uniform engine (PERF-2) caps its stages at 8,192 frames and turns any
+The non-uniform engine (PERF-2) capped its stages at 8,192 frames then (16,384
+since PERF-49) and turns any
 further latency into a plain delay, so a 30-second filter was summed as 176
 partitions of 8,192 frames, and its whole spectrum was read again for every
 block. The estimate now uses an offline engine whose stages grow to eight
 times the largest real-time block, 65,536 frames
-([`offline_engine.hpp`](../../portable/offline_engine.hpp)). Real-time
+([`offline_engine.hpp`](../../portable/offline_engine.hpp); four times
+since PERF-49 raised the real-time block, so still 65,536). Real-time
 processing is unchanged. The figure changes by float rounding only: by at
 most 0.0000016 dB below.
 
@@ -1344,8 +1409,9 @@ What the runs show:
 - **Cost grows in proportion to length beyond about 30 s at 48 kHz.**
   Doubling 2,880,000 taps to 5,760,000 cost 1.65 to 2.25 times as much,
   where tripling 480,000 to 1,440,000 cost 1.45 to 1.9 times as much: the
-  engine's largest block is 8,192 frames, so beyond that every further
-  8,192 taps add the same work.
+  engine's largest block was 8,192 frames, so beyond that every further
+  8,192 taps add the same work (16,384 since
+  [PERF-49](#largest-block-on-the-x86-64-runners)).
 - **Memory is about 2.3 to 5 times the filter's samples while playing, and
   6 to 10 times during a replacement,** for the filters of 7 MiB and more,
   large enough to measure. One filter per channel costs the most and true
@@ -1394,10 +1460,10 @@ What this means for the items waiting on PERF-3:
   filters approach 250 ms (no limit is set for them), so they may hold a
   host's thread too long. Running the load-timing tests with those filters
   would show whether they do, and decide VST3-5.
-- **PERF-2's tuning:** a largest block above 8,192 frames is the evident
-  experiment for filters longer than about 30 s, as long as the spreading
-  keeps its larger work out of any one callback. Latency 0's extra cost on
-  room-correction filters (20 to 40% on the quieter runners) is the other. Both need jrp's Apple
+- **PERF-2's tuning:** a largest block above 8,192 frames was the evident
+  experiment for filters longer than about 30 s; PERF-49 raised it to
+  16,384 ([on the x86-64 runners](#largest-block-on-the-x86-64-runners)). Latency 0's extra cost on
+  room-correction filters (20 to 40% on the quieter runners) is the other, and needs jrp's Apple
   silicon measurements; the virtual M1 here is indicative only.
 - **EDGE-11's other candidates:** no supported workload needs them to play
   in real time. The one that falls short, the full 7.1 matrix at 96 kHz,
