@@ -160,6 +160,29 @@ def peak_rss_windows(process):
     return counters.PeakWorkingSetSize
 
 
+def command(benchmark, case, scenario, latency, callback, seconds):
+    """The benchmark's command line for one run of a case from cases()."""
+    return [
+        str(benchmark),
+        '--scenario',
+        scenario,
+        '--taps',
+        str(case['taps']),
+        '--inputs',
+        str(case['inputs']),
+        '--outputs',
+        str(case['outputs']),
+        '--layout',
+        case['layout'],
+        '--block',
+        str(latency),
+        '--callback',
+        str(callback),
+        '--seconds',
+        str(seconds),
+    ]
+
+
 def run(command):
     """Run the benchmark; return its result row and peak resident bytes."""
     # Errors go to a file, so a child that writes much to both streams
@@ -418,26 +441,8 @@ def main():
                 runs = [('warm', latency, callback) for latency, callback in WARM]
                 runs += ONCE if case['workload'] != 'baseline' else []
             for scenario, latency, callback in runs:
-                command = [
-                    args.benchmark,
-                    '--scenario',
-                    scenario,
-                    '--taps',
-                    str(case['taps']),
-                    '--inputs',
-                    str(case['inputs']),
-                    '--outputs',
-                    str(case['outputs']),
-                    '--layout',
-                    case['layout'],
-                    '--block',
-                    str(latency),
-                    '--callback',
-                    str(callback),
-                    '--seconds',
-                    str(args.seconds if scenario == 'warm' else 0.001),
-                ]
-                result, peak = run(command)
+                seconds = args.seconds if scenario == 'warm' else 0.001
+                result, peak = run(command(args.benchmark, case, scenario, latency, callback, seconds))
                 row = {'round': number, **case, 'latency': latency, **result, 'peak_rss_bytes': peak, 'machine': host}
                 row['scenario'] = scenario
                 row['callback'] = callback
