@@ -755,7 +755,8 @@ cuts short may not be stored as reusable wisdom for that mode; tune without a
 limit when the wisdom is for `--fft-wisdom`. The wisdom
 destination must be a **new file**; existing files and aliases are never replaced.
 Use a different filename when retuning, then replace an older cache deliberately.
-A wisdom file tuned by 0.22.41 or an earlier version lacks the
+A wisdom file tuned by 0.22.41 or an earlier preview, or a source build
+before 0.22.62, lacks the
 32,768-point plans that filters longer than about 135,000 taps now use (all
 but those large enough to keep the smaller blocks), so a run with it refuses
 such a filter ("FFTW wisdom has no matching plans for

@@ -81,7 +81,7 @@ and crossovers use 1.4 s filters (65,536 taps at 48 kHz), one per output.
 | 10 s 7.1 reverb | 3.1% | 9.4% | 2.0% | 5% | 42 ms | 74 MiB (150 MiB) |
 
 The reverb rows predate the larger blocks that Convolver uses for long
-reverbs since December 2026, which cost 16 to 47% less on reverbs of 10 to 60 s at 96 kHz on the Linux
+reverbs from 0.22.68, which cost 16 to 47% less on reverbs of 10 to 60 s at 96 kHz on the Linux
 and Windows runners, with a 10 s reverb's slowest buffers a little slower
 ([measurements](../develop/fft-measurements.md#largest-block-on-the-x86-64-runners)).
 

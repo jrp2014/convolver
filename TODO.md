@@ -166,6 +166,16 @@ Foundation items are parked by owner decision instead.
   file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
   `examples/` with the 18 examples beside `examples/first-use/`, and no
   guide or message names `presets/`.
+- [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
+  December 2026 to plan one for 1.0
+  ([decisions](docs/project/decisions.md#documentation)): the pages of
+  `docs/use/` published as a site with a sidebar, search and per-system
+  tabs, built from the same files (for example with MkDocs on GitHub
+  Pages) by a workflow, so there is no second copy to keep in step.
+  **Remains** choosing the tool (a new dependency for jrp to approve), the
+  workflow, and links that work both on GitHub and on the site. **Done
+  when** the site publishes from `main` and the README and release notes
+  link it.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.33 files, with REAPER step 11's check that a file

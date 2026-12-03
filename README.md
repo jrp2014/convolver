@@ -22,17 +22,17 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
 1. **Download** the file for your computer from the
    [release page](https://github.com/jrp2014/convolver/releases/tag/v0.22.68):
    - a Mac with Apple silicon: the file ending `macos-arm64.pkg`; an Intel
-     Mac: `macos-x86_64.pkg`. **Apple menu > About This Mac** shows
-     **Chip** (such as Apple M1) on Apple silicon and **Processor** on Intel;
+     Mac: `macos-x86_64.pkg` ([which Mac you have](docs/use/install.md#installers));
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
      your host is a [32-bit program](docs/use/install.md#32-bit-windows-hosts);
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
      ([where each plug-in goes](docs/use/install.md#where-each-plug-in-goes)).
-2. **Install.** Open the installer and keep its choices. The Mac installers
-   are signed and notarized. The Windows installer is unsigned, so Windows
-   says it protected your PC: choose **More info**, then **Run anyway**. It
-   needs the [Microsoft Visual C++ runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) first
-   ([install the plug-ins](docs/use/install.md)).
+2. **Install.** On Windows, first install the
+   [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64), which many
+   computers already have. Open the installer and keep its choices. The Mac
+   installers are signed and notarized. The Windows installer is unsigned,
+   so Windows may say it protected your PC: choose **More info**, then
+   **Run anyway** ([install the plug-ins](docs/use/install.md)).
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
    track. In Convolver's window choose **Choose Filter** > **Choose File…**
@@ -47,7 +47,7 @@ or the LV2 plug-in's file chooser instead.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ 2015–2022 runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
 | Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
 | Plug-in window | Yes, in both | Yes | No: the host's own controls |
 | Command-line tools | Yes | Yes | Yes |
@@ -316,9 +316,10 @@ playing for hours with the window closed. Convolver is built for that:
 ## Preview status
 
 [0.22.68](https://github.com/jrp2014/convolver/releases/tag/v0.22.68) is the latest developer preview.
-Its signed Mac plug-ins passed render, project-reopen and refused-filter
-checks in REAPER on Apple silicon, measured rather than listened to, and
-GarageBand showed changes made in Convolver's window. Earlier previews have
+Its signed Mac VST3 passed render, project-reopen and refused-filter
+checks in REAPER on Apple silicon, measured rather than listened to, and in
+GarageBand the Audio Unit's window and GarageBand's own controls each
+showed changes made in the other. Earlier previews have
 also been tried in Audacity.
 Nobody has yet
 tried the Windows window, the 32-bit Windows package or the packaged LV2

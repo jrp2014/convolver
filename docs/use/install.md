@@ -40,7 +40,8 @@ The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
 
-Windows needs the [Microsoft Visual C++ 2015–2022 runtime](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist):
+Windows needs the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
+(also called the 2015–2022 runtime):
 `vc_redist.x64.exe`, or `vc_redist.x86.exe` for the
 [32-bit package](#32-bit-windows-hosts). The installer stops and says so
 if it is missing. The plug-in has

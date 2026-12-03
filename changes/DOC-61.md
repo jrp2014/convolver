@@ -18,3 +18,12 @@
 
 - [x] **DOC-61 — Put the quick start first for new users.** 3 December
   2026 ([README](../README.md#quick-start)).
+
+## Decisions: Documentation
+
+- **3 December 2026.** Turn on GitHub Discussions with a Q&A category, so
+  new users can ask setup questions without filing a bug; the guides point
+  there once it is on.
+- **3 December 2026.** Plan a website for the user guides for 1.0, built
+  from `docs/use/` itself so that the pages keep one source (DOC-64). See
+  [TODO](../TODO.md).
