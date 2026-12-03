@@ -66,6 +66,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 | **DIAG-21** | The glossary's words in the messages and labels that still differ, apart from the `--speaker-map` spelling | |
+| **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
 
 ### Depends on
@@ -248,6 +249,12 @@ Foundation items are parked by owner decision instead.
   with no old spelling kept before 1.0. **Done when** those strings, the
   tests that match them and the pages that quote them use the glossary's
   words, and the `--speaker-map` spelling is decided.
+- [ ] **DIAG-22 — Recognise an `.aupreset` given as a filter.** An
+  `.aupreset` is XML text, so `convolver-preset room.aupreset x.vstpreset`
+  and `convolver --inspect room.aupreset` read it as a configuration list
+  and report "There is no file at <?xml version="1.0" encoding="UTF-8"?>".
+  **Done when** both say that an `.aupreset` is not a filter they read (and
+  that `convolver-preset` converts only a `.vstpreset`), with a test.
 
 ## Plug-ins: VST3, LV2 and AU
 
