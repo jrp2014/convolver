@@ -160,7 +160,7 @@ ignores them there.
   file names, so give each preset its own name,
   such as `room-48000.vstpreset`. This preset menu is checked in Audacity,
   as are Choose File… and the recent files in Convolver's window, which need no copying
-  ([in Audacity](first-sound-in-a-host.md#in-audacity)). Audacity always runs Convolver with two channels, even on a
+  ([in Audacity](plugins.md#set-up-audacity)). Audacity always runs Convolver with two channels, even on a
   mono track, so use a stereo (2-in, 2-out) or mono filter, and set its playback
   rate to the filter's
   ([the rate a host plays at](plugins.md#status-and-the-convolver-log)).
@@ -171,7 +171,7 @@ ignores them there.
   Gain mode, Mix and Latency load with the filter, as from the host's preset menu.
   In Audacity 4 this avoids the preset folder, but it is not yet checked
   in Audacity, so export a few seconds and compare as
-  [in Audacity](first-sound-in-a-host.md#in-audacity) says.
+  [in Audacity](plugins.md#set-up-audacity) says.
 - **AU:** load the `.aupreset` from the host's preset menu. Logic and
   GarageBand list the user presets in their [preset folder](#preset-folders).
 - **LV2:** copy the whole `room.preset.lv2` folder into a

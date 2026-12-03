@@ -40,6 +40,18 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 | Use a filter made for Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](other-programs.md) | [Configuration files](configuration.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](free-impulse-responses.md) | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 
+## Common setups
+
+Most people arrive with one of three jobs. Each goes through the same
+steps as [your first sound in a host](first-sound-in-a-host.md), with your
+own filter in place of the example.
+
+| Job | Your filter | In the host | Read |
+| --- | --- | --- | --- |
+| Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugins.md#settings) |
+| Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Estimated** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
+| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugins.md#bypass), [channels](plugins.md#channels) |
+
 ## All pages for users
 
 To get started you need only one tutorial: [your first filter](first-filter.md)

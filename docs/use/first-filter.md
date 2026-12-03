@@ -7,32 +7,31 @@ For anyone trying the command-line tool for the first time. You will filter
 three example recordings that come with Convolver and check the results, then
 filter your own file.
 
-**In short:** get `convolver` from a preview package or build it, run it on `examples/first-use/stereo`, and
+**In short:** download a preview package, run its `convolver` on `examples/first-use/stereo`, and
 compare the output with the expected file. Then give it your own IR or `.cfg`
 and your own WAV file.
 
 ## 1. Get the command-line tool
 
-A preview package has `convolver` in its `bin/` folder and the examples in
-`examples/first-use/`: run the commands below from the extracted package
-folder with `./bin/convolver` in place of `./build/convolver`. To build it
-from the source instead, on macOS with Homebrew, or Debian and Ubuntu:
+Download the ZIP archive for your computer from the
+[release page](https://github.com/jrp2014/convolver/releases) (the file
+ending `macos-arm64.zip`, `macos-x86_64.zip`, `windows-x86_64.zip` or
+`linux-x86_64.zip`) and extract it into a new folder. Use the ZIP archive
+here even if you installed the
+plug-ins with an installer: the commands write their output files into
+the folder they run in.
+Open Terminal in that folder (on Windows, PowerShell, and use
+`.\bin\convolver.exe` in place of `./bin/convolver`) and check the tool
+runs:
 
 ```sh
-brew install cmake libsndfile
-sudo apt-get install cmake g++ python3 libfftw3-dev libsndfile1-dev
+./bin/convolver --version
 ```
 
-Then, from the folder holding the source:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-./build/convolver --version
-```
-
-The last command prints the version. If a command fails, or you are on Windows,
-see [build from source](../develop/build.md).
+It prints the version. On a Mac, clear an unsigned download's quarantine
+first ([unsigned previews](install.md#unsigned-previews)). To build the
+tool from source instead, see [build from source](../develop/build.md) and
+use `./build/convolver` in the commands below.
 
 ## 2. Filter the examples
 
@@ -45,13 +44,13 @@ filters, each with an input recording and the output it should give:
 - `crossover/`: a `.cfg` that splits stereo into six outputs, low, mid and high
   bands for each side.
 
-Run all three from the source folder:
+Run all three from the package folder:
 
 <!-- first-use-example -->
 ```sh
-./build/convolver --filter examples/first-use/mono/impulse.wav --input examples/first-use/mono/input.wav --output mono.wav
-./build/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
-./build/convolver --filter examples/first-use/crossover/filter.cfg --input examples/first-use/crossover/input.wav --output crossover.wav
+./bin/convolver --filter examples/first-use/mono/impulse.wav --input examples/first-use/mono/input.wav --output mono.wav
+./bin/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
+./bin/convolver --filter examples/first-use/crossover/filter.cfg --input examples/first-use/crossover/input.wav --output crossover.wav
 ```
 
 Each command writes a 32-bit float WAV. Convolver removes its own processing
@@ -61,7 +60,7 @@ from rounding differences smaller than 0.00001. Check it:
 
 <!-- first-use-example -->
 ```sh
-./build/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
+./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
 ```
 
 The last line printed is `Match: no sample differs by more than the limit
@@ -75,8 +74,8 @@ Ask Convolver what a configuration does without filtering anything:
 
 <!-- first-use-example -->
 ```sh
-./build/convolver --validate examples/first-use/crossover/filter.cfg
-./build/convolver --inspect examples/first-use/stereo/filter.cfg
+./bin/convolver --validate examples/first-use/crossover/filter.cfg
+./bin/convolver --inspect examples/first-use/stereo/filter.cfg
 ```
 
 `--validate` prints one line saying whether the file can be used. `--inspect`
@@ -89,13 +88,13 @@ field.
 With a multichannel IR, each IR channel filters the matching input channel:
 
 ```sh
-./build/convolver --filter impulse.wav --input music.wav --output corrected.wav
+./bin/convolver --filter impulse.wav --input music.wav --output corrected.wav
 ```
 
 With a configuration, and 24-bit output:
 
 ```sh
-./build/convolver --filter room.cfg --input music.wav --output corrected.wav --output-format wav-pcm24
+./bin/convolver --filter room.cfg --input music.wav --output corrected.wav --output-format wav-pcm24
 ```
 
 The input's sample rate and channel count must match the filter, except
