@@ -253,7 +253,8 @@ class InstallerTests(unittest.TestCase):
             # The all-users tools themselves, as the package installs them.
             tools_folder = system / 'Library/Application Support/Convolver'
             (tools_folder / 'bin').mkdir(parents=True)
-            (tools_folder / 'bin/convolver').write_bytes(b'tool')
+            # A script header, so Windows' sh counts it as executable too.
+            (tools_folder / 'bin/convolver').write_bytes(b'#!/bin/sh\n')
             (tools_folder / 'bin/convolver').chmod(0o755)
             (tools_folder / 'VERSION.txt').write_text(f'Convolver {system_tools}\nRelease.\n')
         if tools:
