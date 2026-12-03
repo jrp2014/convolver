@@ -66,7 +66,6 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 | **REL-31** | Try the VST3 SDK's module-info reader in a small Windows installer helper in place of REL-30's NSIS reader; keep it only if simpler overall | jrp, 3 December 2026: separately from REL-30 |
-| **DIAG-21** | The glossary's words in the messages and labels that still differ, apart from the `--speaker-map` spelling | |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
 
@@ -97,7 +96,6 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33 and 0.22.41 were built from their tags |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
-| **DIAG-21**, the `--speaker-map config` value | Renaming the command line's one "config" | The new spelling, if any |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
 ### Parked
@@ -240,24 +238,6 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-21 — The glossary's words in the remaining messages.** Per
-  the [words Convolver uses](docs/use/concepts.md#words-convolver-uses),
-  a `.cfg`'s files are IR files, not filter files. These strings still
-  differ: the `filter '…'` prefixes such as `filter 'irs/left.wav': IR file
-  not found` (`config.cpp`); "Check how the filter files are scaled"
-  (`main.cpp`, `attenuation.cpp`; `command-line.md`'s gain section); the
-  window's software line "filter files read with" (`host_report.cpp`;
-  `plugin-window.md`'s File, software and log entry, Mac and Windows notes),
-  which means every sound file it reads; the LV2 Filter parameter's
-  "impulse response file" and "a list of them" (`generate_ttl.py`); the
-  log's "host's present configuration" for audio settings
-  (`host_log.cpp`); and "Choose a mono or stereo impulse response"
-  (`host_report.cpp`), which omits four-channel true stereo. `raw filter`
-  and the `--raw-filter-format` and `raw-filter` names stay. The
-  `--speaker-map config` value, the one "config" left, is jrp's decision,
-  with no old spelling kept before 1.0. **Done when** those strings, the
-  tests that match them and the pages that quote them use the glossary's
-  words, and the `--speaker-map` spelling is decided.
 - [ ] **DIAG-22 — Recognise an `.aupreset` given as a filter.** An
   `.aupreset` is XML text, so `convolver-preset room.aupreset x.vstpreset`
   and `convolver --inspect room.aupreset` read it as a configuration list

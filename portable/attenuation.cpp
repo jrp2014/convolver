@@ -270,7 +270,7 @@ AttenuationEstimate estimate_validated(const Configuration& c, double worst_peak
         throw std::overflow_error(
             "cannot estimate the attenuation: filtering full-scale noise peaks beyond the "
             "largest single-precision value, so the filter coefficients are too large. Check "
-            "how the filter files are scaled");
+            "how the IR files are scaled");
     result.noise_peak = peak;
     result.noise_attenuation_db = attenuation_db(peak);
     return result;

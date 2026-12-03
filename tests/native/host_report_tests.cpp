@@ -113,7 +113,7 @@ void cases() {
              x.file_reader = "macOS AudioToolbox";
              auto r = host_report(f, x);
              const auto software = reference(r, "Software");
-             if (software.find("; filter files read with macOS AudioToolbox") == std::string::npos)
+             if (software.find("; sound files read with macOS AudioToolbox") == std::string::npos)
                  throw std::runtime_error("the Software line does not name the reader: " +
                                           software);
              return r;

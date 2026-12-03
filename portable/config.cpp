@@ -86,9 +86,9 @@ std::size_t read_channels(SoundFile& reader, const std::vector<std::vector<float
                                   {}});
     return total;
 }
-// DIAG-2: a reader's message about one filter file, under the file's name as
-// the configuration spells it, with `note` added to its note.
-Advice about_filter(const std::string& prefix, Advice a, const std::string& note = {}) {
+// DIAG-2: a reader's message about one IR file, under the file's name as the
+// configuration spells it, with `note` added to its note.
+Advice about_ir_file(const std::string& prefix, Advice a, const std::string& note = {}) {
     a.problem = prefix + a.problem;
     if (!note.empty())
         a.note += (a.note.empty() ? "" : " ") + note;
@@ -715,25 +715,26 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             if (raw && std::filesystem::is_regular_file(resolved, ec))
                 throw ConfigurationError(
                     "damaged-asset", path.ir.location,
-                    about_filter("raw filter '" + path.ir.spelling + "': ", advice_of(e),
-                                 "Raw filters are read as mono " + raw_encoding_name(raw_encoding) +
-                                     "; --raw-filter-format chooses another sample type."));
+                    about_ir_file("raw filter '" + path.ir.spelling + "': ", advice_of(e),
+                                  "Raw filters are read as mono " +
+                                      raw_encoding_name(raw_encoding) +
+                                      "; --raw-filter-format chooses another sample type."));
             // The file is there but the reader cannot read it (damaged, or
             // a codec its build lacks): the path hint below would mislead.
             if (!raw && std::filesystem::is_regular_file(resolved, ec))
                 throw ConfigurationError("unreadable-asset", path.ir.location,
-                                         about_filter("filter '" + path.ir.spelling + "': ",
-                                                      advice_of(e), read_as_sound));
+                                         about_ir_file("IR file '" + path.ir.spelling + "': ",
+                                                       advice_of(e), read_as_sound));
             // CFG-3: a name that is not UTF-8, which no file has.
             if (!valid_utf8(path.ir.spelling))
                 throw ConfigurationError(
                     "not-utf8", path.ir.location,
                     not_utf8_advice(doc.source, path.ir.spelling, path.ir.location));
-            // Includes a bare "-": standard input cannot be a filter.
+            // Includes a bare "-": standard input cannot be an IR file.
             if (path.ir.spelling == "-")
                 throw ConfigurationError(
                     "missing-asset", path.ir.location,
-                    {"filter '-': standard input cannot be a filter",
+                    {"IR file '-': standard input cannot be an IR file",
                      "A configuration names each IR by its file name.",
                      "Write the IR file's name, relative to the configuration's "
                      "folder.",
@@ -741,7 +742,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
-                {"filter '" + path.ir.spelling + "': IR file not found",
+                {"IR file '" + path.ir.spelling + "' not found",
                  "There is no file at " + utf8_string(std::filesystem::absolute(resolved, ec)) +
                      ". IR file names are relative to the folder that holds " +
                      (owner.empty() ? std::string("the configuration") : owner) + ".",
@@ -753,7 +754,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         if (info.sample_rate != cfg.sample_rate)
             throw ConfigurationError(
                 "rate-mismatch", path.ir.location,
-                {"filter sample rate differs from configuration (" +
+                {"IR file's sample rate differs from the configuration's (" +
                      std::to_string(info.sample_rate) + " Hz file, " +
                      std::to_string(cfg.sample_rate) + " Hz configuration)",
                  "Every IR a configuration names must have the sample rate on its "
@@ -785,7 +786,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         } catch (const std::runtime_error& e) {
             throw ConfigurationError(
                 "damaged-asset", path.ir.location,
-                about_filter("filter '" + path.ir.spelling + "': ", advice_of(e)));
+                about_ir_file("IR file '" + path.ir.spelling + "': ", advice_of(e)));
         }
         result.push_back({resolved, info, file.frames,
                           raw ? std::optional<RawEncoding>(raw_encoding) : std::nullopt});

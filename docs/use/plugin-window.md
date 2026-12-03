@@ -182,8 +182,8 @@ From the top, the window has:
 
   After a refused choice, the note names the attempted file or preset when
   known. Read the next line for the quickest fix. For example, on a stereo
-  track it may say “Choose a mono or stereo impulse response for this stereo
-  track.” The following sentence says what the retained filter does. Open
+  track it may say “Choose a mono, stereo or true-stereo IR file for this
+  stereo track.” The following sentence says what the retained filter does. Open
   **File, software and log** for the full reason and routing alternatives, or
   use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
@@ -271,7 +271,7 @@ From the top, the window has:
   - **Host and software:** the largest block the host sends at a time
     (`Host block size: up to 512 frames (10.7 ms); the host's own, not
     delay Convolver adds`), the software (version, FFT library, CPU
-    kernels, the plug-in SDK, and what reads the filter files), and where
+    kernels, the plug-in SDK, and what reads the sound files), and where
     the log is.
 
   On the same row:
@@ -311,7 +311,7 @@ above, except:
   before audio next runs.
 - The window grows when the file, software and log lines are shown, and
   asks the host to make its window fit; the user cannot resize it.
-- The software line names macOS AudioToolbox as the reader of filter files,
+- The software line names macOS AudioToolbox as the reader of sound files,
   as in the Audio Unit.
 
 ## On Windows
@@ -349,7 +349,7 @@ as the VST3 window above, except:
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - Show Log selects the log in File Explorer. The software line names
-  libsndfile as the reader of filter files: WAV, RF64, W64, AIFF, CAF and
+  libsndfile as the reader of sound files: WAV, RF64, W64, AIFF, CAF and
   headerless files named in a `.cfg`; the packages' reader does not
   read FLAC.
 

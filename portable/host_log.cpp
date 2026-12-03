@@ -227,7 +227,7 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
     // What plays meanwhile, as the Status says: silence, Mix's dry share, or
     // what bypass plays (PLUG-39 step 4).
     if (kept && f && f->silent && filter.filter())
-        line += " It does not suit the host's present configuration, so it is kept until it "
+        line += " It does not suit the host's present audio settings, so it is kept until it "
                 "does. " +
                 failure_consequence(*f, &*known, settings, dry_signal(filter, *known), bypassed) +
                 " " + detail::as_sentence(detail::advice_line(f->message));

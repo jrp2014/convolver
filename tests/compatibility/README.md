@@ -73,7 +73,7 @@ on Windows. Today:
 
 ## Speaker labels
 
-Rendered WAV files have plain headers unless `--speaker-map config` is given; the
+Rendered WAV files have plain headers unless `--speaker-map cfg` is given; the
 runner checks that no case gains a channel mask by accident. A case with
 `"speaker_map": true` (today `hex-channel-mask`) is rendered once more with the
 flag, and the runner reads `dwChannelMask` from the WAVE_FORMAT_EXTENSIBLE header

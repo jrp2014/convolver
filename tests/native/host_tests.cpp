@@ -3128,7 +3128,7 @@ void status_lines() {
             accepted_line(kept, stereo, stereo, HostRequestKind::restore,
                           HostLoadCheck::keep_unless_one_plays, false, HostSettings{}, false);
         require(line.rfind(loaded_line(kept, std::optional(stereo)), 0) == 0 &&
-                    contains(line, " It does not suit the host's present configuration, so it "
+                    contains(line, " It does not suit the host's present audio settings, so it "
                                    "is kept until it does. Convolver plays silence. The "
                                    "filter is for 44100 Hz") &&
                     contains(line, kept_rather_than_refused_sentence) &&

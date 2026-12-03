@@ -2065,7 +2065,7 @@ void run(const fs::path& dir) {
         text_file(dir / "nest" / "inner.txt", "// inner\nbroken.cfg\n");
         text_file(dir / "outer.txt", "44100.wav\nnest\\inner.txt\n");
         const auto chained = message(dir / "outer.txt");
-        require(contains(chained, "broken.cfg:4:1: filter 'missing-ir.wav'") &&
+        require(contains(chained, "broken.cfg:4:1: IR file 'missing-ir.wav'") &&
                     contains(chained, "inner.txt:2; included from ") &&
                     chained.substr(0, chained.find('\n')).ends_with("outer.txt:2"),
                 "nested list failures carry the include chain");
