@@ -64,6 +64,69 @@ jobs:
         if: steps.scope.outputs.proving == 'true'
         run: echo "Every job of this workflow runs, on every platform (CI-53)."
 
+  # TEMPORARY (COMPAT-1): captures the Audio Unit state of the published
+  # 0.22.68 for tests/upgrade/, as #468 did for 0.22.27 to 0.22.41;
+  # removed before the pull request is marked ready.
+  capture:
+    needs: sdk
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 0.22.68
+            sha256: 619b692f595caecb0ace9d011ff9b53bc54cd62ab39339908e709f4e25b19506
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Download and check the release ZIP
+        env:
+          VERSION: ${{ matrix.version }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          zip="Convolver-$VERSION-macos-arm64.zip"
+          curl -sSfLo "$RUNNER_TEMP/$zip" \
+            "https://github.com/jrp2014/convolver/releases/download/v$VERSION/$zip"
+          echo "$SHA256  $RUNNER_TEMP/$zip" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/package"
+          ditto -x -k "$RUNNER_TEMP/$zip" "$RUNNER_TEMP/package"
+      - name: Install the release's unit for this user
+        run: |
+          sw_vers
+          components="$HOME/Library/Audio/Plug-Ins/Components"
+          mkdir -p "$components"
+          ditto "$RUNNER_TEMP/package/Components/Convolver.component" "$components/Convolver.component"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx Conv CONV | tail -5
+      - name: Capture
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          xcrun swiftc -O -o "$RUNNER_TEMP/avaudioengine_render" tests/au/avaudioengine_render.swift
+          python tests/upgrade/capture_au.py --package "$RUNNER_TEMP/package" \
+            --renderer "$RUNNER_TEMP/avaudioengine_render" --version "$VERSION" \
+            --zip "$RUNNER_TEMP/Convolver-$VERSION-macos-arm64.zip"
+      - name: Push the captured files to a scratch branch
+        # The cloud session that runs this cannot download artifacts, so the
+        # files go to claude/project-thread-tvxjsh-compat-au-VERSION, from
+        # which it fetches them byte for byte.
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          cd "tests/upgrade/$VERSION"
+          shasum -a 256 au.json au-state/*
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "claude/project-thread-tvxjsh-compat-au-$VERSION"
+          git add au.json au-state
+          git commit -q -m "COMPAT-1: $VERSION's Audio Unit state from run $GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/claude/project-thread-tvxjsh-compat-au-$VERSION"
+
   # CI-7: the newest SDK release is resolved once per run, here, and every
   # job below builds exactly that release from this lock file, so the jobs
   # of one run cannot build against different releases.
