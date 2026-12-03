@@ -668,6 +668,8 @@ class Workflows(unittest.TestCase):
 # package the VST3 plug-in and the Audio Unit, but since CI-34 a pull request
 # changing only their code builds them only when started by hand; main,
 # the weekly run and manual runs still do.
+RETAINED = re.compile(r'tests/upgrade/\d+\.\d+\.\d+/')
+
 FORMAT_REFERENCES = {
     'vst3': {
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
@@ -754,6 +756,11 @@ class FormatIsolation(unittest.TestCase):
             found = set()
             for path, contents in files:
                 if path.startswith(own) or path in ('scripts/ci_scope.py', 'tests/ci_scope_tests.py'):
+                    continue
+                # A release's retained files (COMPAT-1) record its build, file
+                # names included; they are never edited, and a change under
+                # tests/upgrade/ runs every format's workflow anyway.
+                if RETAINED.match(path):
                     continue
                 text = contents
                 for shared in ci_scope.SHARED:
