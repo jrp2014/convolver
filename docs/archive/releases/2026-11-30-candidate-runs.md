@@ -7,7 +7,7 @@
 > When the checks left moved to the signed 0.22.33, the status page kept only
 > the newest preview's runs; the earlier ones moved here unchanged, newest
 > first. 0.22.33's runs joined them on 1 December 2026, when 0.22.41 was
-> published, and 0.22.41's on 3 December 2026, after 0.22.68. Each passed: the candidates workflow on the preview's tag, then the
+> published, and 0.22.41's on 3 December 2026, after 0.22.68 was published. Each passed: the candidates workflow on the preview's tag, then the
 > draft release's clean-machine checks.
 
 | Preview | Runs |
