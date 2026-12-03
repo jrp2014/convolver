@@ -452,6 +452,9 @@ class InstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             support = self.home_tools(root / 'home', 'rm -f "$0"\n')
+            # Without a receipt the notice cannot know the version, so the
+            # script does not take it from VERSION.txt either.
+            (support / 'VERSION.txt').write_text('Convolver 1.2.2\n', newline='\n')
             _, log = self.tidy(root, {}, {}, None, '1.2.3')
             self.assertTrue((support / 'uninstall.sh').is_file())
             self.assertIn('their version is unknown', log)

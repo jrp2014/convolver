@@ -105,6 +105,8 @@
         forAll += '.';
         if (mine.tools && !kept.length && !stays && numbered(mine.tools.version) && !newer(mine.tools.version, NEW)) {
             forAll += ' Your own tools are replaced by the all-users ones; files you added stay.';
+        } else if (mine.tools && !numbered(mine.tools.version)) {
+            forAll += ' Your own tools stay, because their version is unknown.';
         }
         if (kept.length) forAll += ' Hosts keep using ' + kept.join(' and ') + (kept.length > 1 ? ', which stay.' : ', which stays.');
         var forMe = 'Installs ' + NEW + ' in your account only.';

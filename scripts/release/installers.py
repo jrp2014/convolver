@@ -290,8 +290,9 @@ tools() {
         say "left the tools in $support: no all-users tools in $system to use instead"
         return
     fi
+    # Only the receipt, which the installer's notice reads too (it cannot
+    # read VERSION.txt), so the notice and this script agree.
     found=$(home_receipt "$1") || found=
-    numbered "$found" || found=$(packaged "$support")
     if ! numbered "$found"; then
         say "left the tools in $support: their version is unknown"
         return

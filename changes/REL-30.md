@@ -27,8 +27,9 @@
   seeds a hand-copied bundle and older (its `moduleinfo.json` on one line,
   classes first), newer, foreign, mixed-architecture, unknown-version and
   malformed-version per-user copies, each with a class version that would
-  change the decision if read as the module's, and checks that the moved
-  copy is whole.
+  change the decision if read as the module's, and a second older copy of
+  the same version in commented JSON5, and checks that each moved copy is
+  whole under a name of its own.
 
 ## Done
 

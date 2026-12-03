@@ -34,14 +34,24 @@ def run(command, *, success=True):
 
 
 def seed_user_copy(
-    bundle, plugin_folder, version, cid, other_folder=None, *, class_version='0.0.1', classes_first=False, compact=False
+    bundle,
+    plugin_folder,
+    version,
+    cid,
+    other_folder=None,
+    *,
+    class_version='0.0.1',
+    classes_first=False,
+    compact=False,
+    text=None,
 ):
     """A copied bundle as the SDK lays it out: this architecture's binary (and
     the other's, for other_folder), and moduleinfo.json with the module's
     version (none for version None) and the classes, each with its own
     version, after it, or before it for classes_first; compact puts the JSON
-    on one line without spaces. The class version is chosen so that reading
-    it as the module's would change the installer's decision."""
+    on one line without spaces; text replaces the JSON. The class version is
+    chosen so that reading it as the module's would change the installer's
+    decision."""
     for folder in filter(None, (plugin_folder, other_folder)):
         binary = bundle / 'Contents' / folder / 'Convolver.vst3'
         binary.parent.mkdir(parents=True)
@@ -51,7 +61,8 @@ def seed_user_copy(
     module = {**classes, **module} if classes_first else {**module, **classes}
     info = bundle / 'Contents/Resources/moduleinfo.json'
     info.parent.mkdir(parents=True)
-    text = json.dumps(module, separators=(',', ':')) if compact else json.dumps(module, indent=2)
+    if text is None:
+        text = json.dumps(module, separators=(',', ':')) if compact else json.dumps(module, indent=2)
     info.write_text(text + '\n', encoding='utf-8')
 
 
@@ -121,6 +132,20 @@ def check(nsis, platform):
         assert not copy.exists(), 'the older per-user copy was not moved'
         assert contents(kept / 'Convolver 0.0.1.vst3') == original, 'the moved copy is not whole'
         assert user.is_dir(), 'the per-user VST3 folder itself was removed'
+        # Another older copy of the same version gets a name of its own. It is
+        # hand-written JSON5, as the VST3 SDK reads it: its comments, which
+        # hold a newer version and stray brackets, must be skipped.
+        commented = (
+            '{\n  // Written by hand: "Version": "999.0.0" {\n  "Name": "Convolver",\n'
+            '  /* "Version": "999.0.0" } [ **/\n  "Version": /* old */ "0.0.1",\n'
+            f'  "Classes": [{{"CID": "{cid}", "Version": "999.0.0"}}]\n}}'
+        )
+        seed_user_copy(copy, plugin_folder, '0.0.1', cid, text=commented)
+        second = contents(copy)
+        run([setup, '/S', '/D=' + str(old)])
+        assert not copy.exists(), 'the commented older copy was not moved'
+        assert contents(kept / 'Convolver 0.0.1 2.vst3') == second, 'the second moved copy is not whole'
+        assert contents(kept / 'Convolver 0.0.1.vst3') == original, 'the first moved copy changed'
         # A newer copy stays: hosts would load it, and the installer says so.
         # Its classes, after the module's version, have an older one.
         seed_user_copy(copy, plugin_folder, '999.0.0', cid)
@@ -147,7 +172,8 @@ def check(nsis, platform):
             seed_user_copy(copy, plugin_folder, version, copy_cid, also, classes_first='first' in kind)
             run([setup, '/S', '/D=' + str(new)])
             assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), f'a {kind} per-user copy was moved'
-        assert [p.name for p in kept.iterdir()] == ['Convolver 0.0.1.vst3'], 'a kept copy was moved'
+        moved = sorted(p.name for p in kept.iterdir())
+        assert moved == ['Convolver 0.0.1 2.vst3', 'Convolver 0.0.1.vst3'], 'a kept copy was moved'
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,

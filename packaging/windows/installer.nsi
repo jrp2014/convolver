@@ -147,13 +147,16 @@ SectionEnd
 ; REL-30: read moduleinfo.json as JSON, in parts as FileRead gives them, so
 ; neither its spacing nor its line breaks matter. Its top-level "Version" is
 ; the module's; the classes have versions of their own, which may come first,
-; so only a "Version" key directly inside the outer object counts.
+; so only a "Version" key directly inside the outer object counts. The VST3
+; SDK reads the file as JSON5, so // and /* */ comments are skipped.
 Var JsonDepth   ; objects and arrays open around the current character
 Var JsonString  ; 1 inside a string
 Var JsonEscape  ; 1 after a backslash inside a string
 Var JsonToken   ; the string read so far
 Var JsonExpect  ; 0 nothing, 1 the colon after a top-level "Version" key,
                 ; 2 its value, 3 done (version read, or it is not readable)
+Var JsonComment ; 0 none, 1 after a slash, 2 in a // comment,
+                ; 3 in a /* comment, 4 after a star in a /* comment
 Var UserCopyHasCid ; 1 once a string equals Convolver's processor class ID
 
 Function ModuleInfoStart
@@ -162,6 +165,7 @@ Function ModuleInfoStart
   StrCpy $JsonEscape 0
   StrCpy $JsonToken ""
   StrCpy $JsonExpect 0
+  StrCpy $JsonComment 0
   StrCpy $UserCopyHasCid 0
   StrCpy $UserCopyVersion ""
 FunctionEnd
@@ -176,6 +180,46 @@ Function ModuleInfoRead
     ${EndIf}
     StrCpy $8 $2 1 $6
     IntOp $6 $6 + 1
+    ${If} $JsonComment == 2
+      ${If} $8 == "$\n"
+      ${OrIf} $8 == "$\r"
+        StrCpy $JsonComment 0
+      ${EndIf}
+      ${Continue}
+    ${ElseIf} $JsonComment == 3
+      ${If} $8 == "*"
+        StrCpy $JsonComment 4
+      ${EndIf}
+      ${Continue}
+    ${ElseIf} $JsonComment == 4
+      ${If} $8 == "/"
+        StrCpy $JsonComment 0
+      ${ElseIf} $8 != "*"
+        StrCpy $JsonComment 3
+      ${EndIf}
+      ${Continue}
+    ${ElseIf} $JsonComment == 1
+      StrCpy $JsonComment 0
+      ${If} $8 == "/"
+        StrCpy $JsonComment 2
+        ${Continue}
+      ${ElseIf} $8 == "*"
+        StrCpy $JsonComment 3
+        ${Continue}
+      ${EndIf}
+      ; A lone slash is not JSON: it ends a key-value pair like any other
+      ; character, and the current one is read as usual.
+      ${If} $JsonExpect == 2
+        StrCpy $JsonExpect 3
+      ${ElseIf} $JsonExpect == 1
+        StrCpy $JsonExpect 0
+      ${EndIf}
+    ${EndIf}
+    ${If} $JsonString == 0
+    ${AndIf} $8 == "/"
+      StrCpy $JsonComment 1
+      ${Continue}
+    ${EndIf}
     ${If} $JsonString == 1
       ${If} $JsonEscape == 1
         ; Keep the escape, so an escaped key never reads as Version.
