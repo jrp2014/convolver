@@ -1,13 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Your first sound in a host
 
+[Using Convolver](README.md) · [Install](install.md)
+
 For anyone who has [installed](install.md) the Convolver plug-in and wants to
 hear it work. You will choose an example filter in Convolver's window, check
 that it fits the track, play, and save the project.
 
 **In short:** on macOS or Windows, on a stereo track at 48000 Hz, add
 Convolver, choose **Choose Filter** > **Choose File…** in its window and pick
-`presets/identity-48000-stereo/filter.cfg` from the extracted package. The
+`presets/identity-48000-stereo/filter.cfg` from the
+[installed or extracted package](#where-the-examples-are). The
 window shows 48000 Hz and `2 in → 2 out`, and you hear no change. Choose `echo-48000-stereo/filter.cfg` (each sound
 three more times, fading) and `repeat-48000-stereo/filter.cfg` (each sound
 once more, a quarter of a second later), then save, close and reopen the project: the filter is still
@@ -50,6 +53,20 @@ The package's `presets/` folder holds 18 examples: `identity`, `echo` and
 `repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each folder is
 named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`) and holds the filter
 as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
+
+### Where the examples are
+
+| You installed | The `presets/` folder is in |
+| --- | --- |
+| With the Mac installer, for all users | `/Library/Application Support/Convolver/` |
+| With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
+| With the Windows installer | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
+| From a ZIP archive | The folder you extracted it to |
+
+A Mac file dialog hides the Library folders: press **Command-Shift-G**,
+paste the folder's path and press Return.
+
+### Steps
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
@@ -233,7 +250,11 @@ compared with no effect. The delay recurred on each Play
   starts fresh: it cannot filter audio that played before it was loaded. A
   new filter that does not fit is refused, and the old one keeps playing.
 
-[How the plug-ins behave](plugins.md) has the details. To check a real
+[How the plug-ins behave](plugins.md) has the details.
+
+**Next:** to play your own filters, see
+[configuration files](configuration.md) or
+[free impulse responses to try](free-impulse-responses.md); to check a real
 filter's output exactly, render it in the host and compare the result by
 command: [check a stereo filter in a host](check-a-stereo-filter.md).
 

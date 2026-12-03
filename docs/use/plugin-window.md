@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver's window
 
+[Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
+
 For anyone using the Audio Unit, or the VST® 3 plug-in on macOS or Windows,
 who wants to know what each part of Convolver's own window shows and does.
 How the plug-ins load filters, report problems and use their settings, in

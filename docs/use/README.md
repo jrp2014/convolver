@@ -8,13 +8,14 @@ helps you choose how to run it and points to the page for each step.
 
 - Convolver applies filters you supply: room correction, crossovers, channel
   routing. It does not measure a room or design filters.
-- There are three ways to run it: the **command-line tool** filters files and
+- There are four ways to run it: the **command-line tool** filters files and
   streams, the **plug-ins** filter audio inside a plug-in host such as a
-  digital audio workstation (DAW), and an **Equalizer APO export** filters
-  everything a Windows computer plays.
+  digital audio workstation (DAW), an **Equalizer APO export** filters
+  everything a Windows computer plays, and the LV2 plug-in in **PipeWire**
+  filters everything a Linux computer plays.
 - A filter is an IR file (an impulse response in a sound file such as WAV), a
   `.cfg` configuration that routes channels through IRs, or a configuration
-  list naming several of them. The same files work in all three
+  list naming several of them. The same files work in all four
   ([words Convolver uses](concepts.md#words-convolver-uses)).
 - A room-correction or crossover program designs the filter, and a reverb's
   impulse response is recorded in a real space; the download has examples to
@@ -40,6 +41,12 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 | Try a reverb without one of my own | [Free impulse responses to try](free-impulse-responses.md) | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 
 ## All pages for users
+
+To get started you need only one tutorial: [your first filter](first-filter.md)
+for the command-line tool or [your first sound in a host](first-sound-in-a-host.md)
+for the plug-ins. The three **Check** pages verify a setup or a download
+exactly, by comparing a render with the expected output; use them when
+you need that proof.
 
 | Page | Kind | What it covers |
 | --- | --- | --- |

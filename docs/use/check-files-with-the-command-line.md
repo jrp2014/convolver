@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Check file rendering with the command line
 
+[Using Convolver](README.md) · [Your first filter](first-filter.md)
+
 For anyone who has downloaded a preview package and wants to see, from start to
 finish, that the `convolver` command-line tool filters files exactly as it
 should. You will check the package, filter the three example recordings, check

@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Your first filter
 
+[Using Convolver](README.md)
+
 For anyone trying the command-line tool for the first time. You will filter
 three example recordings that come with Convolver and check the results, then
 filter your own file.

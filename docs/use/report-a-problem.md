@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Report a problem
 
+[Using Convolver](README.md) · [Troubleshooting](troubleshooting.md)
+
 For anyone trying a Convolver preview who found something wrong, or something
 hard to follow. It says what to collect on macOS, Windows and Linux, and
 where to send it.
