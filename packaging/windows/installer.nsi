@@ -144,60 +144,121 @@ Section "-Report"
   ${EndSelect}
 SectionEnd
 
-; REL-30: the module's version from a moduleinfo.json line, whatever its
-; spacing: $2 is the line, $3 the digits and dots after the first "Version"
-; key, or "" when the line has none or its value is not such a version.
-Function VersionFromLine
-  StrCpy $3 ""
+; REL-30: read moduleinfo.json as JSON, in parts as FileRead gives them, so
+; neither its spacing nor its line breaks matter. Its top-level "Version" is
+; the module's; the classes have versions of their own, which may come first,
+; so only a "Version" key directly inside the outer object counts.
+Var JsonDepth   ; objects and arrays open around the current character
+Var JsonString  ; 1 inside a string
+Var JsonEscape  ; 1 after a backslash inside a string
+Var JsonToken   ; the string read so far
+Var JsonExpect  ; 0 nothing, 1 the colon after a top-level "Version" key,
+                ; 2 its value, 3 done (version read, or it is not readable)
+Var UserCopyHasCid ; 1 once a string equals Convolver's processor class ID
+
+Function ModuleInfoStart
+  StrCpy $JsonDepth 0
+  StrCpy $JsonString 0
+  StrCpy $JsonEscape 0
+  StrCpy $JsonToken ""
+  StrCpy $JsonExpect 0
+  StrCpy $UserCopyHasCid 0
+  StrCpy $UserCopyVersion ""
+FunctionEnd
+
+; $2 is the next part of the file.
+Function ModuleInfoRead
   StrLen $5 $2
   StrCpy $6 0
   ${Do}
-    IntOp $7 $6 + 9
-    ${If} $7 > $5
-      Return
-    ${EndIf}
-    StrCpy $8 $2 9 $6
-    ${If} $8 S== '"Version"'
-      ${ExitDo}
-    ${EndIf}
-    IntOp $6 $6 + 1
-  ${Loop}
-  ; Only a colon, spaces and tabs may come before the value's opening quote.
-  IntOp $6 $6 + 9
-  ${Do}
     ${If} $6 >= $5
-      Return
+      ${ExitDo}
     ${EndIf}
     StrCpy $8 $2 1 $6
     IntOp $6 $6 + 1
-    ${If} $8 == '"'
-      ${ExitDo}
-    ${ElseIf} $8 != ":"
-    ${AndIf} $8 != " "
+    ${If} $JsonString == 1
+      ${If} $JsonEscape == 1
+        ; Keep the escape, so an escaped key never reads as Version.
+        StrCpy $JsonEscape 0
+        StrCpy $JsonToken "$JsonToken\$8"
+      ${ElseIf} $8 == "\"
+        StrCpy $JsonEscape 1
+      ${ElseIf} $8 == '"'
+        StrCpy $JsonString 0
+        Call ModuleInfoString
+      ${Else}
+        StrCpy $JsonToken "$JsonToken$8"
+      ${EndIf}
+    ${ElseIf} $8 == '"'
+      ${If} $JsonExpect == 1
+        StrCpy $JsonExpect 0
+      ${EndIf}
+      StrCpy $JsonString 1
+      StrCpy $JsonToken ""
+    ${ElseIf} $8 == ":"
+      ${If} $JsonExpect == 1
+        StrCpy $JsonExpect 2
+      ${EndIf}
+    ${ElseIf} $8 != " "
     ${AndIf} $8 != "$\t"
-      Return
+    ${AndIf} $8 != "$\r"
+    ${AndIf} $8 != "$\n"
+      ${If} $JsonExpect == 2
+        ; The module's version is not a string.
+        StrCpy $JsonExpect 3
+      ${ElseIf} $JsonExpect == 1
+        StrCpy $JsonExpect 0
+      ${EndIf}
+      ${If} $8 == "{"
+      ${OrIf} $8 == "["
+        IntOp $JsonDepth $JsonDepth + 1
+      ${ElseIf} $8 == "}"
+      ${OrIf} $8 == "]"
+        IntOp $JsonDepth $JsonDepth - 1
+      ${EndIf}
     ${EndIf}
   ${Loop}
-  StrCpy $7 $6
-  ${Do}
-    ${If} $7 >= $5
-      Return
+FunctionEnd
+
+; A string has just ended in $JsonToken.
+Function ModuleInfoString
+  ${If} $JsonToken == "${CONVOLVER_PROCESSOR_CID}"
+    StrCpy $UserCopyHasCid 1
+  ${EndIf}
+  ${If} $JsonExpect == 2
+    StrCpy $JsonExpect 3
+    ; Digits in each part, parts separated by single dots: 0.22.68, not
+    ; 1..2, .1 or 1.
+    StrLen $R0 $JsonToken
+    StrCpy $R1 0
+    StrCpy $R3 1
+    ${Do}
+      ${If} $R1 >= $R0
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $R2 $JsonToken 1 $R1
+      IntOp $R1 $R1 + 1
+      ${If} $R2 == "."
+        ${If} $R3 == 1
+          Return
+        ${EndIf}
+        StrCpy $R3 1
+      ${Else}
+        ; A digit is the only character that IntOp gives back unchanged.
+        IntOp $R4 $R2 + 0
+        ${If} $R4 != $R2
+          Return
+        ${EndIf}
+        StrCpy $R3 0
+      ${EndIf}
+    ${Loop}
+    ${If} $R3 == 0
+      StrCpy $UserCopyVersion $JsonToken
     ${EndIf}
-    StrCpy $8 $2 1 $7
-    ${If} $8 == '"'
-      ${ExitDo}
-    ${EndIf}
-    ; A digit is the only character that IntOp gives back unchanged.
-    IntOp $9 $8 + 0
-    ${If} $8 != "."
-    ${AndIf} $9 != $8
-      Return
-    ${EndIf}
-    IntOp $7 $7 + 1
-  ${Loop}
-  IntOp $7 $7 - $6
-  ${If} $7 > 0
-    StrCpy $3 $2 $7 $6
+  ${ElseIf} $JsonExpect == 0
+  ${AndIf} $JsonDepth == 1
+  ${AndIf} $JsonToken S== "Version"
+    StrCpy $JsonExpect 1
   ${EndIf}
 FunctionEnd
 
@@ -212,7 +273,7 @@ Function DescribeUserCopy
   StrCpy $UserCopyState ""
   StrCpy $0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
   ${If} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
-    StrCpy $4 0
+    Call ModuleInfoStart
     ClearErrors
     FileOpen $1 "$0\Contents\Resources\moduleinfo.json" r
     ${IfNot} ${Errors}
@@ -222,20 +283,11 @@ Function DescribeUserCopy
         ${If} ${Errors}
           ${ExitDo}
         ${EndIf}
-        ; The first "Version" is the module's; the classes' follow it.
-        ${If} $UserCopyVersion == ""
-          Call VersionFromLine
-          StrCpy $UserCopyVersion $3
-        ${EndIf}
-        ClearErrors
-        ${WordFind} $2 "${CONVOLVER_PROCESSOR_CID}" "E*" $3
-        ${IfNot} ${Errors}
-          StrCpy $4 1
-        ${EndIf}
+        Call ModuleInfoRead
       ${Loop}
       FileClose $1
     ${EndIf}
-    ${If} $4 == 1
+    ${If} $UserCopyHasCid == 1
       StrCpy $UserCopy $0
       StrCpy $UserCopyState "move"
       ${If} $UserCopyVersion == ""

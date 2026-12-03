@@ -24,9 +24,11 @@
   with stand-ins for its macOS commands; the macOS candidate's installer
   check installs for one account and then for all users and checks the
   Trash, the tools folder and the receipts; the Windows installer check
-  seeds a hand-copied bundle and older (its `moduleinfo.json` on one line),
-  newer, foreign, mixed-architecture and unknown-version per-user copies,
-  and checks that the moved copy is whole.
+  seeds a hand-copied bundle and older (its `moduleinfo.json` on one line,
+  classes first), newer, foreign, mixed-architecture, unknown-version and
+  malformed-version per-user copies, each with a class version that would
+  change the decision if read as the module's, and checks that the moved
+  copy is whole.
 
 ## Done
 
@@ -39,8 +41,12 @@
 
 - **2 December 2026.** An installation for all users moves the installing
   account's own Convolver plug-ins that are no newer than the all-users ones
-  to the Trash or Recycle Bin by default, with an opt-out, rather than only
-  warning; a newer copy is never moved. jrp chose "Move them to the Trash",
+  out of the hosts' way by default, with an opt-out, rather than only
+  warning; a newer copy, and one whose version cannot be read, is never
+  moved. On macOS they go to the Trash; on Windows to
+  `%LOCALAPPDATA%\Convolver\Older copies`, because the Recycle Bin may
+  delete instead of keeping them (jrp's review of pull request #497 asked
+  for a destination that keeps the copy). jrp chose "Move them to the Trash",
   and asked that it also hold for release builds, that users can see what
   happens with mixed per-user and all-users installations, that no
   uninstall.sh or empty folder is left behind, and that a casual user can

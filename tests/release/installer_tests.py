@@ -359,14 +359,18 @@ class InstallerTests(unittest.TestCase):
     def test_tidy_keeps_copies_it_cannot_compare_or_replace(self):
         # jrp's review of REL-30: an unreadable version keeps the copy, and a
         # receipt without the all-users tools themselves keeps the account's.
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            info = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
-            info.parent.mkdir(parents=True)
-            info.write_text('CFBundleIdentifier=org.example.vst3\n')
-            _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
-            self.assertTrue(info.is_file())
-            self.assertIn('its version is unknown', log)
+        # No version, and malformed ones that a digits-and-dots check alone
+        # would take (jrp found 1..2 moved to the Trash).
+        for version in (None, '1..2', '.1', '1.', '1.2.'):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                info = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
+                info.parent.mkdir(parents=True)
+                line = f'CFBundleShortVersionString={version}\n' if version else ''
+                info.write_text('CFBundleIdentifier=org.example.vst3\n' + line)
+                _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+                self.assertTrue(info.is_file(), version)
+                self.assertIn('its version is unknown', log)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             support = self.home_tools(root / 'home', 'rm -f "$0"\n')

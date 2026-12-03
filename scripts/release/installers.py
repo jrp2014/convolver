@@ -182,9 +182,11 @@ newer() {
         exit 1
     }'
 }
+# numbered VERSION: digits in each part, parts separated by single dots
+# (0.22.68, not 1..2, .1 or 1.).
 numbered() {
     case "$1" in
-        ''|*[!0-9.]*) return 1 ;;
+        ''|*[!0-9.]*|.*|*.|*..*) return 1 ;;
     esac
 }
 # linked PATH...: one of the paths is a symbolic link. A linked folder
