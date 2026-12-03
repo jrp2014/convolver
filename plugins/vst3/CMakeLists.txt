@@ -145,8 +145,13 @@ endif()
 # with every VST3 build, so vst3.moduleinfo_reader tests it on each platform;
 # only the Windows installers carry it (installers.py). A change to it builds
 # the candidates (CANDIDATES in ci_scope.py).
-add_executable(convolver_vst3_moduleinfo_reader "${CMAKE_CURRENT_SOURCE_DIR}/moduleinfo_reader.cpp"
+# The SDK's parser is compiled on its own, without our warnings (below), as
+# the SDK's other sources are; the sanitizers instrument it with the reader.
+add_library(convolver_vst3_moduleinfo_parser OBJECT
     "${SDK_ROOT}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp")
+target_include_directories(convolver_vst3_moduleinfo_parser SYSTEM PRIVATE "${SDK_ROOT}")
+add_executable(convolver_vst3_moduleinfo_reader "${CMAKE_CURRENT_SOURCE_DIR}/moduleinfo_reader.cpp"
+    $<TARGET_OBJECTS:convolver_vst3_moduleinfo_parser>)
 set_target_properties(convolver_vst3_moduleinfo_reader PROPERTIES OUTPUT_NAME convolver-moduleinfo-reader)
 if(MINGW)
     # Its wide entry point (wmain), which MSVC finds by itself.
@@ -465,4 +470,5 @@ endforeach()
 # runtimes. The bundle still links the instrumented core.
 convolver_sanitize(convolver_vst3_test_adapter convolver_vst3_tests convolver_vst3_sync
     convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
-    convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_moduleinfo_reader)
+    convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_moduleinfo_reader
+    convolver_vst3_moduleinfo_parser)

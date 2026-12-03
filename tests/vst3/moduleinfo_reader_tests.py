@@ -62,6 +62,8 @@ def main():
                 (0, '0.0.1'),
             ),
             ('newer', sdk_text(module_info('999.0.0', CID)), (0, '999.0.0')),
+            # Hand-edited: hosts read a class ID in either case.
+            ('lower-case class ID', sdk_text(module_info('0.0.1', CID.lower())), (0, '0.0.1')),
             # Another product's module: left alone by the installer.
             ('another class', sdk_text(module_info('0.0.1', '0' * 32)), (1, '')),
             # Neither ours nor another's for certain: the installer leaves it and says so.

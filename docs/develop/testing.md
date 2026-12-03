@@ -680,7 +680,8 @@ speaker constant in the SDK is the same bit as its WAV channel-mask bit.
 reader (REL-31), the SDK's own parser, on files in the layouts
 `moduleinfotool` and people write (trailing commas, one line, classes first,
 JSON5 comments), on another product's, on missing, malformed and unreadable
-versions and files, through a folder outside the ANSI code page, and, where
+versions and files, a lower-case class ID, through a folder outside the
+ANSI code page, and, where
 the build ran `moduleinfotool`, on the bundle's own file.
 On macOS, `vst3.signature` checks the bundle's ad-hoc seal. These cover preactivation tail
 queries, a tail that ends exactly at the reported length (latency included),

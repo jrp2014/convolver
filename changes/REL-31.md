@@ -23,7 +23,7 @@
 - Tests (REL-31): `vst3.moduleinfo_reader` runs the reader on every
   platform, on the layouts `moduleinfotool` and people write, another
   product's file, missing, malformed and unreadable versions and files, a
-  folder outside the ANSI code page and, where the build ran
+  folder outside the ANSI code page, a lower-case class ID and, where the build ran
   `moduleinfotool`, the bundle's own file. `windows_installer.py` seeds its
   per-user copies in the SDK's layout (`tests/vst3/moduleinfo_fixture.py`)
   and adds one whose file is not module information.

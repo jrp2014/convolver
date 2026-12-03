@@ -39,6 +39,14 @@ bool well_formed(std::string_view version) {
     return digits;
 }
 
+// Hosts read a class ID's hexadecimal digits in either case.
+bool same_class(std::string_view a, std::string_view b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+        return std::toupper(static_cast<unsigned char>(x)) ==
+               std::toupper(static_cast<unsigned char>(y));
+    });
+}
+
 int read(const std::filesystem::path& path, std::string_view class_id) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
@@ -53,7 +61,7 @@ int read(const std::filesystem::path& path, std::string_view class_id) {
         return 2;
     }
     if (std::none_of(info->classes.begin(), info->classes.end(),
-                     [&](const auto& entry) { return entry.cid == class_id; })) {
+                     [&](const auto& entry) { return same_class(entry.cid, class_id); })) {
         return 1;
     }
     if (!well_formed(info->version)) {
