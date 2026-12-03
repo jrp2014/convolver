@@ -68,7 +68,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-31** | Try the VST3 SDK's module-info reader in a small Windows installer helper in place of REL-30's NSIS reader; keep it only if simpler overall | jrp, 3 December 2026: separately from REL-30 |
 | **DIAG-21** | The glossary's words in the messages and labels that still differ, apart from the `--speaker-map` spelling | |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
-| **DIAG-23** | Name the figure an activation in Estimated plays, which the log now leaves at Clip-safe's | Found by CI-77 |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
 
 ### Depends on
@@ -265,15 +264,6 @@ Foundation items are parked by owner decision instead.
   and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
-- [ ] **DIAG-23 — Name the figure an activation in Estimated plays.** An
-  LV2 activation in Estimated with the estimate not yet cached logs "Gain
-  mode set to Estimated: gain -3.2 dB (Clip-safe, until the filter's
-  estimate is found)", then waits for the estimate (`finish_estimate()`)
-  and plays Estimated's -1.4 dB from the first frame, and no line says so
-  (the stereo example in `lv2.adapter`, CI-77). VST3 and the Audio Unit log
-  the mode when it is chosen and wait at activation too, so they may do the
-  same. **Done when** the log names the figure that plays from an
-  activation in every format, with a test.
 
 ## Plug-ins: VST3, LV2 and AU
 
