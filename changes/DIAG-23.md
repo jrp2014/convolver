@@ -9,9 +9,9 @@
   (Estimated)."). It used to say the Clip-safe figure plays until the
   estimate is found, which never happened: the start waits for the
   estimate, and no line said so. A filter restored while the plug-in is
-  stopped now gets "The filter's estimate is ready" at the start, whichever
-  finishes first. The VST3 plug-in and the Audio Unit already named it in
-  their "Started at" line. See
+  stopped gets "The filter's estimate is ready" whether the estimate
+  arrives before or after the start. The VST3 plug-in and the Audio Unit
+  already named it in their "Started at" line. See
   [the Gain mode](../docs/use/plugins.md#settings).
 
 ## For contributors
@@ -26,4 +26,4 @@
 ## Done
 
 - [x] **DIAG-23 — Name the figure an activation in Estimated plays.**
-  3 December 2026 ([adapter contract](../docs/develop/plugin-contract.md#settings)).
+  3 December 2026, PR #502 ([adapter contract](../docs/develop/plugin-contract.md#settings)).

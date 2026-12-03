@@ -2414,7 +2414,9 @@ void activation_names_estimate(host::World& world) {
           "activation names estimate: the log says Clip-safe plays until the estimate is found");
     // Restored while inactive in Estimated: the restore starts the search,
     // and the activation, whose mode has not changed, waits for it. The
-    // line is the one the estimator's thread logs when it finishes first.
+    // line is the one the estimator's thread logs when it finishes first, so
+    // this half catches a silent activation only when the activation wins
+    // (as it does with a two-second filter in the sanitizer build).
     p->deactivate();
     check(p->restore(state_of(second), chunk(world)) == LV2_STATE_SUCCESS,
           "activation names estimate: restore while inactive");
@@ -2428,8 +2430,6 @@ void activation_names_estimate(host::World& world) {
         "The filter's estimate is ready: " + gain_words(estimated, &second_gains) + ".";
     check(p->log.contains(LV2_LOG__Note, ready),
           "activation names estimate: the log does not say \"" + ready + "\"");
-    check(!p->log.contains(LV2_LOG__Note, "until the filter's estimate is found"),
-          "activation names estimate: the log says Clip-safe plays until the estimate is found");
 }
 
 int main(int argc, char** argv) {

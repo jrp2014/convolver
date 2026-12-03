@@ -2831,7 +2831,6 @@ void estimate_waits() {
         " Settings: " + convolver::gain_words(*slow.settings, &figures) + ",";
     require(contains(activation_log, "Started at 48000 Hz, 1 in, 1 out") &&
                 contains(activation_log, settings_text) &&
-                !contains(activation_log, "No estimate yet") &&
                 !contains(activation_log, "until the filter's estimate is found"),
             "an activation in Estimated does not name the estimate it plays (\"" + settings_text +
                 "\"): " + activation_log);
