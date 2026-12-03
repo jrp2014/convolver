@@ -35,3 +35,14 @@
   installer carries, adopted because it is simpler overall than REL-30's
   NSIS reader and testable on every platform
   ([what a package holds](../docs/develop/releasing.md#what-a-package-holds)).
+
+## Decisions: Releases
+
+- **3 December 2026.** The Windows installer reads a per-user copy's
+  `moduleinfo.json` with the VST3 SDK's own parser, in a small program it
+  carries, although the change adds lines overall: it replaces a
+  hand-written JSON reader with the one hosts use, tested on every
+  platform. A copy whose file that parser cannot read, or that has none,
+  stays with the installer's "version could not be read" warning. jrp
+  chose "Keep the SDK reader". See
+  [what a package holds](../docs/develop/releasing.md#what-a-package-holds).
