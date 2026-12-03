@@ -20,7 +20,7 @@
 ## Done
 
 - [x] **DIAG-21 — The glossary's words in the remaining messages.** 3
-  December 2026
+  December 2026, PR #501
   ([words Convolver uses](../docs/use/concepts.md#words-convolver-uses)).
 
 ## Decisions: Identities and file formats

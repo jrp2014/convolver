@@ -754,7 +754,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         if (info.sample_rate != cfg.sample_rate)
             throw ConfigurationError(
                 "rate-mismatch", path.ir.location,
-                {"IR file's sample rate differs from the configuration's (" +
+                {"the IR file's sample rate differs from the configuration's (" +
                      std::to_string(info.sample_rate) + " Hz file, " +
                      std::to_string(cfg.sample_rate) + " Hz configuration)",
                  "Every IR a configuration names must have the sample rate on its "

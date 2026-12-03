@@ -796,7 +796,7 @@ int run(int argc, char** argv) {
                 if (const auto map = value(); map != "cfg")
                     bad_option("--speaker-map " + map + " is not a speaker map",
                                "Convolver can only label the output with the speakers in the "
-                               ".cfg's channel mask.",
+                               "configuration's channel mask.",
                                "Write --speaker-map cfg.");
                 speaker_map = true;
             } else if (option == "--output-format") {

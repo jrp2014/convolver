@@ -1026,6 +1026,9 @@ def speaker_map_tests(d):
         p = call(['--filter', args[0], '--input', src, '--output', out, '--speaker-map', 'cfg', *args[1:]], ok=False)
         assert not out.exists() and b'speaker' in p.stderr, p.stderr
     call(['--filter', config(0x3, 2), '--input', src, '--output', out, '--speaker-map', 'wave'], ok=False)
+    # DIAG-21: the old spelling is refused, with the new one as the fix.
+    p = call(['--filter', config(0x3, 2), '--input', src, '--output', out, '--speaker-map', 'config'], ok=False)
+    assert not out.exists() and b'Write --speaker-map cfg.' in p.stderr, p.stderr
 
 
 def audit_message_tests(d):
