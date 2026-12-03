@@ -252,7 +252,7 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-22 — Recognise an `.aupreset` given as a filter.** An
   `.aupreset` is XML text, so `convolver-preset room.aupreset x.vstpreset`
   and `convolver --inspect room.aupreset` read it as a configuration list
-  and report "There is no file at <?xml version="1.0" encoding="UTF-8"?>".
+  and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
 
