@@ -19,6 +19,7 @@ named host loads the plug-ins (docs/develop/releasing.md).
 """
 
 import argparse
+import getpass
 import hashlib
 import json
 import plistlib
@@ -182,7 +183,7 @@ def home_tidy(installer, identities, version):
     preset.parent.mkdir(parents=True, exist_ok=True)
     preset.write_bytes(b'user preset')
     notice = check_choices(installer, 'LocalSystem', version)
-    for expected in ('puts your own older plug-ins in the Trash', 'Your own tools are removed'):
+    for expected in ('puts your own older plug-ins in the Trash', 'Your own tools are replaced'):
         assert expected in notice, notice
     trash = home / '.Trash'
     moved = [trash / f'Convolver {version}.vst3', trash / f'Convolver {version}.component']
@@ -190,7 +191,9 @@ def home_tidy(installer, identities, version):
         if path.exists():
             raise RuntimeError(f'refusing to run with an existing {path}')
     try:
-        run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
+        # As Installer.app does, name the account that starts the installation:
+        # the tidy script tidies no account it cannot identify this way.
+        run(['sudo', f'USER={getpass.getuser()}', 'installer', '-pkg', installer, '-target', '/'])
         for folder, name in ((VST3, 'Convolver.vst3'), (COMPONENTS, 'Convolver.component')):
             assert not (home / folder.relative_to('/') / name).exists(), f'{name} left in the home Library'
             assert (folder / name).is_dir(), f'the all-users {name} is missing'
@@ -204,6 +207,11 @@ def home_tidy(installer, identities, version):
         )
         receipts = listed.stdout.split()
         assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
+    except AssertionError:
+        # What the tidy script did, from the installation log.
+        log = Path('/var/log/install.log').read_text(encoding='utf-8', errors='replace').splitlines()
+        print('\n'.join([line for line in log if f'Convolver {version}: ' in line][-30:]))
+        raise
     finally:
         for path in moved:
             if path.is_dir() and not path.is_symlink():

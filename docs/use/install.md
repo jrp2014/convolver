@@ -167,11 +167,13 @@ with that for you:
 
 - **Windows:** if your account's VST3 folder
   (`%LOCALAPPDATA%\Programs\Common\VST3`) holds a Convolver for the same
-  processor type that is no newer, the installer shows a page that moves it
-  to the Recycle Bin, ticked; untick it to keep the copy. If that copy is
-  newer, also holds the plug-in for the other kind of Windows host (32-bit
-  or 64-bit), or you kept it, the installer says at the end that hosts will
-  keep using it. The installer runs as an administrator, so if you sign in
+  processor type that is no newer, the installer shows a page that moves it,
+  ticked, to `%LOCALAPPDATA%\Convolver\Older copies` (beside the Convolver
+  log), where hosts do not look; delete it there once you no longer need it,
+  or untick the item to keep the copy where it is. If that copy is newer,
+  its version cannot be read, it also holds the plug-in for the other kind
+  of Windows host (32-bit or 64-bit), or you kept it, the installer says at
+  the end that hosts will keep using it. The installer runs as an administrator, so if you sign in
   with another account's password to install, it looks in that account's
   folder, not yours.
 - **macOS:** see below.
@@ -191,11 +193,13 @@ Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
 
 | You have | You choose | What happens to your copies |
 | --- | --- | --- |
-| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left, your own tools are removed by their uninstaller, leaving any files you added. A newer copy of yours stays, and hosts keep using it, and so does a copy reached through a linked folder. |
+| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left and the all-users tools are installed, your own tools are removed by their uninstaller, leaving any files you added. A newer copy of yours stays, and hosts keep using it; so does one whose version cannot be read, and one reached through a linked folder. |
 | Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
 | Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
 
-The installer moves nothing in other accounts' folders. Its log
+The installer tidies only the account that started it, and moves nothing in
+other accounts' folders; an installation from the command line or a
+management tool that does not name that account tidies none. Its log
 (**Window > Installer Log**) lists each step under "Convolver".
 
 To remove a per-user installation with the tools, close your host and run

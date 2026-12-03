@@ -25,9 +25,10 @@ Var PreviousInstallDir
 ; folder, which hosts scan before Common Files, so they would load it instead.
 Var UserCopy
 Var UserCopyVersion
-Var UserCopyNewer
-Var UserCopyShared
-Var UserCopyMoved
+; What to do or what was done with it: move, newer, shared (it also holds the
+; other architecture's binary), unknown (no comparable version), moved, failed.
+Var UserCopyState
+Var UserCopyTarget
 !define MUI_ABORTWARNING
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !insertmacro MUI_PAGE_WELCOME
@@ -101,130 +102,175 @@ Section "Convolver" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 
-; REL-30: move an older copy in the account's own VST3 folder to the Recycle
-; Bin, where the account can restore it. A newer copy stays (see Report).
-Section "Move the older copy in your account to the Recycle Bin" SecTidy
-  ${If} $UserCopy == ""
-  ${OrIf} $UserCopyNewer == 1
-  ${OrIf} $UserCopyShared == 1
+; REL-30: move an older copy in the account's own VST3 folder out of the
+; hosts' way, beside the Convolver log, where the account can take it back or
+; delete it. A rename keeps every file, which a Recycle Bin that is turned off
+; or full would not; any other copy stays (see Report).
+Section "Move the older copy in your account out of the hosts' way" SecTidy
+  ${If} $UserCopyState != "move"
     Return
   ${EndIf}
-  ; SHFileOperationW with FO_DELETE and FOF_ALLOWUNDO | FOF_NOCONFIRMATION |
-  ; FOF_SILENT | FOF_NOERRORUI | FOF_NOCONFIRMMKDIR | FOF_WANTNUKEWARNING,
-  ; which asks before deleting for good when the Recycle Bin cannot take
-  ; it (turned off, or a full or missing bin). The zero-filled buffer
-  ; gives the double terminator pFrom needs; the 32-bit installer's structure
-  ; is packed, as shellapi.h declares it for 32-bit Windows.
-  System::Call '*(&w${NSIS_MAX_STRLEN} "$UserCopy")p.R2'
-  System::Call '*(p $HWNDPARENT, i 3, p R2, p 0, &i2 0x4654, i 0, p 0, p 0)p.R3'
-  System::Call 'shell32::SHFileOperationW(p R3)i.R4'
-  System::Free $R3
-  System::Free $R2
-  ${If} ${FileExists} "$UserCopy\*.*"
-    DetailPrint "Could not move $UserCopy to the Recycle Bin (error $R4)."
+  CreateDirectory "${CONVOLVER_USER_OLD_COPIES}"
+  StrCpy $UserCopyTarget "${CONVOLVER_USER_OLD_COPIES}\Convolver $UserCopyVersion.vst3"
+  StrCpy $R2 2
+  ${DoWhile} ${FileExists} "$UserCopyTarget"
+    StrCpy $UserCopyTarget "${CONVOLVER_USER_OLD_COPIES}\Convolver $UserCopyVersion $R2.vst3"
+    IntOp $R2 $R2 + 1
+  ${Loop}
+  ClearErrors
+  Rename "$UserCopy" "$UserCopyTarget"
+  ${If} ${Errors}
+  ${OrIfNot} ${FileExists} "$UserCopyTarget\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
+    StrCpy $UserCopyState "failed"
+    DetailPrint "Could not move $UserCopy."
   ${Else}
-    StrCpy $UserCopyMoved 1
-    DetailPrint "Moved $UserCopy ($UserCopyVersion) to the Recycle Bin."
+    StrCpy $UserCopyState "moved"
+    DetailPrint "Moved $UserCopy ($UserCopyVersion) to $UserCopyTarget."
   ${EndIf}
 SectionEnd
 
 ; REL-30: speak up only when hosts will still load the per-user copy. A
 ; moved copy was described on the Components page and in the details list.
 Section "-Report"
-  ${If} $UserCopy == ""
-  ${OrIf} $UserCopyMoved == 1
-    Return
-  ${EndIf}
-  ${If} $UserCopyShared == 1
-    MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. It also holds the plug-in for the other kind of Windows host (32-bit or 64-bit), so it was left in place. Replace it with the bundles you need to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
-  ${ElseIf} $UserCopyNewer == 1
-    MessageBox MB_ICONEXCLAMATION "Hosts will keep using the newer Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
-  ${Else}
-    MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
-  ${EndIf}
+  ${Select} $UserCopyState
+    ${Case} "shared"
+      MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. It also holds the plug-in for the other kind of Windows host (32-bit or 64-bit), so it was left in place. Replace it with the bundles you need to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+    ${Case} "newer"
+      MessageBox MB_ICONEXCLAMATION "Hosts will keep using the newer Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+    ${Case} "unknown"
+      MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. Its version could not be read, so it was left in place. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+    ${Case2} "move" "failed"
+      MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+  ${EndSelect}
 SectionEnd
 
-!if ${NSIS_PTR_SIZE} != 4
-  !error "SecTidy's SHFILEOPSTRUCTW layout is for a 32-bit installer"
-!endif
+; REL-30: the module's version from a moduleinfo.json line, whatever its
+; spacing: $2 is the line, $3 the digits and dots after the first "Version"
+; key, or "" when the line has none or its value is not such a version.
+Function VersionFromLine
+  StrCpy $3 ""
+  StrLen $5 $2
+  StrCpy $6 0
+  ${Do}
+    IntOp $7 $6 + 9
+    ${If} $7 > $5
+      Return
+    ${EndIf}
+    StrCpy $8 $2 9 $6
+    ${If} $8 S== '"Version"'
+      ${ExitDo}
+    ${EndIf}
+    IntOp $6 $6 + 1
+  ${Loop}
+  ; Only a colon, spaces and tabs may come before the value's opening quote.
+  IntOp $6 $6 + 9
+  ${Do}
+    ${If} $6 >= $5
+      Return
+    ${EndIf}
+    StrCpy $8 $2 1 $6
+    IntOp $6 $6 + 1
+    ${If} $8 == '"'
+      ${ExitDo}
+    ${ElseIf} $8 != ":"
+    ${AndIf} $8 != " "
+    ${AndIf} $8 != "$\t"
+      Return
+    ${EndIf}
+  ${Loop}
+  StrCpy $7 $6
+  ${Do}
+    ${If} $7 >= $5
+      Return
+    ${EndIf}
+    StrCpy $8 $2 1 $7
+    ${If} $8 == '"'
+      ${ExitDo}
+    ${EndIf}
+    ; A digit is the only character that IntOp gives back unchanged.
+    IntOp $9 $8 + 0
+    ${If} $8 != "."
+    ${AndIf} $9 != $8
+      Return
+    ${EndIf}
+    IntOp $7 $7 + 1
+  ${Loop}
+  IntOp $7 $7 - $6
+  ${If} $7 > 0
+    StrCpy $3 $2 $7 $6
+  ${EndIf}
+FunctionEnd
+
 
 ; Find the copy before the Components page, and describe it there. Only a
 ; bundle whose moduleinfo.json names Convolver's processor class counts, as
-; host_doctor.py reads it; one that also holds the other architecture's
-; binary serves other hosts too, so it stays.
+; host_doctor.py reads it. It moves only when its version is known and no
+; newer, and it holds no binary for the other architecture's hosts.
 Function DescribeUserCopy
   StrCpy $UserCopy ""
   StrCpy $UserCopyVersion ""
-  StrCpy $UserCopyNewer 0
-  StrCpy $UserCopyShared 0
-  StrCpy $UserCopyMoved 0
+  StrCpy $UserCopyState ""
   StrCpy $0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
-  ${IfNot} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
-    Goto describe
-  ${EndIf}
-  StrCpy $4 0
-  ClearErrors
-  FileOpen $1 "$0\Contents\Resources\moduleinfo.json" r
-  ${IfNot} ${Errors}
-    ${Do}
-      ClearErrors
-      FileRead $1 $2
-      ${If} ${Errors}
-        ${ExitDo}
-      ${EndIf}
-      ; The first "Version" is the module's; the classes' follow it.
-      ${If} $UserCopyVersion == ""
-        ${WordFind2X} $2 '"Version": "' '"' "E+1" $3
-        ${IfNot} ${Errors}
+  ${If} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
+    StrCpy $4 0
+    ClearErrors
+    FileOpen $1 "$0\Contents\Resources\moduleinfo.json" r
+    ${IfNot} ${Errors}
+      ${Do}
+        ClearErrors
+        FileRead $1 $2
+        ${If} ${Errors}
+          ${ExitDo}
+        ${EndIf}
+        ; The first "Version" is the module's; the classes' follow it.
+        ${If} $UserCopyVersion == ""
+          Call VersionFromLine
           StrCpy $UserCopyVersion $3
         ${EndIf}
-      ${EndIf}
-      ClearErrors
-      ${WordFind} $2 "${CONVOLVER_PROCESSOR_CID}" "E*" $3
-      ${IfNot} ${Errors}
-        StrCpy $4 1
-      ${EndIf}
-    ${Loop}
-    FileClose $1
-  ${EndIf}
-  ${If} $4 != 1
-    StrCpy $UserCopyVersion ""
-    Goto describe
-  ${EndIf}
-  StrCpy $UserCopy $0
-  ${If} $UserCopyVersion != ""
-    ${VersionCompare} $UserCopyVersion "${CONVOLVER_VERSION}" $3
-    ${If} $3 == 1
-      StrCpy $UserCopyNewer 1
+        ClearErrors
+        ${WordFind} $2 "${CONVOLVER_PROCESSOR_CID}" "E*" $3
+        ${IfNot} ${Errors}
+          StrCpy $4 1
+        ${EndIf}
+      ${Loop}
+      FileClose $1
     ${EndIf}
+    ${If} $4 == 1
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "move"
+      ${If} $UserCopyVersion == ""
+        StrCpy $UserCopyState "unknown"
+      ${Else}
+        ${VersionCompare} $UserCopyVersion "${CONVOLVER_VERSION}" $3
+        ${If} $3 == 1
+          StrCpy $UserCopyState "newer"
+        ${EndIf}
+      ${EndIf}
+      ${If} $UserCopyState == "move"
+      ${AndIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+        StrCpy $UserCopyState "shared"
+      ${EndIf}
+    ${Else}
+      StrCpy $UserCopyVersion ""
+    ${EndIf}
+  ${EndIf}
+  ${If} $UserCopyState == "move"
+    SectionSetText ${SecTidy} "Move Convolver $UserCopyVersion in your account out of the hosts' way"
   ${Else}
-    StrCpy $UserCopyVersion "of unknown version"
-  ${EndIf}
-  ${If} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
-    StrCpy $UserCopyShared 1
-  ${EndIf}
-  describe:
-  ${If} $UserCopy == ""
-  ${OrIf} $UserCopyNewer == 1
-  ${OrIf} $UserCopyShared == 1
     SectionSetText ${SecTidy} ""
     !insertmacro UnselectSection ${SecTidy}
-  ${Else}
-    SectionSetText ${SecTidy} "Move Convolver $UserCopyVersion in your account to the Recycle Bin"
   ${EndIf}
 FunctionEnd
 
 Function SkipComponents
-  ${If} $UserCopy == ""
-  ${OrIf} $UserCopyNewer == 1
-  ${OrIf} $UserCopyShared == 1
+  ${If} $UserCopyState != "move"
     Abort
   ${EndIf}
 FunctionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The VST3 plug-in for all accounts in Common Files, and the tools, examples and guides in the folder you choose next."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecTidy} "Hosts look in your account's VST3 folder first, so they would keep using the older copy there. It goes to the Recycle Bin, where you can restore it."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecTidy} "Hosts look in your account's VST3 folder first, so they would keep using the older copy there. It moves, whole, to ${CONVOLVER_USER_OLD_COPIES}, where hosts do not look; delete it there once you no longer need it."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"

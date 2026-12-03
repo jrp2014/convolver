@@ -143,15 +143,21 @@ MACOS_ACCOUNT = r"""
 # Only an installation for all users can leave a shadowing copy behind.
 [ "$(id -u)" -eq 0 ] || exit 0
 system_root=
-# Installer.app names the account that ran it; installer(8) under sudo
-# leaves root, so take the account logged in at the console.
-user=${USER:-}
-if [ -z "$user" ] || [ "$user" = root ]; then
-    user=$(/usr/bin/stat -f %Su /dev/console 2>/dev/null || :)
+# The account that started the installation: Installer.app gives it as
+# USER, and installer(8) under sudo leaves USER root with SUDO_USER set.
+# Without one, nothing is tidied: the account logged in at the console may
+# be someone else, during a remote or managed installation.
+user=
+for candidate in "${USER:-}" "${SUDO_USER:-}"; do
+    case "$candidate" in
+        ''|root|_*|*[!A-Za-z0-9._-]*) ;;
+        *) user=$candidate; break ;;
+    esac
+done
+if [ -z "$user" ]; then
+    say 'tidied no account: the installation does not name the account that started it'
+    exit 0
 fi
-case "$user" in
-    ''|root|_*|*[!A-Za-z0-9._-]*) say 'no account to tidy'; exit 0 ;;
-esac
 home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
 case "$home" in
     /*) ;;
@@ -161,7 +167,6 @@ esac
 # make root move or remove anything else.
 as_user() { /usr/bin/sudo -n -u "$user" -- "$@"; }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2" 2>/dev/null; }
-system_receipt() { /usr/sbin/pkgutil --pkg-info "$1" 2>/dev/null | /usr/bin/sed -n 's/^version: //p'; }
 home_receipt() {
     as_user /usr/sbin/pkgutil --volume "$home" --pkg-info "$1" 2>/dev/null | /usr/bin/sed -n 's/^version: //p'
 }
@@ -215,6 +220,10 @@ away() {
     done
     return 1
 }
+# packaged FOLDER: the version an installed package's VERSION.txt names.
+packaged() {
+    /usr/bin/sed -n '1s/^Convolver \([0-9][0-9.]*\)$/\1/p' "$1/VERSION.txt" 2>/dev/null
+}
 # plugin FOLDER BUNDLE IDENTIFIER RECEIPT: move the account's copy away when
 # the all-users copy is at least as new, so hosts load that one.
 plugin() {
@@ -240,14 +249,17 @@ plugin() {
         return
     fi
     found=$(plist CFBundleShortVersionString "$path/Contents/Info.plist") || found=
-    numbered "$found" || found=
-    if [ -n "$found" ] && newer "$found" "$installed"; then
+    if ! numbered "$found"; then
+        say "left $path: its version is unknown, so it may be newer than $system ($installed)"
+        return
+    fi
+    if newer "$found" "$installed"; then
         say "kept the newer $path ($found); hosts load it before $system ($installed)"
         return
     fi
-    if target=$(away "$path" "${2%.*} ${found:-version unknown}" "${2##*.}"); then
+    if target=$(away "$path" "${2%.*} $found" "${2##*.}"); then
         forget "$4"
-        say "moved $path (${found:-version unknown}) to $target; hosts now load $system ($installed)"
+        say "moved $path ($found) to $target; hosts now load $system ($installed)"
     else
         say "could not move $path; hosts may keep loading it instead of $system ($installed)"
     fi
@@ -268,12 +280,16 @@ tools() {
             return
         fi
     done
-    installed=$(system_receipt "$1") || installed=
-    if ! numbered "$installed"; then
-        say "left the tools in $support: no all-users tools"
+    # The replacement must be there: the all-users tools themselves, with
+    # the version their VERSION.txt gives, not only a receipt for them.
+    system="$system_root/Library/Application Support/Convolver"
+    installed=$(packaged "$system")
+    if [ ! -x "$system/bin/convolver" ] || ! numbered "$installed"; then
+        say "left the tools in $support: no all-users tools in $system to use instead"
         return
     fi
     found=$(home_receipt "$1") || found=
+    numbered "$found" || found=$(packaged "$support")
     if ! numbered "$found"; then
         say "left the tools in $support: their version is unknown"
         return
@@ -305,10 +321,12 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     the installing account's own Library: when the all-users copy is at least as
     new, move the account's copy to its Trash, or to a folder hosts do not scan
     when the Trash refuses it (hosts look in the per-user folder first, so they
-    would keep loading it); a newer copy, a bundle with another identifier, or
-    one reached through a link stays. Then, when none of the account's plug-ins is left
-    and the all-users tools are at least as new as the account's (by their
-    receipts, both readable), run the account's own
+    would keep loading it); a newer copy, one of unknown version, a bundle with
+    another identifier, or one reached through a link stays. Only the account
+    that started the installation is tidied. Then, when none of the account's
+    plug-ins is left
+    and the all-users tools are installed and at least as new as the
+    account's (both versions known), run the account's own
     uninstall.sh and remove what older uninstallers leave behind: the script,
     empty folders and the receipt. It never fails the installation; what it did
     goes to the installation log (/var/log/install.log).
@@ -393,6 +411,8 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
                     # REL-30: the per-user VST3 folder hosts scan before Common
                     # Files, and the bundle folder of this architecture's binary.
                     '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',
+                    # Where an older per-user copy goes: beside the Convolver log.
+                    '!define CONVOLVER_USER_OLD_COPIES "$LOCALAPPDATA\\Convolver\\Older copies"',
                     f'!define CONVOLVER_PLUGIN_FOLDER "{folders["plugin"]}"',
                     f'!define CONVOLVER_OTHER_PLUGIN_FOLDER "{other["plugin"]}"',
                     # A per-user copy counts only with Convolver's processor class.

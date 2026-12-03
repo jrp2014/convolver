@@ -82,20 +82,27 @@
         });
         if (!found.length) return true;
         var forAll = 'Installs ' + NEW + ' for every account';
-        var movesPlugins = false, kept = [];
+        var movesPlugins = false, kept = [], stays = false;
         ['vst3', 'au'].forEach(function (key) {
             var copy = mine[key];
-            if (!copy || copy.identifier !== IDS[key]) return;
+            if (!copy) return;
+            // The tidy script leaves another product's bundle, and one whose
+            // version it cannot compare; either keeps the tools too.
+            if (copy.identifier !== IDS[key]) {
+                stays = true;
+                return;
+            }
             var loaded = all[key] && all[key].version && newer(all[key].version, NEW) ? all[key].version : NEW;
-            if (copy.version && newer(copy.version, loaded)) kept.push('your newer ' + NAMES[key] + ' (' + copy.version + ')');
+            if (!copy.version) kept.push('your ' + NAMES[key] + ' of unknown version');
+            else if (newer(copy.version, loaded)) kept.push('your newer ' + NAMES[key] + ' (' + copy.version + ')');
             else movesPlugins = true;
         });
         if (movesPlugins) forAll += ' and puts your own older plug-ins in the Trash, so hosts load the new ones';
         forAll += '.';
-        if (mine.tools && !kept.length && mine.tools.version && !newer(mine.tools.version, NEW)) {
-            forAll += ' Your own tools are removed; files you added stay.';
+        if (mine.tools && !kept.length && !stays && mine.tools.version && !newer(mine.tools.version, NEW)) {
+            forAll += ' Your own tools are replaced by the all-users ones; files you added stay.';
         }
-        if (kept.length) forAll += ' Hosts keep using ' + kept.join(' and ') + ', which stays.';
+        if (kept.length) forAll += ' Hosts keep using ' + kept.join(' and ') + (kept.length > 1 ? ', which stay.' : ', which stays.');
         var forMe = 'Installs ' + NEW + ' in your account only.';
         ['vst3', 'au'].forEach(function (key) {
             if (all[key] && all[key].version && newer(all[key].version, NEW)) {

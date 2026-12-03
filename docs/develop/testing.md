@@ -959,8 +959,9 @@ archive, runs the `lv2.*` tests with the runner's lilv, and
 and version against its Turtle files
 ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)). Windows also compiles a fixture installer and exercises
 changed-directory upgrades, locked-file uninstall recovery, the replacement
-of a copied bundle and the move of an older per-user copy to the Recycle Bin
-while a newer one stays (REL-30). The Linux
+of a copied bundle, and the move of an older per-user copy, whole, out of
+the hosts' way, while a newer one, another product's, one that also serves
+the other architecture and one of unknown version stay (REL-30). The Linux
 candidate is built with networking disabled, from the archive alone, with
 CMake's default generator (Unix Makefiles); the
 [earlier build](../archive/reviews/2026-11-08-testing-guide-evidence.md#how-the-candidates-were-built-before-november-2026)

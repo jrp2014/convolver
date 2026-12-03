@@ -2,6 +2,7 @@
 """Installer ownership is an exact mapping, never a recursive removal scope."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -52,9 +53,32 @@ class InstallerTests(unittest.TestCase):
             for architecture, expected in (
                 (
                     'x86_64',
-                    ['"x86_64"', '"$PROGRAMFILES64"', ' 64', ' 32', '"x64"', 'VST3"', '"x86_64-win"', '"x86-win"'],
+                    [
+                        '"x86_64"',
+                        '"$PROGRAMFILES64"',
+                        ' 64',
+                        ' 32',
+                        '"x64"',
+                        'VST3"',
+                        'copies"',
+                        '"x86_64-win"',
+                        '"x86-win"',
+                    ],
                 ),
-                ('x86', ['"x86"', '"$PROGRAMFILES32"', ' 32', ' 64', '"x86"', 'VST3"', '"x86-win"', '"x86_64-win"']),
+                (
+                    'x86',
+                    [
+                        '"x86"',
+                        '"$PROGRAMFILES32"',
+                        ' 32',
+                        ' 64',
+                        '"x86"',
+                        'VST3"',
+                        'copies"',
+                        '"x86-win"',
+                        '"x86_64-win"',
+                    ],
+                ),
             ):
                 stage, output = Path(temporary) / architecture, Path(temporary) / (architecture + '-installer')
                 (stage / plugin).parent.mkdir(parents=True)
@@ -70,6 +94,7 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
                         'CONVOLVER_USER_VST3',
+                        'CONVOLVER_USER_OLD_COPIES',
                         'CONVOLVER_PLUGIN_FOLDER',
                         'CONVOLVER_OTHER_PLUGIN_FOLDER',
                         'CONVOLVER_PROCESSOR_CID',
@@ -199,7 +224,6 @@ class InstallerTests(unittest.TestCase):
         'system_root=${TIDY_SYSTEM:?}',
         'as_user() { "$@"; }',
         'plist() { sed -n "s/^$1=//p" "$2" 2>/dev/null | grep .; }',
-        'system_receipt() { cat "$system_root/receipts/$1" 2>/dev/null; }',
         'home_receipt() { cat "$home/receipts/$1" 2>/dev/null; }',
         'forget() { rm -f "$home/receipts/$1"; }',
     )
@@ -226,8 +250,12 @@ class InstallerTests(unittest.TestCase):
                     (home / 'receipts').mkdir(exist_ok=True)
                     (home / 'receipts' / receipt).write_text(version)
         if system_tools:
-            (system / 'receipts').mkdir(parents=True, exist_ok=True)
-            (system / 'receipts/org.example.pkg.tools').write_text(system_tools)
+            # The all-users tools themselves, as the package installs them.
+            tools_folder = system / 'Library/Application Support/Convolver'
+            (tools_folder / 'bin').mkdir(parents=True)
+            (tools_folder / 'bin/convolver').write_bytes(b'tool')
+            (tools_folder / 'bin/convolver').chmod(0o755)
+            (tools_folder / 'VERSION.txt').write_text(f'Convolver {system_tools}\nRelease.\n')
         if tools:
             (home / 'receipts').mkdir(exist_ok=True)
             (home / 'receipts/org.example.pkg.tools').write_text(tools)
@@ -327,6 +355,43 @@ class InstallerTests(unittest.TestCase):
             home, log = self.tidy(root, {}, {'VST3': '1.2.3'})
             self.assertTrue(other.is_file())
             self.assertIn('not org.example.vst3', log)
+
+    def test_tidy_keeps_copies_it_cannot_compare_or_replace(self):
+        # jrp's review of REL-30: an unreadable version keeps the copy, and a
+        # receipt without the all-users tools themselves keeps the account's.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            info = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
+            info.parent.mkdir(parents=True)
+            info.write_text('CFBundleIdentifier=org.example.vst3\n')
+            _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+            self.assertTrue(info.is_file())
+            self.assertIn('its version is unknown', log)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', 'rm -f "$0"\n')
+            stale = root / 'system/receipts/org.example.pkg.tools'
+            stale.parent.mkdir(parents=True)
+            stale.write_text('1.2.3')
+            _, log = self.tidy(root, {}, {}, '1.2.2')
+            self.assertTrue((support / 'bin/convolver').is_file())
+            self.assertIn('no all-users tools', log)
+
+    def test_tidy_needs_the_account_that_started_the_installation(self):
+        # jrp's review of REL-30: never the console's account, which may be
+        # someone else during a remote or managed installation.
+        with tempfile.TemporaryDirectory() as temporary:
+            script = Path(temporary) / 'postinstall'
+            self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools')
+            text = script.read_text(encoding='utf-8')
+            self.assertNotIn('/dev/console', text)
+            if getattr(os, 'geteuid', lambda: 1)() != 0:
+                self.skipTest('the script returns at once unless it runs as root')
+            for env in ({'USER': 'root'}, {'USER': 'root', 'SUDO_USER': 'root'}, {'USER': '../x'}):
+                result = subprocess.run(
+                    ['sh', script], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', **env}
+                )
+                self.assertIn('tidied no account', result.stdout, env)
 
     def test_tidy_names_never_collide_in_the_trash(self):
         with tempfile.TemporaryDirectory() as temporary:

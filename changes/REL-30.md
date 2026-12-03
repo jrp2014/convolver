@@ -11,10 +11,12 @@
   and then removes your own tools with their uninstaller, leaving files you
   added and no empty folder or receipt behind. Before you choose a
   destination, the installer says what each choice does to every copy it
-  found. On Windows, an older copy in your account's VST3 folder goes to the
-  Recycle Bin from a page that appears only when there is one, a newer copy
-  stays with a warning at the end, and a bundle copied by hand into Common
-  Files is replaced whole. See [installers](../docs/use/install.md#installers).
+  found. On Windows, an older copy in your account's VST3 folder moves,
+  whole, to `%LOCALAPPDATA%\Convolver\Older copies` from a page that
+  appears only when there is one; a newer copy, one of unknown version, and
+  one that also serves the other kind of Windows host stay, with a warning
+  at the end; and a bundle copied by hand into Common Files is replaced
+  whole. See [installers](../docs/use/install.md#installers).
 
 ## For contributors
 
@@ -22,7 +24,9 @@
   with stand-ins for its macOS commands; the macOS candidate's installer
   check installs for one account and then for all users and checks the
   Trash, the tools folder and the receipts; the Windows installer check
-  seeds a hand-copied bundle and older and newer per-user copies.
+  seeds a hand-copied bundle and older (its `moduleinfo.json` on one line),
+  newer, foreign, mixed-architecture and unknown-version per-user copies,
+  and checks that the moved copy is whole.
 
 ## Done
 
