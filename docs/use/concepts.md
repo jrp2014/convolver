@@ -78,6 +78,30 @@ use these words for the files you give Convolver and for what a host saves.
 | Preset | Saved from the host's preset menu, or made from an IR file, `.cfg` or configuration list with `convolver-preset` ([plug-in presets](presets.md)) |
 | Project | Saved by the host, with Convolver's filter and settings in it |
 
+How they fit together: IR files are the samples; a `.cfg` routes channels
+through them; a configuration list picks a `.cfg` or IR file for the
+audio's rate and channels. You give Convolver any of the three, and a host
+keeps a copy of the filter in its project or preset.
+
+```mermaid
+flowchart LR
+    ir["IR files<br/>(left.wav, right.wav)"]
+    cfg[".cfg configuration<br/>routes, gains, delays"]
+    list["Configuration list<br/>one entry per rate"]
+    cli["Command-line tool"]
+    plugin["Plug-in in a host"]
+    saved["Project or preset<br/>(a copy of the filter)"]
+    ir -->|named by| cfg
+    cfg -->|named by| list
+    ir --> cli
+    cfg --> cli
+    list --> cli
+    ir --> plugin
+    cfg --> plugin
+    list -->|entry for the host's rate| plugin
+    plugin -->|saves| saved
+```
+
 Whichever it is, the filter must be made for the sample rate the audio
 plays at and for its channels: Convolver never resamples or adapts a filter
 ([sample rates, channels and level](#sample-rates-channels-and-level)).

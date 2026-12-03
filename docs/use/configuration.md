@@ -109,6 +109,30 @@ sample rate you play at, and name them in a
 [configuration list](#paths-and-configuration-lists) to let Convolver pick
 the one for the audio's rate.
 
+## A crossover example
+
+A crossover is a `.cfg` with more outputs than inputs. The package's
+[first-use crossover](../../examples/first-use/crossover/filter.cfg) splits
+stereo into six outputs, low, mid and high bands for each side, with one
+path for each output; the tweeters' outputs are delayed by 0.5 ms and their
+routes `2.5` and `5.5` play at gain 0.5
+([route numbers](#route-numbers-combine-a-channel-and-a-gain)):
+
+```mermaid
+flowchart LR
+    inL["Input 0 (left)"]
+    inR["Input 1 (right)"]
+    inL -->|IR channel 0| o0["Output 0: left low"]
+    inL -->|IR channel 1| o1["Output 1: left mid"]
+    inL -->|"IR channel 2, gain 0.5"| o2["Output 2: left high, +0.5 ms"]
+    inR -->|IR channel 3| o3["Output 3: right low"]
+    inR -->|IR channel 4| o4["Output 4: right mid"]
+    inR -->|"IR channel 5, gain 0.5"| o5["Output 5: right high, +0.5 ms"]
+```
+
+In a plug-in it needs a track with six output channels, and a bypass that
+does not pass full-range audio to the tweeters ([bypass](plugins.md#bypass)).
+
 <a id="reverb-responses"></a>
 
 ## Mono and true-stereo IR files
@@ -161,6 +185,17 @@ documentation:
   can [play its W channel as a mono reverb](free-impulse-responses.md#play-a-b-format-file-as-a-mono-reverb).
 - **True stereo in another order**, or as two stereo files, needs a `.cfg`
   (below).
+
+A four-channel true-stereo file on stereo audio plays these four paths,
+which add up on each output:
+
+```mermaid
+flowchart LR
+    L["Left input"] -->|"1: left to left"| OL["Left output"]
+    L -->|"2: left to right"| OR["Right output"]
+    R["Right input"] -->|"3: right to left"| OL
+    R -->|"4: right to right"| OR
+```
 
 **A `.cfg` with the audio's channel counts plays as written**, so it
 overrides these routings (only a `.cfg` with one input and one output is
