@@ -11,7 +11,9 @@
   table; the README and the user guide's summary say so in a few lines. A
   new [one IR file per channel](../docs/use/configuration.md#one-ir-file-per-channel)
   example shows the `.cfg` for a room correction written as one mono file
-  per channel, which on its own would play on every channel. The guides
+  per channel, which on its own would play on every channel, and
+  [plug-in presets](../docs/use/presets.md#make-a-preset) shows a preset
+  made from each rate's entry of a configuration list. The guides
   call the files a `.cfg` names IR files, not filter files (the
   configuration page's "Filter files" section is now
   [IR file formats](../docs/use/configuration.md#ir-file-formats)), and

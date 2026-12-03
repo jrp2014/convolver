@@ -67,7 +67,16 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   before or after the file names, choose the first matching entry, as the CLI
   does.
   Without them the first entry is used. Choose the entry that matches your
-  host's sample rate and channel counts.
+  host's sample rate and channel counts. For a stereo room correction made
+  at two rates and named in `room.txt`, make one preset for each rate:
+
+  ```sh
+  convolver-preset --sample-rate 44100 --input-channels 2 room.txt room-44100.vstpreset
+  convolver-preset --sample-rate 48000 --input-channels 2 room.txt room-48000.vstpreset
+  ```
+
+  A preset holds one filter, so it plays only at its own rate; choosing
+  the list itself in the window takes the entry for the host's rate.
 - **Name:** `--name` sets the preset's name. Hosts show it for AU and LV2
   presets, and every format stores it with the filter, so Convolver's window
   shows it as the heading once the preset is loaded (`Stereo echo`). Without
