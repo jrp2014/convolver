@@ -18,8 +18,9 @@ helps you choose how to run it and points to the page for each step.
   ([words Convolver uses](concepts.md#words-convolver-uses)).
 - A room-correction or crossover program designs the filter, and a reverb's
   impulse response is recorded in a real space; the download has examples to
-  try first. A host's preset or project keeps a copy of the filter, but you
-  never need a preset ([where each comes from](concepts.md#where-each-comes-from)).
+  try first ([where each comes from](concepts.md#where-each-comes-from)). A
+  host's preset or project keeps a copy of the filter; you need a preset
+  only where the plug-in has no file chooser ([plug-in presets](presets.md)).
 - The filter must be made for the audio's sample rate and channel counts.
   Convolver never resamples or adapts a filter's channels.
 

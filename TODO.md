@@ -65,7 +65,8 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
-| **DIAG-21** | The glossary's words in the messages and labels that still differ | Its `--speaker-map config` spelling needs jrp's decision |
+| **DIAG-21** | The glossary's words in the messages and labels that still differ, apart from the `--speaker-map` spelling | |
+| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
 
 ### Depends on
 
@@ -94,7 +95,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33 and 0.22.41 were built from their tags |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
-| **REL-32** | Rename the package's `presets/` folder, which holds IR files and `.cfg` files too | Whether to rename it, and to what |
+| **DIAG-21**, the `--speaker-map config` value | Renaming the command line's one "config" | The new spelling, if any |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
 ### Parked
@@ -150,6 +151,18 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
+- [ ] **REL-32 — Name the package's example folder for what it holds.** The
+  package's `presets/` folder holds each example as `impulse.wav` and
+  `filter.cfg` as well as a preset, and the first-use guides have you
+  choose its `filter.cfg`, while the guides say a `.cfg` is never a preset.
+  jrp decided on 3 December 2026 to rename it `examples/`, beside
+  `examples/first-use/` ([decisions](docs/project/decisions.md#releases)).
+  **Remains** the rename in the packaging, installers, package and upgrade
+  tests (the published previews' manifests keep their `presets/` paths)
+  and guides, and the empty window naming the folder after "Choose an IR
+  file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
+  `examples/` with the 18 examples beside `examples/first-use/`, and no
+  guide or message names `presets/`.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.33 files, with REAPER step 11's check that a file
@@ -217,37 +230,24 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-21 — The glossary's words in the remaining messages.** The
-  [words Convolver uses](docs/use/concepts.md#words-convolver-uses) call
-  the file you choose the filter file and the files a `.cfg` names IR
-  files; DOC-60 brought the guides into line, but these user-visible
-  strings still differ: `filter 'irs/left.wav': IR file not found` and the
-  other `filter '…'` prefixes for a `.cfg`'s IR files (`config.cpp`);
-  "Check how the filter files are scaled" (`main.cpp`, `attenuation.cpp`,
-  and `command-line.md`'s gain section, which follows it); "filter files
-  read with" on the window's software line (`host_report.cpp`, quoted in
-  `plugin-window.md`), which means every sound file it reads; the LV2
-  Filter parameter's "impulse response file" and "a list of them"
-  (`generate_ttl.py`); the log's "the host's present configuration" for
-  audio settings (`host_log.cpp`); and the stereo refusal's "Choose a mono
-  or stereo impulse response" (`host_report.cpp`), which leaves out a
-  four-channel true-stereo IR file. `raw filter` stays: the glossary
-  defines it, and `--raw-filter-format` and the inspection code
-  `raw-filter` are syntax. So is `--speaker-map config`, the one "config"
-  left: renaming it is jrp's decision, with no old spelling kept before
-  1.0. **Done when** those strings use the glossary's words, the tests
-  that match them and the pages that quote them follow, and the
-  `--speaker-map` spelling is decided.
-- [ ] **REL-32 — Name the package's example folder for what it holds.** The
-  package's `presets/` folder holds each example as `impulse.wav` and
-  `filter.cfg` as well as a preset, and the first-use guides have you
-  choose its `filter.cfg`, while the guides say a `.cfg` is never a preset.
-  A name such as `examples/` (beside `examples/first-use/`) would match;
-  the empty window could then name that folder after "Choose an IR file,
-  .cfg, configuration list or Convolver .vstpreset". It changes every
-  guide's paths, the packaging and upgrade tests, and what preview users
-  know, so it is jrp's decision. **Done when** jrp has decided, and if the
-  folder is renamed, the packages, tests, guides and window text follow.
+- [ ] **DIAG-21 — The glossary's words in the remaining messages.** Per
+  the [words Convolver uses](docs/use/concepts.md#words-convolver-uses),
+  a `.cfg`'s files are IR files, not filter files. These strings still
+  differ: the `filter '…'` prefixes such as `filter 'irs/left.wav': IR file
+  not found` (`config.cpp`); "Check how the filter files are scaled"
+  (`main.cpp`, `attenuation.cpp`; `command-line.md`'s gain section); the
+  window's software line "filter files read with" (`host_report.cpp`;
+  `plugin-window.md`'s File, software and log entry, Mac and Windows notes),
+  which means every sound file it reads; the LV2 Filter parameter's
+  "impulse response file" and "a list of them" (`generate_ttl.py`); the
+  log's "host's present configuration" for audio settings
+  (`host_log.cpp`); and "Choose a mono or stereo impulse response"
+  (`host_report.cpp`), which omits four-channel true stereo. `raw filter`
+  and the `--raw-filter-format` and `raw-filter` names stay. The
+  `--speaker-map config` value, the one "config" left, is jrp's decision,
+  with no old spelling kept before 1.0. **Done when** those strings, the
+  tests that match them and the pages that quote them use the glossary's
+  words, and the `--speaker-map` spelling is decided.
 
 ## Plug-ins: VST3, LV2 and AU
 

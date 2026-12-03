@@ -17,7 +17,8 @@ audio terms the other pages use.
   or a **configuration list** that picks one of several for the audio's
   sample rate and channels.
 - A **preset** or a **project** is what a plug-in host saves, with a copy of
-  the filter inside. You never need a preset to use a filter.
+  the filter inside. You need a preset only where the plug-in has no window
+  or file chooser to choose a file with ([plug-in presets](presets.md)).
 - Convolver does not make filters. A room-correction or crossover program
   designs them, a reverb's IR is recorded in a real space, and the download
   has examples to try first ([where each comes from](#where-each-comes-from)).
@@ -25,10 +26,11 @@ audio terms the other pages use.
 ## Filters and impulse responses
 
 Make one very short click in a hall and record it: the recording, with its
-echoes and fading tail, is the hall's **impulse response**. A system that
-answers a sound the same way whenever it arrives, and two sounds together
-with the sum of its answers to each, is described completely by its impulse
-response. A room is close to such a system, and so are an equalizer and a
+echoes and fading tail, is the hall's **impulse response** from that spot to
+that microphone. A system that answers a sound the same way whenever it
+arrives, a louder sound with a proportionally louder answer, and two sounds
+together with the sum of its answers to each, is described completely by its
+impulse response. A room is close to such a system, and so are an equalizer and a
 crossover.
 
 Convolver works the other way round. It treats each sample of your audio as
@@ -38,7 +40,8 @@ out as if it had passed through the system. An impulse response stored as a
 finite list of numbers is a **finite impulse response (FIR) filter**: the
 IR's samples are the filter's coefficients, or **taps**. An IR, a FIR filter
 and a convolution filter are therefore the same list of numbers, seen as a
-recording, as a filter and as the way it is applied.
+recording, as a filter and as the way it is applied. A `.cfg` combines
+several of them, one for each path, with routes, gains and delays.
 
 A reverb's IR is usually recorded in a real space. A room-correction or
 crossover filter is an IR too, but a program designs it from measurements
@@ -67,7 +70,7 @@ use these words for the files you give Convolver and for what a host saves.
 
 | What | Where it comes from |
 | --- | --- |
-| Room-correction or crossover filter | A filter-design program such as DRC, REW or Audiolense makes it from measurements of your speakers in your room. Export it as IR files at the sample rate you play at, one set for each rate. Programs that write one mono IR file per channel need a `.cfg` that names each file ([one IR file per channel](configuration.md#one-ir-file-per-channel)); some write the `.cfg` too ([other programs](other-programs.md)) |
+| Room-correction or crossover filter | A filter-design program such as DRC, REW or Audiolense makes it from measurements of your speakers in your room. Export it as IR files at the sample rate you play at, one set for each rate. For programs that write one mono IR file per channel, use a `.cfg` that names each file ([one IR file per channel](configuration.md#one-ir-file-per-channel)); some write the `.cfg` too ([other programs](other-programs.md)) |
 | Reverb | An IR recorded in a real space, such as those listed in [free impulse responses](free-impulse-responses.md) |
 | Filters to try | The download's `presets/` and `examples/first-use/` folders hold small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
 | `.cfg` | Written by a filter-design program, or by hand in a text editor ([configuration files](configuration.md)); `convolver --validate` checks it |

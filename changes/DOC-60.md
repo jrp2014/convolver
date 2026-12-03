@@ -20,5 +20,13 @@
 ## Done
 
 - [x] **DOC-60 — Explain filters, impulse responses, configurations and
-  presets up front.** 3 December 2026
+  presets up front.** 3 December 2026, PR #499
   ([concepts](../docs/use/concepts.md#where-each-comes-from)).
+
+## Decisions: Releases
+
+- **3 December 2026.** The package's `presets/` folder, which holds each
+  example as an IR file and a `.cfg` as well as a preset, is to be renamed
+  `examples/`, beside `examples/first-use/`, so that the guides no longer
+  have you choose a `.cfg` from a folder called presets (jrp, on DOC-60's
+  review of the words the guides use). TODO REL-32 does it.

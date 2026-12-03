@@ -287,7 +287,7 @@ configuration's rate; their IR channel must be `0`. A raw file whose size is
 not a whole number of samples of the chosen type is reported as damaged, and the
 message names the type. Other programs that read `.cfg` files expect sound
 files, so `--inspect --profile portable-paths` warns about raw filters
-(`raw-filter`). With `--syntax-only` it opens no filter file, so that warning
+(`raw-filter`). With `--syntax-only` it opens no IR file, so that warning
 goes by the name alone and says so.
 
 ## Route numbers combine a channel and a gain
