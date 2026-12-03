@@ -460,7 +460,8 @@ class InstallerTests(unittest.TestCase):
             (support / 'bin').mkdir(parents=True)
             _, log = self.tidy(root, {}, {'VST3': '1.2.3'}, None, '1.2.3')
             self.assertTrue(stray.is_file())
-            self.assertIn(f'left {stray}: identifier unreadable', log)
+            # The script joins paths with /, which a Windows run mixes with \.
+            self.assertIn('VST3/Convolver.vst3: identifier unreadable', log)
             self.assertIn('it holds no uninstaller', log)
 
     def test_tidy_leaves_tools_of_unknown_version(self):
