@@ -202,7 +202,7 @@ ignored for files with a header. `parse_raw_encoding()` and
 (libsndfile recognises it, or it starts with a container marker), opening
 regular files only. Headerless `.pcm` and `.raw` filters in a configuration are read with
 `ConfigurationSelection::raw_filter_encoding` (`f32le` by default;
-[filter files](../use/configuration.md#filter-files)); `load_configuration`'s
+[IR file formats](../use/configuration.md#ir-file-formats)); `load_configuration`'s
 optional `raw_filters` argument lists those it read, and inspection takes the
 same choice in `InspectionOptions` and reports it per path.
 

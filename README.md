@@ -22,7 +22,13 @@ or design them. It runs on macOS, Linux and Windows as:
 
 A filter is an IR file (a multichannel impulse response in a sound file such
 as WAV), a Convolver **`.cfg`** configuration describing filters and routes, or
-a configuration list naming several of them.
+a configuration list naming several of them. An impulse response is how a
+room, a speaker or an equalizer answers a single click, and a FIR filter is
+such a response stored as a list of numbers, so the two words describe the
+same thing. The download includes example filters to try. A plug-in host's
+preset or project keeps a copy of the filter, but you never need a preset:
+choose the IR file or `.cfg` itself. [Concepts](docs/use/concepts.md#where-each-comes-from)
+explains these words and where each kind of file comes from.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |

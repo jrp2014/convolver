@@ -86,7 +86,7 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   them as made by a newer version.
 - **Filter name:** a `.vstpreset` and an `.aupreset` also keep the name of the file you made it
   from, with its extension but not its folder (`Living room 48k.cfg`), as
-  the plug-in's own saved state does for a file chosen in the window. A host
+  a saved project does for a file chosen in the window. A host
   that gives the plug-in this part of the preset, as Steinberg's own preset
   code does, then shows the name in the VST3 window's file details after
   the preset is loaded and after the project is reopened, as REAPER does. Converting a `.vstpreset` keeps its name while the name still

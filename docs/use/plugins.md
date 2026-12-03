@@ -929,8 +929,8 @@ differences and the one exception below:
     One where Gain or Mix had been changed saved its Latency too, and opens
     at 256.
   - **Audio Unit:** 256 always opens at 0 frames, even if you chose it on
-    purpose, because the Audio Unit's saved state cannot tell the two
-    apart.
+    purpose, because a project or preset the Audio Unit saved cannot tell the
+    two apart.
 
   Choose 256 again if you want its delay back, then save. With delay
   compensation on, the host lines the audio up either way.

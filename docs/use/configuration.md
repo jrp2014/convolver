@@ -17,7 +17,8 @@ This page describes the current portable parser, not the old Windows installer.
   channel per input channel, a mono file, which filters every channel, or a
   four-channel true-stereo file on stereo audio
   ([mono and true-stereo IR files](#mono-and-true-stereo-ir-files)). Use a
-  `.cfg` file for any other routing, mixing or delays.
+  `.cfg` file for any other routing, mixing or delays, and for a separate
+  mono file per channel ([one IR file per channel](#one-ir-file-per-channel)).
 - A `.cfg` file is a header line, a line of input delays, a line of output
   delays, then four lines per path: IR file, IR channel, input routes, output
   routes. Channels count from zero.
@@ -75,6 +76,38 @@ convolver --filter room.cfg --input music.wav --output corrected.wav
 
 These examples assume `convolver` is on PATH. From your own build, use its
 path instead, such as `./build/convolver`.
+
+## One IR file per channel
+
+Room-correction programs often write each channel's filter as its own mono
+file, such as `left.wav` and `right.wav`. Choosing `left.wav` on its own
+would play the left correction on both channels, because a mono IR file
+filters every channel ([mono and true-stereo IR files](#mono-and-true-stereo-ir-files)).
+Name both in a `.cfg` beside them instead:
+
+```text
+// sample rate, input channels, output channels, hexadecimal speaker mask
+48000 2 2 3
+// input delays in milliseconds
+0 0
+// output delays in milliseconds
+0 0
+// left: IR file, IR channel, input routes, output routes
+left.wav
+0
+0
+0
+// right
+right.wav
+0
+1
+1
+```
+
+Each file's only channel is channel `0`. Make one such `.cfg` for each
+sample rate you play at, and name them in a
+[configuration list](#paths-and-configuration-lists) to let Convolver pick
+the one for the audio's rate.
 
 <a id="reverb-responses"></a>
 
@@ -209,7 +242,9 @@ The speaker mask is metadata, not a routing instruction. `0` means unspecified;
 those labels only with `--speaker-map config`, and never reorders samples to
 match them. See [speaker labels](command-line.md#speaker-labels).
 
-## Filter files
+<a id="filter-files"></a>
+
+## IR file formats
 
 An IR file can be any sound file libsndfile reads, such as WAV, RF64, W64,
 AIFF, CAF, FLAC or Ogg Vorbis. Its sample rate must be the configuration's. The

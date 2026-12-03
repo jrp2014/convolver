@@ -516,7 +516,7 @@ producer | convolver --filter room.cfg --input - --raw-input 48000 2 --output - 
 
 Headerless `.pcm` and `.raw` filters in a configuration are a separate
 choice, `--raw-filter-format`, with the same names; see
-[filter files](configuration.md#filter-files).
+[IR file formats](configuration.md#ir-file-formats).
 
 `--raw-format` needs `--raw-input`, since a file with a header states its own
 sample type. It takes the names FFmpeg and SoX use: `f32le` (default), `f64le`,
@@ -648,9 +648,9 @@ The error codes are:
 | `syntax-only-scope` | `--syntax-only` was given an IR file or a list, which it does not check |
 | `unreadable` | The filter given, or a list entry, is not there or cannot be read (permissions, a read error) |
 | `missing-asset` | An IR file named by a configuration is not there, or is `-` |
-| `unreadable-asset` | A filter file is there, and starts like a sound file or is named by a configuration, but cannot be read: damaged, or in a format or layout this Convolver does not read |
-| `damaged-asset` | A filter file opened but its samples could not be read: cut short, a sample that is not a number, or a raw filter that is not a whole number of samples |
-| `empty-ir` | A filter file holds no samples |
+| `unreadable-asset` | An IR file is there, and starts like a sound file or is named by a configuration, but cannot be read: damaged, or in a format or layout this Convolver does not read |
+| `damaged-asset` | An IR file opened but its samples could not be read: cut short, a sample that is not a number, or a raw filter that is not a whole number of samples |
+| `empty-ir` | An IR file holds no samples |
 | `ir-channel` | A path names a channel its IR file does not have |
 | `rate-mismatch` | An IR file's sample rate is not the configuration's |
 | `nonportable-path` | A Windows drive, UNC or `\`-rooted path on macOS or Linux |
