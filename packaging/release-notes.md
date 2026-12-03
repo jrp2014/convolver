@@ -118,8 +118,8 @@ pre-commit runs it whenever the file changes.
   downloads](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)).
 - <!-- previews --> A developer preview. The project has tried previews in
   REAPER, GarageBand and Audacity on one Mac and checks every package
-  automatically on macOS, Windows and Linux; nobody has listened to this
-  one in a host or followed the guides from outside the project yet. What
+  automatically on macOS, Windows and Linux; nobody has listened to a
+  preview in a host or followed the guides from outside the project yet. What
   was checked, and on which version, is under "Checks and earlier versions"
   below and on the [status
   page]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication).

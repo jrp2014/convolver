@@ -67,7 +67,7 @@ FORMATS = {'vst3': 'VST3', 'au': 'the Audio Unit', 'lv2': 'LV2'}
 CHOOSERS = {
     'macos-arm64': 'A Mac with Apple silicon (**Apple menu > About This Mac** shows **Chip**, such as Apple M1)',
     'macos-x86_64': 'An Intel Mac (**About This Mac** shows **Processor**)',
-    'windows-x86_64': 'Windows, for nearly every host',
+    'windows-x86_64': 'Windows',
     'windows-x86': 'Windows, for a host that is itself a 32-bit program',
     'linux-x86_64': 'Linux (copy the plug-ins by hand; there is no installer)',
 }
@@ -443,8 +443,12 @@ def notes(
     for name, platform, kind in files:
         if platform and (platform not in recommended or kind == 'installer'):
             recommended[platform] = name
+    choosers = dict(CHOOSERS)
+    if windows_32_bit:
+        # Only beside the 32-bit package's line, which an older tag lacks.
+        choosers['windows-x86_64'] = 'Windows, for nearly every host'
     picker = '\n'.join(
-        f'- {CHOOSERS[platform]}: [`{recommended[platform]}`]({base}/releases/download/{tag}/{recommended[platform]})'
+        f'- {choosers[platform]}: [`{recommended[platform]}`]({base}/releases/download/{tag}/{recommended[platform]})'
         for platform in PUBLISHED_PLATFORMS
         if platform in recommended
     )

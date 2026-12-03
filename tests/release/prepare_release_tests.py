@@ -457,9 +457,12 @@ class PrepareReleaseTests(Fixture):
             ('windows-x86', f'Convolver-{self.version}-windows-x86-unsigned-setup.exe'),
             ('linux-x86_64', f'Convolver-{self.version}-linux-x86_64.zip'),
         ]:
+            # Beside the 32-bit line, the x64 one says it is for nearly every host.
+            chooser = (
+                'Windows, for nearly every host' if platform == 'windows-x86_64' else prepare_release.CHOOSERS[platform]
+            )
             self.assertIn(
-                f'- {prepare_release.CHOOSERS[platform]}: '
-                f'[`{name}`](https://github.com/owner/convolver/releases/download/{self.tag}/{name})',
+                f'- {chooser}: [`{name}`](https://github.com/owner/convolver/releases/download/{self.tag}/{name})',
                 download,
             )
         self.assertLess(download.index('Which file'), download.index('<details><summary>Every file'))
@@ -1159,6 +1162,9 @@ class OlderTagTests(Fixture):
         self.assertNotIn('The `windows-x86` files', notes)
         self.assertNotIn(prepare_release.AUDIENCE_32_BIT, notes)
         self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
+        # REL-33: nor does the picker, whose Windows line then says only Windows.
+        self.assertNotIn(prepare_release.CHOOSERS['windows-x86'], notes)
+        self.assertIn(f'- Windows: [`Convolver-{self.version}-windows-x86_64', notes)
 
     def test_a_platform_the_tag_lists_must_be_there(self):
         # The tag's own platforms stay required: the candidate lacks Linux.
