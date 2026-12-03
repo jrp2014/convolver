@@ -65,8 +65,9 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
-| **REL-31** | Try the VST3 SDK's module-info reader in a small Windows installer helper in place of REL-30's NSIS reader; keep it only if simpler overall | jrp, 3 December 2026: separately from REL-30 |
+| **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
+| **DIAG-23** | Name the figure an activation in Estimated plays, which the log now leaves at Clip-safe's | Found by CI-77 |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
 
 ### Depends on
@@ -151,14 +152,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-31 — Read Windows plug-in metadata with the VST3 SDK.** The
-  Windows installer reads a per-user copy's `moduleinfo.json` (module version,
-  processor class ID) with about 117 lines of NSIS (REL-30). The SDK's own
-  module-info reader handled the shipped 0.22.68 Windows file, trailing
-  commas included, in jrp's probe on 3 December 2026. Try it in a small
-  helper the installer runs, built for x86 and x64, keeping the
-  `windows_installer.py` cases; adopt it only if building and packaging the
-  helper is simpler overall than the NSIS reader.
 - [ ] **REL-32 — Name the package's example folder for what it holds.** The
   package's `presets/` folder holds each example as `impulse.wav` and
   `filter.cfg` as well as a preset, and the first-use guides have you
@@ -244,6 +237,15 @@ Foundation items are parked by owner decision instead.
   and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
+- [ ] **DIAG-23 — Name the figure an activation in Estimated plays.** An
+  LV2 activation in Estimated with the estimate not yet cached logs "Gain
+  mode set to Estimated: gain -3.2 dB (Clip-safe, until the filter's
+  estimate is found)", then waits for the estimate (`finish_estimate()`)
+  and plays Estimated's -1.4 dB from the first frame, and no line says so
+  (the stereo example in `lv2.adapter`, CI-77). VST3 and the Audio Unit log
+  the mode when it is chosen and wait at activation too, so they may do the
+  same. **Done when** the log names the figure that plays from an
+  activation in every format, with a test.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -448,6 +450,19 @@ relevant to a convolver unless the product changes.
   column with Fix in bold (needs a rich edit control); a dot or ring, not a
   symbol for each status; no document symbol before the name. **Done when**
   each is fixed or jrp accepts it; host testing stays with VST3-12.
+- [ ] **VST3-35 — Text to and from the host through the SDK's
+  `StringConvert`.** Three hand-written loops pass text between UTF-8 and
+  VST3's UTF-16 one byte or unit at a time, so they are correct only for
+  ASCII: the Status and Latency parameter text (`copy` in
+  `plugins/vst3/controller.cpp`), the host's state type (`state_type` in
+  `processor.cpp`) and the Windows window's list choices
+  (`editor_win.cpp`). Use `public.sdk/source/vst/utility/stringconvert.h`
+  instead, cutting text that does not fit `String128` at a whole
+  character. Then decide whether the Status line, now ASCII only because
+  of these loops (`max_status_text` in `include/convolver/host.hpp`), may
+  carry Unicode, such as a filter name with accents (jrp, 3 December 2026:
+  handling Unicode is a worthwhile bonus). **Done when** the three use the
+  SDK's conversion and adapter tests show non-ASCII text arriving intact.
 - [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
   host's `IRunLoop`, when Linux VST3 users ask
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).

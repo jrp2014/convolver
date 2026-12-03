@@ -88,7 +88,7 @@ current commit; if the signature differs or the failure recurs, investigate
 it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). The causes found
 so far, from CI-22's survey of 1 November 2026 onwards, each with its fix, are
 [archived](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026).
-Three still apply to new work:
+These still apply to new work:
 
 - A Windows build that fails now and then with "The process cannot access
   the file because it is being used by another process" (exit 32) in
@@ -110,6 +110,16 @@ Three still apply to new work:
   work's locked part. A failure forced in AudioToolbox, which the work then
   calls and which allocates now and then, most likely ended `au.adapter`
   once with an uncaught `std::bad_alloc` (FFT-7).
+- A render that starts just after a restore while active, in Estimated,
+  with the estimate not yet cached, takes it whenever the plug-in's own
+  search finds it
+  ([PLUG-74](plugin-contract.md#settings)), so two such renders can part at a block
+  the scheduler chooses: `lv2.adapter` did under load (CI-77). Compare them
+  only once the estimate is cached: activate an instance restored before
+  its activation first, which waits for it, and keep that instance until
+  the renders are done, as the figure cache lives in the plug-in's library,
+  which the host may unload with its last instance (`foreign_settings` in
+  `tests/lv2/adapter_tests.cpp`).
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -387,7 +397,11 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   the packaged examples' audio) and `.gitattributes` (the source archive is
   written with `git archive`);
 - files only the candidates' checks run or compile: `scripts/trademarks.py`,
-  `tests/au/bundle_tests.py` and `tests/vst3/package_probe.cpp`;
+  `tests/au/bundle_tests.py` and `tests/vst3/package_probe.cpp`, and the
+  Windows installers' `moduleinfo.json` reader,
+  `plugins/vst3/moduleinfo_reader.cpp`, with the fixture
+  `tests/vst3/moduleinfo_fixture.py` that `windows_installer.py` seeds
+  copies with (REL-31; the VST3 workflow tests both too);
 - the macOS window, `plugins/editor/`;
 - the build configuration: the top-level `CMakeLists.txt`, `cmake/`, the
   VST3, Audio Unit and LV2 `CMakeLists.txt`, the LV2 bundle's

@@ -679,6 +679,8 @@ FORMAT_REFERENCES = {
         'tests/identities_tests.py': 'Lint runs it for every pull request',
         'tests/native/preset_tests.cpp': 'a comment',
         'tests/release/package_smoke.py': 'runs the VST3 validator in the candidates (CI-34: main, weekly, by hand)',
+        'scripts/release/installers.py': "finds the VST3 build's moduleinfo.json reader, in the candidates (REL-31)",
+        'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',

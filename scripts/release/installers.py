@@ -357,9 +357,22 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     output.chmod(0o755)
 
 
-def prepare(stage, output, system, policy, architecture='x86_64'):
+def moduleinfo_reader(build_dir):
+    """REL-31: the Windows installer's moduleinfo.json reader in a build folder
+    (convolver_vst3_moduleinfo_reader, plugins/vst3/CMakeLists.txt)."""
+    found = list(Path(build_dir).glob('plugins/vst3/**/convolver-moduleinfo-reader.exe'))
+    if len(found) != 1:
+        raise ValueError(f'expected one convolver-moduleinfo-reader.exe in {build_dir}, found {len(found)}')
+    return found[0]
+
+
+def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
+    """The installer's generated sources in output. A Windows installer needs
+    reader, from moduleinfo_reader(), built for its architecture."""
     if output.exists():
         raise ValueError('installer output directory must be new')
+    if system == 'Windows' and (reader is None or not Path(reader).is_file()):
+        raise ValueError(f'a Windows installer needs the moduleinfo.json reader; {reader} is not a file')
     files = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
     if any(p.is_symlink() for p in stage.rglob('*')):
         raise ValueError('installer stage must not contain symlinks')
@@ -403,6 +416,8 @@ def prepare(stage, output, system, policy, architecture='x86_64'):
         (output / 'install-files.nsh').write_text('\n'.join(install) + '\n', encoding='utf-8')
         (output / 'uninstall-files.nsh').write_text('\n'.join(uninstall) + '\n', encoding='utf-8')
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n')
+        # REL-31: run on a per-user copy's moduleinfo.json before installing.
+        shutil.copyfile(reader, output / 'moduleinfo-reader.exe')
         # REL-28: the installer's architecture (packaging/windows/installer.nsi).
         folders = windows_folders(architecture)
         other = windows_folders('x86' if architecture == 'x86_64' else 'x86_64')
@@ -479,8 +494,16 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--system', choices=['Windows', 'Darwin'], required=True)
     parser.add_argument('--architecture', choices=sorted(WINDOWS_FOLDERS), default='x86_64', help='Windows only')
+    parser.add_argument('--reader', type=Path, help='Windows only: convolver-moduleinfo-reader.exe')
     parser.add_argument(
         '--policy', type=Path, default=Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
     )
     args = parser.parse_args()
-    prepare(args.stage.resolve(), args.output.resolve(), args.system, load_policy(args.policy), args.architecture)
+    prepare(
+        args.stage.resolve(),
+        args.output.resolve(),
+        args.system,
+        load_policy(args.policy),
+        args.architecture,
+        args.reader.resolve() if args.reader else None,
+    )

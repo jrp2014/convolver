@@ -187,11 +187,6 @@ jobs:
         id: nsis
         if: runner.os == 'Windows'
         run: python scripts/release/fetch_nsis.py --output build/nsis --github-output "$env:GITHUB_OUTPUT"
-      - name: Exercise installer upgrade and locked-file recovery
-        if: runner.os == 'Windows'
-        run: >-
-          python tests/release/windows_installer.py
-          --nsis "${{ steps.nsis.outputs.makensis }}" --platform "$env:CANDIDATE_PLATFORM"
       # The newest compiler on this image: GCC on Linux, Xcode on macOS
       # (docs/develop/build.md#compilers-and-ci-machines).
       - if: runner.os != 'Windows'
@@ -247,6 +242,14 @@ jobs:
           python scripts/release/candidate.py --phase build
           --archive build/source/Convolver-source.tar.gz
           --platform "$env:CANDIDATE_PLATFORM" --work build/candidate
+      # REL-31: after the build, whose moduleinfo.json reader for this
+      # architecture the installer carries.
+      - name: Exercise installer upgrade and locked-file recovery
+        if: runner.os == 'Windows'
+        run: >-
+          python tests/release/windows_installer.py
+          --nsis "${{ steps.nsis.outputs.makensis }}" --platform "$env:CANDIDATE_PLATFORM"
+          --build build/candidate/build
       - name: Package and verify Windows candidate
         if: runner.os == 'Windows'
         timeout-minutes: 15

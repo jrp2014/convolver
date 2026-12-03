@@ -629,23 +629,58 @@ void presets(host::World& world, const Fixture& f, const fs::path& tool, const f
 // restores, so settings a restored state carries (a VST3 state's) neither
 // apply nor decide whether the filter gets its estimate: in Estimated, state
 // whose settings say Set plays exactly as state without settings.
+//
+// CI-77: a restore while active searches for the estimate on the estimator's
+// thread (PLUG-74, as the adapter contract says), so with this filter's
+// estimate not yet cached each render took it at a block that depended on the
+// scheduler: under load the two renders parted at frame 256 or 1792. The
+// instance restored before its activation plays first instead: its
+// activation waits for the search (finish_estimate()), which caches the
+// estimate (PERF-47), so the restores while active take it at once and play it from
+// the first frame. It stays alive until they have played, as the cache lives
+// in the plug-in's library, which lilv unloads with the last instance.
 void foreign_settings(host::World& world, const Fixture& f) {
-    std::vector<float> played[2];
-    for (const bool carried : {false, true}) {
+    const auto frames = f.input.size() / f.filter.input_channels;
+    const auto restore = [&](host::Plugin& p, const std::optional<HostSettings>& settings) {
         HostState state;
         state.configuration = f.filter;
-        if (carried)
-            state.settings = HostSettings{-12, .5, 0, GainMode::set};
+        state.settings = settings;
+        check(p.restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+              f.name + ": state " + (settings ? "with" : "without") + " settings restores");
+    };
+    const auto estimated = [&] {
         auto p = instance(world, f.filter);
         p->gain_mode = 1; // Estimated, so the activation finds it.
+        return p;
+    };
+    // Where two renders first part, for the failure message.
+    const auto parted = [](const std::vector<float>& a, const std::vector<float>& b) {
+        const auto [ia, ib] = std::ranges::mismatch(a, b);
+        if (ia == a.end())
+            return std::string();
+        return " (at sample " + std::to_string(ia - a.begin()) + ": " + std::to_string(*ia) +
+               " against " + std::to_string(*ib) + ")";
+    };
+    auto first = estimated();
+    restore(*first, std::nullopt);
+    first->activate();
+    const auto started = render(*first, f.input, frames, 256);
+    std::vector<float> played[2];
+    for (const bool carried : {false, true}) {
+        auto p = estimated();
         p->activate();
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
-              f.name + ": state with settings restores");
-        played[carried] = render(*p, f.input, f.input.size() / f.filter.input_channels, 256);
+        restore(*p,
+                carried ? std::optional(HostSettings{-12, .5, 0, GainMode::set}) : std::nullopt);
+        played[carried] = render(*p, f.input, frames, 256);
     }
-    check(played[1] == played[0] &&
-              std::ranges::any_of(played[0], [](float v) { return std::abs(v) > 1e-3f; }),
-          f.name + ": settings carried in restored state are ignored, as the ports hold them");
+    check(std::ranges::any_of(started, [](float v) { return std::abs(v) > 1e-3f; }),
+          f.name + ": the filter restored in Estimated plays");
+    check(played[0] == started,
+          f.name + ": state restored while active plays as when restored before the activation" +
+              parted(played[0], started));
+    check(played[1] == played[0],
+          f.name + ": settings carried in restored state are ignored, as the ports hold them" +
+              parted(played[1], played[0]));
 }
 void callback_sizes(host::World& world, const Fixture& f) {
     const auto frames =
