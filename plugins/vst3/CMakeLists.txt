@@ -153,6 +153,11 @@ target_include_directories(convolver_vst3_moduleinfo_parser SYSTEM PRIVATE "${SD
 add_executable(convolver_vst3_moduleinfo_reader "${CMAKE_CURRENT_SOURCE_DIR}/moduleinfo_reader.cpp"
     $<TARGET_OBJECTS:convolver_vst3_moduleinfo_parser>)
 set_target_properties(convolver_vst3_moduleinfo_reader PROPERTIES OUTPUT_NAME convolver-moduleinfo-reader)
+# Neither links a library that asks for C++20 (the SDK's parser needs
+# std::optional and std::variant), so each asks for itself: a compiler whose
+# default is older, such as Apple Clang, would otherwise build them as C++98.
+target_compile_features(convolver_vst3_moduleinfo_parser PRIVATE cxx_std_20)
+target_compile_features(convolver_vst3_moduleinfo_reader PRIVATE cxx_std_20)
 if(MINGW)
     # Its wide entry point (wmain), which MSVC finds by itself.
     target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -municode)
@@ -307,7 +312,7 @@ if(CONVOLVER_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/tests/vst3/moduleinfo_reader_tests.py"
         "$<TARGET_FILE:convolver_vst3_moduleinfo_reader>" ${reader_options})
     set_tests_properties(vst3.moduleinfo_reader PROPERTIES LABELS "vst3")
-    add_dependencies(check convolver_vst3 convolver_vst3_tests validator)
+    add_dependencies(check convolver_vst3 convolver_vst3_tests validator convolver_vst3_moduleinfo_reader)
 endif()
 
 if(CONVOLVER_BUILD_IO)
