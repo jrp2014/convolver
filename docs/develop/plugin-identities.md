@@ -39,6 +39,7 @@ Contents: [the identities](#the-identities) · [forks](#if-you-distribute-a-modi
 | LV2 | URI base | `https://github.com/jrp2014/convolver/lv2#` | Plug-in URIs add a [fixed layout](#channel-layouts)'s id; state keys and the filter parameter use the same base |
 | LV2 | Bundle | `convolver.lv2` | |
 | macOS installer | Package identifiers | `io.github.jrp2014.convolver.pkg.vst3`, `….pkg.au`, `….pkg.tools` | Installer receipts (`pkgutil --pkgs`) |
+| macOS installer | Script package identifier | `….pkg.tidy` (`macos_installer_scripts`) | The choice that moves older copies in the account's own Library (REL-30). It installs no files, so hosts and projects never see it; not frozen |
 | Windows installer | Registry keys | `HKLM\Software\Convolver`, uninstall key `Convolver` | Used to find and remove a previous installation |
 | All | Host state | magic `CNVS`, versions 1 to 5 | The encoded filter inside presets and saved projects. Version 2 only marks a failed first load, version 3 (VST3 only) adds the settings, which the VST3 plug-in's own state always records (PLUG-35), version 4 (VST3 only) adds a Gain mode other than Manual, and version 5 (every format, PLUG-53) adds a preset's own name, with the settings behind it when there are any; everything else is still written as its older version |
 | AU | Preset state key | `convolver-state` | Holds the host state in `.aupreset` files and `ClassInfo`, beside Apple's standard keys; defined in `portable/presets.hpp` ([presets](plugin-state-format.md#preset-files)). |
@@ -74,7 +75,7 @@ the code rely on their meaning.
 | `vendor.name`, `vendor.url` | Your project's name and address |
 | `vst3.processor_class_id`, `vst3.controller_class_id` | Two new random 128-bit values, each written as 32 uppercase hex digits |
 | `au.manufacturer` | Your own four-character code, with at least one uppercase letter, not `DEMO` (`au.subtype` may stay: hosts identify an AU by type, subtype and manufacturer together) |
-| `vst3.macos_bundle_id`, `au.macos_bundle_id`, `macos_installer.*` | Reverse-DNS names under a domain or account you control |
+| `vst3.macos_bundle_id`, `au.macos_bundle_id`, `macos_installer.*`, `macos_installer_scripts.*` | Reverse-DNS names under a domain or account you control |
 | `lv2.base_uri`, `lv2.bundle` | A URI you control, and a bundle folder name that will not collide with `convolver.lv2` |
 | `windows_installer.*` | Your own registry key and uninstall key names |
 
@@ -106,8 +107,9 @@ uninstaller removes every path it owns:
   `scripts/release/installers.py`; both packages use the same registry key
   names, each in its own registry view), and
   `/Library/Application Support/Convolver`, and the package names
-  `Convolver-vst3.pkg`, `Convolver-au.pkg` and `Convolver-tools.pkg`
-  (`scripts/release/candidate.py`, `scripts/release/installers.py`).
+  `Convolver-vst3.pkg`, `Convolver-au.pkg`, `Convolver-tools.pkg` and
+  `Convolver-tidy.pkg` (`scripts/release/candidate.py`,
+  `scripts/release/installers.py`).
 
 Otherwise a host that has both builds installed sees one plug-in, loads the
 wrong one for a project, or lets one installer remove the other.

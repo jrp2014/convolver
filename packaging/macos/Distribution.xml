@@ -10,6 +10,7 @@
     <line choice="vst3"/>
     <line choice="au"/>
     <line choice="tools"/>
+    <line choice="tidy"/>
   </choices-outline>
   <choice id="vst3" start_selected="true" title="Convolver VST® 3 plug-in @VERSION@" description="Install or update Convolver.vst3 in Library/Audio/Plug-Ins/VST3 in the selected destination. VST is a registered trademark of Steinberg Media Technologies GmbH.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3"/>
@@ -20,9 +21,14 @@
   <choice id="tools" start_selected="true" title="Command-line tools, examples and guides @VERSION@" description="Install or update the tools in Library/Application Support/Convolver in the selected destination.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tools"/>
   </choice>
+  <!-- REL-30: a script without files, run after the items above. -->
+  <choice id="tidy" start_selected="true" title="Move older copies in your account to the Trash" description="With All users: hosts look in your own Library first, so they would keep loading your own copies. This moves each Convolver plug-in in your Library/Audio/Plug-Ins that is no newer than the all-users one to your Trash, named with its version, where you can put it back. Newer copies, and copies whose version is unknown, stay. Then, if none of your own plug-ins is left, your own tools are removed by their uninstaller unless their recorded version is newer; files you added there stay. Does nothing with Only for me. Window &gt; Installer Log lists what moved and what stayed.">
+    <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy"/>
+  </choice>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3">Convolver-vst3.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.au">Convolver-au.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tools">Convolver-tools.pkg</pkg-ref>
+  <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy">Convolver-tidy.pkg</pkg-ref>
   <script><![CDATA[
     function inventory(root, receiptDir) {
         var installed = [];
@@ -31,13 +37,10 @@
             path = library + 'Audio/Plug-Ins/' + path;
             if (system.files.fileExistsAtPath(path)) {
                 var info = system.files.plistAtPath(path + '/Contents/Info.plist');
-                var version = info && (info.CFBundleShortVersionString || info.CFBundleVersion);
-                var action = !version ? 'version unavailable' : version;
-                if (version) {
-                    var order = system.compareVersions(version, '@VERSION@');
-                    action += order > 0 ? ' (keep newer plug-in)' : order < 0 ? ' → @VERSION@' : ' (same version)';
-                }
-                installed.push(path + ' — ' + action);
+                // The version the tidy script compares; the rules below say
+                // what each destination does, so no copy gets a prediction.
+                var version = info && info.CFBundleShortVersionString;
+                installed.push(path + ' — ' + (version || 'version unavailable'));
             }
         }
         bundle('VST3/Convolver.vst3');
@@ -49,6 +52,9 @@
         }
         return installed;
     }
+    // REL-30: the rule for each destination, not a prediction for each copy.
+    // The tidy choice's script (scripts/release/installers.py) alone decides
+    // what moves, and writes what it moved or kept to the installer log.
     function installedCopies() {
         var home = system.env.HOME;
         var installed = inventory('', '/private/var/db/receipts');
@@ -56,8 +62,15 @@
         if (!installed.length) return true;
         my.result.type = 'Warning';
         my.result.title = 'Existing Convolver installations';
-        my.result.message = installed.join('\n') + '\n\nChoose Only for me or All users. '
-            + 'Selected items install or update to @VERSION@ there. Copies in the other destination stay in place.';
+        my.result.message = installed.join('\n')
+            + '\n\nOnly for me: the selected items install or update to @VERSION@ in your own Library. '
+            + 'Copies for all users stay.'
+            + '\n\nAll users: the selected items install or update to @VERSION@ in /Library. '
+            + 'Then, with Move older copies in your account to the Trash, each of your own plug-ins '
+            + 'whose version is known and no newer goes to your Trash, named with its version; a newer one, '
+            + 'or one of unknown version, stays, and hosts keep using it. Once none of your plug-ins is left, '
+            + 'your own tools are removed if their recorded version is no newer; files you added stay. '
+            + 'Window > Installer Log lists what moved and what stayed.';
         return false;
     }
   ]]></script>
