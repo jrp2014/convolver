@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.68] - 2026-12-02
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.68) brings lower CPU for long reverbs and less work loading, saving and restoring filters, with signed and notarized Mac downloads and the 32-bit Windows package.
+
 ### Changed
 
 - Plug-ins (PERF-54): opening a project with many instances in Gain mode
@@ -6447,7 +6451,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.41...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.68...HEAD
+[0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68
 [0.22.41]: https://github.com/jrp2014/convolver/compare/v0.22.33...v0.22.41
 [0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
 [0.22.27]: https://github.com/jrp2014/convolver/compare/v0.22.10...v0.22.27
