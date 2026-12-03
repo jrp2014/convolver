@@ -130,8 +130,11 @@ flowchart LR
     inR -->|"IR channel 5, gain 0.5"| o5["Output 5: right high, +0.5 ms"]
 ```
 
-In a plug-in it needs a track with six output channels, and a bypass that
-does not pass full-range audio to the tweeters ([bypass](plugins.md#bypass)).
+Its bands only show the routing; they are not a crossover for real
+speakers. In a plug-in it needs a track with six output channels.
+Convolver's own Bypass then silences every output, but a host's own off or
+offline switch can send full-range audio to the tweeters
+([bypass](plugins.md#bypass)).
 
 <a id="reverb-responses"></a>
 

@@ -87,19 +87,20 @@ keeps a copy of the filter in its project or preset.
 flowchart LR
     ir["IR files<br/>(left.wav, right.wav)"]
     cfg[".cfg configuration<br/>routes, gains, delays"]
-    list["Configuration list<br/>one entry per rate"]
+    list["Configuration list<br/>an entry for each rate and channel count"]
     cli["Command-line tool"]
     plugin["Plug-in in a host"]
     saved["Project or preset<br/>(a copy of the filter)"]
     ir -->|named by| cfg
     cfg -->|named by| list
+    ir -->|named by| list
     ir --> cli
     cfg --> cli
     list --> cli
     ir --> plugin
     cfg --> plugin
-    list -->|entry for the host's rate| plugin
-    plugin -->|saves| saved
+    list -->|"entry for the host's rate and channels"| plugin
+    plugin -->|"host saves a copy"| saved
 ```
 
 Whichever it is, the filter must be made for the sample rate the audio
