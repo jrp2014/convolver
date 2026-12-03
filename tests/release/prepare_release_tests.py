@@ -446,6 +446,30 @@ class PrepareReleaseTests(Fixture):
         # Preview users are asked for feedback as well as problems.
         self.assertIn('https://github.com/owner/convolver/issues/new?template=preview_feedback.yml', text)
         self.assertIn("Each preview's changes are in the [changelog]", text)
+        # REL-33: a picker names one file per system, the installer where there is
+        # one, before the folded table of every file and its SHA-256.
+        download = text.split('## Download')[1].split('## Install and first use')[0]
+        self.assertIn('**Which file should I download?**', download)
+        for platform, name in [
+            ('macos-arm64', f'Convolver-{self.version}-macos-arm64-unsigned.pkg'),
+            ('macos-x86_64', f'Convolver-{self.version}-macos-x86_64-unsigned.pkg'),
+            ('windows-x86_64', f'Convolver-{self.version}-windows-x86_64-unsigned-setup.exe'),
+            ('windows-x86', f'Convolver-{self.version}-windows-x86-unsigned-setup.exe'),
+            ('linux-x86_64', f'Convolver-{self.version}-linux-x86_64.zip'),
+        ]:
+            self.assertIn(
+                f'- {prepare_release.CHOOSERS[platform]}: '
+                f'[`{name}`](https://github.com/owner/convolver/releases/download/{self.tag}/{name})',
+                download,
+            )
+        self.assertLess(download.index('Which file'), download.index('<details><summary>Every file'))
+        self.assertIn('\n\n</details>', download)
+        # The checks and notes on earlier versions are folded below the limitations.
+        limitations = text.split('## Known limitations')[1].split('## Report a problem')[0]
+        visible, folded = limitations.split('<details><summary>Checks and earlier versions</summary>')
+        self.assertIn('Some projects saved with 0.12.12', folded)
+        self.assertNotIn('Some projects saved with 0.12.12', visible)
+        self.assertIn('On Linux the VST3 plug-in has no window yet', visible)
 
     def test_notes_text_is_read_as_its_page_says(self):
         # REL-13: the words come from packaging/release-notes.md; each entry's
@@ -470,8 +494,23 @@ class PrepareReleaseTests(Fixture):
                     ('production', 'Full only.'),
                     ('generated', ''),
                 ],
+                'earlier': [],
             },
         )
+        # REL-33: the optional section folded below the limitations takes the
+        # same markers, but not the generated entry.
+        page.write_text(good + '\n## Checks and earlier versions\n\n- Old,\n  wrapped.\n- <!-- previews --> Preview.\n')
+        self.assertEqual(
+            prepare_release.notes_text(page)['earlier'], [('both', 'Old, wrapped.'), ('preview', 'Preview.')]
+        )
+        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- generated -->\n')
+        with self.assertRaisesRegex(ValueError, 'belongs in "## Known limitations"'):
+            prepare_release.notes_text(page)
+        page.write_text(good + '\n## Checks and earlier versions\n\n- <!-- beta --> Old.\n')
+        with self.assertRaisesRegex(
+            ValueError, re.escape('unknown marker \'<!-- beta -->\' in "## Checks and earlier versions"')
+        ):
+            prepare_release.notes_text(page)
         for old, new, words in [
             ('1.2.3', 'next', 'must hold one version'),
             ('## What changed', '## Changes', 'no "## What changed" section'),

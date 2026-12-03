@@ -62,6 +62,18 @@ AUDIENCES = {'previews': 'preview', 'full releases': 'production', 'generated': 
 SYSTEMS = {'Darwin': 'macOS', 'Windows': 'Windows', 'Linux': 'Linux'}
 # A plug-in format as the notes name it (REL-17).
 FORMATS = {'vst3': 'VST3', 'au': 'the Audio Unit', 'lv2': 'LV2'}
+# REL-33: the picker at the top of the download section, in the order of
+# PUBLISHED_PLATFORMS: whom each platform's file is for, and how to tell.
+CHOOSERS = {
+    'macos-arm64': 'A Mac with Apple silicon (**Apple menu > About This Mac** shows **Chip**, such as Apple M1)',
+    'macos-x86_64': 'An Intel Mac (**About This Mac** shows **Processor**)',
+    'windows-x86_64': 'Windows, for nearly every host',
+    'windows-x86': 'Windows, for a host that is itself a 32-bit program',
+    'linux-x86_64': 'Linux (copy the plug-ins by hand; there is no installer)',
+}
+# REL-33: the notes' optional section of checks and notes on earlier
+# versions, folded away below the known limitations.
+EARLIER = 'Checks and earlier versions'
 DESCRIPTIONS = {
     'macos-arm64': 'macOS 14 or later, Apple silicon',
     'macos-x86_64': 'macOS 14 or later, Intel',
@@ -329,8 +341,10 @@ def notes_text(path=NOTES_TEXT):
     def problem(words, number=None):
         return ValueError(f'{path.name}{f":{number}" if number else ""}: {words}')
 
-    def entries(name):
+    def entries(name, *, optional=False):
         if name not in sections:
+            if optional:
+                return []
             raise problem(f'no "## {name}" section')
         items = []
         for number, line in sections[name]:
@@ -345,7 +359,7 @@ def notes_text(path=NOTES_TEXT):
         for item in items:
             # A comment GitHub hides, or a placeholder left as written, would
             # publish words nobody reviewed in the notes.
-            words = re.sub(r'^<!-- (.+?) -->', '', item) if name == 'Known limitations' else item
+            words = re.sub(r'^<!-- (.+?) -->', '', item) if name in ('Known limitations', EARLIER) else item
             if '<!--' in words or '-->' in words:
                 raise problem(f'a comment in "## {name}" other than a leading marker: {item[:60]!r}')
             unknown = set(re.findall(r'\{([^}]*)\}', words)) - PLACEHOLDERS
@@ -356,19 +370,32 @@ def notes_text(path=NOTES_TEXT):
     previous = ' '.join(line.strip() for _, line in sections.get('Previous preview', []) if line.strip())
     if not TAG.fullmatch('v' + previous):
         raise problem(f'"## Previous preview" must hold one version, X.Y.Z, not {previous!r}')
-    limitations = []
-    for item in entries('Known limitations'):
-        marker = re.match(r'<!-- (.+?) -->\s*', item)
-        audience = AUDIENCES.get(marker.group(1)) if marker else 'both'
-        if audience is None:
-            raise problem(f'unknown marker {marker.group(0).strip()!r} in "## Known limitations"')
-        text = item[marker.end() :] if marker else item
-        if (audience == 'generated') != (not text):
-            raise problem('"<!-- generated -->" stands alone, and every other limitation has words')
-        limitations.append((audience, text))
+
+    def audiences(name, *, optional=False):
+        result = []
+        for item in entries(name, optional=optional):
+            marker = re.match(r'<!-- (.+?) -->\s*', item)
+            audience = AUDIENCES.get(marker.group(1)) if marker else 'both'
+            if audience is None:
+                raise problem(f'unknown marker {marker.group(0).strip()!r} in "## {name}"')
+            text = item[marker.end() :] if marker else item
+            if (audience == 'generated') != (not text):
+                raise problem('"<!-- generated -->" stands alone, and every other limitation has words')
+            result.append((audience, text))
+        return result
+
+    limitations = audiences('Known limitations')
     if [audience for audience, _ in limitations].count('generated') != 1:
         raise problem('"## Known limitations" needs exactly one "- <!-- generated -->" entry')
-    return {'previous': previous, 'changes': entries('What changed'), 'limitations': limitations}
+    earlier = audiences(EARLIER, optional=True)
+    if any(audience == 'generated' for audience, _ in earlier):
+        raise problem(f'"<!-- generated -->" belongs in "## Known limitations", not "## {EARLIER}"')
+    return {
+        'previous': previous,
+        'changes': entries('What changed'),
+        'limitations': limitations,
+        'earlier': earlier,
+    }
 
 
 def notes(
@@ -409,6 +436,18 @@ def notes(
             limitations.extend(generated)
         elif kind in ('both', audience):
             limitations.append(f'- {filled(words)}')
+    earlier = [f'- {filled(words)}' for kind, words in text['earlier'] if kind in ('both', audience)]
+    # REL-33: one recommended file for each system, the installer where there
+    # is one, so a newcomer need not read the table of every file.
+    recommended = {}
+    for name, platform, kind in files:
+        if platform and (platform not in recommended or kind == 'installer'):
+            recommended[platform] = name
+    picker = '\n'.join(
+        f'- {CHOOSERS[platform]}: [`{recommended[platform]}`]({base}/releases/download/{tag}/{recommended[platform]})'
+        for platform in PUBLISHED_PLATFORMS
+        if platform in recommended
+    )
     rows = ''.join(
         f'| `{name}` | {DESCRIPTIONS[platform] if platform else "all platforms"} | {kind} | `{sums[name]}` |\n'
         for name, platform, kind in files
@@ -437,13 +476,17 @@ def notes(
     paragraphs = [
         opening,
         '## Download',
+        '**Which file should I download?**',
+        picker,
         (
-            'Choose the file for your system: on macOS and Windows the installer (`.pkg`, `-setup.exe`) or the ZIP '
-            'archive, on Linux the ZIP archive. Check its SHA-256 before opening it: `shasum -a 256 <file>` in '
+            'On macOS and Windows the ZIP archive holds the same files for copying by hand. To check a download, '
+            'compare its SHA-256 with the table below: `shasum -a 256 <file>` in '
             "macOS's Terminal, `Get-FileHash <file>` in Windows PowerShell (which prints it in capitals), "
             '`sha256sum <file>` on Linux.'
         ),
-        '| File | For | Kind | SHA-256 |\n| --- | --- | --- | --- |\n' + rows.rstrip('\n'),
+        # GitHub renders Markdown inside <details> only after a blank line.
+        '<details><summary>Every file, with its SHA-256</summary>\n\n'
+        '| File | For | Kind | SHA-256 |\n| --- | --- | --- | --- |\n' + rows.rstrip('\n') + '\n\n</details>',
         *(
             [
                 'The `windows-x86` files are for hosts that are themselves 32-bit programs; every other Windows '
@@ -472,6 +515,7 @@ def notes(
         ),
         '## Known limitations',
         '\n'.join(limitations),
+        *([f'<details><summary>{EARLIER}</summary>\n\n' + '\n'.join(earlier) + '\n\n</details>'] if earlier else []),
         '## Report a problem',
         (
             "Copy Diagnostics from Convolver's window on macOS and Windows, or attach the Convolver log on Linux "

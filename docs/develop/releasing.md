@@ -356,7 +356,11 @@ and `changes/` holds only its README. Then
 the words that change between releases, names the preview published before
 and lists, in a user's words, what changed since (the
 [changelog](../../CHANGELOG.md) holds every change), and any known
-limitation that no longer holds is removed from it. The page says how the
+limitation that no longer holds is removed from it. Known limitations
+hold only what a new user needs; what was checked on which version, and
+what matters only to someone coming from an earlier preview, go under
+**Checks and earlier versions**, which the notes fold away, as they do the
+table of every file below a picker of one file per system. The page says how the
 script reads it, including the limitations marked for previews only or for
 full releases only. Its merge makes the tag.
 

@@ -8,7 +8,8 @@ signing, the host tests from the evidence and how the release was built.
 Each preview's release-notes pull request updates it
 ([releasing](../docs/develop/releasing.md#publishing-an-unsigned-preview)).
 
-The script reads three sections by their headings. Each item is a list
+The script reads three sections by their headings, and a fourth if it
+is there. Each item is a list
 entry, wrapped as you like: GitHub shows every line break in a release's
 notes, so the script joins an item's lines into one. In an item, `{docs}`
 stands for the tag's user guides (`https://github.com/OWNER/NAME/blob/TAG/docs/use`),
@@ -17,6 +18,11 @@ limitation that starts with `<!-- previews -->` is only in a preview's
 notes, and one that starts with `<!-- full releases -->` only in a full
 release's. The entry `<!-- generated -->` is where the script lists
 signing limitations and, for a full release, outstanding verification.
+Keep **Known limitations** to what a new user needs; the optional
+**Checks and earlier versions** takes entries in the same form, with the
+same markers but no `<!-- generated -->`, for what was checked on which
+version and what matters only to someone coming from an earlier preview,
+and the notes fold it away under its heading.
 The script refuses any other comment or placeholder, and a section that
 appears twice, rather than publish words nobody reviewed.
 `python3 tests/release/prepare_release_tests.py` checks this file, and
@@ -107,7 +113,25 @@ pre-commit runs it whenever the file changes.
   reader yet.
 - <!-- generated -->
 - The x64 Windows package needs the Microsoft Visual C++ 2015-2022 x64
-  runtime, which most computers already have.
+  runtime, which most computers already have; the installer says if it is
+  missing ([Microsoft's
+  downloads](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)).
+- <!-- previews --> A developer preview. The project has tried previews in
+  REAPER, GarageBand and Audacity on one Mac and checks every package
+  automatically on macOS, Windows and Linux; nobody has listened to this
+  one in a host or followed the guides from outside the project yet. What
+  was checked, and on which version, is under "Checks and earlier versions"
+  below and on the [status
+  page]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication).
+- In Ardour, the VST3 plug-in on a Flexible-I/O track gets 2 inputs and 2
+  outputs whatever the track has; a mono filter plays on each of them
+  (checked by automated tests, not yet in Ardour's window), but a crossover
+  cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
+  in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
+  a crossover ([Ardour]({docs}/plugins.md#ardour)).
+
+## Checks and earlier versions
+
 - <!-- previews --> An early preview, published before its last checks. Its
   new audio engine, which adds no delay at Latency 0, has been checked
   automatically, against an exact reference and the command-line tool, on
@@ -154,12 +178,6 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- In Ardour, the VST3 plug-in on a Flexible-I/O track gets 2 inputs and 2
-  outputs whatever the track has; a mono filter plays on each of them
-  (checked by automated tests, not yet in Ardour's window), but a crossover
-  cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
-  in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
-  a crossover ([Ardour]({docs}/plugins.md#ardour)).
 - Checks of the changes since 0.22.41 include automated tests: the larger
   blocks passed the audio engine's tests against an exact reference on
   macOS, Windows and Linux, and the Windows sliders' values are checked on
