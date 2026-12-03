@@ -708,7 +708,12 @@ the plan's Gain modes (12 November 2026); its meters follow later
   `Initialize`, LV2's `activate()`), `finish_estimate()` waits for the
   search and takes its estimate, so a render never depends on how long the
   search took; restores before the activation have searched meanwhile,
-  each instance on its own thread. VST3 also waits when it accepts a
+  each instance on its own thread. The activation's log names the figure
+  it plays from the first frame (DIAG-23): VST3's and the Audio Unit's
+  "Started at" line comes after the wait, and LV2, which has no such
+  line, logs its Gain-mode line only after the wait, or "The filter's
+  estimate is ready" when the mode has not changed, never a line that
+  says the Clip-safe figure plays until the estimate is found. VST3 also waits when it accepts a
   restore while the host renders offline (`kOffline`), which makes the
   render exact when the host does not process during `setState()`, but not for a
   Gain-mode choice, which comes from the controller's thread while

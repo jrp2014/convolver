@@ -549,7 +549,8 @@ Which Gain mode to choose:
   for it: instances of different filters find theirs at the same time, up to
   one per processor and the rest in turn, and instances of the same filter share one search. When the host starts
   the plug-in it waits for the estimate first, so an export plays
-  Estimated's own figure from its first sample. While the host renders
+  Estimated's own figure from its first sample, and the log names that
+  figure. While the host renders
   offline, the VST3 plug-in also waits when a project is restored; in LV2
   hosts that run the plug-in's worker inside an offline render (Ardour
   does), choosing Estimated or a file there plays its estimate from the
