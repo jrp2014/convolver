@@ -140,6 +140,33 @@ if(APPLE)
     set_target_properties(convolver_vst3 PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in")
 endif()
+# REL-31: the Windows installer's reader of a copied bundle's moduleinfo.json,
+# the SDK's own parser behind a command line (moduleinfo_reader.cpp). Built
+# with every VST3 build, so vst3.moduleinfo_reader tests it on each platform;
+# only the Windows installers carry it (installers.py). A change to it builds
+# the candidates (CANDIDATES in ci_scope.py).
+# The SDK's parser is compiled on its own, without our warnings (below), as
+# the SDK's other sources are; the sanitizers instrument it with the reader.
+add_library(convolver_vst3_moduleinfo_parser OBJECT
+    "${SDK_ROOT}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp")
+target_include_directories(convolver_vst3_moduleinfo_parser SYSTEM PRIVATE "${SDK_ROOT}")
+add_executable(convolver_vst3_moduleinfo_reader "${CMAKE_CURRENT_SOURCE_DIR}/moduleinfo_reader.cpp"
+    $<TARGET_OBJECTS:convolver_vst3_moduleinfo_parser>)
+set_target_properties(convolver_vst3_moduleinfo_reader PROPERTIES OUTPUT_NAME convolver-moduleinfo-reader)
+# Neither links a library that asks for C++20 (the SDK's parser needs
+# std::optional and std::variant), so each asks for itself: a compiler whose
+# default is older, such as Apple Clang, would otherwise build them as C++98.
+target_compile_features(convolver_vst3_moduleinfo_parser PRIVATE cxx_std_20)
+target_compile_features(convolver_vst3_moduleinfo_reader PRIVATE cxx_std_20)
+if(MINGW)
+    # Its wide entry point (wmain), which MSVC finds by itself.
+    target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -municode)
+endif()
+if(CONVOLVER_SANITIZERS)
+    # convolver_sanitize (below) instruments it; the other programs get the
+    # runtimes from Convolver::host, which it does not link.
+    target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
+endif()
 # CI-61: the adapter, its window and the SDK's memory stream, compiled once
 # for every program that tests, probes or measures them, as the Audio Unit's
 # convolver_au_adapter is, rather than once for each. It takes the warnings
@@ -275,7 +302,17 @@ if(CONVOLVER_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/tests/vst3/identities.py" "${PROJECT_SOURCE_DIR}/plugins/identities.json"
         "${SDK_ROOT}" "${bundle}" ${identity_options})
     set_tests_properties(vst3.identities PROPERTIES LABELS "vst3;real-libraries")
-    add_dependencies(check convolver_vst3 convolver_vst3_tests validator)
+    # REL-31: the installer's reader, on the bundle's own moduleinfo.json when
+    # the SDK wrote one, and on copies laid out as hosts and people may leave them.
+    set(reader_options "")
+    if(CONVOLVER_VST3_RUNTIME_VALIDATION)
+        set(reader_options --bundle "${bundle}" --version "${Convolver_VERSION}")
+    endif()
+    add_test(NAME vst3.moduleinfo_reader COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/vst3/moduleinfo_reader_tests.py"
+        "$<TARGET_FILE:convolver_vst3_moduleinfo_reader>" ${reader_options})
+    set_tests_properties(vst3.moduleinfo_reader PROPERTIES LABELS "vst3")
+    add_dependencies(check convolver_vst3 convolver_vst3_tests validator convolver_vst3_moduleinfo_reader)
 endif()
 
 if(CONVOLVER_BUILD_IO)
@@ -362,7 +399,8 @@ endif()
 # fails (CTest cannot find it, or its script reports it), so add a new test's target.
 if(CONVOLVER_BUILD_TESTS)
     add_custom_target(convolver_vst3_suite)
-    add_dependencies(convolver_vst3_suite convolver_vst3 validator convolver_vst3_tests)
+    add_dependencies(convolver_vst3_suite convolver_vst3 validator convolver_vst3_tests
+        convolver_vst3_moduleinfo_reader)
     foreach(target IN ITEMS convolver_vst3_preset_format convolver_vst3_harness
             convolver_vst3_sync convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_editor_tests
             convolver_preset_tool convolver_cli)
@@ -420,7 +458,7 @@ cmake_language(DEFER CALL convolver_test_logs)
 foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst3_tests
         convolver_vst3_sync convolver_vst3_preset_format convolver_vst3_harness
         convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_package_probe
-        convolver_vst3_editor_tests convolver_vst3_restore_benchmark)
+        convolver_vst3_editor_tests convolver_vst3_restore_benchmark convolver_vst3_moduleinfo_reader)
     if(TARGET ${target})
         target_include_directories(${target} SYSTEM PRIVATE "${SDK_ROOT}")
         if(MSVC)
@@ -437,4 +475,5 @@ endforeach()
 # runtimes. The bundle still links the instrumented core.
 convolver_sanitize(convolver_vst3_test_adapter convolver_vst3_tests convolver_vst3_sync
     convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
-    convolver_vst3_package_probe convolver_vst3_editor_tests)
+    convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_moduleinfo_reader
+    convolver_vst3_moduleinfo_parser)

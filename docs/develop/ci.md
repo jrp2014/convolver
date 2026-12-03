@@ -397,7 +397,11 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   the packaged examples' audio) and `.gitattributes` (the source archive is
   written with `git archive`);
 - files only the candidates' checks run or compile: `scripts/trademarks.py`,
-  `tests/au/bundle_tests.py` and `tests/vst3/package_probe.cpp`;
+  `tests/au/bundle_tests.py` and `tests/vst3/package_probe.cpp`, and the
+  Windows installers' `moduleinfo.json` reader,
+  `plugins/vst3/moduleinfo_reader.cpp`, with the fixture
+  `tests/vst3/moduleinfo_fixture.py` that `windows_installer.py` seeds
+  copies with (REL-31; the VST3 workflow tests both too);
 - the macOS window, `plugins/editor/`;
 - the build configuration: the top-level `CMakeLists.txt`, `cmake/`, the
   VST3, Audio Unit and LV2 `CMakeLists.txt`, the LV2 bundle's

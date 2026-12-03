@@ -676,6 +676,13 @@ copy of an identity. `vst3.identities` checks that the bundle's `moduleinfo.json
 `Info.plist`) carries the class IDs, vendor and bundle identifier from
 [`plugins/identities.json`](../../plugins/identities.json), and that each VST3
 speaker constant in the SDK is the same bit as its WAV channel-mask bit.
+`vst3.moduleinfo_reader` runs the Windows installer's `moduleinfo.json`
+reader (REL-31), the SDK's own parser, on files in the layouts
+`moduleinfotool` and people write (trailing commas, one line, classes first,
+JSON5 comments), on another product's, on missing, malformed and unreadable
+versions and files, a lower-case class ID, through a folder outside the
+ANSI code page, and, where
+the build ran `moduleinfotool`, on the bundle's own file.
 On macOS, `vst3.signature` checks the bundle's ad-hoc seal. These cover preactivation tail
 queries, a tail that ends exactly at the reported length (latency included),
 input flagged silent that is still read, the Bypass parameter's text

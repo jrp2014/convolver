@@ -144,210 +144,39 @@ Section "-Report"
   ${EndSelect}
 SectionEnd
 
-; REL-30: read moduleinfo.json as JSON, in parts as FileRead gives them, so
-; neither its spacing nor its line breaks matter. Its top-level "Version" is
-; the module's; the classes have versions of their own, which may come first,
-; so only a "Version" key directly inside the outer object counts. The VST3
-; SDK reads the file as JSON5, so // and /* */ comments are skipped.
-Var JsonDepth   ; objects and arrays open around the current character
-Var JsonString  ; 1 inside a string
-Var JsonEscape  ; 1 after a backslash inside a string
-Var JsonToken   ; the string read so far
-Var JsonExpect  ; 0 nothing, 1 the colon after a top-level "Version" key,
-                ; 2 its value, 3 done (version read, or it is not readable)
-Var JsonComment ; 0 none, 1 after a slash, 2 in a // comment,
-                ; 3 in a /* comment, 4 after a star in a /* comment
-Var UserCopyHasCid ; 1 once a string equals Convolver's processor class ID
-
-Function ModuleInfoStart
-  StrCpy $JsonDepth 0
-  StrCpy $JsonString 0
-  StrCpy $JsonEscape 0
-  StrCpy $JsonToken ""
-  StrCpy $JsonExpect 0
-  StrCpy $JsonComment 0
-  StrCpy $UserCopyHasCid 0
-  StrCpy $UserCopyVersion ""
-FunctionEnd
-
-; $2 is the next part of the file.
-Function ModuleInfoRead
-  StrLen $5 $2
-  StrCpy $6 0
-  ${Do}
-    ${If} $6 >= $5
-      ${ExitDo}
-    ${EndIf}
-    StrCpy $8 $2 1 $6
-    IntOp $6 $6 + 1
-    ${If} $JsonComment == 2
-      ${If} $8 == "$\n"
-      ${OrIf} $8 == "$\r"
-        StrCpy $JsonComment 0
-      ${EndIf}
-      ${Continue}
-    ${ElseIf} $JsonComment == 3
-      ${If} $8 == "*"
-        StrCpy $JsonComment 4
-      ${EndIf}
-      ${Continue}
-    ${ElseIf} $JsonComment == 4
-      ${If} $8 == "/"
-        StrCpy $JsonComment 0
-      ${ElseIf} $8 != "*"
-        StrCpy $JsonComment 3
-      ${EndIf}
-      ${Continue}
-    ${ElseIf} $JsonComment == 1
-      StrCpy $JsonComment 0
-      ${If} $8 == "/"
-        StrCpy $JsonComment 2
-        ${Continue}
-      ${ElseIf} $8 == "*"
-        StrCpy $JsonComment 3
-        ${Continue}
-      ${EndIf}
-      ; A lone slash is not JSON: it ends a key-value pair like any other
-      ; character, and the current one is read as usual.
-      ${If} $JsonExpect == 2
-        StrCpy $JsonExpect 3
-      ${ElseIf} $JsonExpect == 1
-        StrCpy $JsonExpect 0
-      ${EndIf}
-    ${EndIf}
-    ${If} $JsonString == 0
-    ${AndIf} $8 == "/"
-      StrCpy $JsonComment 1
-      ${Continue}
-    ${EndIf}
-    ${If} $JsonString == 1
-      ${If} $JsonEscape == 1
-        ; Keep the escape, so an escaped key never reads as Version.
-        StrCpy $JsonEscape 0
-        StrCpy $JsonToken "$JsonToken\$8"
-      ${ElseIf} $8 == "\"
-        StrCpy $JsonEscape 1
-      ${ElseIf} $8 == '"'
-        StrCpy $JsonString 0
-        Call ModuleInfoString
-      ${Else}
-        StrCpy $JsonToken "$JsonToken$8"
-      ${EndIf}
-    ${ElseIf} $8 == '"'
-      ${If} $JsonExpect == 1
-        StrCpy $JsonExpect 0
-      ${EndIf}
-      StrCpy $JsonString 1
-      StrCpy $JsonToken ""
-    ${ElseIf} $8 == ":"
-      ${If} $JsonExpect == 1
-        StrCpy $JsonExpect 2
-      ${EndIf}
-    ${ElseIf} $8 != " "
-    ${AndIf} $8 != "$\t"
-    ${AndIf} $8 != "$\r"
-    ${AndIf} $8 != "$\n"
-      ${If} $JsonExpect == 2
-        ; The module's version is not a string.
-        StrCpy $JsonExpect 3
-      ${ElseIf} $JsonExpect == 1
-        StrCpy $JsonExpect 0
-      ${EndIf}
-      ${If} $8 == "{"
-      ${OrIf} $8 == "["
-        IntOp $JsonDepth $JsonDepth + 1
-      ${ElseIf} $8 == "}"
-      ${OrIf} $8 == "]"
-        IntOp $JsonDepth $JsonDepth - 1
-      ${EndIf}
-    ${EndIf}
-  ${Loop}
-FunctionEnd
-
-; A string has just ended in $JsonToken.
-Function ModuleInfoString
-  ${If} $JsonToken == "${CONVOLVER_PROCESSOR_CID}"
-    StrCpy $UserCopyHasCid 1
-  ${EndIf}
-  ${If} $JsonExpect == 2
-    StrCpy $JsonExpect 3
-    ; Digits in each part, parts separated by single dots: 0.22.68, not
-    ; 1..2, .1 or 1.
-    StrLen $R0 $JsonToken
-    StrCpy $R1 0
-    StrCpy $R3 1
-    ${Do}
-      ${If} $R1 >= $R0
-        ${ExitDo}
-      ${EndIf}
-      StrCpy $R2 $JsonToken 1 $R1
-      IntOp $R1 $R1 + 1
-      ${If} $R2 == "."
-        ${If} $R3 == 1
-          Return
-        ${EndIf}
-        StrCpy $R3 1
-      ${Else}
-        ; A digit is the only character that IntOp gives back unchanged.
-        IntOp $R4 $R2 + 0
-        ${If} $R4 != $R2
-          Return
-        ${EndIf}
-        StrCpy $R3 0
-      ${EndIf}
-    ${Loop}
-    ${If} $R3 == 0
-      StrCpy $UserCopyVersion $JsonToken
-    ${EndIf}
-  ${ElseIf} $JsonExpect == 0
-  ${AndIf} $JsonDepth == 1
-  ${AndIf} $JsonToken S== "Version"
-    StrCpy $JsonExpect 1
-  ${EndIf}
-FunctionEnd
-
-
-; Find the copy before the Components page, and describe it there. Only a
-; bundle whose moduleinfo.json names Convolver's processor class counts, as
-; host_doctor.py reads it. It moves only when its version is known and no
-; newer, and it holds no binary for the other architecture's hosts.
+; Find the copy before the Components page, and describe it there. REL-31:
+; its moduleinfo.json is read with the VST3 SDK's own parser, as hosts read
+; it (moduleinfo_reader.cpp in the VST3 plug-in's folder). A copy whose file names another
+; product's class stays without a word; one whose file cannot be read stays
+; with a warning. It moves only when its file names Convolver's processor
+; class with a version no newer, and it holds no binary for the other
+; architecture's hosts.
 Function DescribeUserCopy
   StrCpy $UserCopy ""
   StrCpy $UserCopyVersion ""
   StrCpy $UserCopyState ""
   StrCpy $0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
   ${If} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
-    Call ModuleInfoStart
-    ClearErrors
-    FileOpen $1 "$0\Contents\Resources\moduleinfo.json" r
-    ${IfNot} ${Errors}
-      ${Do}
-        ClearErrors
-        FileRead $1 $2
-        ${If} ${Errors}
-          ${ExitDo}
-        ${EndIf}
-        Call ModuleInfoRead
-      ${Loop}
-      FileClose $1
-    ${EndIf}
-    ${If} $UserCopyHasCid == 1
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\moduleinfo-reader.exe" "${GENERATED}\moduleinfo-reader.exe"
+    ; Status 0 and the version, 1 for another product's file, 2 (or an
+    ; error, if the reader could not run) when the file cannot be read.
+    nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
+    Pop $1
+    Pop $2
+    ${If} $1 == 0
       StrCpy $UserCopy $0
+      StrCpy $UserCopyVersion $2
       StrCpy $UserCopyState "move"
-      ${If} $UserCopyVersion == ""
-        StrCpy $UserCopyState "unknown"
-      ${Else}
-        ${VersionCompare} $UserCopyVersion "${CONVOLVER_VERSION}" $3
-        ${If} $3 == 1
-          StrCpy $UserCopyState "newer"
-        ${EndIf}
-      ${EndIf}
-      ${If} $UserCopyState == "move"
-      ${AndIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+      ${VersionCompare} $UserCopyVersion "${CONVOLVER_VERSION}" $3
+      ${If} $3 == 1
+        StrCpy $UserCopyState "newer"
+      ${ElseIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
         StrCpy $UserCopyState "shared"
       ${EndIf}
-    ${Else}
-      StrCpy $UserCopyVersion ""
+    ${ElseIf} $1 != 1
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "unknown"
     ${EndIf}
   ${EndIf}
   ${If} $UserCopyState == "move"

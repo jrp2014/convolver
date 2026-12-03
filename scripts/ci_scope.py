@@ -263,6 +263,10 @@ CANDIDATES = (
     'scripts/trademarks.py',  # tests/release/package_smoke.py
     'tests/au/bundle_tests.py',  # package_smoke.py and macos_installer.py
     'tests/vst3/package_probe.cpp',  # Built only with CONVOLVER_PACKAGE_PLUGINS.
+    # REL-31: the Windows installers carry the reader; windows_installer.py
+    # seeds its per-user copies with the fixture.
+    'plugins/vst3/moduleinfo_reader.cpp',
+    'tests/vst3/moduleinfo_fixture.py',
     '.gitattributes',  # git archive writes the source archive with it.
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).
     'portable/third_party/',  # Shipped dependencies and their records.
