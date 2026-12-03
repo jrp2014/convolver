@@ -30,7 +30,8 @@ computer; the [status page](../project/status.md) says what has.
 
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
-   for Intel. **Apple menu > About This Mac** shows **Chip** (such as Apple
+   for Intel (`…-unsigned.pkg` for an unsigned preview), and
+   [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
    M1) on Apple silicon and **Processor** on Intel.
 2. Open it. A signed and notarized installer opens normally; the release
    notes say whether yours is. For an unsigned one, see
@@ -91,7 +92,8 @@ The 0.22.27 installer offered only the all-users location.
    FFT code and needs no other library.
 2. Download the file ending `windows-x86_64-unsigned-setup.exe` from the
    release page, or `windows-x86-unsigned-setup.exe` for a
-   [32-bit host](#32-bit-windows-hosts).
+   [32-bit host](#32-bit-windows-hosts), and
+   [check the download](#check-the-download) if you wish.
 3. Open it. Windows may say "Windows protected your PC": choose **More
    info**, check that the publisher is "Unknown publisher" and that the file
    name matches, then **Run anyway**.
@@ -117,7 +119,8 @@ folder, not yours.
 
 ## Linux
 
-Linux has the ZIP archive only. Extract it into a new folder and copy the
+Linux has the ZIP archive only ([check the download](#check-the-download)
+if you wish). Extract it into a new folder and copy the
 bundles for your account:
 
 ```sh
@@ -141,7 +144,8 @@ computer plays, continue with [PipeWire](pipewire.md).
 ## Copy a plug-in by hand
 
 On any system you can copy a bundle from the ZIP archive instead of using
-the installer. Close the host first. Copy the complete bundle; keep the tools, examples and
+the installer. For an unsigned Mac ZIP, also clear the quarantine
+([unsigned previews](#unsigned-previews)). Close the host first. Copy the complete bundle; keep the tools, examples and
 these pages together in a separate folder.
 
 | Plug-in | System | Folder for your account | For all accounts |
@@ -211,7 +215,7 @@ GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
 ### Check the download
 
 Check the package's
-SHA-256 checksum against the one published with it before going further:
+SHA-256 checksum against the one published with it before installing:
 `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
 `Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
 prints must equal the published one (case does not matter); if it does not,
@@ -271,7 +275,8 @@ all-users installation run `sudo sh "/Library/Application Support/Convolver/unin
 The script removes the shipped files in its own Library and leaves your
 own presets and files. If you installed just a plug-in, remove its bundle
 from the matching Library. On Windows, remove Convolver (or **Convolver
-(32-bit)**) in **Settings > Apps > Installed apps**.
+(32-bit)**) in **Settings > Apps > Installed apps** (on Windows 10,
+**Apps & features**).
 
 ## Check it worked
 

@@ -42,7 +42,7 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 
 ## Common setups
 
-Most people arrive with one of three jobs. Each goes through the same
+Three common jobs. Each goes through the same
 steps as [your first sound in a host](first-sound-in-a-host.md), with your
 own filter in place of the example.
 
@@ -69,6 +69,7 @@ you need that proof.
 | [Check a crossover in a host](check-a-crossover-in-a-host.md) | Tutorial | The same for a filter with 2 inputs and 6 outputs |
 | [Check file rendering with the command line](check-files-with-the-command-line.md) | Tutorial | From download to rendered files checked against the expected output, and a filter that does not fit |
 | [Install](install.md) | How-to | A preview package or your own build, for every plug-in format and system |
+| [Use Convolver in Audacity](audacity.md) | How-to | Audacity's rate, choosing a filter or preset there, and checking the export |
 | [Plug-in presets](presets.md) | How-to | Optional: turning a filter into a preset, and where hosts look for presets |
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |

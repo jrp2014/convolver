@@ -143,7 +143,7 @@ or `/Library`. A fourth package holds only a script: after an installation
 for all users it moves the installing account's own copies that are no
 newer to its Trash and removes that account's tools (REL-30;
 `write_tidy_script` in `scripts/release/installers.py`, the behaviour in
-[installers](../use/install.md#installers)). Only that script decides what
+[older copies on macOS](../use/install.md#older-copies-on-macos)). Only that script decides what
 moves, and it logs each copy it moved or kept; the distribution's notice
 lists the copies and states the rule, without predicting the outcome. The signed package is
 assembled with the same distribution, scripts and payload layout as the

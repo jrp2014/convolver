@@ -16,7 +16,7 @@ three more times, fading) and `repeat-48000-stereo/filter.cfg` (each sound
 once more, a quarter of a second later), then save, close and reopen the project: the filter is still
 there. Your own IR file, `.cfg` or configuration list loads the same way,
 from any folder. Presets are an [optional route](#optional-load-a-preset).
-Audacity needs a few extra steps ([in Audacity](#in-audacity)).
+Audacity needs a few extra steps ([use Convolver in Audacity](audacity.md)).
 
 You need a plug-in host that loads VST® 3, such as REAPER or Audacity
 (version 4 or later), or one that loads Audio Units, such as GarageBand or
@@ -164,7 +164,7 @@ choosing an entry from a list, and the folders where hosts look for presets.
 
 Audacity plays effects at its *Default sample rate*, which can differ from
 the rate it exports at, and its own preset menu does not import
-`.vstpreset` files. [Set up Audacity](plugins.md#set-up-audacity) gives
+`.vstpreset` files. [Use Convolver in Audacity](audacity.md) gives
 the steps.
 
 ## On Linux

@@ -62,7 +62,7 @@ If the host lists an older version than the one you installed, an older
 copy is in your own account's plug-in folder, which hosts search first.
 Keep one copy ([replace or remove](install.md#replace-or-remove)); the
 installers move such a copy for you when you install for all users
-([installers](install.md#installers)).
+([macOS](install.md#older-copies-on-macos), [Windows](install.md#windows)).
 
 ## A plug-in plays silence
 

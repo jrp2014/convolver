@@ -9,8 +9,8 @@
   and the Audio Unit cache refresh as a fix for a host that does not list
   Convolver; copying by hand, checksums and unsigned previews follow. Your
   first sound in a host reaches step 1 sooner (Linux and the host caveats
-  move to the end) and links the Audacity steps, now under
-  [set up Audacity](../docs/use/plugins.md#set-up-audacity). Your first
+  move to the end), and its Audacity steps move to their own page,
+  [use Convolver in Audacity](../docs/use/audacity.md). Your first
   filter starts from a downloaded package's `./bin/convolver`, with
   building from source a link. Using Convolver gains a table of three
   common setups. See [install](../docs/use/install.md).

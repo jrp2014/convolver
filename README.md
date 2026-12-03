@@ -26,7 +26,7 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
      your host is a [32-bit program](docs/use/install.md#32-bit-windows-hosts);
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
-     ([where each plug-in goes](docs/use/install.md#where-each-plug-in-goes)).
+     ([install on Linux](docs/use/install.md#linux)).
 2. **Install.** On Windows, first install the
    [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64), which many
    computers already have. Open the installer and keep its choices. The Mac
