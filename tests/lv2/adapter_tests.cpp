@@ -634,9 +634,9 @@ void presets(host::World& world, const Fixture& f, const fs::path& tool, const f
 // thread (PLUG-74, as the adapter contract says), so with this filter's
 // estimate not yet cached each render took it at a block that depended on the
 // scheduler: under load the two renders parted at frame 256 or 1792. The
-// instance restored before its activation plays first instead: the
-// activation waits for the estimate (finish_estimate()) and caches it
-// (PERF-47), so the restores while active take it at once and play it from
+// instance restored before its activation plays first instead: its
+// activation waits for the search (finish_estimate()), which caches the
+// estimate (PERF-47), so the restores while active take it at once and play it from
 // the first frame. It stays alive until they have played, as the cache lives
 // in the plug-in's library, which lilv unloads with the last instance.
 void foreign_settings(host::World& world, const Fixture& f) {

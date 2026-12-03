@@ -111,7 +111,8 @@ These still apply to new work:
   calls and which allocates now and then, most likely ended `au.adapter`
   once with an uncaught `std::bad_alloc` (FFT-7).
 - A render that starts just after a restore while active, in Estimated,
-  takes the estimate whenever the plug-in's own search finds it
+  with the estimate not yet cached, takes it whenever the plug-in's own
+  search finds it
   ([PLUG-74](plugin-contract.md#settings)), so two such renders can part at a block
   the scheduler chooses: `lv2.adapter` did under load (CI-77). Compare them
   only once the estimate is cached: activate an instance restored before
