@@ -218,11 +218,27 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    whether the installed bundles still carry a quarantine flag
    (`xattr -l /Library/Audio/Plug-Ins/VST3/Convolver.vst3` lists
    `com.apple.quarantine` if they do).
-2. Scan, insert Convolver, and load one example preset at 48 kHz in mono and
-   stereo, where the host offers both ([first hosts](#first-hosts)). Check
-   that the identity, echo and repeat examples sound as expected.
-3. Save the project, close and reopen it, and check that the filter is restored.
-4. Try a preset with the wrong rate or channel count while a working filter is
+2. Make sure the host can find only the copy under test. A Convolver from an
+   earlier preview or a source build in the other Library folder (your own
+   `~/Library/Audio/Plug-Ins/` or the all-users `/Library/Audio/Plug-Ins/`)
+   can be loaded instead: on 2 December 2026 REAPER loaded a per-user
+   0.22.27 rather than the 0.22.68 candidate installed for all users. Move
+   any such copy to a folder outside both before the host scans, and back
+   after the test. The [host doctor](#prepare-the-mac) lists every copy.
+3. Open the host and deal with its first questions before the test. After an
+   update or on a first launch, macOS may ask whether the host may use the
+   microphone, and the host may ask which audio input and output to use or
+   show its own start-up, update, evaluation or download screens. Answer or
+   dismiss each one (the microphone answer does not affect Convolver),
+   choose the output you will listen on, and record what was asked.
+4. Scan, insert Convolver, and load one example preset at 48 kHz in mono and
+   stereo, where the host offers both ([first hosts](#first-hosts)), on the
+   [listening clip](../../examples/host-audio/README.md) (in the repository
+   and the source archive, not the binary package). Use the echo and repeat
+   examples, which are clearly audible and show on a level meter, and check
+   that they sound and meter as the clip's page describes.
+5. Save the project, close and reopen it, and check that the filter is restored.
+6. Try a preset with the wrong rate or channel count while a working filter is
    running. The working filter must keep running, the plug-in's Status
    parameter must say why (`Load failed, previous filter kept: ...`), and the
    Convolver log must explain it in full. Record what the host itself
