@@ -65,6 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
+| **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 
 ### Depends on
 
@@ -419,6 +420,19 @@ relevant to a convolver unless the product changes.
   column with Fix in bold (needs a rich edit control); a dot or ring, not a
   symbol for each status; no document symbol before the name. **Done when**
   each is fixed or jrp accepts it; host testing stays with VST3-12.
+- [ ] **VST3-35 — Text to and from the host through the SDK's
+  `StringConvert`.** Three hand-written loops pass text between UTF-8 and
+  VST3's UTF-16 one byte or unit at a time, so they are correct only for
+  ASCII: the Status and Latency parameter text (`copy` in
+  `plugins/vst3/controller.cpp`), the host's state type (`state_type` in
+  `processor.cpp`) and the Windows window's list choices
+  (`editor_win.cpp`). Use `public.sdk/source/vst/utility/stringconvert.h`
+  instead, cutting text that does not fit `String128` at a whole
+  character. Then decide whether the Status line, now ASCII only because
+  of these loops (`max_status_text` in `include/convolver/host.hpp`), may
+  carry Unicode, such as a filter name with accents (jrp, 3 December 2026:
+  handling Unicode is a worthwhile bonus). **Done when** the three use the
+  SDK's conversion and adapter tests show non-ASCII text arriving intact.
 - [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
   host's `IRunLoop`, when Linux VST3 users ask
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
