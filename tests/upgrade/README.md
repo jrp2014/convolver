@@ -101,7 +101,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   SHA-256 `au.json` records, each unit fell at most 1.34e-7 (1.3% of the
   bound) from the expected audio, and their state matches 0.22.10's byte
   for byte. 0.22.68's were made the same way (run 47224824832, commit
-  ca977d06); its unit fell at most 1.34e-7 from the expected audio, and its
+  ca977d06, #506); its unit fell at most 1.34e-7 from the expected audio, and its
   state matches 0.22.41's byte for byte.
 
 ## The checks
@@ -173,7 +173,8 @@ byte for byte. Their Linux packages use PFFFT instead of Ooura (FFT-2), so
 trims a filter's trailing silent partitions (PERF-52), and 0.22.41's renders
 match 0.22.33's byte for byte. Every file of 0.22.68's, renders and LV2 and
 Audio Unit state, matches 0.22.41's byte for byte, apart from the records
-that name the release. A GCC 13.3 Release build of `main` with Ooura
+of the release and its build (0.22.68's `au.json` also lists the packaged
+targets and compile options). A GCC 13.3 Release build of `main` with Ooura
 reproduced them within 1.8% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is
