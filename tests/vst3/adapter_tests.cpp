@@ -2824,6 +2824,9 @@ void estimate_waits() {
             "an activation in Estimated did not wait for the estimate: played " +
                 std::to_string(at_activation) + ", expected " + std::to_string(expected));
     // DIAG-23: its log line names the estimate it plays from the first frame.
+    const auto contains = [](const std::string& text, const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
     const auto settings_text =
         " Settings: " + convolver::gain_words(*slow.settings, &figures) + ",";
     require(contains(activation_log, "Started at 48000 Hz, 1 in, 1 out") &&
