@@ -851,7 +851,8 @@ states from the release's own unit.
   failed files of every kind; a file chosen again while its filter plays,
   whose tail rings on exactly as without it, and the same name with changed
   contents, which loads, and state carrying a VST3 state's settings, which
-  plays exactly as state without them (PLUG-39 step 1b); a filter file too large to save (PLUG-12: two
+  plays exactly as state without them (PLUG-39 step 1b), and both exactly as
+  the same state restored before the activation; a filter file too large to save (PLUG-12: two
   paths of 8,388,608 samples, refused with the original kept, playing and
   saved, or as a silent failed first load); rapid choices; the two preparation-window cases,
   with `work()` paused (through a second test-only extension) after
