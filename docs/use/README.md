@@ -16,6 +16,11 @@ helps you choose how to run it and points to the page for each step.
   `.cfg` configuration that routes channels through IRs, or a configuration
   list naming several of them. The same files work in all three
   ([words Convolver uses](concepts.md#words-convolver-uses)).
+- A room-correction or crossover program designs the filter, and a reverb's
+  impulse response is recorded in a real space; the download has examples to
+  try first ([where each comes from](concepts.md#where-each-comes-from)). A
+  host's preset or project keeps a copy of the filter; you need a preset
+  only where the plug-in has no file chooser ([plug-in presets](presets.md)).
 - The filter must be made for the audio's sample rate and channel counts.
   Convolver never resamples or adapts a filter's channels.
 
@@ -38,7 +43,7 @@ downloads. The project has tried the plug-ins in only a few hosts. The
 
 | Page | Kind | What it covers |
 | --- | --- | --- |
-| [Concepts](concepts.md) | Background | Audio terms, the words Convolver uses for filters, presets and projects, latency, tails, files versus streams |
+| [Concepts](concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
 | [Your first filter](first-filter.md) | Tutorial | The bundled example filters with the command-line tool |
 | [Your first sound in a host](first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |

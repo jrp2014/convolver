@@ -3,16 +3,90 @@
 
 [Using Convolver](README.md)
 
-For anyone who wants to understand the terms the other pages use: what a
-filter does to audio, the words for the files you give Convolver, latency,
-tails, and files versus live streams.
+For anyone new to Convolver or to convolution: what a filter, an impulse
+response, a configuration and a preset are, where each comes from, and the
+audio terms the other pages use.
+
+**In short:**
+
+- An **impulse response (IR)** is how a room, a loudspeaker or an
+  equalizer answers a single click. A **FIR filter** is such a response
+  stored as a list of numbers, and Convolver plays your audio through it.
+- You give Convolver the **filter** as an **IR file** (a WAV or other sound
+  file), a **`.cfg` configuration** that routes channels through IR files,
+  or a **configuration list** that picks one of several for the audio's
+  sample rate and channels.
+- A **preset** or a **project** is what a plug-in host saves, with a copy of
+  the filter inside. You need a preset only where the plug-in has no window
+  or file chooser to choose a file with ([plug-in presets](presets.md)).
+- Convolver does not make filters. A room-correction or crossover program
+  designs them, a reverb's IR is recorded in a real space, and the download
+  has examples to try first ([where each comes from](#where-each-comes-from)).
+
+## Filters and impulse responses
+
+Make one very short click in a hall and record it: the recording, with its
+echoes and fading tail, is the hall's **impulse response** from that spot to
+that microphone. A system that answers a sound the same way whenever it
+arrives, a louder sound with a proportionally louder answer, and two sounds
+together with the sum of its answers to each, is described completely by its
+impulse response. A room is close to such a system, and so are an equalizer and a
+crossover.
+
+Convolver works the other way round. It treats each sample of your audio as
+a click at that sample's level, plays the impulse response for it, and adds
+up the overlapping responses. This is **convolution**, and the audio comes
+out as if it had passed through the system. An impulse response stored as a
+finite list of numbers is a **finite impulse response (FIR) filter**: the
+IR's samples are the filter's coefficients, or **taps**. An IR, a FIR filter
+and a convolution filter are therefore the same list of numbers, seen as a
+recording, as a filter and as the way it is applied. A `.cfg` combines
+several of them, one for each path, with routes, gains and delays.
+
+A reverb's IR is usually recorded in a real space. A room-correction or
+crossover filter is an IR too, but a program designs it from measurements
+of your speakers in your room, so that music played through it has the
+room's faults evened out or is split between the drivers.
+
+## Words Convolver uses
+
+The command-line tool, the plug-ins' windows and messages, and these pages
+use these words for the files you give Convolver and for what a host saves.
+
+| Word | Means | Not called |
+| --- | --- | --- |
+| Filter | What Convolver applies to audio. You give it as an IR file, a `.cfg` or a configuration list; a preset or project carries a copy of it. The file you choose is the **filter file**; the IR files a `.cfg` names are IR files, not filter files | |
+| Impulse response (IR) | One channel's answer to a single click, stored as a finite sequence of numbers (taps); a FIR filter is the same thing ([filters and impulse responses](#filters-and-impulse-responses)) | |
+| IR file | A sound file holding one IR per channel: WAV, AIFF, CAF, FLAC and other formats Convolver reads. Used directly as a filter, or named by a `.cfg`. A headerless `.pcm` or `.raw` IR file is a raw filter ([IR file formats](configuration.md#ir-file-formats)) | IR sound file, audio file |
+| Sound file | Any file of audio samples: an IR file, or the input and output of the command-line tool. Used where the file's format matters | |
+| Configuration, `.cfg` | Convolver's text file that routes inputs through IRs to outputs ([configuration files](configuration.md)) | config, config file, filter configuration |
+| Configuration list | A text file that names several configurations or IR files; Convolver uses the first that fits the audio | list file |
+| Preset | A plug-in's filter and settings saved in the host's preset format (`.vstpreset`, `.aupreset` or an LV2 preset bundle) and loaded from the host's preset menu. A Convolver preset holds the whole filter. The host saves one from its preset menu, and `convolver-preset` makes one from a filter ([plug-in presets](presets.md)) | a `.cfg` or IR file |
+| Project | The host's saved document, which keeps Convolver's filter and settings as a preset does. Ardour calls it a session | |
+| Settings | Gain, Gain mode, Mix, Latency and Bypass, in Convolver's window; hosts list them as parameters, with the read-only Status ([settings](plugins.md#settings)) | |
+| Audio settings | The sample rate and channels the host gives the plug-in, usually when the plug-in is added or the project opens, not when you press Play. Until then the Status parameter of a plug-in with a filter loaded reads Waiting: Convolver cannot yet tell whether the filter fits | |
+
+## Where each comes from
+
+| What | Where it comes from |
+| --- | --- |
+| Room-correction or crossover filter | A filter-design program such as DRC, REW or Audiolense makes it from measurements of your speakers in your room. Export it as IR files at the sample rate you play at, one set for each rate. For programs that write one mono IR file per channel, use a `.cfg` that names each file ([one IR file per channel](configuration.md#one-ir-file-per-channel)); some write the `.cfg` too ([other programs](other-programs.md)) |
+| Reverb | An IR recorded in a real space, such as those listed in [free impulse responses](free-impulse-responses.md) |
+| Filters to try | The download's `presets/` and `examples/first-use/` folders hold small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
+| `.cfg` | Written by a filter-design program, or by hand in a text editor ([configuration files](configuration.md)); `convolver --validate` checks it |
+| Configuration list | Written by hand, one configuration or IR file per line ([paths and configuration lists](configuration.md#paths-and-configuration-lists)) |
+| Preset | Saved from the host's preset menu, or made from an IR file, `.cfg` or configuration list with `convolver-preset` ([plug-in presets](presets.md)) |
+| Project | Saved by the host, with Convolver's filter and settings in it |
+
+Whichever it is, the filter must be made for the sample rate the audio
+plays at and for its channels: Convolver never resamples or adapts a filter
+([sample rates, channels and level](#sample-rates-channels-and-level)).
 
 ## What goes in and what comes out
 
-Convolver takes audio samples and filter coefficients, then produces filtered
-audio. For one channel, each output sample is the sum of recent input samples
-multiplied by the corresponding filter coefficients. This is **convolution**.
-A **finite impulse response (FIR)** filter has a finite number of coefficients.
+In numbers: for one channel, each output sample is the sum of recent input
+samples, each multiplied by the corresponding tap of the IR. The IR is
+finite, so the sum is too.
 
 For example, the two coefficients `[1, 0.5]` produce the current input plus half
 of the previous input. A single input sample of value 1 followed by silence
@@ -47,24 +121,6 @@ they are not automatically normalized.
 | Dither | Low-level noise added before integer rounding to reduce signal-dependent quantization distortion |
 | Noise shaping | Feedback that changes the frequency distribution of quantization error |
 | DAW / host | A digital audio workstation, or another application that schedules audio processing and loads plug-ins; its rate and channels are shown on the window's Host line, or as "Host sample rate" and "Host channels" when they do not suit the filter |
-
-## Words Convolver uses
-
-The command-line tool, the plug-ins' windows and messages, and these pages
-use these words for the files you give Convolver and for what a host saves.
-
-| Word | Means | Not called |
-| --- | --- | --- |
-| Filter | What Convolver applies to audio. You give it as an IR file, a `.cfg` or a configuration list; a preset or project carries a copy of it. The file you choose is the filter file | |
-| Impulse response (IR) | The finite sequence of coefficients that filters one channel | |
-| IR file | A sound file holding one IR per channel: WAV, AIFF, CAF, FLAC and other formats Convolver reads. Used directly as a filter, or named by a `.cfg`. A headerless `.pcm` or `.raw` IR file is a raw filter ([filter files](configuration.md#filter-files)) | IR sound file, audio file |
-| Sound file | Any file of audio samples: an IR file, or the input and output of the command-line tool. Used where the file's format matters | |
-| Configuration, `.cfg` | Convolver's text file that routes inputs through IRs to outputs ([configuration files](configuration.md)) | config, config file, filter configuration |
-| Configuration list | A text file that names several configurations or IR files; Convolver uses the first that fits the audio | list file |
-| Preset | A plug-in's filter and settings saved in the host's preset format (`.vstpreset`, `.aupreset` or an LV2 preset bundle) and loaded from the host's preset menu. A Convolver preset holds the whole filter. The host saves one from its preset menu, and `convolver-preset` makes one from a filter ([plug-in presets](presets.md)) | a `.cfg` or IR file |
-| Project | The host's saved document, which keeps Convolver's filter and settings as a preset does. Ardour calls it a session | |
-| Settings | Gain, Gain mode, Mix, Latency and Bypass, in Convolver's window; hosts list them as parameters, with the read-only Status ([settings](plugins.md#settings)) | |
-| Audio settings | The sample rate and channels the host gives the plug-in, usually when the plug-in is added or the project opens, not when you press Play. Until then the Status parameter of a plug-in with a filter loaded reads Waiting: Convolver cannot yet tell whether the filter fits | |
 
 At 48 kHz, 256 frames of latency is about 5.33 ms. That is Convolver's delay;
 audio devices and the host can add more. Less latency reduces this delay but

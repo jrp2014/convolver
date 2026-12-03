@@ -44,7 +44,8 @@ window or for a host's preset library. You will make a preset from an IR or
   (it chooses the format from the extension).
 
 Contents: [make a preset](#make-a-preset) · [convert a VST3 preset](#convert-a-vst3-preset) ·
-[load it in a host](#load-it-in-a-host) · [preset folders](#preset-folders) ·
+[load it in a host](#load-it-in-a-host) · [save one in your host](#save-one-in-your-host) ·
+[preset folders](#preset-folders) ·
 [when a preset does not fit](#when-a-preset-does-not-fit) ·
 [messages](#messages) · [old and new versions](#old-and-new-versions)
 
@@ -67,7 +68,16 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   before or after the file names, choose the first matching entry, as the CLI
   does.
   Without them the first entry is used. Choose the entry that matches your
-  host's sample rate and channel counts.
+  host's sample rate and channel counts. For a stereo room correction made
+  at two rates and named in `room.txt`, make one preset for each rate:
+
+  ```sh
+  convolver-preset --sample-rate 44100 --input-channels 2 room.txt room-44100.vstpreset
+  convolver-preset --sample-rate 48000 --input-channels 2 room.txt room-48000.vstpreset
+  ```
+
+  A preset holds one filter, so it plays only at its own rate; choosing
+  the list itself in the window takes the entry for the host's rate.
 - **Name:** `--name` sets the preset's name. Hosts show it for AU and LV2
   presets, and every format stores it with the filter, so Convolver's window
   shows it as the heading once the preset is loaded (`Stereo echo`). Without
@@ -86,7 +96,7 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   them as made by a newer version.
 - **Filter name:** a `.vstpreset` and an `.aupreset` also keep the name of the file you made it
   from, with its extension but not its folder (`Living room 48k.cfg`), as
-  the plug-in's own saved state does for a file chosen in the window. A host
+  a saved project does for a file chosen in the window. A host
   that gives the plug-in this part of the preset, as Steinberg's own preset
   code does, then shows the name in the VST3 window's file details after
   the preset is loaded and after the project is reopened, as REAPER does. Converting a `.vstpreset` keeps its name while the name still
@@ -180,6 +190,26 @@ are moved or deleted.
 **Check it worked:** the tool prints `Created self-contained … preset` and the
 path of each file it wrote, and the host plays the filtered sound once the preset is loaded. If the
 plug-in plays silence, see [when a preset does not fit](#when-a-preset-does-not-fit).
+
+## Save one in your host
+
+Once a filter plays, the host's own preset menu can save it with
+Convolver's Gain, Gain mode, Mix and Latency, as a project does. The saved
+preset holds the whole filter, like one made by `convolver-preset`. Where
+it goes depends on the host:
+
+- **Logic and GarageBand** save an `.aupreset` from the plug-in window's
+  preset menu, in the preset folder for your account
+  ([preset folders](#preset-folders)).
+- **REAPER** saves to its own preset library from the **+** button beside
+  the preset menu. Those presets list in REAPER only.
+- **Audacity** saves its own preset files, which only Audacity reads.
+
+To take a filter to another host or computer, make the preset with
+`convolver-preset` ([make a preset](#make-a-preset)), or give the other host
+the IR file or `.cfg` itself. `convolver-preset` converts a `.vstpreset`,
+including one a host saved ([convert a VST3 preset](#convert-a-vst3-preset)),
+but not an `.aupreset` or a host's own library.
 
 ## Preset folders
 
