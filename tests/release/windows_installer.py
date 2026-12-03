@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner,
 and (REL-30) the replacement of a copied bundle and the per-user copy's move,
-whole, out of the hosts' way."""
+whole, out of the hosts' way, deciding with the moduleinfo.json reader built
+for this architecture (REL-31)."""
 
 import argparse
 import ctypes
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -17,7 +19,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 from contract import load_policy, platform_policy  # noqa: E402
-from installers import prepare, windows_folders  # noqa: E402
+from installers import moduleinfo_reader, prepare, windows_folders  # noqa: E402
+
+# REL-31: the VST3 tests' moduleinfo.json files in the SDK's layout, by its
+# path alone, so that nothing else in that folder is importable here.
+_spec = importlib.util.spec_from_file_location('moduleinfo_fixture', ROOT / 'tests/vst3/moduleinfo_fixture.py')
+_fixture = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_fixture)
+commented_text, module_info, sdk_text = _fixture.commented_text, _fixture.module_info, _fixture.sdk_text
 
 
 def run(command, *, success=True):
@@ -46,23 +55,21 @@ def seed_user_copy(
     text=None,
 ):
     """A copied bundle as the SDK lays it out: this architecture's binary (and
-    the other's, for other_folder), and moduleinfo.json with the module's
-    version (none for version None) and the classes, each with its own
-    version, after it, or before it for classes_first; compact puts the JSON
-    on one line without spaces; text replaces the JSON. The class version is
-    chosen so that reading it as the module's would change the installer's
-    decision."""
+    the other's, for other_folder), and moduleinfo.json as moduleinfotool
+    writes it (moduleinfo_fixture.py), with the module's version (none for
+    version None) and the class, with its own version, after it, or before it
+    for classes_first; compact puts the JSON on one line without spaces; text
+    replaces the JSON. The class version is chosen so that reading it as the
+    module's would change the installer's decision."""
     for folder in filter(None, (plugin_folder, other_folder)):
         binary = bundle / 'Contents' / folder / 'Convolver.vst3'
         binary.parent.mkdir(parents=True)
         binary.write_bytes(f'copied plugin fixture {version}'.encode())
-    classes = {'Classes': [{'CID': cid, 'Version': class_version}]}
-    module = {'Name': 'Convolver', **({'Version': version} if version else {})}
-    module = {**classes, **module} if classes_first else {**module, **classes}
+    module = module_info(version, cid, class_version=class_version, classes_first=classes_first)
     info = bundle / 'Contents/Resources/moduleinfo.json'
     info.parent.mkdir(parents=True)
     if text is None:
-        text = json.dumps(module, separators=(',', ':')) if compact else json.dumps(module, indent=2)
+        text = json.dumps(module, separators=(',', ':')) if compact else sdk_text(module)
     info.write_text(text + '\n', encoding='utf-8')
 
 
@@ -71,7 +78,7 @@ def contents(folder):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
 
 
-def check(nsis, platform):
+def check(nsis, platform, build):
     policy = load_policy(ROOT / 'packaging/release-policy.json')
     # REL-28: the 32-bit installer uses the 32-bit folders and registry view.
     architecture = platform_policy(policy, platform)['architecture']
@@ -95,7 +102,7 @@ def check(nsis, platform):
         source.parent.mkdir(parents=True)
         source.write_bytes(b'owned plugin fixture')
         generated = root / 'generated'
-        prepare(stage, generated, 'Windows', policy, architecture)
+        prepare(stage, generated, 'Windows', policy, architecture, moduleinfo_reader(build))
         # Keep the fixed shared plug-in location inside this test's private tree.
         for file in ('install-files.nsh', 'uninstall-files.nsh'):
             path = generated / file
@@ -135,11 +142,7 @@ def check(nsis, platform):
         # Another older copy of the same version gets a name of its own. It is
         # hand-written JSON5, as the VST3 SDK reads it: its comments, which
         # hold a newer version and stray brackets, must be skipped.
-        commented = (
-            '{\n  // Written by hand: "Version": "999.0.0" {\n  "Name": "Convolver",\n'
-            '  /* "Version": "999.0.0" } [ **/\n  "Version": /* old */ "0.0.1",\n'
-            f'  "Classes": [{{"CID": "{cid}", "Version": "999.0.0"}}]\n}}'
-        )
+        commented = commented_text(module_info('0.0.1', cid, class_version='999.0.0'), '0.0.1')
         seed_user_copy(copy, plugin_folder, '0.0.1', cid, text=commented)
         second = contents(copy)
         run([setup, '/S', '/D=' + str(old)])
@@ -158,8 +161,9 @@ def check(nsis, platform):
         assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a newer per-user copy was moved'
         # An older copy stays when it is another product's (another class ID),
         # when it also holds the other architecture's binary for other hosts,
-        # or when its version is missing or malformed (its classes' older
-        # version must not stand in for it, in either order).
+        # or when the SDK's parser cannot read its file, as with a missing or
+        # malformed version (its classes' older version must not stand in for
+        # it, in either order) or a file that is not module information.
         other_folder = 'x86_64-win' if architecture == 'x86' else 'x86-win'
         for kind, version, copy_cid, also in (
             ('foreign', '0.0.1', '0' * 32, None),
@@ -167,9 +171,18 @@ def check(nsis, platform):
             ('unknown', None, cid, None),
             ('unknown, classes first', None, cid, None),
             ('malformed', '0..1', cid, None),
+            ('unreadable', '0.0.1', cid, None),
         ):
             shutil.rmtree(copy)
-            seed_user_copy(copy, plugin_folder, version, copy_cid, also, classes_first='first' in kind)
+            seed_user_copy(
+                copy,
+                plugin_folder,
+                version,
+                copy_cid,
+                also,
+                classes_first='first' in kind,
+                text='not module information' if kind == 'unreadable' else None,
+            )
             run([setup, '/S', '/D=' + str(new)])
             assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), f'a {kind} per-user copy was moved'
         moved = sorted(p.name for p in kept.iterdir())
@@ -205,5 +218,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--nsis', type=Path, required=True)
     parser.add_argument('--platform', default='windows-x86_64', help='windows-x86_64 or windows-x86 (REL-28)')
+    parser.add_argument(
+        '--build', type=Path, required=True, help="the platform's build folder, with convolver-moduleinfo-reader.exe"
+    )
     args = parser.parse_args()
-    check(args.nsis.resolve(), args.platform)
+    check(args.nsis.resolve(), args.platform, args.build.resolve())

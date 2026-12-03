@@ -83,7 +83,11 @@ class InstallerTests(unittest.TestCase):
                 stage, output = Path(temporary) / architecture, Path(temporary) / (architecture + '-installer')
                 (stage / plugin).parent.mkdir(parents=True)
                 (stage / plugin).write_bytes(b'owned')
-                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture)
+                reader = Path(temporary) / (architecture + '-reader.exe')
+                reader.write_bytes(b'reader ' + architecture.encode())
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture, reader)
+                # REL-31: the installer carries this architecture's reader.
+                self.assertEqual((output / 'moduleinfo-reader.exe').read_bytes(), reader.read_bytes())
                 defines = (output / 'architecture.nsh').read_text(encoding='utf-8').splitlines()
                 self.assertEqual(
                     [line.split(' ', 2)[1] for line in defines],
@@ -503,7 +507,13 @@ class InstallerTests(unittest.TestCase):
             stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
             (stage / plugin).parent.mkdir(parents=True)
             (stage / plugin).write_bytes(b'owned')
-            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'})
+            reader = Path(temporary) / 'reader.exe'
+            # REL-31: no Windows installer without its moduleinfo.json reader.
+            with self.assertRaisesRegex(ValueError, 'moduleinfo.json reader'):
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
+            self.assertFalse(output.exists())
+            reader.write_bytes(b'reader')
+            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
             install = (output / 'install-files.nsh').read_text(encoding='utf-8')
             self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
             self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)

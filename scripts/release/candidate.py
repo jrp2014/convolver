@@ -21,7 +21,7 @@ import resolve
 from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
-from installers import prepare
+from installers import moduleinfo_reader, prepare
 from sources import extract
 from symbols import check as check_symbols
 from verify_artifact import request_compile_options
@@ -395,7 +395,7 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        prepare(stage, generated, 'Windows', policy, candidate['architecture'])
+        prepare(stage, generated, 'Windows', policy, candidate['architecture'], moduleinfo_reader(build_dir))
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [
