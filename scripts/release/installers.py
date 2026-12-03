@@ -236,7 +236,7 @@ plugin() {
         say "left $path: it or a folder above it is a link"
         return
     fi
-    [ -d "$path" ] || return 0
+    [ -e "$path" ] || return 0
     identifier=$(plist CFBundleIdentifier "$path/Contents/Info.plist") || identifier=
     if [ "$identifier" != "$3" ]; then
         say "left $path: identifier ${identifier:-unreadable}, not $3"
@@ -275,7 +275,11 @@ tools() {
         say "left $support: it or a folder above it is a link"
         return
     fi
-    [ -f "$support/uninstall.sh" ] || return 0
+    [ -e "$support" ] || return 0
+    if [ ! -f "$support/uninstall.sh" ]; then
+        say "left $support: it holds no uninstaller"
+        return
+    fi
     for kept in VST3/Convolver.vst3 Components/Convolver.component; do
         if [ -e "$home/Library/Audio/Plug-Ins/$kept" ] || [ -L "$home/Library/Audio/Plug-Ins/$kept" ]; then
             say "left the tools in $support: its uninstaller would also remove $home/Library/Audio/Plug-Ins/$kept"

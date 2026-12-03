@@ -10,8 +10,8 @@
   is no newer than the all-users one to your Trash, named with its version,
   and then removes your own tools with their uninstaller, leaving files you
   added and no empty folder or receipt behind. Before you choose a
-  destination, the installer says what each choice does to every copy it
-  found. On Windows, an older copy in your account's VST3 folder moves,
+  destination, the installer lists every copy it found and the rule each
+  choice follows; its log then says what moved and what stayed. On Windows, an older copy in your account's VST3 folder moves,
   whole, to `%LOCALAPPDATA%\Convolver\Older copies` from a page that
   appears only when there is one; a newer copy, one of unknown version, and
   one that also serves the other kind of Windows host stay, with a warning

@@ -448,6 +448,21 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse((home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3').exists())
             self.assertIn('hosts now load', log)
 
+    def test_tidy_reports_what_it_leaves(self):
+        # The script alone decides, so every copy it finds gets a log line:
+        # a file where a bundle should be, and tools without an uninstaller.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stray = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3'
+            stray.parent.mkdir(parents=True)
+            stray.write_bytes(b'not a bundle')
+            support = root / 'home/Library/Application Support/Convolver'
+            (support / 'bin').mkdir(parents=True)
+            _, log = self.tidy(root, {}, {'VST3': '1.2.3'}, None, '1.2.3')
+            self.assertTrue(stray.is_file())
+            self.assertIn(f'left {stray}: identifier unreadable', log)
+            self.assertIn('it holds no uninstaller', log)
+
     def test_tidy_leaves_tools_of_unknown_version(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -22,7 +22,7 @@
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tools"/>
   </choice>
   <!-- REL-30: a script without files, run after the items above. -->
-  <choice id="tidy" start_selected="true" title="Move older copies in your account to the Trash" description="With All users: hosts look in your own Library first, so they would keep loading your own copies. This moves each Convolver plug-in in your Library/Audio/Plug-Ins that is no newer than the all-users one to your Trash, named with its version, where you can put it back. Then, if none of your own plug-ins is left, your own tools are removed by their uninstaller; files you added there stay. Newer copies stay. Does nothing with Only for me.">
+  <choice id="tidy" start_selected="true" title="Move older copies in your account to the Trash" description="With All users: hosts look in your own Library first, so they would keep loading your own copies. This moves each Convolver plug-in in your Library/Audio/Plug-Ins that is no newer than the all-users one to your Trash, named with its version, where you can put it back. Newer copies, and copies whose version is unknown, stay. Then, if none of your own plug-ins is left, your own tools are removed by their uninstaller unless their recorded version is newer; files you added there stay. Does nothing with Only for me. Window &gt; Installer Log lists what moved and what stayed.">
     <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy"/>
   </choice>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.vst3">Convolver-vst3.pkg</pkg-ref>
@@ -30,99 +30,47 @@
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tools">Convolver-tools.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy">Convolver-tidy.pkg</pkg-ref>
   <script><![CDATA[
-    var NEW = '@VERSION@';
-    var NAMES = {vst3: 'VST3 plug-in', au: 'Audio Unit'};
-    // The bundles' identifiers (plugins/identities.json): the tidy script moves only these.
-    var IDS = {vst3: 'io.github.jrp2014.convolver.vst3', au: 'io.github.jrp2014.convolver.au'};
-    // Digits in each part, parts separated by single dots, as the tidy script requires.
-    function numbered(v) {
-        return /^[0-9]+(\.[0-9]+)*$/.test(v);
-    }
-    function newer(a, b) {
-        return system.compareVersions(a, b) > 0;
-    }
-    function bundleAt(root, folder, name) {
-        var path = root + '/Library/Audio/Plug-Ins/' + folder + '/' + name;
-        if (!system.files.fileExistsAtPath(path)) return null;
-        var info = system.files.plistAtPath(path + '/Contents/Info.plist');
-        return {
-            path: path,
-            identifier: info && info.CFBundleIdentifier || '',
-            version: info && (info.CFBundleShortVersionString || info.CFBundleVersion) || ''
-        };
-    }
-    function toolsAt(root, receiptDir) {
-        var path = root + '/Library/Application Support/Convolver';
-        if (!system.files.fileExistsAtPath(path + '/bin/convolver')) return null;
-        var receipt = system.files.plistAtPath(receiptDir + '/io.github.jrp2014.convolver.pkg.tools.plist');
-        return {path: path, version: receipt && receipt.PackageVersion || ''};
-    }
     function inventory(root, receiptDir) {
-        return {
-            vst3: bundleAt(root, 'VST3', 'Convolver.vst3'),
-            au: bundleAt(root, 'Components', 'Convolver.component'),
-            tools: toolsAt(root, receiptDir)
-        };
-    }
-    function describe(copy, plugin) {
-        var text = copy.path + ' — ' + (copy.version || 'version unavailable');
-        if (plugin && numbered(copy.version)) {
-            var order = system.compareVersions(copy.version, NEW);
-            text += order > 0 ? ' (keep newer plug-in)' : order < 0 ? ' → ' + NEW : ' (same version)';
+        var installed = [];
+        var library = root + '/Library/';
+        function bundle(path) {
+            path = library + 'Audio/Plug-Ins/' + path;
+            if (system.files.fileExistsAtPath(path)) {
+                var info = system.files.plistAtPath(path + '/Contents/Info.plist');
+                // The version the tidy script compares; the rules below say
+                // what each destination does, so no copy gets a prediction.
+                var version = info && info.CFBundleShortVersionString;
+                installed.push(path + ' — ' + (version || 'version unavailable'));
+            }
         }
-        return text;
+        bundle('VST3/Convolver.vst3');
+        bundle('Components/Convolver.component');
+        var tools = library + 'Application Support/Convolver';
+        if (system.files.fileExistsAtPath(tools + '/bin/convolver')) {
+            var receipt = system.files.plistAtPath(receiptDir + '/io.github.jrp2014.convolver.pkg.tools.plist');
+            installed.push(tools + ' — ' + (receipt && receipt.PackageVersion || 'version unavailable'));
+        }
+        return installed;
     }
-    // REL-30: say what each destination does to every copy, as the tidy
-    // choice's script (scripts/release/installers.py) decides it.
+    // REL-30: the rule for each destination, not a prediction for each copy.
+    // The tidy choice's script (scripts/release/installers.py) alone decides
+    // what moves, and writes what it moved or kept to the installer log.
     function installedCopies() {
         var home = system.env.HOME;
-        var all = inventory('', '/private/var/db/receipts');
-        var mine = home ? inventory(home, home + '/Library/Receipts') : {};
-        var found = [];
-        [all, mine].forEach(function (copies) {
-            ['vst3', 'au', 'tools'].forEach(function (key) {
-                if (copies[key]) found.push(describe(copies[key], key !== 'tools'));
-            });
-        });
-        if (!found.length) return true;
-        var forAll = 'Installs ' + NEW + ' for every account';
-        var movesPlugins = false, kept = [], stays = false;
-        ['vst3', 'au'].forEach(function (key) {
-            var copy = mine[key];
-            if (!copy) return;
-            // The tidy script leaves another product's bundle, and one whose
-            // version it cannot compare; either keeps the tools too.
-            if (copy.identifier !== IDS[key]) {
-                stays = true;
-                return;
-            }
-            var loaded = all[key] && numbered(all[key].version) && newer(all[key].version, NEW) ? all[key].version : NEW;
-            if (!numbered(copy.version)) kept.push('your ' + NAMES[key] + ' of unknown version');
-            else if (newer(copy.version, loaded)) kept.push('your newer ' + NAMES[key] + ' (' + copy.version + ')');
-            else movesPlugins = true;
-        });
-        if (movesPlugins) forAll += ' and puts your own older plug-ins in the Trash, so hosts load the new ones';
-        forAll += '.';
-        if (mine.tools && !kept.length && !stays && numbered(mine.tools.version) && !newer(mine.tools.version, NEW)) {
-            forAll += ' Your own tools are replaced by the all-users ones; files you added stay.';
-        } else if (mine.tools && !numbered(mine.tools.version)) {
-            forAll += ' Your own tools stay, because their version is unknown.';
-        }
-        if (kept.length) forAll += ' Hosts keep using ' + kept.join(' and ') + (kept.length > 1 ? ', which stay.' : ', which stays.');
-        var forMe = 'Installs ' + NEW + ' in your account only.';
-        ['vst3', 'au'].forEach(function (key) {
-            if (all[key] && numbered(all[key].version) && newer(all[key].version, NEW)) {
-                forMe += ' The all-users ' + NAMES[key] + ' (' + all[key].version + ') is newer, and hosts may use it instead.';
-            }
-        });
-        if (all.vst3 || all.au || all.tools) {
-            forMe += ' The all-users copies stay for other accounts. To remove them, '
-                + (all.tools ? 'run: sudo sh "/Library/Application Support/Convolver/uninstall.sh"'
-                    : 'delete Convolver.vst3 and Convolver.component from /Library/Audio/Plug-Ins.');
-        }
+        var installed = inventory('', '/private/var/db/receipts');
+        if (home) installed = installed.concat(inventory(home, home + '/Library/Receipts'));
+        if (!installed.length) return true;
         my.result.type = 'Warning';
         my.result.title = 'Existing Convolver installations';
-        my.result.message = found.join('\n') + '\n\nAll users: ' + forAll + '\n\nOnly for me: ' + forMe;
+        my.result.message = installed.join('\n')
+            + '\n\nOnly for me: the selected items install or update to @VERSION@ in your own Library. '
+            + 'Copies for all users stay.'
+            + '\n\nAll users: the selected items install or update to @VERSION@ in /Library. '
+            + 'Then, with Move older copies in your account to the Trash, each of your own plug-ins '
+            + 'whose version is known and no newer goes to your Trash, named with its version; a newer one, '
+            + 'or one of unknown version, stays, and hosts keep using it. Once none of your plug-ins is left, '
+            + 'your own tools are removed if their recorded version is no newer; files you added stay. '
+            + 'Window > Installer Log lists what moved and what stayed.';
         return false;
     }
   ]]></script>

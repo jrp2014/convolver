@@ -182,7 +182,8 @@ On macOS, choose the installer for your Mac's processor. In **Destination
 Select**, choose **Install for me only** for your home folder's `~/Library`
 or **Install for all users of this computer** for `/Library`. Before you
 choose, the installer lists the Convolver versions already in both places
-and says, in a line for each choice, what it will do with them. The 0.22.27
+and gives the rule each choice follows; afterwards, its log says what moved
+and what stayed. The 0.22.27
 installer offered only the all-users location.
 
 Both plug-ins, the tools and **Move older copies in your account to the

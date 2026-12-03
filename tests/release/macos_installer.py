@@ -168,6 +168,13 @@ def check_choices(installer, target, version):
     return notice
 
 
+def tidy_report(version):
+    """What the tidy script wrote to the installation log, one step a line."""
+    log = Path('/var/log/install.log').read_text(encoding='utf-8', errors='replace').splitlines()
+    marker = f'Convolver {version}: '
+    return [line.split(marker, 1)[1] for line in log if marker in line]
+
+
 def home_tidy(installer, identities, version):
     """REL-30: with the account's own installation in place, an installation
     for all users moves the account's plug-ins at the same version to its Trash
@@ -183,7 +190,12 @@ def home_tidy(installer, identities, version):
     preset.parent.mkdir(parents=True, exist_ok=True)
     preset.write_bytes(b'user preset')
     notice = check_choices(installer, 'LocalSystem', version)
-    for expected in ('puts your own older plug-ins in the Trash', 'Your own tools are replaced'):
+    # The notice lists every copy and gives each destination's rule.
+    for expected in (
+        f'{home}/Library/Audio/Plug-Ins/VST3/Convolver.vst3 — {version}',
+        'All users:',
+        'goes to your Trash',
+    ):
         assert expected in notice, notice
     trash = home / '.Trash'
     moved = [trash / f'Convolver {version}.vst3', trash / f'Convolver {version}.component']
@@ -207,10 +219,13 @@ def home_tidy(installer, identities, version):
         )
         receipts = listed.stdout.split()
         assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
+        # The script alone decides, so its log is the account of what it did.
+        report = tidy_report(version)
+        for path in moved:
+            assert any(line.startswith('moved ') and str(path) in line for line in report), report
+        assert any(line.startswith('removed the tools') for line in report), report
     except AssertionError:
-        # What the tidy script did, from the installation log.
-        log = Path('/var/log/install.log').read_text(encoding='utf-8', errors='replace').splitlines()
-        print('\n'.join([line for line in log if f'Convolver {version}: ' in line][-30:]))
+        print('\n'.join(tidy_report(version)[-30:]))
         raise
     finally:
         for path in moved:

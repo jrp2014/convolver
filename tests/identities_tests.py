@@ -297,10 +297,6 @@ def check_consumers(root, registry, errors):
             'packaging/macos/Distribution.xml: pkg-ref ids must be exactly '
             f'{sorted(installer.values())}, found {sorted(refs)}'
         )
-    # REL-30: the installer's notice counts only Convolver's own bundles.
-    for fmt in ('vst3', 'au'):
-        if f"{fmt}: '{registry[fmt]['macos_bundle_id']}'" not in distribution:
-            errors.append(f'packaging/macos/Distribution.xml: IDS.{fmt} must be {registry[fmt]["macos_bundle_id"]!r}')
     nsis = (root / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
     windows = registry['windows_installer']
     own = {
