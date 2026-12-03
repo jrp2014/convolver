@@ -216,6 +216,7 @@ def check_rules(registry, errors):
         registry['vst3']['macos_bundle_id'],
         registry['au']['macos_bundle_id'],
         *registry['macos_installer'].values(),
+        *registry['macos_installer_scripts'].values(),
     ]
     for bundle in bundles:
         if not REVERSE_DNS.match(bundle):
@@ -287,7 +288,8 @@ def check_frozen(registry, errors):
 
 
 def check_consumers(root, registry, errors):
-    installer = registry['macos_installer']
+    # REL-30: the receipts' packages and the script-only package that moves older copies.
+    installer = {**registry['macos_installer'], **registry['macos_installer_scripts']}
     distribution = (root / 'packaging/macos/Distribution.xml').read_text(encoding='utf-8')
     refs = set(re.findall(r'<pkg-ref id="([^"]+)"', distribution))
     if refs != set(installer.values()):
@@ -361,6 +363,7 @@ def check_copies(root, registry, errors):
         registry['vst3']['macos_bundle_id'],
         registry['au']['macos_bundle_id'],
         *registry['macos_installer'].values(),
+        *registry['macos_installer_scripts'].values(),
         'org.convolver.',
     )
     patterns.extend(re.compile(re.escape(bundle)) for bundle in bundles)

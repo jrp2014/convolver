@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner."""
+"""Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner,
+and (REL-30) the replacement of a copied bundle and the per-user copy's move,
+whole, out of the hosts' way."""
 
 import argparse
 import ctypes
+import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +31,44 @@ def run(command, *, success=True):
     result = subprocess.run(invocation, timeout=90, check=False)
     if (result.returncode == 0) != success:
         raise AssertionError(f'unexpected installer status {result.returncode}: {command}')
+
+
+def seed_user_copy(
+    bundle,
+    plugin_folder,
+    version,
+    cid,
+    other_folder=None,
+    *,
+    class_version='0.0.1',
+    classes_first=False,
+    compact=False,
+    text=None,
+):
+    """A copied bundle as the SDK lays it out: this architecture's binary (and
+    the other's, for other_folder), and moduleinfo.json with the module's
+    version (none for version None) and the classes, each with its own
+    version, after it, or before it for classes_first; compact puts the JSON
+    on one line without spaces; text replaces the JSON. The class version is
+    chosen so that reading it as the module's would change the installer's
+    decision."""
+    for folder in filter(None, (plugin_folder, other_folder)):
+        binary = bundle / 'Contents' / folder / 'Convolver.vst3'
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(f'copied plugin fixture {version}'.encode())
+    classes = {'Classes': [{'CID': cid, 'Version': class_version}]}
+    module = {'Name': 'Convolver', **({'Version': version} if version else {})}
+    module = {**classes, **module} if classes_first else {**module, **classes}
+    info = bundle / 'Contents/Resources/moduleinfo.json'
+    info.parent.mkdir(parents=True)
+    if text is None:
+        text = json.dumps(module, separators=(',', ':')) if compact else json.dumps(module, indent=2)
+    info.write_text(text + '\n', encoding='utf-8')
+
+
+def contents(folder):
+    """{relative path: bytes} of every file below folder."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
 
 
 def check(nsis, platform):
@@ -58,17 +100,80 @@ def check(nsis, platform):
         for file in ('install-files.nsh', 'uninstall-files.nsh'):
             path = generated / file
             path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
+        # REL-30: and the account's own VST3 folder, which hosts scan first.
+        user = root / 'User VST3'
+        path = generated / 'architecture.nsh'
+        kept = root / 'Older copies'
+        path.write_text(
+            path.read_text()
+            .replace('$LOCALAPPDATA\\Programs\\Common\\VST3', str(user))
+            .replace('$LOCALAPPDATA\\Convolver\\Older copies', str(kept)),
+            encoding='utf-8',
+        )
+        assert str(user) in path.read_text() and str(kept) in path.read_text(), 'per-user folders not redirected'
         setup = root / 'setup.exe'
         run([nsis, '/DGENERATED=' + str(generated), '/DOUTPUT=' + str(setup), ROOT / 'packaging/windows/installer.nsi'])
         old, new = root / 'Install A', root / 'Install B'
+        # REL-30: a file left from a copied bundle, and an older copied bundle
+        # for this architecture in the account's own folder.
+        residue = shared / 'VST3/Convolver.vst3/Contents/Resources/old-only.txt'
+        residue.parent.mkdir(parents=True)
+        residue.write_bytes(b'old')
+        copy = user / 'Convolver.vst3'
+        cid = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['vst3']['processor_class_id']
+        # Valid JSON in another layout than the SDK's: one line, no spaces,
+        # the classes first, with a version that would keep the copy if it
+        # were read as the module's.
+        seed_user_copy(copy, plugin_folder, '0.0.1', cid, class_version='999.0.0', classes_first=True, compact=True)
+        original = contents(copy)
         run([setup, '/S', '/D=' + str(old)])
         assert (old / 'bin/tool.exe').is_file(), 'installer did not create the requested destination'
+        assert not residue.exists(), 'a copied bundle left a file inside the installed one'
+        assert not copy.exists(), 'the older per-user copy was not moved'
+        assert contents(kept / 'Convolver 0.0.1.vst3') == original, 'the moved copy is not whole'
+        assert user.is_dir(), 'the per-user VST3 folder itself was removed'
+        # Another older copy of the same version gets a name of its own. It is
+        # hand-written JSON5, as the VST3 SDK reads it: its comments, which
+        # hold a newer version and stray brackets, must be skipped.
+        commented = (
+            '{\n  // Written by hand: "Version": "999.0.0" {\n  "Name": "Convolver",\n'
+            '  /* "Version": "999.0.0" } [ **/\n  "Version": /* old */ "0.0.1",\n'
+            f'  "Classes": [{{"CID": "{cid}", "Version": "999.0.0"}}]\n}}'
+        )
+        seed_user_copy(copy, plugin_folder, '0.0.1', cid, text=commented)
+        second = contents(copy)
+        run([setup, '/S', '/D=' + str(old)])
+        assert not copy.exists(), 'the commented older copy was not moved'
+        assert contents(kept / 'Convolver 0.0.1 2.vst3') == second, 'the second moved copy is not whole'
+        assert contents(kept / 'Convolver 0.0.1.vst3') == original, 'the first moved copy changed'
+        # A newer copy stays: hosts would load it, and the installer says so.
+        # Its classes, after the module's version, have an older one.
+        seed_user_copy(copy, plugin_folder, '999.0.0', cid)
         custom = old / 'custom.vstpreset'
         custom.write_bytes(b'user')
         run([setup, '/S', '/D=' + str(new)])
         assert not (old / 'Uninstall.exe').exists(), 'obsolete uninstaller survived upgrade'
         assert not (old / 'bin/tool.exe').exists(), 'old owned tool survived upgrade'
         assert custom.read_bytes() == b'user' and plugin.exists()
+        assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a newer per-user copy was moved'
+        # An older copy stays when it is another product's (another class ID),
+        # when it also holds the other architecture's binary for other hosts,
+        # or when its version is missing or malformed (its classes' older
+        # version must not stand in for it, in either order).
+        other_folder = 'x86_64-win' if architecture == 'x86' else 'x86-win'
+        for kind, version, copy_cid, also in (
+            ('foreign', '0.0.1', '0' * 32, None),
+            ('shared', '0.0.1', cid, other_folder),
+            ('unknown', None, cid, None),
+            ('unknown, classes first', None, cid, None),
+            ('malformed', '0..1', cid, None),
+        ):
+            shutil.rmtree(copy)
+            seed_user_copy(copy, plugin_folder, version, copy_cid, also, classes_first='first' in kind)
+            run([setup, '/S', '/D=' + str(new)])
+            assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), f'a {kind} per-user copy was moved'
+        moved = sorted(p.name for p in kept.iterdir())
+        assert moved == ['Convolver 0.0.1 2.vst3', 'Convolver 0.0.1.vst3'], 'a kept copy was moved'
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,
@@ -93,7 +198,7 @@ def check(nsis, platform):
             kernel.CloseHandle(handle)
         run([new / 'Uninstall.exe', '/S', '_?=' + str(new)])
         assert not plugin.exists() and custom.read_bytes() == b'user'
-    print(f'NSIS changed-directory upgrade and locked-file recovery passed ({architecture})')
+    print(f'NSIS changed-directory upgrade, locked-file recovery and per-user copies passed ({architecture})')
 
 
 if __name__ == '__main__':

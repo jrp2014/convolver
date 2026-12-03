@@ -36,6 +36,9 @@
     "au_package_id": "io.github.jrp2014.convolver.pkg.au",
     "tools_package_id": "io.github.jrp2014.convolver.pkg.tools"
   },
+  "macos_installer_scripts": {
+    "tidy_package_id": "io.github.jrp2014.convolver.pkg.tidy"
+  },
   "windows_installer": {
     "registry_key": "Software\\Convolver",
     "uninstall_key": "Convolver"

@@ -265,6 +265,21 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             generated / 'Convolver-tools.pkg',
         ]
     )
+    # REL-30: the choice that moves older copies in the account's own Library
+    # is a script without files, run after the plug-ins and tools install.
+    run(
+        [
+            'pkgbuild',
+            '--nopayload',
+            '--scripts',
+            generated / 'tidy-scripts',
+            '--identifier',
+            json.loads((source / 'plugins/identities.json').read_text())['macos_installer_scripts']['tidy_package_id'],
+            '--version',
+            policy['version'],
+            generated / 'Convolver-tidy.pkg',
+        ]
+    )
     distribution = generated / 'Distribution.xml'
     template = (source / 'packaging/macos/Distribution.xml').read_text(encoding='utf-8')
     distribution.write_text(template.replace('@VERSION@', policy['version']), encoding='utf-8')

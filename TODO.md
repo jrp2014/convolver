@@ -65,6 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
+| **REL-31** | Try the VST3 SDK's module-info reader in a small Windows installer helper in place of REL-30's NSIS reader; keep it only if simpler overall | jrp, 3 December 2026: separately from REL-30 |
 | **DIAG-21** | The glossary's words in the messages and labels that still differ, apart from the `--speaker-map` spelling | |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
@@ -152,6 +153,14 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
+- [ ] **REL-31 — Read Windows plug-in metadata with the VST3 SDK.** The
+  Windows installer reads a per-user copy's `moduleinfo.json` (module version,
+  processor class ID) with about 117 lines of NSIS (REL-30). The SDK's own
+  module-info reader handled the shipped 0.22.68 Windows file, trailing
+  commas included, in jrp's probe on 3 December 2026. Try it in a small
+  helper the installer runs, built for x86 and x64, keeping the
+  `windows_installer.py` cases; adopt it only if building and packaging the
+  helper is simpler overall than the NSIS reader.
 - [ ] **REL-32 — Name the package's example folder for what it holds.** The
   package's `presets/` folder holds each example as `impulse.wav` and
   `filter.cfg` as well as a preset, and the first-use guides have you

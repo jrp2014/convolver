@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Installer ownership is an exact mapping, never a recursive removal scope."""
 
+import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,8 +51,34 @@ class InstallerTests(unittest.TestCase):
             self.installers.destinations([plugin], 'Windows', architecture='arm64')
         with tempfile.TemporaryDirectory() as temporary:
             for architecture, expected in (
-                ('x86_64', ['"x86_64"', '"$PROGRAMFILES64"', ' 64', ' 32', '"x64"']),
-                ('x86', ['"x86"', '"$PROGRAMFILES32"', ' 32', ' 64', '"x86"']),
+                (
+                    'x86_64',
+                    [
+                        '"x86_64"',
+                        '"$PROGRAMFILES64"',
+                        ' 64',
+                        ' 32',
+                        '"x64"',
+                        'VST3"',
+                        'copies"',
+                        '"x86_64-win"',
+                        '"x86-win"',
+                    ],
+                ),
+                (
+                    'x86',
+                    [
+                        '"x86"',
+                        '"$PROGRAMFILES32"',
+                        ' 32',
+                        ' 64',
+                        '"x86"',
+                        'VST3"',
+                        'copies"',
+                        '"x86-win"',
+                        '"x86_64-win"',
+                    ],
+                ),
             ):
                 stage, output = Path(temporary) / architecture, Path(temporary) / (architecture + '-installer')
                 (stage / plugin).parent.mkdir(parents=True)
@@ -64,6 +93,11 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_REGISTRY_VIEW',
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
+                        'CONVOLVER_USER_VST3',
+                        'CONVOLVER_USER_OLD_COPIES',
+                        'CONVOLVER_PLUGIN_FOLDER',
+                        'CONVOLVER_OTHER_PLUGIN_FOLDER',
+                        'CONVOLVER_PROCESSOR_CID',
                     ],
                 )
                 for line, value in zip(defines, expected):
@@ -182,6 +216,297 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'existing'), macos_installer.disposable_home(home, identities):
                 self.fail('must refuse a pre-existing installation')
             self.assertTrue(support.is_dir())
+
+    # REL-30: stand-ins for the macOS-only lines of the tidy script. Info.plist
+    # files hold key=value lines, receipts a version, and nothing changes user.
+    TIDY_ACCOUNT = (
+        'home=${TIDY_HOME:?}',
+        'system_root=${TIDY_SYSTEM:?}',
+        'as_user() { "$@"; }',
+        'plist() { sed -n "s/^$1=//p" "$2" 2>/dev/null | grep .; }',
+        'home_receipt() { cat "$home/receipts/$1" 2>/dev/null; }',
+        'forget() { rm -f "$home/receipts/$1"; }',
+    )
+    BUNDLES = (
+        ('VST3', 'Convolver.vst3', 'org.example.vst3', 'org.example.pkg.vst3'),
+        ('Components', 'Convolver.component', 'org.example.au', 'org.example.pkg.au'),
+    )
+
+    def tidy(self, root, home_versions, system_versions, tools=None, system_tools=None, *, trash=True):
+        """Lay out a home and a system Library, run the tidy script, return its log."""
+        home, system = root / 'home', root / 'system'
+        home.mkdir(parents=True, exist_ok=True)
+        if trash:
+            (home / '.Trash').mkdir(exist_ok=True)
+        for base, versions in ((home, home_versions), (system, system_versions)):
+            for folder, name, identifier, receipt in self.BUNDLES:
+                version = versions.get(folder)
+                if version is None:
+                    continue
+                info = base / 'Library/Audio/Plug-Ins' / folder / name / 'Contents/Info.plist'
+                info.parent.mkdir(parents=True)
+                info.write_text(
+                    f'CFBundleIdentifier={identifier}\nCFBundleShortVersionString={version}\n', newline='\n'
+                )
+                if base == home:
+                    (home / 'receipts').mkdir(exist_ok=True)
+                    (home / 'receipts' / receipt).write_text(version, newline='\n')
+        if system_tools:
+            # The all-users tools themselves, as the package installs them.
+            # Every fixture is written with LF, as on a Mac: the script's sed
+            # would read a CRLF line's version as unknown.
+            tools_folder = system / 'Library/Application Support/Convolver'
+            (tools_folder / 'bin').mkdir(parents=True)
+            # A script header, so Windows' sh counts it as executable too.
+            (tools_folder / 'bin/convolver').write_bytes(b'#!/bin/sh\n')
+            (tools_folder / 'bin/convolver').chmod(0o755)
+            (tools_folder / 'VERSION.txt').write_text(f'Convolver {system_tools}\nRelease.\n', newline='\n')
+        if tools:
+            (home / 'receipts').mkdir(exist_ok=True)
+            (home / 'receipts/org.example.pkg.tools').write_text(tools, newline='\n')
+        script = root / 'postinstall'
+        self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', self.TIDY_ACCOUNT)
+        result = subprocess.run(
+            ['sh', script],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={'PATH': '/usr/bin:/bin', 'TIDY_HOME': str(home), 'TIDY_SYSTEM': str(system)},
+        )
+        self.assertEqual(result.stderr, '')
+        return home, result.stdout
+
+    def home_tools(self, home, uninstaller):
+        """The account's tools, a file the account added, and an uninstaller."""
+        support = home / 'Library/Application Support/Convolver'
+        (support / 'bin').mkdir(parents=True)
+        (support / 'bin/convolver').write_bytes(b'old tool')
+        (support / 'presets').mkdir()
+        (support / 'presets/mine.vstpreset').write_bytes(b'user preset')
+        (support / 'examples/first-use').mkdir(parents=True)
+        (support / 'uninstall.sh').write_text(uninstaller, newline='\n')
+        return support
+
+    def test_tidy_moves_older_copies_and_their_tools(self):
+        # The 0.22.68 smoke test: an older copy in the account's own Library.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # An uninstaller from before REL-22, which leaves itself and its folders.
+            support = self.home_tools(root / 'home', 'set -eu\ncd "$(dirname "$0")"\nrm -f bin/convolver\n')
+            versions = {'VST3': '1.2.2', 'Components': '1.2.2'}
+            home, log = self.tidy(root, versions, {'VST3': '1.2.3', 'Components': '1.2.3'}, '1.2.2', '1.2.3')
+            trash = home / '.Trash'
+            self.assertEqual(
+                sorted(p.name for p in trash.iterdir()), ['Convolver 1.2.2.component', 'Convolver 1.2.2.vst3']
+            )
+            self.assertFalse((home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3').exists())
+            # Only the account's own file is left, with no uninstaller and no empty folder.
+            self.assertEqual(
+                sorted(p.relative_to(support).as_posix() for p in support.rglob('*')),
+                ['presets', 'presets/mine.vstpreset'],
+            )
+            self.assertEqual(sorted(p.name for p in (home / 'receipts').iterdir()), [])
+            self.assertIn('moved', log)
+            self.assertIn('kept your own files there', log)
+            self.assertTrue((home / 'Library/Audio/Plug-Ins/VST3').is_dir(), 'shared plug-in folder removed')
+
+    def test_tidy_removes_tools_folder_with_current_uninstaller(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            home = root / 'home'
+            mapping = self.installers.destinations(['bin/convolver', 'examples/first-use/a.wav'], 'Darwin', prefix=home)
+            support = home / 'Library/Application Support/Convolver'
+            for target in mapping.values():
+                Path(target).parent.mkdir(parents=True, exist_ok=True)
+                Path(target).write_bytes(b'owned')
+            self.installers.write_uninstaller(
+                self.installers.destinations(['bin/convolver', 'examples/first-use/a.wav'], 'Darwin'),
+                support / 'uninstall.sh',
+            )
+            home, log = self.tidy(root, {}, {}, '1.2.2', '1.2.3')
+            self.assertFalse(support.exists(), log)
+            # The script joins with /, which a Windows temporary folder does not use.
+            self.assertIn('removed the tools (1.2.2) and ', log)
+            self.assertTrue(log.rstrip().endswith('Library/Application Support/Convolver'), log)
+
+    def test_tidy_keeps_newer_unreplaced_and_foreign_copies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', 'rm -f "$0"\n')
+            # A newer VST3 stays, and so do the tools its uninstaller would remove.
+            home, log = self.tidy(
+                root,
+                {'VST3': '1.10.0', 'Components': '1.2.3'},
+                {'VST3': '1.2.3', 'Components': '1.2.3'},
+                '1.2.2',
+                '1.2.3',
+            )
+            self.assertTrue((home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3').is_dir())
+            self.assertEqual([p.name for p in (home / '.Trash').iterdir()], ['Convolver 1.2.3.component'])
+            self.assertTrue((support / 'uninstall.sh').is_file())
+            self.assertIn('kept the newer', log)
+            self.assertIn('its uninstaller would also remove', log)
+        with tempfile.TemporaryDirectory() as temporary:
+            # No all-users Audio Unit (deselected): the account's stays.
+            home, log = self.tidy(Path(temporary), {'Components': '1.0.0'}, {'VST3': '1.2.3'})
+            self.assertTrue((home / 'Library/Audio/Plug-Ins/Components/Convolver.component').is_dir())
+            self.assertIn('no all-users Convolver.component', log)
+        with tempfile.TemporaryDirectory() as temporary:
+            # Another product's bundle under Convolver's name stays.
+            root = Path(temporary)
+            other = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
+            other.parent.mkdir(parents=True)
+            other.write_text('CFBundleIdentifier=org.example.other\nCFBundleShortVersionString=1.0\n', newline='\n')
+            home, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+            self.assertTrue(other.is_file())
+            self.assertIn('not org.example.vst3', log)
+
+    def test_tidy_keeps_copies_it_cannot_compare_or_replace(self):
+        # jrp's review of REL-30: an unreadable version keeps the copy, and a
+        # receipt without the all-users tools themselves keeps the account's.
+        # No version, and malformed ones that a digits-and-dots check alone
+        # would take (jrp found 1..2 moved to the Trash).
+        for version in (None, '1..2', '.1', '1.', '1.2.'):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                info = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
+                info.parent.mkdir(parents=True)
+                line = f'CFBundleShortVersionString={version}\n' if version else ''
+                info.write_text('CFBundleIdentifier=org.example.vst3\n' + line, newline='\n')
+                _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+                self.assertTrue(info.is_file(), version)
+                self.assertIn('its version is unknown', log)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', 'rm -f "$0"\n')
+            stale = root / 'system/receipts/org.example.pkg.tools'
+            stale.parent.mkdir(parents=True)
+            stale.write_text('1.2.3', newline='\n')
+            _, log = self.tidy(root, {}, {}, '1.2.2')
+            self.assertTrue((support / 'bin/convolver').is_file())
+            self.assertIn('no all-users tools', log)
+
+    def test_tidy_needs_the_account_that_started_the_installation(self):
+        # jrp's review of REL-30: never the console's account, which may be
+        # someone else during a remote or managed installation.
+        with tempfile.TemporaryDirectory() as temporary:
+            script = Path(temporary) / 'postinstall'
+            self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools')
+            text = script.read_text(encoding='utf-8')
+            self.assertNotIn('/dev/console', text)
+            if getattr(os, 'geteuid', lambda: 1)() != 0:
+                self.skipTest('the script returns at once unless it runs as root')
+            for env in ({'USER': 'root'}, {'USER': 'root', 'SUDO_USER': 'root'}, {'USER': '../x'}):
+                result = subprocess.run(
+                    ['sh', script], capture_output=True, text=True, check=True, env={'PATH': '/usr/bin:/bin', **env}
+                )
+                self.assertIn('tidied no account', result.stdout, env)
+
+    def test_tidy_names_never_collide_in_the_trash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'home/.Trash/Convolver 1.2.2.vst3').mkdir(parents=True)
+            (root / 'home/.Trash/Convolver 1.2.2.vst3/keep').write_bytes(b'earlier')
+            home, _ = self.tidy(root, {'VST3': '1.2.2'}, {'VST3': '1.2.3'})
+            self.assertEqual((home / '.Trash/Convolver 1.2.2.vst3/keep').read_bytes(), b'earlier')
+            self.assertTrue((home / '.Trash/Convolver 1.2.2 2.vst3/Contents/Info.plist').is_file())
+
+    @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
+    def test_tidy_leaves_links(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build = root / 'build/Convolver.vst3'
+            (build / 'Contents').mkdir(parents=True)
+            (build / 'Contents/Info.plist').write_text(
+                'CFBundleIdentifier=org.example.vst3\nCFBundleShortVersionString=1.0\n', newline='\n'
+            )
+            link = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3'
+            link.parent.mkdir(parents=True)
+            link.symlink_to(build, target_is_directory=True)
+            _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+            self.assertTrue(link.is_symlink())
+            self.assertIn('a folder above it is a link', log)
+        with tempfile.TemporaryDirectory() as temporary:
+            # A per-user VST3 folder linked to the all-users one: the all-users
+            # copy is the one found there, and it must stay.
+            root = Path(temporary)
+            (root / 'home/Library/Audio/Plug-Ins').mkdir(parents=True)
+            (root / 'system/Library/Audio/Plug-Ins/VST3').mkdir(parents=True)
+            (root / 'home/Library/Audio/Plug-Ins/VST3').symlink_to(
+                root / 'system/Library/Audio/Plug-Ins/VST3', target_is_directory=True
+            )
+            home, log = self.tidy(root, {}, {'VST3': '1.2.3'})
+            self.assertTrue((root / 'system/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist').is_file())
+            self.assertEqual(list((home / '.Trash').iterdir()), [])
+            self.assertIn('a folder above it is a link', log)
+
+    def test_tidy_without_a_trash_moves_where_hosts_do_not_look(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home, log = self.tidy(Path(temporary), {'VST3': '1.2.2'}, {'VST3': '1.2.3'}, trash=False)
+            moved = home / 'Library/Audio/Plug-Ins/Convolver older copies/Convolver 1.2.2.vst3'
+            self.assertTrue((moved / 'Contents/Info.plist').is_file(), log)
+            self.assertFalse((home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3').exists())
+            self.assertIn('hosts now load', log)
+
+    def test_tidy_reports_what_it_leaves(self):
+        # The script alone decides, so every copy it finds gets a log line:
+        # a file where a bundle should be, and tools without an uninstaller.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stray = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3'
+            stray.parent.mkdir(parents=True)
+            stray.write_bytes(b'not a bundle')
+            support = root / 'home/Library/Application Support/Convolver'
+            (support / 'bin').mkdir(parents=True)
+            _, log = self.tidy(root, {}, {'VST3': '1.2.3'}, None, '1.2.3')
+            self.assertTrue(stray.is_file())
+            # The script joins paths with /, which a Windows run mixes with \.
+            self.assertIn('VST3/Convolver.vst3: identifier unreadable', log)
+            self.assertIn('it holds no uninstaller', log)
+
+    def test_tidy_leaves_tools_of_unknown_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            support = self.home_tools(root / 'home', 'rm -f "$0"\n')
+            # Without a receipt the notice cannot know the version, so the
+            # script does not take it from VERSION.txt either.
+            (support / 'VERSION.txt').write_text('Convolver 1.2.2\n', newline='\n')
+            _, log = self.tidy(root, {}, {}, None, '1.2.3')
+            self.assertTrue((support / 'uninstall.sh').is_file())
+            self.assertIn('their version is unknown', log)
+
+    def test_tidy_script_in_the_package(self):
+        # The shipped script: generated per package, only for the formats it holds.
+        with tempfile.TemporaryDirectory() as temporary:
+            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
+            for name in ('VST3/Convolver.vst3/Contents/MacOS/Convolver', 'bin/convolver'):
+                (stage / name).parent.mkdir(parents=True, exist_ok=True)
+                (stage / name).write_bytes(b'owned')
+            self.installers.prepare(stage, output, 'Darwin', {'version': '1.2.3'})
+            script = (output / 'tidy-scripts/postinstall').read_text(encoding='utf-8')
+            registry = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))
+            receipts = registry['macos_installer']
+            self.assertIn(
+                f'plugin VST3 Convolver.vst3 {registry["vst3"]["macos_bundle_id"]} {receipts["vst3_package_id"]}',
+                script,
+            )
+            self.assertNotIn('plugin Components', script)
+            self.assertIn(f'tools {receipts["tools_package_id"]}', script)
+            self.assertIn('[ "$(id -u)" -eq 0 ] || exit 0', script)
+            self.assertTrue(script.rstrip().endswith('exit 0'))
+            if shutil.which('shellcheck'):
+                subprocess.run(['shellcheck', '-s', 'sh', output / 'tidy-scripts/postinstall'], check=True)
+
+    def test_windows_installer_replaces_a_copied_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = 'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3'
+            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
+            (stage / plugin).parent.mkdir(parents=True)
+            (stage / plugin).write_bytes(b'owned')
+            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'})
+            install = (output / 'install-files.nsh').read_text(encoding='utf-8')
+            self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
+            self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):
