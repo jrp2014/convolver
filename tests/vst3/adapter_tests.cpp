@@ -16,6 +16,7 @@
 #include "public.sdk/source/vst/vstpresetfile.h"
 #include "recent_files.hpp"
 #include "sound_files.hpp"
+#include "text.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -6336,6 +6337,46 @@ void controller_conversions() {
     require(c.setState(&state) == kResultOk, "controller setState");
     c.terminate();
 }
+// VST3-35: text reaches the host as UTF-16, whole characters only. A
+// String128 holds 127 units and its terminator; a character outside the
+// Basic Multilingual Plane takes two units and is kept or dropped whole.
+void string128_text() {
+    const auto units = [](const std::string& text) {
+        String128 out;
+        std::fill(std::begin(out), std::end(out), TChar{0x7777}); // Not a terminator.
+        to_string128(text, out);
+        std::u16string result;
+        for (std::size_t i = 0; i < std::size(out) && out[i]; ++i)
+            result += static_cast<char16_t>(out[i]);
+        return result;
+    };
+    require(units("Plays.") == u"Plays.", "ASCII text changed");
+    // The byte-for-byte widening this replaced gave "Ã©" for "é".
+    require(units("Caf\xC3\xA9 \xCE\xA9") == u"Caf\u00E9 \u03A9", "accented letters changed");
+    const std::string note = "\xF0\x9F\x8E\xB5"; // U+1F3B5, four bytes, two units.
+    require(units(note) == u"\U0001F3B5", "a character beyond the BMP changed");
+    const std::string ascii(127, 'a');
+    require(units(ascii) == std::u16string(127, u'a'), "127 units not kept whole");
+    require(units(ascii + "b") == std::u16string(127, u'a'), "128 units not cut to 127");
+    // The pair fits exactly, in units 126 and 127.
+    require(units(std::string(125, 'a') + note) == std::u16string(125, u'a') + u"\U0001F3B5",
+            "a pair ending at unit 127 was not kept");
+    // One unit short: the whole pair goes, never half of it.
+    require(units(std::string(126, 'a') + note) == std::u16string(126, u'a'),
+            "a pair that does not fit was split");
+    const std::string two_bytes = "\xC3\xA9"; // One unit.
+    require(units(std::string(126, 'a') + two_bytes + "z") == std::u16string(126, u'a') + u"\u00E9",
+            "a two-byte character at unit 127 was not kept");
+    // Bytes that are not UTF-8 show as U+FFFD instead of losing the text.
+    require(units(std::string("a\xFF") + "b\xC3") == u"a\uFFFDb\uFFFD", "bytes that are not UTF-8");
+    require(units("").empty(), "empty text");
+    // And back, for the text a host gives: the SDK's conversion is exact.
+    const auto echo = std::string("\xC3\x89") + "cho \xCE\xA9 " + note;
+    String128 out{};
+    to_string128(echo, out);
+    require(Steinberg::Vst::StringConvert::convert(out) == echo,
+            "UTF-16 text does not convert back");
+}
 // The identity filter, or the preset given on the command line, through
 // 32-bit and 64-bit processing and a state round trip.
 void processing(const std::filesystem::path& preset_path) {
@@ -6416,6 +6457,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"edge_cases", edge_cases},
         {"fractional_rates", fractional_rates},
         {"controller_conversions", controller_conversions},
+        {"string128_text", string128_text},
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
         {"estimate_waits", estimate_waits},

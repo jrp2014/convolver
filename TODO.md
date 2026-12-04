@@ -64,7 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
@@ -511,19 +510,6 @@ relevant to a convolver unless the product changes.
   column with Fix in bold (needs a rich edit control); a dot or ring, not a
   symbol for each status; no document symbol before the name. **Done when**
   each is fixed or jrp accepts it; host testing stays with VST3-12.
-- [ ] **VST3-35 — Text to and from the host through the SDK's
-  `StringConvert`.** Three hand-written loops pass text between UTF-8 and
-  VST3's UTF-16 one byte or unit at a time, so they are correct only for
-  ASCII: the Status and Latency parameter text (`copy` in
-  `plugins/vst3/controller.cpp`), the host's state type (`state_type` in
-  `processor.cpp`) and the Windows window's list choices
-  (`editor_win.cpp`). Use `public.sdk/source/vst/utility/stringconvert.h`
-  instead, cutting text that does not fit `String128` at a whole
-  character. Then decide whether the Status line, now ASCII only because
-  of these loops (`max_status_text` in `include/convolver/host.hpp`), may
-  carry Unicode, such as a filter name with accents (jrp, 3 December 2026:
-  handling Unicode is a worthwhile bonus). **Done when** the three use the
-  SDK's conversion and adapter tests show non-ASCII text arriving intact.
 - [ ] **VST3-13 — Editor window on Linux.** A VSTGUI window driven by the
   host's `IRunLoop`, when Linux VST3 users ask
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).

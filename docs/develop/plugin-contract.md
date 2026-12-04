@@ -1146,7 +1146,11 @@ How each adapter meets the contract where its format differs:
   a tail that is still sounding is never flagged, while the latency, an output
   no path feeds and drained output are. `getTailSamples()` is the filter's
   tail plus the latency (`getLatencySamples()`), measured at the output as Steinberg's tail
-  test does. 32- and 64-bit host buffers both use the float engine.
+  test does. 32- and 64-bit host buffers both use the float engine. Text it
+  gives the host (parameter values and list entries, the Status line) is
+  the UTF-8 text converted to UTF-16 by the SDK's `StringConvert`, cut after
+  the last whole character that fits a `String128`'s 127 units (VST3-35,
+  `vst3.adapter` `string128_text`); the Status wording itself stays ASCII.
 - **Audio Unit:** latency and tail are reported in seconds, with a property
   change notification when either changes, except while the host
   uninitializes the unit, which reads them again when it next asks; the
