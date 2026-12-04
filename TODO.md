@@ -36,7 +36,10 @@ state, wrong audio, compatibility failures and dropouts are fixed at once,
 with a regression test where practical
 ([preview acceptance](docs/develop/releasing.md#what-blocks-a-preview)).
 Each open item, or part of one, is in one table below, by what it waits for;
-within a table the order is the suggested one. The runtime freeze of
+within a table the order is the suggested one. Until 1.0, only fixes, the
+walkthrough's findings and the work 1.0 needs go ahead; features and
+optimisation are parked until after it (jrp, 4 December 2026,
+[decision](docs/project/decisions.md#releases)). The runtime freeze of
 9 November 2026 was lifted on 10 November, but what jrp parked by name stays
 parked ([decisions](docs/project/decisions.md#releases)).
 
@@ -50,7 +53,7 @@ another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
 
-Brought up to date with `main` at `9896332` (0.22.34) on 30 November 2026.
+Brought up to date with `main` at `a5ebf22` (0.22.76) on 4 December 2026.
 
 ### In progress
 
@@ -60,15 +63,13 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **PLUG-10** | The meters, starting with the output peak and a clip count | Moved to later previews on 6 November 2026 ([decision](docs/project/decisions.md#plug-in-behaviour)) |
-| **VST3-33** | The Windows window's remaining differences from macOS (the trackbars' values for screen readers are done); its real-host and screen-reader checks wait for a Windows computer | Windows code is built only by CI |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-50** | Free a replaced filter's engine soon after its crossfade, with a design that never makes a close wait for it, and jrp's two acceptance tests | Reopened when #433 reverted #424 before the first signed preview |
-| **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 | **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
-| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
+| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
+| **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
+| **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 
 ### Depends on
 
@@ -90,6 +91,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
+| **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 
 ### Needs a decision
@@ -97,15 +99,14 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | The decision |
 | --- | --- | --- |
 | **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41 and 0.22.68 were built from their tags |
-| **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
-| **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
 ### Parked
 
 Until REL-3, from jrp, 8 November 2026: "park any non-essential corner or
 edge case robustness tests" ([decision](docs/project/decisions.md#releases)).
 No existing test is removed, and a reproduced crash, lost state, unsafe
-output or wrong audio reopens an item at once. The FFmpeg and Media
+output or wrong audio reopens an item at once. Features and optimisation
+are parked until after 1.0 (jrp, 4 December 2026). The FFmpeg and Media
 Foundation items are parked by owner decision instead.
 
 | Items | Note |
@@ -113,6 +114,7 @@ Foundation items are parked by owner decision instead.
 | **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
 | **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
+| **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
 | The rest of **PLUG-25** and **CFG-3** | Marking a host rate as not yet confirmed, and reading Windows-1252 names; each also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -165,6 +167,23 @@ Foundation items are parked by owner decision instead.
   file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
   `examples/` with the 18 examples beside `examples/first-use/`, and no
   guide or message names `presets/`.
+- [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
+  chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
+  `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
+  **Remains** renaming `InspectionOptions::block_frames` to
+  `latency_frames`, for what it has meant since PERF-2, in a pull request
+  labelled `version:minor`. **Done when** that is on `main` before the 1.0
+  tag.
+- [ ] **REL-40 — The systems 1.0 claims, with evidence.** jrp chose on 4
+  December 2026 the oldest systems the clean-machine jobs run, and a test
+  under Rosetta for the Intel Mac ([decisions](docs/project/decisions.md#releases)).
+  **Remains** macOS 15 as the deployment target and in the
+  [candidates table](docs/develop/releasing.md#candidates), install guide and
+  release scripts; the Windows Server 2025 and Windows 11 on Arm jobs named
+  as Windows 11's evidence; and the steps, evidence entry and
+  [release policy](packaging/release-policy.json) production rules for
+  `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
+  1.0 candidate can collect that evidence.
 - [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
   December 2026 to plan one for 1.0
   ([decisions](docs/project/decisions.md#documentation)): the pages of
@@ -424,6 +443,12 @@ upstream, or state support in FFmpeg's `lv2` filter
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.33. **Done when** it is kept
   and checked.
+- [ ] **COMPAT-2 — Which released builds' files to keep from 1.0.** Every
+  folder in `tests/upgrade/` stays; from 1.0, only formal releases and the
+  previews that change the saved state are captured (jrp, 4 December 2026,
+  [decisions](docs/project/decisions.md#releases)). **Remains** that rule
+  in the [upgrade tests' guide](tests/upgrade/README.md) and the release
+  steps at 1.0. **Done when** both say it.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
