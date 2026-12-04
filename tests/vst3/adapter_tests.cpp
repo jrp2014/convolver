@@ -4390,6 +4390,16 @@ void saved_filter_name() {
         const auto saved = decode_controller_state(bytes);
         require(saved.name == "room.wav" && saved.identity == identity,
                 "controller state does not hold the name");
+        // ROBUST-14: IBStream may write fewer bytes than asked and still
+        // succeed; the controller writes on until all are taken.
+        struct Trickle : MemoryStream {
+            tresult PLUGIN_API write(void* buffer, int32 bytes, int32* written) override {
+                return MemoryStream::write(buffer, std::min<int32>(bytes, 7), written);
+            }
+        } trickled;
+        require(first.c.getState(&trickled) == kResultOk &&
+                    trickled.getSize() == controller.getSize(),
+                "the controller's state was not written in short writes");
         // Another filter's state, for the mismatch below.
         require(first.c.load_file(other.string()) && first.p.getState(&hall) == kResultOk,
                 "second file");

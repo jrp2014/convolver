@@ -132,17 +132,21 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::ifstream file(path, std::ios::binary);
-    if (!file)
+    if (!file) {
+        // ROBUST-14: without throwing (a folder that may not be read), so the
+        // error stays a ConfigurationError that the loaders explain.
+        std::error_code error;
+        const bool there = std::filesystem::exists(path, error);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
-             std::filesystem::exists(path) ? "The file is there, but this program may not read it."
-                                           : "There is no file at " + utf8_string(path) + ".",
-             std::filesystem::exists(path)
-                 ? "Check the file's permissions."
-                 : "Check the name and folder (letter case counts on Linux and on "
-                   "case-sensitive macOS volumes).",
+             there ? "The file is there, but this program may not read it."
+                   : "There is no file at " + utf8_string(path) + ".",
+             there ? "Check the file's permissions."
+                   : "Check the name and folder (letter case counts on Linux and on "
+                     "case-sensitive macOS volumes).",
              {}});
+    }
     // PERF-46: read in pieces up to one byte past the limit, so a short
     // configuration costs its own size rather than 1 MiB set to zero.
     std::string text;

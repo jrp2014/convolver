@@ -359,7 +359,10 @@ format.
   failure instead (`fail_activation()`), with the count started again, as
   no processor plays on.
   While one is shown, the report says so (`held`), and its log text says
-  that the status shows Load failed instead of Fault.
+  that the status shows Load failed instead of Fault, or Waiting while a
+  kept filter waits for audio settings that suit it (`waits`). A chosen
+  filter awaiting validation (PLUG-27) shows no failure, so it holds
+  nothing: `failure_shown()` makes the same test as `host_status_value()`.
   One baseline serves both sides (jrp's review of 0.4.43): an adapter passes
   its `HostProcessor` to `HostFilter::load()`, which, when it accepts the
   filter, takes one snapshot of the counts (`HostProcessor::clear_faults()`)

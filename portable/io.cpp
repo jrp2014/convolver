@@ -527,9 +527,15 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
         sf.format = SF_FORMAT_RAW | SF_FORMAT_PCM_S8;
         if (path == "-")
             validate_raw_stdin(frame_bytes);
-        if (path != "-" && std::filesystem::is_regular_file(path) &&
-            std::filesystem::file_size(path) % frame_bytes)
-            throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
+        if (path != "-") {
+            // ROBUST-14: a size that cannot be read (a folder that may not be
+            // read) is left to the open below, which explains it.
+            std::error_code error;
+            const bool regular = std::filesystem::is_regular_file(path, error);
+            const auto bytes = regular ? std::filesystem::file_size(path, error) : 0;
+            if (regular && !error && bytes % frame_bytes)
+                throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
+        }
     } else {
         std::optional<detail::HeaderInspection> inspected;
         if (!header)

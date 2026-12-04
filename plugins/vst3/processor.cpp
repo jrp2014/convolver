@@ -28,7 +28,6 @@
 namespace convolver::vst3 {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
-namespace {
 bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
     if (!stream)
         return false;
@@ -45,7 +44,6 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
     }
     return true;
 }
-} // namespace
 std::uint32_t wav_speakers(SpeakerArrangement arrangement) noexcept {
     constexpr SpeakerArrangement shared = (SpeakerArrangement(1) << 18) - 1;
     return arrangement & ~shared ? 0 : static_cast<std::uint32_t>(arrangement);

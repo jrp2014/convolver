@@ -137,9 +137,41 @@ void canonical_errors(const fs::path& dir) {
     require(exhausted, "resource exhaustion must not become an input diagnostic");
 }
 
+// ROBUST-14: a configuration in a folder that may not be searched is
+// reported as unreadable, as any unreadable file is; checking whether it is
+// there threw a filesystem_error past the loaders' error handling. Skipped
+// where the permission does not stop the read (Windows, or root).
+void unsearchable_folder(const fs::path& dir) {
+#ifndef _WIN32
+    const auto locked = dir / "locked";
+    fs::create_directory(locked);
+    text_file(locked / "a.cfg", "48000 1 1 0\n0\n0\n");
+    fs::permissions(locked, fs::perms::none);
+    const bool applies = !std::ifstream(locked / "a.cfg");
+    std::string code = "no error";
+    if (applies) {
+        try {
+            static_cast<void>(detail::read_configuration_text(locked / "a.cfg"));
+        } catch (const detail::ConfigurationError& e) {
+            code = e.code();
+        } catch (const std::exception& e) {
+            code = e.what();
+        }
+    }
+    fs::permissions(locked, fs::perms::owner_all); // Before any failure, so the folder is removed.
+    if (applies)
+        require(code == "unreadable", "a file in a folder that may not be searched: " + code);
+    else
+        std::cout << "skipped the unsearchable-folder check: the permission does not apply\n";
+#else
+    static_cast<void>(dir);
+#endif
+}
+
 void run(const fs::path& dir) {
     using namespace detail;
     canonical_errors(dir);
+    unsearchable_folder(dir);
     {
         AudioWriter w(dir / "ir.wav", {48000, 1},
                       OutputEncoding{Container::wav, SampleType::float32});

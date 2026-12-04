@@ -466,6 +466,13 @@ void settings_text() {
                 "gain -6 dB, mix 100% wet (inputs and outputs differ, so there is no dry "
                 "signal), latency 1024 frames",
             "settings words for unequal counts: " + settings_words(s, HostDrySignal::host_counts));
+    // ROBUST-14: a host's NaN (an LV2 control port or an Audio Unit
+    // parameter) plays as 0 dB and fully wet, and the log says so.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    require(settings_words(HostSettings{nan, nan, 0}, HostDrySignal::present) ==
+                "gain 0 dB, mix 100% wet, latency 0 frames",
+            "settings words for NaN: " +
+                settings_words(HostSettings{nan, nan, 0}, HostDrySignal::present));
     // PLUG-10: the Gain mode's words, with the figure each filter plays;
     // PLUG-50: the Gain row's box (gain_played) and the note under it.
     {

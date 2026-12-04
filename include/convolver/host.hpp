@@ -521,9 +521,12 @@ std::string fault_message(const HostFaults&);
 // met around a filter change, not divided between the filters). `held`: the
 // status shows a load failure, which comes before Fault
 // (HostFilter::failure_shown()), so it shows none of them.
+//
+// `waits` (ROBUST-14): `held`, and the status shows Waiting rather than Load
+// failed (HostFilter::waits_for_settings()).
 struct HostFaultReport {
     HostFaults faults;
-    bool changed = false, held = false;
+    bool changed = false, held = false, waits = false;
     bool any() const noexcept {
         return faults.any();
     }
@@ -721,12 +724,15 @@ class HostFilter {
     bool waits_for_settings() const noexcept {
         return kept_unsuited() && !load_failure_;
     }
-    // DIAG-1: whether host_status() shows a load failure, which comes before
+    // DIAG-1: whether host_status() shows a load failure, or Waiting for a
+    // kept filter that does not suit the host, either of which comes before
     // Fault. Adapters pass it to HostProcessor::hold_fault_signal() after
     // every load and rejection, and start() after every activation, so the
-    // audio thread does not show Fault over it either.
+    // audio thread does not show Fault over it either. ROBUST-14: the same
+    // test as host_status_value(), so a chosen filter awaiting validation
+    // (waiting()), whose status can show Fault, does not hold the signal.
     bool failure_shown() const noexcept {
-        return activation_failure_.has_value() || load_failure_.has_value() || failed_;
+        return shown_failure().has_value() || failed_;
     }
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
