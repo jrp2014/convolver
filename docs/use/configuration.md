@@ -150,10 +150,11 @@ exceptions, which play without a `.cfg`:
   channel.
 - **A four-channel IR file on stereo audio** plays as true stereo. A
   true-stereo response is a space measured from two sources to two
-  microphones, so each input reaches both outputs. Its four channels are, in
-  order, left to left, left to right, right to left and right to right.
-  Convolver feeds the left input through channels 1 and 2, the right input
-  through channels 3 and 4, and adds them on each output.
+  microphones, so each input reaches both outputs. Its four channels,
+  numbered 0 to 3 as a `.cfg` numbers them, are left to left (0), left to
+  right (1), right to left (2) and right to right (3). Convolver feeds the
+  left input through channels 0 and 1, the right input through channels 2
+  and 3, and adds them on each output.
 
 Convolver uses these routings only where the counts leave one sensible
 reading:
@@ -194,10 +195,10 @@ which add up on each output:
 
 ```mermaid
 flowchart LR
-    L["Left input"] -->|"1: left to left"| OL["Left output"]
-    L -->|"2: left to right"| OR["Right output"]
-    R["Right input"] -->|"3: right to left"| OL
-    R -->|"4: right to right"| OR
+    L["Left input"] -->|"IR channel 0: left to left"| OL["Left output"]
+    L -->|"IR channel 1: left to right"| OR["Right output"]
+    R["Right input"] -->|"IR channel 2: right to left"| OL
+    R -->|"IR channel 3: right to right"| OR
 ```
 
 **A `.cfg` with the audio's channel counts plays as written**, so it
@@ -236,10 +237,12 @@ hall.wav
 ```
 
 If the reverb's order is left to left, right to left, left to right, right
-to right, swap the IR-channel lines `1` and `2`. A reverb that comes as two
-stereo files, one for each input side, needs the same four paths: name the
-left input's file on the first two and the right input's file on the last
-two, each with IR channels `0` and `1`.
+to right, swap the IR channel numbers `1` and `2`: the line under
+`hall.wav` in the left-to-right path becomes `2`, and in the right-to-left
+path `1`; the input and output lines stay as they are. A reverb that comes
+as two stereo files, one for each input side, needs the same four paths:
+name the left input's file on the first two and the right input's file on
+the last two, each with IR channels `0` and `1`.
 
 Convolver 4.4, the 2006 Windows version, refused an IR file whose channel
 count differed from the audio's, so a mono or true-stereo reverb needed a

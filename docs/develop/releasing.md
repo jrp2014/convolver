@@ -565,9 +565,13 @@ old SourceForge site and the forums where room correction is discussed. After
 each preview is published, jrp does the following; each step needs repository
 settings or jrp's own accounts:
 
-1. In the [README](../../README.md), point a Download line at the latest
-   release. With the first preview, also add build-status, licence and
-   latest-release badges.
+1. In the [README](../../README.md), point the Download line, the quick
+   start's release page and its links to the installation guide at the
+   latest release; the guide links go to that tag's copy
+   (`blob/vX.Y.Z/docs/use/install.md`), so they describe the installer
+   people download rather than `main`'s, whose next installer may differ.
+   Check that each linked heading exists in that copy. With the first
+   preview, also add build-status, licence and latest-release badges.
 2. Check that the repository description, topics, Website field and
    [social preview](../../.github/social-preview.html) still list the formats
    and platforms the project offers; regenerate and upload the image if not.
