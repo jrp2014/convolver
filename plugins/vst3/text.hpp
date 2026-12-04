@@ -18,7 +18,10 @@ inline constexpr std::size_t string128_units = 127;
 // kept or dropped together. The SDK's String128 conversion writes nothing
 // for text that does not fit, and throws for text that is not UTF-8, so
 // each byte that does not start a well-formed character becomes U+FFFD
-// first. Empty if the conversion fails all the same (memory).
+// first. Empty if the conversion fails all the same (memory). The SDK
+// converts with one std::wstring_convert for the whole module, which two
+// calls at once would share, so call this only on the UI thread, where
+// VST3 calls the edit controller.
 inline void to_string128(std::string_view text, Steinberg::Vst::String128 out) noexcept {
     out[0] = 0;
     try {
@@ -38,5 +41,14 @@ inline void to_string128(std::string_view text, Steinberg::Vst::String128 out) n
     } catch (...) {
         out[0] = 0;
     }
+}
+// Whether the host's terminated UTF-16 `text` is exactly the ASCII `token`,
+// unit for unit: for fixed SDK words such as StateType::kProject, which
+// need no conversion.
+inline bool is_token(const Steinberg::Vst::TChar* text, std::string_view token) noexcept {
+    for (std::size_t i = 0; i < token.size(); ++i)
+        if (text[i] != static_cast<Steinberg::Vst::TChar>(static_cast<unsigned char>(token[i])))
+            return false;
+    return text[token.size()] == 0;
 }
 } // namespace convolver::vst3

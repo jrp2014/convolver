@@ -6376,6 +6376,16 @@ void string128_text() {
     to_string128(echo, out);
     require(Steinberg::Vst::StringConvert::convert(out) == echo,
             "UTF-16 text does not convert back");
+    // The host's state type counts as a project's only when it is exactly
+    // "Project" (project_state() in processor.cpp).
+    const std::string_view project = StateType::kProject;
+    for (const auto& [type, expected] :
+         {std::pair{u"Project", true}, std::pair{u"Projects", false}, std::pair{u"Projec", false},
+          std::pair{u"project", false}, std::pair{u"", false}}) {
+        String128 text{};
+        std::copy(type, type + std::char_traits<char16_t>::length(type), text);
+        require(is_token(text, project) == expected, "state type compared wrongly");
+    }
 }
 // The identity filter, or the preset given on the command line, through
 // 32-bit and 64-bit processing and a state round trip.

@@ -11,6 +11,7 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/vstpresetkeys.h"
 #include "recent_files.hpp"
+#include "text.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -783,11 +784,7 @@ bool project_state(IBStream* stream) {
     String128 text{};
     if (!list || list->getString(PresetAttributes::kStateType, text, sizeof text) != kResultTrue)
         return false;
-    const std::string_view project = StateType::kProject;
-    for (std::size_t i = 0; i < project.size(); ++i)
-        if (text[i] != static_cast<TChar>(project[i]))
-            return false;
-    return text[project.size()] == 0;
+    return is_token(text, StateType::kProject);
 }
 } // namespace
 tresult Processor::load_state(IBStream* stream) {
