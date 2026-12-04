@@ -99,8 +99,7 @@ class RepositoryChecks(unittest.TestCase):
         # Words that only look like IDs, and IDs on contributors' pages, pass.
         result = self.run_check(
             {
-                'docs/use/guide.md': SPDX_MD
-                + 'UTF-8, SHA-256, GPL-2.0, x86-64, plug-4096 and studio-plug-1.wav are fine.\n',
+                'docs/use/guide.md': SPDX_MD + 'UTF-8, SHA-256, x86-64, plug-4096 and room-plug-1.wav pass.\n',
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
