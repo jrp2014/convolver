@@ -517,6 +517,30 @@ defaults play exactly as Convolver did before the settings existed.
 | **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
+The settings act on the sound in this order. Gain scales only the filtered
+sound; the dry signal is the input, delayed by the Latency so the two line
+up:
+
+```mermaid
+flowchart LR
+    in["Input"]
+    filter["Filter"]
+    gain["Gain<br/>(as Gain mode sets it)"]
+    dry["Input delayed by the Latency<br/>(the dry signal)"]
+    mix["Mix<br/>(the filtered share)"]
+    bypass["Bypass<br/>(fades to the dry signal)"]
+    out["Output"]
+    in --> filter --> gain --> mix
+    in --> dry
+    dry --> mix
+    dry --> bypass
+    mix --> bypass --> out
+```
+
+There is no dry signal when the filter's input and output counts differ,
+as a crossover's do, and in the cases [bypass](#bypass) lists when no
+filter plays: then Mix stays at 100% and Bypass fades to silence.
+
 Which Gain mode to choose:
 
 | Your filter | Gain mode | Why |
