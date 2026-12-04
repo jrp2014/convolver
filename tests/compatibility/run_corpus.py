@@ -296,7 +296,7 @@ def check_case(exe, manifest, case, root):
                 '--output',
                 str(output),
                 '--speaker-map',
-                'config',
+                'cfg',
             ],
             cwd,
         )

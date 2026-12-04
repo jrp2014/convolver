@@ -989,7 +989,7 @@ void files() {
     require(
         report(unit).status_name == "Load failed" &&
             [view.statusField.stringValue isEqualToString:@"Active"] &&
-            [view.explanationView.string hasPrefix:@"Choose a mono or stereo impulse response"] &&
+            [view.explanationView.string hasPrefix:@"Choose a mono, stereo or true-stereo IR"] &&
             refused_height > active_height + 20 &&
             std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
             std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&

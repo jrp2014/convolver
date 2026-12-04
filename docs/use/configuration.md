@@ -239,7 +239,7 @@ lengths, but each IR must have the configuration's sample rate.
 
 The speaker mask is metadata, not a routing instruction. `0` means unspecified;
 `3` labels front left/right and `3F` labels six WAVE channels. The CLI writes
-those labels only with `--speaker-map config`, and never reorders samples to
+those labels only with `--speaker-map cfg`, and never reorders samples to
 match them. See [speaker labels](command-line.md#speaker-labels).
 
 <a id="filter-files"></a>

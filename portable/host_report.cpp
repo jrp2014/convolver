@@ -102,7 +102,7 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
         if (channels_known ? !detail::channels_fit(refusal.inputs, refusal.outputs, *host)
                            : refusal.kind == HostFailureKind::channels) {
             if (host->inputs == 2 && host->outputs == 2)
-                return "Choose a mono or stereo impulse response for this stereo track.";
+                return "Choose a mono, stereo or true-stereo IR file for this stereo track.";
             return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
         }
         return "The host settings have changed. Try the filter again.";
@@ -820,7 +820,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     if (software.starts_with("Session: "))
         software.erase(0, 9);
     if (!facts.file_reader.empty())
-        software += "; filter files read with " + facts.file_reader;
+        software += "; sound files read with " + facts.file_reader;
     r.reference.emplace_back("Software", software);
 
     r.log_written = facts.log_written;
