@@ -25,7 +25,7 @@ same parts, and the [Convolver log](plugins.md#status-and-the-convolver-log)
 keeps them on one line):
 
 ```text
-convolver: error: room.cfg:4:1: filter 'irs/left.wav': IR file not found
+convolver: error: room.cfg:4:1: IR file 'irs/left.wav' not found
   Cause: There is no file at /Users/me/Filters/irs/left.wav. IR file names are relative to the folder that holds room.cfg.
   Fix: Correct the name on line 4, or put the IR file in that folder.
   Note: Letter case counts on Linux and on case-sensitive macOS volumes.

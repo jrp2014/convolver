@@ -975,7 +975,7 @@ def repeatability_tests(d):
 
 
 def speaker_map_tests(d):
-    """--speaker-map config labels WAV channels with the configuration's mask."""
+    """--speaker-map cfg labels WAV channels with the configuration's mask."""
     ir = d / 'sm-ir.wav'
     src = d / 'sm-in.wav'
     out = d / 'sm-out.wav'
@@ -1004,7 +1004,7 @@ def speaker_map_tests(d):
         plain = out.read_bytes()
         # libsndfile gives unlabelled RF64 its default mask for the channel count.
         assert channel_mask(out) is None or fmt.startswith('rf64'), hex(channel_mask(out) or 0)
-        call([*base, '--speaker-map', 'config'])
+        call([*base, '--speaker-map', 'cfg'])
         assert channel_mask(out) == mask, hex(channel_mask(out) or 0)
         if fmt == 'wav-float':
             ch, _rate, labelled = floats(out)
@@ -1013,7 +1013,7 @@ def speaker_map_tests(d):
             assert floats(out)[2] == labelled, 'labels must not reorder samples'
     # Zero mask: an unlabelled file and a note; mismatched masks and RAW fail before output.
     cfg = config(0, 2)
-    p = call(['--filter', cfg, '--input', src, '--output', out, '--speaker-map', 'config'])
+    p = call(['--filter', cfg, '--input', src, '--output', out, '--speaker-map', 'cfg'])
     assert channel_mask(out) is None and b'no speaker mask' in p.stderr
     for args in (
         [config(0x7, 2)],
@@ -1023,9 +1023,12 @@ def speaker_map_tests(d):
         [config(0x3, 2), '--output-format', 'w64-float'],
     ):
         out.unlink(missing_ok=True)
-        p = call(['--filter', args[0], '--input', src, '--output', out, '--speaker-map', 'config', *args[1:]], ok=False)
+        p = call(['--filter', args[0], '--input', src, '--output', out, '--speaker-map', 'cfg', *args[1:]], ok=False)
         assert not out.exists() and b'speaker' in p.stderr, p.stderr
     call(['--filter', config(0x3, 2), '--input', src, '--output', out, '--speaker-map', 'wave'], ok=False)
+    # DIAG-21: the old spelling is refused, with the new one as the fix.
+    p = call(['--filter', config(0x3, 2), '--input', src, '--output', out, '--speaker-map', 'config'], ok=False)
+    assert not out.exists() and b'Write --speaker-map cfg.' in p.stderr, p.stderr
 
 
 def audit_message_tests(d):
@@ -1126,7 +1129,7 @@ def named_output_tests(d):
     _, text = render('n.aiff', '--dither', 'triangular', ok=False)
     assert 'applies only to integer PCM output' in text, text
     # Speaker labels still need WAV or RF64, now named by the output.
-    _, text = render('n.caf', '--speaker-map', 'config', ok=False)
+    _, text = render('n.caf', '--speaker-map', 'cfg', ok=False)
     assert '--speaker-map needs a wav- or rf64- output format' in text and 'a .wav name' in text, text
 
 
@@ -1268,7 +1271,7 @@ def container_tests(d):
         ['--output-format', 'wav'],
         ['--raw-format', 'u8'],
         ['--raw-format', 's16'],
-        ['--output-format', 'flac-pcm24', '--speaker-map', 'config'],
+        ['--output-format', 'flac-pcm24', '--speaker-map', 'cfg'],
         ['--output-format', 'aiff-pcm24', '--valid-bits', '20'],
     ):
         out.unlink(missing_ok=True)
@@ -1606,7 +1609,7 @@ def main():
         refused_sound_filter_tests(d)
         default_layout_tests(d)
         # CFG-3: a .cfg saved in Windows-1252 names ir_\xfc.wav for ir_u-umlaut.wav:
-        # a failure that says so, not "IR file not found", with its code.
+        # a failure that says so, not "IR file '...' not found", with its code.
         (d / 'ansi.cfg').write_bytes(b'48000 1 1 0\n0\n0\nir_\xfc.wav\n0\n0\n0\n')
         err = call(['--filter', d / 'ansi.cfg', '--input', src, '--output', dst], ok=False).stderr.decode()
         assert "ansi.cfg:4:1: the file name 'ir_\\xFC.wav' is not UTF-8 text" in err, err

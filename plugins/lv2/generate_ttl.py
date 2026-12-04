@@ -241,8 +241,8 @@ def plugin(base, layout, vendor, version):
 def parameter(base):
     """The filter parameter: hosts show a file chooser for it."""
     comment = turtle_string(
-        'The filter to apply: a Convolver configuration (.cfg), a list of them, or an impulse '
-        'response file. Lists choose the entry for the sample rate and channels.'
+        'The filter to apply: an IR file, a Convolver configuration (.cfg) or a configuration '
+        'list. A list chooses the entry for the sample rate and channels.'
     )
     return f"""<{base}{FILTER}>
 \ta lv2:Parameter ;

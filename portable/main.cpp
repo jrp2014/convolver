@@ -80,7 +80,7 @@ or a configuration list.
                       libsndfile with FLAC) and raw
                       (headerless little-endian; no pcm8). Types: pcm8,
                       pcm16, pcm24, pcm32, float, double. Example: flac-pcm24
-  --speaker-map config
+  --speaker-map cfg
                       Label WAV or RF64 output channels with the configuration's
                       channel mask (WAVE_FORMAT_EXTENSIBLE). wav- and rf64-
                       formats only.
@@ -793,11 +793,11 @@ int run(int argc, char** argv) {
                 gain = static_cast<float>(linear);
             } else if (option == "--speaker-map") {
                 audio_options = true;
-                if (const auto map = value(); map != "config")
+                if (const auto map = value(); map != "cfg")
                     bad_option("--speaker-map " + map + " is not a speaker map",
                                "Convolver can only label the output with the speakers in the "
                                "configuration's channel mask.",
-                               "Write --speaker-map config.");
+                               "Write --speaker-map cfg.");
                 speaker_map = true;
             } else if (option == "--output-format") {
                 audio_options = true;
@@ -1042,7 +1042,7 @@ int run(int argc, char** argv) {
                         {"cannot choose the no-clip gain: the filter's largest possible peak "
                          "is too large for single-precision processing",
                          "The filter coefficients are far above full scale.",
-                         "Check how the filter files are scaled.",
+                         "Check how the IR files are scaled.",
                          {}});
             } else {
                 peak = convolver::estimate_attenuation(config).noise_peak;

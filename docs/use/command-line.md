@@ -133,7 +133,7 @@ attenuates and a positive one amplifies, as for `--gain-db`. `auto` may take tim
 before rendering, as it filters the noise; `no-clip` only adds up the taps. Both stop with an
 error, before rendering, when the filter's coefficients are too large for
 single precision (the noise or the bound peaks beyond the largest float);
-check how the filter files are scaled. `auto` decides that from the
+check how the IR files are scaled. `auto` decides that from the
 filter's level alone, the same with every FFT library and plan, and never
 refuses a filter that `no-clip` accepts. The noise estimate is
 the old Windows Convolver's "optimum attenuation" method.
@@ -367,11 +367,11 @@ engine offered. Dither and shaping then act at that resolution.
 
 WAV and RF64 output have no speaker labels unless requested. A valid-bit override may
 also require an extensible header, independently of labels.
-`--speaker-map config` labels the output channels with the configuration's hex
+`--speaker-map cfg` labels the output channels with the configuration's hex
 channel mask (the fourth header value) by writing a WAVE_FORMAT_EXTENSIBLE header:
 
 ```sh
-convolver --filter surround.cfg --input music.wav --output out.wav --speaker-map config
+convolver --filter surround.cfg --input music.wav --output out.wav --speaker-map cfg
 ```
 
 - The mask uses the WAVE speaker bits (`0x1` front left, `0x2` front right,
@@ -395,7 +395,7 @@ convolver --filter surround.cfg --input music.wav --output out.wav --speaker-map
   the labels would change meaning.
 - Unlabelled `rf64-` output with more than two channels still gets
   libsndfile's default header, which may declare a mask of its own; use
-  `--speaker-map config` when the labels matter.
+  `--speaker-map cfg` when the labels matter.
 - After writing, the CLI reads the finished header back and fails if the labels
   are not exactly the requested mask, so a sound-file library that cannot write
   them is reported rather than silently ignored.

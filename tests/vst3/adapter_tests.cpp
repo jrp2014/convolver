@@ -1717,7 +1717,7 @@ void status_and_log() {
                        "Convolver log." &&
                 status() == convolver::HostStatus::unchecked,
             "kept first load not shown");
-    require(contains(log_text(), "It does not suit the host's present configuration, so it is "
+    require(contains(log_text(), "It does not suit the host's present audio settings, so it is "
                                  "kept until it does. Convolver plays silence. The filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz. Cause: Convolver "
                                  "never resamples") &&
