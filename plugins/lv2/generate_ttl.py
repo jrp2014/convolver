@@ -162,7 +162,7 @@ def plugin(base, layout, vendor, version):
     mix_comment = (
         'The share of filtered sound; the rest is the input, delayed by the latency.'
         if inputs == outputs
-        else 'No effect with this layout: its input and output counts differ, so there is no input to mix in.'
+        else 'No effect with this layout: its input and output counts differ, so there is no dry signal to mix in.'
     )
     settings = [
         f"""\t[

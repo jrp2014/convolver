@@ -24,10 +24,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -835,26 +837,45 @@ void single_read(const fs::path& dir) {
     std::cout << "single read: each single file opened once; the list's entries " << list.opens
               << " times\n";
 }
-// DIAG-25: a plug-in's messages name no command-line option: a raw filter
-// that cannot be read is explained in the plug-in's terms.
+// DIAG-25: only the command line has --raw-filter-format; a plug-in
+// (plugin) and convolver-preset (options) explain a raw filter that cannot
+// be read in their own terms, and none speaks of a channel count, as a raw
+// filter is mono. A NaN sample is not called cut short.
 void plugin_raw_filter(const fs::path& dir) {
     {
         std::ofstream(dir / "short.pcm", std::ios::binary) << "abc";
-        std::ofstream(dir / "raw.cfg") << "48000 1 1 0\n0\n0\nshort.pcm\n0\n0\n0\n";
+        std::ofstream(dir / "short.cfg") << "48000 1 1 0\n0\n0\nshort.pcm\n0\n0\n0\n";
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        std::ofstream(dir / "nan.pcm", std::ios::binary)
+            .write(reinterpret_cast<const char*>(&nan), sizeof nan);
+        std::ofstream(dir / "nan.cfg") << "48000 1 1 0\n0\n0\nnan.pcm\n0\n0\n0\n";
     }
-    for (const bool plugin : {true, false}) {
-        std::string text;
-        try {
-            filter_file_state(dir / "raw.cfg", ConfigurationSelection{48000, 1, 1},
-                              detail::libsndfile_files(), nullptr, plugin);
-        } catch (const std::exception& e) {
-            text = detail::advice_text(detail::advice_of(e));
+    struct Tool {
+        const char* name;
+        bool plugin, options;
+        const char* reads;
+    };
+    for (const auto& tool :
+         {Tool{"plug-in", true, false,
+               "Plug-ins read raw filters as mono "
+               "32-bit float"},
+          Tool{"convolver-preset", false, true, "This tool reads raw filters as mono 32-bit float"},
+          Tool{"command line", false, false, "Raw filters are read as mono f32le"}})
+        for (const char* cfg : {"short.cfg", "nan.cfg"}) {
+            std::string text;
+            try {
+                filter_file_state(dir / cfg, ConfigurationSelection{48000, 1, 1},
+                                  detail::libsndfile_files(), nullptr, tool.plugin, tool.options);
+            } catch (const std::exception& e) {
+                text = detail::advice_text(detail::advice_of(e));
+            }
+            const bool option = !tool.plugin && !tool.options;
+            const bool nan = std::string_view(cfg) == "nan.cfg";
+            require(has(text, "raw filter '") && !has(text, "channel count") &&
+                        !has(text, "--raw-format") && has(text, "--raw-filter-format") == option &&
+                        has(text, tool.reads) && has(text, "cut short") != nan,
+                    std::string(tool.name) + " " + cfg + ": " + text);
         }
-        require(has(text, "raw filter 'short.pcm'") && !has(text, "channel count") &&
-                    has(text, "--raw") != plugin &&
-                    has(text, "Plug-ins read raw filters as mono f32le.") == plugin,
-                std::string(plugin ? "plug-in" : "command line") + " raw filter: " + text);
-    }
 }
 
 } // namespace

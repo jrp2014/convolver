@@ -21,6 +21,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -1311,10 +1312,10 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
         return "the filter is too large to save with the project.";
     case HostFailureKind::settings_unknown:
         // PLUG-40: what to do now, given a configuration the host was seen
-        // playing with (HostFilter::played_with()). With the longest prefix
-        // and the log's pointer it fits max_status_text except with a
-        // fractional rate and ten or more channels, where the pointer is cut
-        // at a word (DIAG-26).
+        // playing with (HostFilter::played_with()). With a long prefix
+        // ("Load failed, previous filter kept: ") it can pass
+        // max_status_text; then host_status() drops the log's pointer, and
+        // with a fractional rate and many channels cuts at a word (DIAG-26).
         // The window's Fix says it in full (settings_now_known()).
         if (host)
             // DIAG-26: no second colon after "Silent: ", and a subject.
@@ -1568,6 +1569,11 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         line.status != HostStatus::load_failed && line.status != HostStatus::fault &&
         !filter.waits_for_settings())
         line.text += " Latency " + std::to_string(settings.latency) + " frames not in use yet.";
+    // DIAG-26: too long, the log's pointer goes first, so the reason stays
+    // whole where it can.
+    if (const std::string_view pointer = details;
+        line.text.size() > max_status_text && line.text.ends_with(pointer))
+        line.text.resize(line.text.size() - pointer.size());
     if (line.text.size() > max_status_text) {
         // DIAG-26: cut at a word, and say that it is cut; the window and the
         // log give the whole of it.

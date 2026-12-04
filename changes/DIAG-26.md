@@ -12,7 +12,7 @@
   parameter's text is cut at a word with "..." when it is longer than a
   host shows, not in the middle of a word; a list waiting for settings
   reads "Silent: settings now known (48000 Hz, 2 in, 2 out); choose the list
-  again." The log says "The filter does not suit the host's present audio
+  again.", and where that is too long the log's pointer is dropped first. The log says "The filter does not suit the host's present audio
   settings, so Convolver keeps it until they do" where it said "It does
   not suit ..., so it is kept until it does." A file chosen now is called
   "the filter", not "the saved filter". The stereo refusal advice says
@@ -30,13 +30,14 @@
   A negative delay is told to be 0 or more, not "Use a smaller delay", and
   a delay over the limit is given the limit in milliseconds at the
   configuration's rate. See
-  [problems and compatibility](../docs/use/configuration.md#problems-and-compatibility).
+  [inspecting and validating configurations](../docs/use/command-line.md#inspecting-and-validating-configurations).
 
 ## For contributors
 
 - Tests (DIAG-26): `native.cli` checks the folder and delay messages;
   `native.host_report` checks the copied report has no ".;" and no run of
-  blank lines.
+  blank lines, and that a long Status line drops the log's pointer before
+  the reason.
 
 ## Done
 

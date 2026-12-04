@@ -280,23 +280,14 @@ Foundation items are parked by owner decision instead.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
 - [ ] **DIAG-27 — Cause and Fix for the macOS reader and saved-state errors.**
-  An outside audit of 0.22.79's messages (4 December 2026, its Tier 3)
-  found that most errors from `portable/audio_toolbox.cpp` are a plain
-  `std::runtime_error`: no Cause or Fix, Core Audio codes such as
-  `(Core Audio error 'fmt?')` in the problem, "not a regular file" for a
-  folder, and fractional rates through `std::to_string(double)`
-  (`44100.500000 Hz`), where `portable/io.cpp` gives advice for the same
-  failures. The saved-state and preset readers (`portable/state.cpp`,
-  `portable/presets.cpp`, `plugins/vst3/processor.cpp`,
-  `plugins/au/effect_state.cpp`, `plugins/lv2/plugin.cpp`) speak of
-  "missing state length", "trailing host state bytes", "no chunk list",
-  `atom:Chunk` and `urid:map`; `std::filesystem` and libsndfile errors in
-  `portable/config.cpp` and `portable/sound_files.cpp` surface bare; and
-  `preparation_message()` can show `std::bad_alloc`. jrp chose to keep this
-  as an item rather than fix it before the other tiers. **Done when** each
-  of these says what happened in the user's words with a Cause and Fix as
-  `io.cpp` does, the macOS reader's are checked by `native.audio_toolbox`,
-  and the state readers' by the state and adapter tests.
+  Most errors from `portable/audio_toolbox.cpp`, the saved-state and preset
+  readers, and bare `std::filesystem` or libsndfile failures reach users
+  without a Cause or Fix and in internal terms (Core Audio codes, "missing
+  state length", `atom:Chunk`), where `portable/io.cpp` advises (outside
+  audit of 0.22.79, Tier 3; jrp kept it as an item, 4 December 2026).
+  **Done when** each says what happened in the user's words with a Cause
+  and Fix, checked by `native.audio_toolbox` and the state and adapter
+  tests.
 - [ ] **DOC-67 — Start the checking guides from the installers.**
   [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
   [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)

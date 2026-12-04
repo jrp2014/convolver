@@ -7,9 +7,11 @@
   options, files in the source repository or a libsndfile version. A raw
   (`.pcm` or `.raw`) filter that cannot be read says that plug-ins read raw
   filters as mono 32-bit float and suggests converting it to WAV, in place
-  of `--raw-filter-format`. The command line's advice for a raw filter no
-  longer mentions a channel count (raw filters are always mono) or
-  `--raw-format`, which is for `--input`. The Gain mode tooltip explains
+  of `--raw-filter-format`; `convolver-preset`, which has no such option
+  either, says the same of itself. The command line's advice for a raw
+  filter no longer mentions a channel count (raw filters are always mono)
+  or `--raw-format`, which is for `--input`, and a sample that is not a
+  number is no longer put down to a file cut short. The Gain mode tooltip explains
   Estimated and Clip-safe without `convolver --gain-db`. A file of no bytes,
   a `.wav` included, is called empty, not "the configuration is empty ...
   see docs/use/configuration.md". A Wave64 file with A-law or µ-law samples
@@ -21,8 +23,8 @@
 ## For contributors
 
 - Tests (DIAG-25): `native.cli` checks the empty file and the raw filter's
-  advice; `native.filter_file` checks that a plug-in's raw-filter message
-  names no option and the command line's does.
+  advice; `native.filter_file` checks a short and a NaN raw filter's
+  message from a plug-in, `convolver-preset` and the command line.
 
 ## Done
 
