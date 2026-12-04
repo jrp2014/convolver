@@ -55,7 +55,7 @@ the Mac plug-ins' FFT. A test program ran Convolver's processing as its
 plug-ins run it, without a host or the plug-in format's own small share of
 each buffer, in buffers of 64 and 512 frames at Latency 0 and 256
 ([measurements](../develop/fft-measurements.md#again-at-02217-with-pffft)).
-jrp's Apple M5 Max measured the same filters with Accelerate on the same
+The maintainer's Apple M5 Max measured the same filters with Accelerate on the same
 day
 ([measurements](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
 

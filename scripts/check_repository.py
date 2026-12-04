@@ -99,6 +99,11 @@ TODO_ARCHIVE = 'docs/archive/todo/'
 # the done list and the decisions log, until scripts/fold_changes.py folds
 # them in. A ticked line in one counts as defined and done.
 FRAGMENTS = 'changes/'
+# Pages written for people using Convolver, which must name no TODO ID
+# (docs/develop/documentation.md#writing-rules): the user guides, the
+# README and the documentation index.
+USER_PAGES = ('README.md', 'docs/README.md')
+USER_FOLDERS = ('docs/use/',)
 # The Execution priorities of TODO.md (DOC-48): every open item, or part of one, is in
 # one of its tables. A table row names an item by its ID, by a range such as
 # "**PERF-39** to **PERF-42**", or by "the other **EDGE** items".
@@ -222,6 +227,27 @@ def check_todo_ids(root, files, errors):
                         f'{name}:{number}: {identifier} is not defined in TODO.md; add the item there or correct the ID'
                     )
     return defined
+
+
+def check_user_pages(root, files, defined, errors):
+    """Pages for users name no TODO ID, in their words or in a link's anchor."""
+    prefixes = sorted({identifier.rsplit('-', 1)[0] for identifier in defined}, key=len, reverse=True)
+    if not prefixes:
+        return
+    # Case is ignored so that an anchor made from a heading that names an ID
+    # such as plug-in-comparisons-plug-2 is caught too.
+    usage = re.compile(r'(?<![A-Za-z0-9_])(' + '|'.join(map(re.escape, prefixes)) + r')-(\d+)(?![0-9])', re.IGNORECASE)
+    for name in files:
+        if not (name in USER_PAGES or (name.startswith(USER_FOLDERS) and name.endswith('.md'))):
+            continue
+        for number, line in enumerate(read(root, name).splitlines(), 1):
+            # Only a defined ID counts, so that a size such as FFT-4096 passes.
+            match = next((found for found in usage.finditer(line) if found.group(0).upper() in defined), None)
+            if match:
+                errors.append(
+                    f'{name}:{number}: {match.group(0)} is a TODO ID; pages for users say what it means '
+                    'to them in plain words instead (docs/develop/documentation.md#writing-rules)'
+                )
 
 
 def check_priorities(root, errors):
@@ -678,6 +704,7 @@ def check(root):
     files = repository_files(root)
     errors = []
     defined = check_todo_ids(root, files, errors)
+    check_user_pages(root, files, defined, errors)
     check_priorities(root, errors)
     check_docs_index(root, files, errors)
     check_reader_folders(files, errors)

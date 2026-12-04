@@ -17,7 +17,7 @@ TODO = SPDX_MD + (
     '# TODO\n\n- [ ] **PLUG-2 — Harness.** Open.\n- [x] **PLUG-1 — FFT.** Done.\n- [ ] **LV2-1 — Adapter.** Open.\n'
 )
 BASE = {
-    'README.md': SPDX_MD + '# Home\nSee PLUG-2.\n',
+    'README.md': SPDX_MD + '# Home\nSee the guide.\n',
     'TODO.md': TODO,
     'AGENTS.md': SPDX_MD + '# Rules\nRead `docs/README.md`.\n',
     'CONTRIBUTING.md': SPDX_MD + '# Contributing\n',
@@ -27,9 +27,9 @@ BASE = {
         '[Workflow](develop/workflow.md)\n'
         '[Plan](project/plans/2026-10-21-formats.md)\n'
     ),
-    'docs/use/guide.md': SPDX_MD + '# Guide\nPLUG-1 is done; LV2-1 is next.\n',
+    'docs/use/guide.md': SPDX_MD + '# Guide\nLoad a filter.\n',
     'docs/develop/architecture.md': SPDX_MD + '# Map\nSee `portable/engine.cpp`.\n',
-    'docs/develop/workflow.md': SPDX_MD + '# Workflow\n',
+    'docs/develop/workflow.md': SPDX_MD + '# Workflow\nPLUG-1 is done; LV2-1 is next; see PLUG-2.\n',
     'docs/project/plans/2026-10-21-formats.md': SPDX_MD + '# Plan\nServes PLUG-2.\n',
     'portable/engine.cpp': SPDX_CPP,
 }
@@ -69,14 +69,36 @@ class RepositoryChecks(unittest.TestCase):
 
     def test_undefined_and_duplicate_todo_ids(self):
         self.assertBroken(
-            self.run_check({'docs/use/guide.md': SPDX_MD + 'See PLUG-9 and UTF-8.\n'}),
-            'docs/use/guide.md:2: PLUG-9 is not defined',
+            self.run_check({'docs/develop/workflow.md': SPDX_MD + 'See PLUG-9 and UTF-8.\n'}),
+            'docs/develop/workflow.md:2: PLUG-9 is not defined',
         )
-        result = self.run_check({'docs/use/guide.md': SPDX_MD + 'See PLUG-9 and UTF-8.\n'})
+        result = self.run_check({'docs/develop/workflow.md': SPDX_MD + 'See PLUG-9 and UTF-8.\n'})
         self.assertNotIn('UTF-8', result.stderr)
         self.assertBroken(
             self.run_check({'TODO.md': TODO + '- [ ] **PLUG-2 — Again.**\n'}), 'PLUG-2 is defined more than once'
         )
+
+    def test_pages_for_users_name_no_todo_id(self):
+        # DOC-71: IDs belong to contributors' pages, not to the user guides.
+        for name in ('README.md', 'docs/README.md', 'docs/use/guide.md'):
+            with self.subTest(name=name):
+                content = (BASE.get(name) or SPDX_MD) + 'Fixed in PLUG-1.\n'
+                lines = content.count('\n')
+                self.assertBroken(
+                    self.run_check({name: content}), f'{name}:{lines}: PLUG-1 is a TODO ID; pages for users'
+                )
+        # An anchor made from a heading that names an ID is caught too.
+        self.assertBroken(
+            self.run_check({'docs/use/guide.md': SPDX_MD + '[More](../develop/workflow.md#comparisons-plug-2)\n'}),
+            'docs/use/guide.md:2: plug-2 is a TODO ID',
+        )
+        # Words that only look like IDs, and IDs on contributors' pages, pass.
+        result = self.run_check(
+            {
+                'docs/use/guide.md': SPDX_MD + 'UTF-8, SHA-256, GPL-2.0, x86-64 and plug-4096 are fine.\n',
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_archived_todo_ids_count_as_done(self):
         archive = SPDX_MD + '# Done\n\n- [x] **PLUG-3 — Presets.** Done.\n'
@@ -84,7 +106,7 @@ class RepositoryChecks(unittest.TestCase):
             {
                 'docs/archive/todo/2026-11-08-done-items.md': archive,
                 'docs/archive/todo/2026-11-06-done-entries.md': archive,
-                'docs/use/guide.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n',
+                'docs/develop/workflow.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n',
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -112,7 +134,7 @@ class RepositoryChecks(unittest.TestCase):
             {
                 'changes/README.md': SPDX_MD + '# Fragments\n',
                 'changes/PLUG-3.md': done,
-                'docs/use/guide.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n',
+                'docs/develop/workflow.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n',
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -133,9 +155,12 @@ class RepositoryChecks(unittest.TestCase):
         misplaced = SPDX_MD + '# PLUG-3\n\n## Changed\n\n- [x] **PLUG-3 — Presets.** Done.\n'
         self.assertBroken(
             self.run_check(
-                {'changes/PLUG-3.md': misplaced, 'docs/use/guide.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n'}
+                {
+                    'changes/PLUG-3.md': misplaced,
+                    'docs/develop/workflow.md': SPDX_MD + 'PLUG-3 is done; LV2-1 is next.\n',
+                }
             ),
-            'docs/use/guide.md:2: PLUG-3 is not defined',
+            'docs/develop/workflow.md:2: PLUG-3 is not defined',
         )
 
     def test_open_items_are_in_a_priority_table(self):

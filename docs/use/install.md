@@ -209,14 +209,14 @@ name of a 32-bit program.
   faster processing code: in one test on Linux, 8 to 26% more for room
   correction and crossovers, still under 1% and 2% of one core
   ([measurements](../develop/fft-backends.md#32-bit-x86)). Loading a long
-  filter takes longer too: on Windows CI machines a 30-second stereo filter
+  filter takes longer too: on GitHub's Windows test machines a 30-second stereo filter
   held a 32-bit host for 48 to 80 ms, up to two and a half times as long as
   the x64 plug-in
-  ([load timing](../develop/load-timing.md#32-bit-windows-perf-59)).
+  ([load timing](../develop/load-timing.md#32-bit-windows)).
 - A 32-bit host has at most 4 GB of memory for itself and all its
   plug-ins, so very long or many-channel filters may fail to load there
   when they would load in a 64-bit host.
-- It has been checked only automatically, on Windows CI machines, so far.
+- It has been checked only automatically, on GitHub's Windows test machines, so far.
 
 ## What a preview package contains
 
