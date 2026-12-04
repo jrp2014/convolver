@@ -234,7 +234,7 @@ void bundle(host::World& world) {
             {lv2::Status::no_filter, "No filter"},
             {lv2::Status::load_failed, "Load failed"},
             {lv2::Status::loading, "Loading"},
-            {lv2::Status::fault, "Fault"}};
+            {lv2::Status::fault, "Audio fault"}};
         for (const auto& [value, label] : labels) {
             bool found = false;
             LILV_FOREACH(scale_points, i, points) {

@@ -422,7 +422,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     ChooseRequests choose_requests_;
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
     FileWatch watch_;
-    bool watching_ = true; // Reload When the File Changes, in the Choose Filter menu.
+    bool watching_ = true; // Auto-Reload While Window Is Open, in the Choose Filter menu.
 };
 
 Editor::Editor(Controller& controller) : EditorView(&controller) {
@@ -988,16 +988,16 @@ void Editor::create_controls() {
         mix_note_ = make(L"STATIC", L"", label, win::mix_note);
         colours_[mix_note_] = grey_;
     }
-    audio_heading_ = make(L"STATIC", L"Audio", shown | label, win::audio_heading);
+    audio_heading_ = make(L"STATIC", L"Host and signal", shown | label, win::audio_heading);
     // The file, software and log lines, folded away, with Copy Diagnostics
     // and Show Log on their row.
-    reference_toggle_ = make(L"BUTTON", L"File, software and log",
+    reference_toggle_ = make(L"BUTTON", L"Show technical details",
                              shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::reference_toggle);
     diagnostics_ =
         make(L"BUTTON", L"Copy Diagnostics", shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
-    log_ = make(L"BUTTON", L"Show Log", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
+    log_ = make(L"BUTTON", L"Show Log in Explorer", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
     reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
-    name_for_screen_readers(reference_, L"File, software and log");
+    name_for_screen_readers(reference_, L"Show technical details");
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -1427,11 +1427,11 @@ int Editor::arrange(bool place_controls) {
 
     // The file, software and log lines' row, and the lines when shown.
     {
-        const int log_wide = button_wide(L"Show Log");
+        const int log_wide = button_wide(L"Show Log in Explorer");
         const int copy_wide = button_wide(L"Copy Diagnostics");
         put(log_, left + full - log_wide, y, log_wide, button);
         put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button);
-        const std::wstring toggle = L"File, software and log";
+        const std::wstring toggle = L"Show technical details";
         put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
             px(check_height));
         y += button + px(8);
@@ -1642,7 +1642,7 @@ double Editor::value_at(const Setting& s, LRESULT at) const {
     return std::clamp(value, s.minimum, s.maximum);
 }
 
-// Beside Choose Filter while Reload When the File Changes is on, the file it
+// Beside Choose Filter while Auto-Reload While Window Is Open is on, the file it
 // watches ("Reloads when room.cfg changes.", PLUG-76).
 std::wstring Editor::watch_note_text() const {
     return wide(watch_note(watch_.path(), watching_));
@@ -1958,7 +1958,7 @@ void Editor::stop_choosing() {
 }
 
 // PLUG-50: the Choose Filter menu, under its button: Choose File…, Reload
-// (named for the file, as "Reload room.cfg"), Reload When the File Changes,
+// (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open,
 // then the recent files ("room.cfg — Filters") and Clear Recent.
 void Editor::filter_menu() {
     HMENU menu = CreatePopupMenu();
@@ -1970,18 +1970,18 @@ void Editor::filter_menu() {
     AppendMenuW(menu, MF_STRING, win::menu_choose, L"Choose File\u2026");
     AppendMenuW(menu, MF_STRING | reloadable, win::menu_reload, reload.c_str());
     AppendMenuW(menu, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
-                L"Reload When the File Changes");
+                L"Auto-Reload While Window Is Open");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const auto entries = recent_entries(recent_files());
     if (entries.empty()) {
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"No Recent Filters");
     } else {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Recent"); // A heading.
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Recent Filters"); // A heading.
         for (std::size_t i = 0; i < entries.size(); ++i)
             AppendMenuW(menu, MF_STRING, win::menu_recent_first + i,
                         wide(entries[i].title).c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, win::menu_clear_recent, L"Clear Recent");
+        AppendMenuW(menu, MF_STRING, win::menu_clear_recent, L"Clear Recent Filters");
     }
     RECT button;
     GetWindowRect(choose_, &button);

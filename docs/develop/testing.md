@@ -512,7 +512,7 @@ cases.
   their values, notes and help (a refused rate and a mono track's channels
   marked as problems, the Routing of a filter that is not playing, what is
   known before the host starts, one Host line when the host suits the
-  filter, Ring-out only where it differs from Length), the Worst-case peak and the Gain that rules
+  filter, Tail only where it differs from Length), the Theoretical peak and the Gain that rules
   out clipping (the same at any Mix above 0; nothing clips at Mix 0), the message's parts and
   the window's action for each kind (DIAG-2: choose filter only where the window chooses
   files, none for a preparation failure, Copy Diagnostics for a processing failure, other
@@ -537,11 +537,11 @@ cases.
   played that is not a finite number. PLUG-55: the gain played as a number
   (`gain_played_db`) beside its text in Clip-safe, absent in Manual, and
   every case's text again in a locale that writes a decimal comma.
-  PLUG-52: a long reverb's Worst-case peak note (rarely reached by music,
+  PLUG-52: a long reverb's Theoretical peak note (rarely reached by music,
   naming Gain mode Estimated and its figure once found), refused files
   named by their name in every part of the message with the path only in
   the reference lines, Host block size as a reference line, and Audio
-  ending with Worst-case peak. PLUG-51 (`output_routes`): a reference line
+  ending with Theoretical peak. PLUG-51 (`output_routes`): a reference line
   for every output, in order, for a 2-in, 6-out crossover (input and output
   delays, inverted and half-gain routes, a summed subwoofer path, an
   output nothing feeds, silent in bypass too), a 3-in, 3-out matrix with
@@ -556,7 +556,7 @@ cases.
 - `native.recent_files`: the windows' recent filter files (VST3-11) beside
   the log: newest first, no repeats, ten kept, paths with spaces and
   accents, no path with a line break, nothing left beside the list after
-  it is replaced, a list with Windows line ends, Clear Recent, and no list
+  it is replaced, a list with Windows line ends, Clear Recent Filters, and no list
   with the log turned off.
 - `native.window_model`: what every system's window does (PLUG-34), from
   a typed report: the content for each status (tone, symbol, message,
@@ -570,7 +570,7 @@ cases.
   for a deleted file. PLUG-52: the Gain slider's taper (its points, both
   ways, the ends and NaN), the collapsible message height (`message_height()`,
   PLUG-76), the reload note (`watch_note()`), each status word's help, the
-  sliders' help, the warning tone for Waiting with a problem and "No added delay"
+  sliders' help, the warning tone for Mismatch and for Waiting for host with a problem and "No added delay"
   at 0 frames. PLUG-73: Choose Filter's and Show Log's tooltips for each
   system, Reload's title, the Gain mode rule and a file check that reloads only
   while the report, read again, still names the file. PLUG-51: a crossover's report gives the window a line for every

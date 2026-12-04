@@ -68,6 +68,9 @@ constexpr Status port_status(convolver::HostStatus s) noexcept {
     case convolver::HostStatus::no_filter:
         return Status::no_filter;
     case convolver::HostStatus::load_failed:
+    // DIAG-28: a kept filter the host's settings do not suit plays silence,
+    // and the port has no value of its own for it (PLUG-44).
+    case convolver::HostStatus::mismatch:
         return Status::load_failed;
     case convolver::HostStatus::fault:
         return Status::fault;
@@ -81,6 +84,7 @@ constexpr Status port_status(convolver::HostStatus s) noexcept {
 static_assert(port_status(convolver::HostStatus::no_filter) == Status::no_filter &&
               port_status(convolver::HostStatus::load_failed) == Status::load_failed &&
               port_status(convolver::HostStatus::fault) == Status::fault &&
+              port_status(convolver::HostStatus::mismatch) == Status::load_failed &&
               port_status(convolver::HostStatus::active) == Status::running &&
               port_status(convolver::HostStatus::unchecked) == Status::running &&
               port_status(convolver::HostStatus::bypassed) == Status::running);

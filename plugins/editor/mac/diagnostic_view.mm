@@ -380,7 +380,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
     // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
     // with the filter's name, holding every file action (Choose File…, Reload,
-    // Reload When the File Changes, and recent files). The single-line watch
+    // Auto-Reload While Window Is Open, and recent files). The single-line watch
     // note sits beside it so toggling watching never shifts anything, and the
     // full filename stays available in its tooltip and to assistive technology.
     _chooseButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
@@ -388,7 +388,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_chooseButton addItemWithTitle:@"Choose Filter"]; // A pull-down's first item is its title.
     _chooseButton.menu.delegate = self;
     _chooseButton.menu.autoenablesItems = NO; // refresh and updateFilterMenu enable each item.
-    // A chosen item does not tick itself: only Reload When the File Changes
+    // A chosen item does not tick itself: only Auto-Reload While Window Is Open
     // has a tick, which watchToggled: sets.
     static_cast<NSPopUpButtonCell*>(_chooseButton.cell).altersStateOfSelectedItem = NO;
     _chooseButton.accessibilityLabel = @"Choose Filter";
@@ -406,7 +406,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                          keyEquivalent:@""];
     _reloadItem.target = self;
     _reloadItem.toolTip = @(reload_help);
-    _watchItem = [_chooseButton.menu addItemWithTitle:@"Reload When the File Changes"
+    _watchItem = [_chooseButton.menu addItemWithTitle:@"Auto-Reload While Window Is Open"
                                                action:@selector(watchToggled:)
                                         keyEquivalent:@""];
     _watchItem.target = self;
@@ -557,7 +557,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSTextField* heading = label([NSFont systemFontOfSize:[NSFont systemFontSize]
                                                    weight:NSFontWeightSemibold],
                                  [NSColor labelColor]);
-    heading.stringValue = @"Audio";
+    heading.stringValue = @"Host and signal"; // DIAG-28
     heading.selectable = NO;
     [self add:heading after:4];
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
@@ -573,9 +573,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceButton.title = @"";
     _referenceButton.target = self;
     _referenceButton.action = @selector(referenceToggled:);
-    _referenceButton.accessibilityLabel = @"File, software and log";
+    _referenceButton.accessibilityLabel = @"Technical details";
     NSTextField* caption = label(small_font(), secondary_text());
-    caption.stringValue = @"File, software and log";
+    caption.stringValue = @"Technical details";
     caption.selectable = NO;
     // Copy Diagnostics and Show Log on the same row as the section they
     // belong with, Show Log rightmost, rather than in a bar along the bottom.
@@ -583,7 +583,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                             target:self
                                             action:@selector(putDiagnosticsOnPasteboard:)];
     _diagnosticsButton.toolTip = @(diagnostics_help);
-    _logButton = [NSButton buttonWithTitle:@"Show Log" target:self action:@selector(showLog:)];
+    _logButton = [NSButton buttonWithTitle:@"Show Log in Finder"
+                                    target:self
+                                    action:@selector(showLog:)];
     _logButton.toolTip = ns(log_help("the Finder"));
     NSStackView* disclosure = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 4);
     [disclosure addView:_referenceButton inGravity:NSStackViewGravityLeading];
@@ -856,7 +858,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [scroll_ flashScrollers];
 }
 
-// PLUG-76: beside Choose Filter while Reload When the File Changes is on,
+// PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open is on,
 // the single-line watch note ("Reloads when room.cfg changes."), with the
 // full text in its tooltip and accessibility label.
 - (void)showWatchNote {
@@ -1012,11 +1014,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [menu addItemWithTitle:@"No Recent Filters" action:nil keyEquivalent:@""].enabled = NO;
         return;
     }
-    [menu addItemWithTitle:@"Recent" action:nil keyEquivalent:@""].enabled = NO; // A heading.
+    [menu addItemWithTitle:@"Recent Filters" action:nil keyEquivalent:@""].enabled =
+        NO; // A heading.
     for (NSMenuItem* item in recent)
         [menu addItem:item];
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItemWithTitle:@"Clear Recent" action:@selector(clearRecent:) keyEquivalent:@""]
+    [menu addItemWithTitle:@"Clear Recent Filters" action:@selector(clearRecent:) keyEquivalent:@""]
         .target = self;
 }
 

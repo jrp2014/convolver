@@ -213,7 +213,7 @@ void window() {
                 p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
             "Latency choice: " + handler.kinds(latency_id));
     [shown refresh];
-    require([shown.settingValues[3].stringValue isEqualToString:@"adds 21.3 ms"],
+    require([shown.settingValues[3].stringValue isEqualToString:@"Adds 21.3 ms"],
             "Latency note " + text(shown.settingValues[3].stringValue));
     // A choice whose processor cannot be built is not in use yet; the next
     // activation builds it. The latency the host reads has not changed, so
@@ -226,8 +226,9 @@ void window() {
                 handler.latency_restarts == 1,
             "failed Latency choice: " + std::to_string(handler.latency_restarts) + " restarts");
     [shown refresh];
-    require([shown.settingValues[3].stringValue rangeOfString:@"not in use yet"].location !=
-                NSNotFound,
+    require([shown.settingValues[3].stringValue
+                rangeOfString:@"pending: the previous latency still plays"]
+                    .location != NSNotFound,
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
                 p.getLatencySamples() == 2048 && handler.latency_restarts == 2,
@@ -322,10 +323,10 @@ void window() {
     [shown updateFilterMenu];
     NSMenu* menu = shown.chooseButton.menu;
     require(menu.numberOfItems >= 7 && [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
-                [menu.itemArray[5].title isEqualToString:@"Recent"] &&
+                [menu.itemArray[5].title isEqualToString:@"Recent Filters"] &&
                 [menu.itemArray[6].title hasPrefix:@"room.wav — "] &&
                 [menu.itemArray[6].toolTip isEqualToString:@(file.c_str())] &&
-                [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent"],
+                [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
             "Choose Filter menu: " + text(menu.itemArray.lastObject.title));
     require(shown.reloadItem.enabled &&
                 [shown.reloadItem.title isEqualToString:@"Reload room.wav"] &&

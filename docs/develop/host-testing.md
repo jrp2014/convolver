@@ -386,7 +386,7 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    filter or set the host to 44100 Hz. Record what REAPER itself shows, if anything.
 9. Set *File › Project settings* and the device to 44100 Hz and play: silence,
    with Status `Silent: the filter is for 48000 Hz, the host runs at 44100 Hz.`
-   (Load failed, not Waiting, because step 8 refused a preset; that stays
+   (Load failed, not Mismatch, because step 8 refused a preset; that stays
    until a load is accepted)
    and a log line `Started at 44100 Hz, ...` explaining it. Set both back to
    48000 Hz: the echo returns. Copy the log into the report.
@@ -734,7 +734,7 @@ preparation and steps 2, 3 and 9 below include what it found.
    where the changes are easiest to hear, and play. Latency starts at 0
    frames, the default; choose 256 frames while playing and check that it
    is in use before going on: the window's Latency menu shows 256 frames,
-   the detail beside it does not say "not in use yet", and the log has
+   the detail beside it does not say "pending", and the log has
    `Latency changed from 0 to 256 frames`. Record where the window shows
    Gain and Mix and how it shows their values. Set Gain to −12 dB: the
    level drops smoothly, without a click. Set Mix to 0%: you hear the dry
@@ -815,9 +815,9 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    **Active**, the word in black beside a filled green dot.
 3. Hold the pointer still for a second over each of these, and record any
    that shows no tooltip, cuts its text off or stays after the pointer
-   leaves: the filter's name, its **Length** (the taps), each **Audio**
+   leaves: the filter's name, its **Length** (the taps), each **Host and signal**
    label and value, the status word, **Bypass**, **Choose Filter**, **Copy
-   Diagnostics**, **Show Log**, the Gain and Mix trackbars and boxes, and the
+   Diagnostics**, **Show Log in Explorer**, the Gain and Mix trackbars and boxes, and the
    Gain mode and Latency lists.
 4. Click the Gain box, type `-12` and press Return: the echo is clearly
    quieter, and REAPER's *Edit › Undo history* gains one entry. Type `-3` and

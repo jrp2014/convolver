@@ -80,15 +80,14 @@ B-format plays as true stereo on a stereo track
 Under the filter's name the window shows **Sample rate** and **Channels**
 (`2 in → 2 out`), and beside it the status: **Active**, with a green
 symbol, when the filter fits and plays. The host's Status parameter reads
-`Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting** means the host has not
-started audio yet: press play.
+`Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting for host** means the host
+has not sent its audio settings yet: press play.
 
 <img src="images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS with the stereo example active: Sample rate 48000 Hz, Channels 2 in to 2 out, and the Audio section saying the host suits the filter" width="560">
 
 The window above plays the first-use stereo example in REAPER on macOS.
 
-If the status still reads **Waiting** while the host plays, or reads
-**Load failed**, the message under the name says which value differs and
+If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the
 filter's channels, or choose a filter made for the track. A first filter
 that does not fit plays silence, never unfiltered audio; the VST3 plug-in

@@ -429,6 +429,18 @@ HostEstimateFound detail::search_estimate(const HostEstimateSearch& s,
     return found;
 }
 
+const char* gain_mode_label(GainMode mode) noexcept {
+    switch (mode) {
+    case GainMode::estimate:
+        return "Auto (Estimated)";
+    case GainMode::no_clipping:
+        return "Clip-safe (Static)";
+    case GainMode::set:
+        break;
+    }
+    return "Manual";
+}
+
 const char* gain_mode_name(GainMode mode) noexcept {
     switch (mode) {
     case GainMode::estimate:
@@ -1400,7 +1412,7 @@ HostStatus accepted_status(const HostFilter& filter, bool host_known, bool bypas
 HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
                                    bool bypassed) noexcept {
     if (filter.kept_unsuited())
-        return HostStatus::unchecked;
+        return HostStatus::mismatch;
     if (filter.filter() && !filter.plays_suiting())
         return HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
@@ -1408,7 +1420,7 @@ HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
 
 HostStatus host_status_value(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
     if (filter.shown_failure())
-        return filter.waits_for_settings() ? HostStatus::unchecked : HostStatus::load_failed;
+        return filter.waits_for_settings() ? HostStatus::mismatch : HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
 }
 
@@ -1490,7 +1502,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         break;
     }
     case HostStatus::active:
-    case HostStatus::unchecked: {
+    case HostStatus::unchecked:
+    case HostStatus::mismatch: {
         const auto& c = filter.filter();
         if (!host && filter.awaiting()) { // PLUG-27, jrp's words (20 November 2026).
             line.text = "Filter selected. Waiting for the host's audio settings.";

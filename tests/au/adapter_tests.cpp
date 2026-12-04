@@ -926,8 +926,8 @@ void settings_parameters() {
                 "Gain mode is not an indexed, non-real-time parameter from 0 to 2, default 0");
         if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
             CFRelease(info.cfNameString);
-        require(value_name(unit, au::gain_mode_parameter, 1) == "Estimated" &&
-                    value_name(unit, au::gain_mode_parameter, 2) == "Clip-safe",
+        require(value_name(unit, au::gain_mode_parameter, 1) == "Auto (Estimated)" &&
+                    value_name(unit, au::gain_mode_parameter, 2) == "Clip-safe (Static)",
                 "Gain mode names: " + value_name(unit, au::gain_mode_parameter, 2));
         const auto plays = [&](double expected) {
             return eventually([&] { return std::abs(steady_output(unit, 2) - expected) < 1e-4; });
@@ -2089,7 +2089,7 @@ void status_parameter() {
                                au::status_parameter, &info, &size),
           "Status parameter info");
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
-                info.maxValue == 5 && (info.flags & kAudioUnitParameterFlag_IsReadable) &&
+                info.maxValue == 6 && (info.flags & kAudioUnitParameterFlag_IsReadable) &&
                 !(info.flags & kAudioUnitParameterFlag_IsWritable) &&
                 (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings),
             "Status parameter not a read-only indexed parameter");
@@ -2100,7 +2100,7 @@ void status_parameter() {
     check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
                                au::status_parameter, &names, &size),
           "Status value strings");
-    require(names && CFArrayGetCount(names) == 6, "Status value strings");
+    require(names && CFArrayGetCount(names) == 7, "Status value strings");
     CFRelease(names);
     const auto value = [&] {
         AudioUnitParameterValue v = -1;
@@ -2135,10 +2135,10 @@ void status_parameter() {
     // explained. With nothing playing it is kept rather than refused, and
     // the log says it waits for settings that suit it (PLUG-42).
     require(unit.load(state_of(stereo(44100))) == noErr, "wrong-rate first preset refused");
-    // PLUG-44: Waiting, not Load failed, since nothing was refused.
+    // PLUG-44: Mismatch (DIAG-28), not Load failed, since nothing was refused.
     require(shown() == "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in "
                        "the Convolver log." &&
-                value() == HostStatus::unchecked,
+                value() == HostStatus::mismatch,
             "kept first load not shown: " + shown());
     // PLUG-62: worded as every format words it.
     require(contains(log_text(), "The filter does not suit the host's present audio settings, "

@@ -84,6 +84,10 @@ FilterGains filter_gains(const Configuration&, bool estimate = true);
 // silence.
 std::optional<double> applied_gain_db(const HostSettings&, const FilterGains&) noexcept;
 const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-safe".
+// DIAG-28 (jrp, 4 December 2026): the Gain mode parameter's value names, as
+// hosts and the windows list them: "Manual", "Auto (Estimated)", "Clip-safe
+// (Static)". The log and messages keep gain_mode_name().
+const char* gain_mode_label(GainMode) noexcept;
 
 // Versioned self-contained host state. All codec calls are control-thread only.
 struct HostState {
@@ -1011,15 +1015,23 @@ enum class HostStatus {
     // accepted filter could not start, so a refusal or silence needs the
     // user's attention.
     load_failed = 2,
-    // "Waiting": a filter is accepted but not playing yet, either because
-    // the host has sent no audio settings, or (PLUG-44) because they do not
-    // suit it and it is kept until they do (HostFilter::waits_for_settings()).
+    // "Waiting for host": a filter is accepted but the host has sent no
+    // audio settings yet, so it cannot be checked.
     unchecked = 3,
     fault = 4, // HostFilter::faults(): the audio met a problem while playing.
     // PLUG-22: the host or the window bypasses an instance with a filter, and
     // nothing is wrong: the input plays unfiltered, or silence for unequal
     // counts. Without a filter the status stays No filter.
     bypassed = 5,
+    // DIAG-28 (jrp, 4 December 2026): "Mismatch": a filter is kept
+    // although the host's audio settings do not suit it (PLUG-44,
+    // HostFilter::waits_for_settings()), so it does not play until they do:
+    // silence, or Mix's dry share or bypass's input. Not "Mismatch
+    // (silent)", which the audit proposed: Status never names silence that
+    // is not happening (decisions, 20 November 2026). Before DIAG-28 it shared Waiting's value; it
+    // is
+    // added last so that the others keep their numbers.
+    mismatch = 6,
 };
 struct HostStatusLine {
     HostStatus status = HostStatus::no_filter;
