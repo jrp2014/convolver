@@ -225,6 +225,25 @@ class RepositoryChecks(unittest.TestCase):
         result = self.run_check({'portable/third_party/lib/x.cpp': 'int x;\n'})
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_python_calls_newer_than_3_8(self):
+        # REL-35: Path.write_text(newline=) broke the release scripts on 3.9.
+        script = '# SPDX-License-Identifier: GPL-2.0-or-later\n'
+        self.assertBroken(
+            self.run_check(
+                {
+                    'scripts/new.py': script
+                    + "path.write_text(text, encoding='utf-8', newline='\\n')\nname = name.removesuffix('.exe')\n"
+                }
+            ),
+            'scripts/new.py:2: write_text(newline=...) needs Python 3.10',
+            'scripts/new.py:3: removesuffix() needs Python 3.9',
+        )
+        allowed = "path.write_text(text, encoding='utf-8')\nopen(path, 'w', newline='\\n')\n"
+        result = self.run_check(
+            {'scripts/new.py': script + allowed, 'historical/old.py': script + 'x.removeprefix(y)\n'}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_top_level_layout_and_adapter_completeness(self):
         self.assertBroken(self.run_check({'notes.txt': 'scratch\n'}), 'notes.txt: not an expected top-level entry')
         # The adapters' shared window code is not an adapter.

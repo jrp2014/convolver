@@ -297,6 +297,11 @@ def check_consumers(root, registry, errors):
             'packaging/macos/Distribution.xml: pkg-ref ids must be exactly '
             f'{sorted(installer.values())}, found {sorted(refs)}'
         )
+    # REL-37: the notice names a bundle another product's unless it has the plug-in's identifier.
+    named = dict(re.findall(r"bundle\('(VST3|Components)/[^']+', '([^']+)'\)", distribution))
+    expected = {'VST3': registry['vst3']['macos_bundle_id'], 'Components': registry['au']['macos_bundle_id']}
+    if named != expected:
+        errors.append(f'packaging/macos/Distribution.xml: bundle() identifiers must be {expected}, found {named}')
     nsis = (root / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
     windows = registry['windows_installer']
     own = {

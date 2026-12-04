@@ -73,8 +73,15 @@ with that:
 | You have | You choose | What happens to your copies |
 | --- | --- | --- |
 | Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left, the all-users tools are installed and your own are no newer, your own tools are removed by their uninstaller, leaving any files you added; tools whose installation record is missing stay, because their version is unknown. A newer copy of yours stays, and hosts keep using it; so does one whose version cannot be read, and one reached through a linked folder. |
-| Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
+| Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer's notice gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
 | Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
+
+Before you choose, the installer lists the copies it found and their
+versions. A bundle named `Convolver.vst3` or `Convolver.component` with
+another identifier is marked "not Convolver": it belongs to another
+product, nothing moves it, and installing in its Library would write over
+it, so move it elsewhere first. One whose identifier cannot be read is
+marked "identity unknown", and nothing moves it either.
 
 The installer tidies only the account that started it, and moves nothing in
 other accounts' folders; an installation from the command line or a
@@ -100,8 +107,14 @@ The 0.22.27 installer offered only the all-users location.
 4. Choose the folder for the tools, examples and guides (`C:\Program
    Files\Convolver` by default). The plug-in goes in the all-users VST3
    folder, `C:\Program Files\Common Files\VST3`. Upgrading removes the
-   previous version's files first, and a bundle copied there by hand is
-   replaced whole.
+   previous version's files first, and a Convolver bundle copied there by
+   hand is replaced whole. If the `Convolver.vst3` there is another
+   product's, cannot be identified, or also holds the plug-in for the other
+   kind of Windows host (32-bit or 64-bit), the installer leaves it alone
+   and stops before changing anything, naming the bundle (a silent
+   installation ends with exit code 1): move it out of that folder and run
+   the installer again. What an upgrade interrupted by an open host leaves
+   behind is still replaced.
 5. Open your host and let it rescan its plug-ins.
 
 Hosts look in your own account's plug-in folder before the all-users one.
@@ -113,7 +126,10 @@ log), where hosts do not look; delete it there once you no longer need it,
 or untick the item to keep the copy where it is. If that copy is newer,
 its version cannot be read, it also holds the plug-in for the other kind
 of Windows host (32-bit or 64-bit), or you kept it, the installer says at
-the end that hosts will keep using it. The installer runs as an administrator, so if you sign in
+the end that hosts will keep using it. A copy reached through a junction or
+link (the folder itself, `Convolver.vst3`, or a folder above them) stays
+where it is, since it may be the copy just installed; unless it is, the
+installer says at the end that hosts may keep using it. The installer runs as an administrator, so if you sign in
 with another account's password to install, it looks in that account's
 folder, not yours.
 

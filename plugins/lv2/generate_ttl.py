@@ -298,7 +298,9 @@ def main(argv):
         path = out / name
         # Leave an unchanged file alone, so the build does not redo dependent steps.
         if not path.exists() or path.read_text(encoding='utf-8') != content:
-            path.write_text(content, encoding='utf-8', newline='\n')
+            # REL-35: Path.write_text takes newline only from Python 3.10.
+            with path.open('w', encoding='utf-8', newline='\n') as stream:
+                stream.write(content)
 
 
 if __name__ == '__main__':

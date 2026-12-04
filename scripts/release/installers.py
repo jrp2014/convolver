@@ -158,7 +158,9 @@ if [ -z "$user" ]; then
     say 'tidied no account: the installation does not name the account that started it'
     exit 0
 fi
-home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
+# dscl puts a value with a space on the next line, after a space (REL-37).
+home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null |
+    /usr/bin/sed -n -e 's/^NFSHomeDirectory: //p' -e '/^NFSHomeDirectory:$/{n;s/^ //p;}')
 case "$home" in
     /*) ;;
     *) say "no home folder for $user"; exit 0 ;;
@@ -353,7 +355,9 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     lines += [f'plugin {" ".join(shlex.quote(part) for part in bundle)}' for bundle in bundles]
     lines += [f'tools {shlex.quote(tools_receipt)}', 'exit 0']
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    # REL-35: Path.write_text takes newline only from Python 3.10.
+    with output.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write('\n'.join(lines) + '\n')
     output.chmod(0o755)
 
 
@@ -384,7 +388,9 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
         bundle = common + '\\VST3\\Convolver.vst3'
         # REL-30: replace a copied bundle whole, so none of an older copy's
         # files stay inside it. The previous installation's own uninstaller
-        # has already removed the files it owned.
+        # has already removed the files it owned. REL-34: the installer's
+        # CheckCommonCopy has stopped before any change unless the bundle is
+        # Convolver's, for this architecture alone.
         install = [
             f'${{If}} ${{FileExists}} "{bundle}\\*.*"',
             'ClearErrors',
@@ -430,6 +436,8 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                     f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
                     f'!define CONVOLVER_OTHER_REGISTRY_VIEW {folders["other"]}',
                     f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
+                    # REL-34: the bundle install-files.nsh replaces whole.
+                    f'!define CONVOLVER_COMMON_BUNDLE "{bundle}"',
                     # REL-30: the per-user VST3 folder hosts scan before Common
                     # Files, and the bundle folder of this architecture's binary.
                     '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',

@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 
 
+def write_lf(path, text):
+    """Write text with LF line endings on every system, as the macOS scripts
+    read it. REL-35: Path.write_text takes newline only from Python 3.10."""
+    with path.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write(text)
+
+
 class InstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -59,6 +66,7 @@ class InstallerTests(unittest.TestCase):
                         ' 64',
                         ' 32',
                         '"x64"',
+                        '"$COMMONFILES64\\VST3\\Convolver.vst3"',
                         'VST3"',
                         'copies"',
                         '"x86_64-win"',
@@ -73,6 +81,7 @@ class InstallerTests(unittest.TestCase):
                         ' 32',
                         ' 64',
                         '"x86"',
+                        '"$COMMONFILES32\\VST3\\Convolver.vst3"',
                         'VST3"',
                         'copies"',
                         '"x86-win"',
@@ -97,6 +106,7 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_REGISTRY_VIEW',
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
+                        'CONVOLVER_COMMON_BUNDLE',
                         'CONVOLVER_USER_VST3',
                         'CONVOLVER_USER_OLD_COPIES',
                         'CONVOLVER_PLUGIN_FOLDER',
@@ -249,12 +259,10 @@ class InstallerTests(unittest.TestCase):
                     continue
                 info = base / 'Library/Audio/Plug-Ins' / folder / name / 'Contents/Info.plist'
                 info.parent.mkdir(parents=True)
-                info.write_text(
-                    f'CFBundleIdentifier={identifier}\nCFBundleShortVersionString={version}\n', newline='\n'
-                )
+                write_lf(info, f'CFBundleIdentifier={identifier}\nCFBundleShortVersionString={version}\n')
                 if base == home:
                     (home / 'receipts').mkdir(exist_ok=True)
-                    (home / 'receipts' / receipt).write_text(version, newline='\n')
+                    write_lf(home / 'receipts' / receipt, version)
         if system_tools:
             # The all-users tools themselves, as the package installs them.
             # Every fixture is written with LF, as on a Mac: the script's sed
@@ -264,10 +272,10 @@ class InstallerTests(unittest.TestCase):
             # A script header, so Windows' sh counts it as executable too.
             (tools_folder / 'bin/convolver').write_bytes(b'#!/bin/sh\n')
             (tools_folder / 'bin/convolver').chmod(0o755)
-            (tools_folder / 'VERSION.txt').write_text(f'Convolver {system_tools}\nRelease.\n', newline='\n')
+            write_lf(tools_folder / 'VERSION.txt', f'Convolver {system_tools}\nRelease.\n')
         if tools:
             (home / 'receipts').mkdir(exist_ok=True)
-            (home / 'receipts/org.example.pkg.tools').write_text(tools, newline='\n')
+            write_lf(home / 'receipts/org.example.pkg.tools', tools)
         script = root / 'postinstall'
         self.installers.write_tidy_script(script, '1.2.3', self.BUNDLES, 'org.example.pkg.tools', self.TIDY_ACCOUNT)
         result = subprocess.run(
@@ -288,7 +296,7 @@ class InstallerTests(unittest.TestCase):
         (support / 'presets').mkdir()
         (support / 'presets/mine.vstpreset').write_bytes(b'user preset')
         (support / 'examples/first-use').mkdir(parents=True)
-        (support / 'uninstall.sh').write_text(uninstaller, newline='\n')
+        write_lf(support / 'uninstall.sh', uninstaller)
         return support
 
     def test_tidy_moves_older_copies_and_their_tools(self):
@@ -360,7 +368,7 @@ class InstallerTests(unittest.TestCase):
             root = Path(temporary)
             other = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
             other.parent.mkdir(parents=True)
-            other.write_text('CFBundleIdentifier=org.example.other\nCFBundleShortVersionString=1.0\n', newline='\n')
+            write_lf(other, 'CFBundleIdentifier=org.example.other\nCFBundleShortVersionString=1.0\n')
             home, log = self.tidy(root, {}, {'VST3': '1.2.3'})
             self.assertTrue(other.is_file())
             self.assertIn('not org.example.vst3', log)
@@ -376,7 +384,7 @@ class InstallerTests(unittest.TestCase):
                 info = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/Info.plist'
                 info.parent.mkdir(parents=True)
                 line = f'CFBundleShortVersionString={version}\n' if version else ''
-                info.write_text('CFBundleIdentifier=org.example.vst3\n' + line, newline='\n')
+                write_lf(info, 'CFBundleIdentifier=org.example.vst3\n' + line)
                 _, log = self.tidy(root, {}, {'VST3': '1.2.3'})
                 self.assertTrue(info.is_file(), version)
                 self.assertIn('its version is unknown', log)
@@ -385,7 +393,7 @@ class InstallerTests(unittest.TestCase):
             support = self.home_tools(root / 'home', 'rm -f "$0"\n')
             stale = root / 'system/receipts/org.example.pkg.tools'
             stale.parent.mkdir(parents=True)
-            stale.write_text('1.2.3', newline='\n')
+            write_lf(stale, '1.2.3')
             _, log = self.tidy(root, {}, {}, '1.2.2')
             self.assertTrue((support / 'bin/convolver').is_file())
             self.assertIn('no all-users tools', log)
@@ -421,8 +429,8 @@ class InstallerTests(unittest.TestCase):
             root = Path(temporary)
             build = root / 'build/Convolver.vst3'
             (build / 'Contents').mkdir(parents=True)
-            (build / 'Contents/Info.plist').write_text(
-                'CFBundleIdentifier=org.example.vst3\nCFBundleShortVersionString=1.0\n', newline='\n'
+            write_lf(
+                build / 'Contents/Info.plist', 'CFBundleIdentifier=org.example.vst3\nCFBundleShortVersionString=1.0\n'
             )
             link = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3'
             link.parent.mkdir(parents=True)
@@ -474,7 +482,7 @@ class InstallerTests(unittest.TestCase):
             support = self.home_tools(root / 'home', 'rm -f "$0"\n')
             # Without a receipt the notice cannot know the version, so the
             # script does not take it from VERSION.txt either.
-            (support / 'VERSION.txt').write_text('Convolver 1.2.2\n', newline='\n')
+            write_lf(support / 'VERSION.txt', 'Convolver 1.2.2\n')
             _, log = self.tidy(root, {}, {}, None, '1.2.3')
             self.assertTrue((support / 'uninstall.sh').is_file())
             self.assertIn('their version is unknown', log)
@@ -517,6 +525,12 @@ class InstallerTests(unittest.TestCase):
             install = (output / 'install-files.nsh').read_text(encoding='utf-8')
             self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
             self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
+            # REL-34: the installer checks that bundle before it changes anything.
+            architecture = (output / 'architecture.nsh').read_text(encoding='utf-8')
+            self.assertIn('!define CONVOLVER_COMMON_BUNDLE "$COMMONFILES64\\VST3\\Convolver.vst3"', architecture)
+            nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+            on_init = nsis[nsis.index('Function .onInit') : nsis.index('FunctionEnd', nsis.index('Function .onInit'))]
+            self.assertIn('Call CheckCommonCopy', on_init)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):
