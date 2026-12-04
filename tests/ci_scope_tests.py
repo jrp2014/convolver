@@ -715,6 +715,12 @@ FORMAT_REFERENCES = {
     },
 }
 
+# A published release's retained upgrade-test folder (COMPAT-1). Its records
+# name the build's files, compile options included, but nothing builds from
+# them, they are never edited, and a change under tests/upgrade/ runs every
+# format's workflow anyway (UPGRADE_WORKFLOWS in scripts/ci_scope.py).
+RETAINED = re.compile(r'tests/upgrade/\d+\.\d+\.\d+/')
+
 
 def tracked():
     """Tracked files that a build or workflow may read, with their text."""
@@ -754,6 +760,8 @@ class FormatIsolation(unittest.TestCase):
             found = set()
             for path, contents in files:
                 if path.startswith(own) or path in ('scripts/ci_scope.py', 'tests/ci_scope_tests.py'):
+                    continue
+                if RETAINED.match(path):
                     continue
                 text = contents
                 for shared in ci_scope.SHARED:
