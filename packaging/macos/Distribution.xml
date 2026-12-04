@@ -42,8 +42,12 @@
                 // identifier is another product's; the tidy script leaves
                 // it, and the notice says whose it is not.
                 var found = info && info.CFBundleIdentifier;
+                if (!found) {
+                    installed.push(path + ' — identity unknown: its Info.plist cannot be read');
+                    return;
+                }
                 if (found != identifier) {
-                    installed.push(path + ' — not Convolver (' + (found || 'identifier unavailable') + ')');
+                    installed.push(path + ' — not Convolver (' + found + ')');
                     foreign = true;
                     return;
                 }

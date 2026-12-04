@@ -156,7 +156,17 @@ Section "-Report"
     ${Case} "unknown"
       MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. Its version could not be read, so it was left in place. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
     ${Case} "linked"
-      DetailPrint "Left $UserCopy: it or a folder above it is a link, which may lead to the copy just installed."
+      ; Read it now, after the installation: through a link to Common Files
+      ; it is the copy just installed, and nothing needs saying.
+      nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$UserCopy\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
+      Pop $1
+      Pop $2
+      ${If} $1 == 0
+      ${AndIf} $2 == "${CONVOLVER_VERSION}"
+        DetailPrint "Left $UserCopy: it is reached through a link and is ${CONVOLVER_VERSION}."
+      ${Else}
+        MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. It, or a folder above it, is a link, so it was left in place. Delete it, or what the link leads to, to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+      ${EndIf}
     ${Case2} "move" "failed"
       MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
   ${EndSelect}
@@ -167,9 +177,11 @@ SectionEnd
 ; that none of an older copy's files stay inside it. It does so only when
 ; the bundle's moduleinfo.json names Convolver's processor class and the
 ; bundle holds no binary for the other architecture's hosts, which this
-; installer would not put back. Any other bundle there, such as another
-; product's of the same name, stays as it is, and the installer stops before
-; changing anything. Every published Windows package has had that file.
+; installer would not put back, or when it is what an interrupted upgrade
+; of this architecture's installation left. Any other bundle there, such as
+; another product's of the same name, stays as it is, and the installer
+; stops before changing anything. Every published Windows package has had
+; that file.
 Function CheckCommonCopy
   StrCpy $0 "${CONVOLVER_COMMON_BUNDLE}"
   ${IfNot} ${FileExists} "$0\*.*"
@@ -183,6 +195,15 @@ Function CheckCommonCopy
   ${ElseIf} $1 == "error"
   ${OrIf} $1 == "timeout"
     StrCpy $3 "The installer could not run its check of the bundle's moduleinfo.json."
+  ${ElseIf} $1 != 0
+  ${AndIf} $PreviousInstallDir != ""
+  ${AndIf} ${FileExists} "$PreviousInstallDir\Uninstall.exe"
+  ${AndIfNot} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+    ; What an interrupted upgrade or uninstallation leaves: the previous
+    ; version's uninstaller, still registered, deleted moduleinfo.json and
+    ; then stopped at a file a host held open. Its own installation is
+    ; still recorded, so the bundle is what is left of it.
+    Return
   ${ElseIf} $1 != 0
     StrCpy $3 "Its moduleinfo.json, which names the plug-in, is missing or cannot be read, so it may not be Convolver."
   ${ElseIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"

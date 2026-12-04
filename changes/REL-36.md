@@ -7,8 +7,9 @@
   is no longer moved when that folder, its `Convolver.vst3` or a folder
   above them is a junction or symbolic link. If the folder led to the
   all-users VST3 folder, the installer would have moved the copy it had
-  just installed out of the hosts' way. The macOS tidy step already made
-  this check. See [Windows](../docs/use/install.md#windows).
+  just installed out of the hosts' way. Unless the linked copy is then the
+  version just installed, the installer says at the end that hosts may keep
+  using it. The macOS tidy step already made this check. See [Windows](../docs/use/install.md#windows).
 
 ## For contributors
 

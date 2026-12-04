@@ -234,6 +234,12 @@ def check(nsis, platform, build):
             assert not refused.exists(), f'a {kind} bundle in Common Files did not stop the installation'
             shutil.rmtree(common_copy)
         installed.rename(common_copy)
+        # What an upgrade stopped by a host holding the plug-in open leaves:
+        # the previous uninstaller deleted moduleinfo.json first, and its
+        # installation is still recorded. A retry replaces the rest.
+        (common_copy / 'Contents/Resources/moduleinfo.json').unlink()
+        run([setup, '/S', '/D=' + str(new)])
+        assert (common_copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a retried upgrade was refused'
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,

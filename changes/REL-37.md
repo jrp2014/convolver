@@ -5,7 +5,8 @@
 
 - macOS installer (REL-37): the notice of existing installations marks a
   `Convolver.vst3` or `Convolver.component` with another identifier as
-  "not Convolver" and says to move it before installing in its Library,
+  "not Convolver" (one whose identifier cannot be read, "identity
+  unknown") and says to move it before installing in its Library,
   instead of listing it as a Convolver version. With **Only for me**, it
   now gives the command that removes the all-users copies, as the
   installation guide said it did. The step that moves older copies also

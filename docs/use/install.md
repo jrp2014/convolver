@@ -80,7 +80,8 @@ Before you choose, the installer lists the copies it found and their
 versions. A bundle named `Convolver.vst3` or `Convolver.component` with
 another identifier is marked "not Convolver": it belongs to another
 product, nothing moves it, and installing in its Library would write over
-it, so move it elsewhere first.
+it, so move it elsewhere first. One whose identifier cannot be read is
+marked "identity unknown", and nothing moves it either.
 
 The installer tidies only the account that started it, and moves nothing in
 other accounts' folders; an installation from the command line or a
@@ -110,8 +111,10 @@ The 0.22.27 installer offered only the all-users location.
    hand is replaced whole. If the `Convolver.vst3` there is another
    product's, cannot be identified, or also holds the plug-in for the other
    kind of Windows host (32-bit or 64-bit), the installer leaves it alone
-   and stops before changing anything, naming the bundle: move it out of
-   that folder and run the installer again.
+   and stops before changing anything, naming the bundle (a silent
+   installation ends with exit code 1): move it out of that folder and run
+   the installer again. What an upgrade interrupted by an open host leaves
+   behind is still replaced.
 5. Open your host and let it rescan its plug-ins.
 
 Hosts look in your own account's plug-in folder before the all-users one.
@@ -125,7 +128,8 @@ its version cannot be read, it also holds the plug-in for the other kind
 of Windows host (32-bit or 64-bit), or you kept it, the installer says at
 the end that hosts will keep using it. A copy reached through a junction or
 link (the folder itself, `Convolver.vst3`, or a folder above them) stays
-where it is, since it may be the copy just installed. The installer runs as an administrator, so if you sign in
+where it is, since it may be the copy just installed; unless it is, the
+installer says at the end that hosts may keep using it. The installer runs as an administrator, so if you sign in
 with another account's password to install, it looks in that account's
 folder, not yours.
 

@@ -9,7 +9,9 @@
   64-bit). Before, the installer deleted any bundle of that name there,
   including another product's or a hand-assembled one holding both
   architectures. Such a bundle now stays as it is, and the installer stops
-  before changing anything and names it. See
+  before changing anything and names it. What an upgrade interrupted by an
+  open host leaves, with the previous installation still recorded, is
+  still replaced. See
   [Windows](../docs/use/install.md#windows).
 
 ## For contributors
@@ -18,7 +20,9 @@
   `moduleinfo.json`, as every published package's has, seeds the
   hand-copied bundle in Common Files as Convolver's, and checks that a
   foreign, mixed-architecture, version-less or unreadable bundle there
-  stops the installer with the bundle and the installed version untouched.
+  stops the installer with the bundle and the installed version untouched,
+  and that a retry after an interrupted upgrade, which left the bundle
+  without its `moduleinfo.json`, goes ahead.
 
 ## Done
 
