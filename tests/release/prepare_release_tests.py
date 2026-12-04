@@ -466,6 +466,9 @@ class PrepareReleaseTests(Fixture):
                 download,
             )
         self.assertLess(download.index('Which file'), download.index('<details><summary>Every file'))
+        # REL-38: each Windows runtime is named beside the picker, before the table.
+        for runtime in ('`vc_redist.x64.exe`', '`vc_redist.x86.exe`'):
+            self.assertLess(download.index(runtime), download.index('<details><summary>Every file'))
         self.assertIn('\n\n</details>', download)
         # The checks and notes on earlier versions are folded below the limitations.
         limitations = text.split('## Known limitations')[1].split('## Report a problem')[0]

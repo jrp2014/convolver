@@ -79,19 +79,22 @@ use these words for the files you give Convolver and for what a host saves.
 | Project | Saved by the host, with Convolver's filter and settings in it |
 
 How they fit together: IR files are the samples; a `.cfg` routes channels
-through them; a configuration list picks a `.cfg` or IR file for the
-audio's rate and channels. You give Convolver any of the three, and a host
+through them, and is needed to use a set of mono files, one per channel; a
+configuration list picks a `.cfg` or IR file for the audio's rate and
+channels. You give Convolver any of the three, and a host
 keeps a copy of the filter in its project or preset.
 
 ```mermaid
 flowchart LR
-    ir["IR files<br/>(left.wav, right.wav)"]
+    ir["IR file<br/>(one file, such as hall.wav)"]
+    perchannel["One IR file per channel<br/>(left.wav, right.wav)"]
     cfg[".cfg configuration<br/>routes, gains, delays"]
     list["Configuration list<br/>an entry for each rate and channel count"]
     cli["Command-line tool"]
     plugin["Plug-in in a host"]
     saved["Project or preset<br/>(a copy of the filter)"]
     ir -->|named by| cfg
+    perchannel -->|"named together by"| cfg
     cfg -->|named by| list
     ir -->|named by| list
     ir --> cli

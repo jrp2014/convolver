@@ -67,14 +67,15 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
-| **REL-34** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
-| **REL-35** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
+| **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
+| **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
+| **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 
 ### Depends on
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **REL-3** | The independent walkthrough of the newest published package | A tester, whom jrp chooses |
+| **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.33 | jrp's Mac session on 0.22.33 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **DOC-64** | A website for the user guides, built from `docs/use/` | The run-up to 1.0, and jrp's approval of the site tool |
@@ -166,14 +167,14 @@ Foundation items are parked by owner decision instead.
   file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
   `examples/` with the 18 examples beside `examples/first-use/`, and no
   guide or message names `presets/`.
-- [ ] **REL-34 — Settle the installed C++ interface before 1.0.** jrp
+- [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
   chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
   `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
   **Remains** renaming `InspectionOptions::block_frames` to
   `latency_frames`, for what it has meant since PERF-2, in a pull request
   labelled `version:minor`. **Done when** that is on `main` before the 1.0
   tag.
-- [ ] **REL-35 — The systems 1.0 claims, with evidence.** jrp chose on 4
+- [ ] **REL-40 — The systems 1.0 claims, with evidence.** jrp chose on 4
   December 2026 the oldest systems the clean-machine jobs run, and a test
   under Rosetta for the Intel Mac ([decisions](docs/project/decisions.md#releases)).
   **Remains** macOS 15 as the deployment target and in the
@@ -266,6 +267,15 @@ Foundation items are parked by owner decision instead.
   and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
+- [ ] **DOC-67 — Start the checking guides from the installers.**
+  [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
+  [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)
+  still extract the ZIP and copy the bundle into the account's own plug-in
+  folder by hand, where hosts look first, so after an installation for all
+  users that copy would hide the installed one (external review, 4 December
+  2026). **Done when** both start from the installed plug-in and examples,
+  with the ZIP as the alternative, and the command-line steps name where
+  the installed tools are.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -349,6 +359,17 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
   §3.2). **Done when** one helper serves all three formats, the log line is
   the same in each, and the adapter tests pass unchanged.
+- [ ] **PERF-66 — Stop waiting for an Estimated search slot at once.**
+  `SearchSlots::take` (`portable/host_estimator.cpp`) asks `give_up` only
+  after each 20 ms wait, so when every slot is taken and the host is already
+  stopping or hurrying, it waits up to 20 ms more (external review,
+  4 December 2026). **Done when** it asks first, with a host test that a
+  search asked to give up while the slots are full returns at once.
+- [ ] **LV2-11 — A safe failure message in the restored-state test.** The
+  `parted` helper in `tests/lv2/adapter_tests.cpp` reads past the second
+  render when it is the shorter one; only a failing run reaches it
+  (external review, 4 December 2026). **Done when** it also checks the
+  second render's end and says when the lengths differ.
 - [ ] **PLUG-72 — `HostFilter`'s state as one value.** Its state is read
   from 14 flags and optionals through eight derived predicates
   (`plays_suiting`, `kept_unsuited`, `waits_for_settings`, `awaiting`,
@@ -404,7 +425,10 @@ upstream, or state support in FFmpeg's `lv2` filter
 
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
-  ([compatibility](docs/use/other-programs.md)).
+  ([compatibility](docs/use/other-programs.md)). The other direction counts
+  too (external review, 4 December 2026): one Audiolense or JRiver user's
+  own `.cfg`, rendered by Convolver and compared with the channel routing
+  its owner expects, shows whether the two programs agree.
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
   CamillaDSP, each refusing what it cannot represent; after CFG-1.
