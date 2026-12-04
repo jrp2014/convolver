@@ -66,6 +66,7 @@ The screenshot shows a source build in REAPER.
 | Download the preview (macOS, Windows, Linux) | [0.22.68 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.68), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
+| Ask a question about setting up or using it | [Q&A in Discussions](https://github.com/jrp2014/convolver/discussions/categories/q-a) |
 | Find any page | [Documentation index](docs/README.md) |
 | See what is ready, decided or planned | [Status](docs/project/status.md), [decisions](docs/project/decisions.md), [TODO](TODO.md), [changelog](CHANGELOG.md) |
 

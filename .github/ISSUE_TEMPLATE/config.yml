@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 blank_issues_enabled: true
 contact_links:
+  - name: Ask a question
+    url: https://github.com/jrp2014/convolver/discussions/categories/q-a
+    about: Setting up or using Convolver; others can answer and find it later.
   - name: What to put in a report
     url: https://github.com/jrp2014/convolver/blob/main/docs/use/report-a-problem.md
     about: Where the Convolver log is on macOS, Windows and Linux, and what else helps.

@@ -18,6 +18,8 @@ where to send it.
   window, attach the Convolver log file instead.
 - Say which system, host and version you used, how you loaded the filter,
   and whether the problem is in playback, an export or a reopened project.
+- For a question about setting up or using Convolver, rather than
+  something wrong, ask in [Q&A](https://github.com/jrp2014/convolver/discussions/categories/q-a) in the project's GitHub Discussions.
 
 **Status:** Convolver is a developer preview, and reports from people
 trying it decide what is fixed next. The [status page](../project/status.md)

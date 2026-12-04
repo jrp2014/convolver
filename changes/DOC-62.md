@@ -13,7 +13,10 @@
   [use Convolver in Audacity](../docs/use/audacity.md). Your first
   filter starts from a downloaded package's `./bin/convolver`, with
   building from source a link. Using Convolver gains a table of three
-  common setups. See [install](../docs/use/install.md).
+  common setups. The README, report a problem, troubleshooting and the
+  issue chooser point questions to Q&A in the project's GitHub
+  Discussions, which jrp turned on. See [install](../docs/use/install.md)
+  and [report a problem](../docs/use/report-a-problem.md).
 
 ## For contributors
 
