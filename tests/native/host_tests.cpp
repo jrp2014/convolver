@@ -661,8 +661,8 @@ void failure_reasons() {
     reopened.load(failed_state, stereo);
     require(reopened.failure()->kind == Kind::saved_failure &&
                 reopened.failure()->request.number == 1 && reopened.failure()->silent &&
-                contains(reopened.error(), "had failed to load when this project or preset was "
-                                           "saved"),
+                contains(reopened.error(), "no filter is stored in this project or preset: a "
+                                           "filter had failed to load when it was saved"),
             "saved failure not recorded");
     require(test::started(reopened, stereo).filter->paths[0].impulse == std::vector<float>{0} &&
                 reopened.failure()->kind == Kind::saved_failure,
@@ -3128,8 +3128,9 @@ void status_lines() {
             accepted_line(kept, stereo, stereo, HostRequestKind::restore,
                           HostLoadCheck::keep_unless_one_plays, false, HostSettings{}, false);
         require(line.rfind(loaded_line(kept, std::optional(stereo)), 0) == 0 &&
-                    contains(line, " It does not suit the host's present audio settings, so it "
-                                   "is kept until it does. Convolver plays silence. The "
+                    contains(line, " The filter does not suit the host's present audio "
+                                   "settings, so Convolver keeps it until they do. Convolver "
+                                   "plays silence. The "
                                    "filter is for 44100 Hz") &&
                     contains(line, kept_rather_than_refused_sentence) &&
                     !contains(line, "settings:"),
@@ -3161,7 +3162,7 @@ void status_lines() {
                 contains(started_line(g, stereo, 64, nullptr, false), "Convolver never resamples"),
             "silent start line does not explain");
     g.load(saved_failure, stereo);
-    require(contains(loaded_line(g, true), "records a failed load") &&
+    require(contains(loaded_line(g, true), "with no filter in it") &&
                 contains(loaded_line(g, true), "plays silence"),
             "saved failure load line");
 

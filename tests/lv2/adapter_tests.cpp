@@ -836,7 +836,8 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             m.requests = 1;     // A new instance, whose first request is the restore.
             m.kind = m.failed ? std::optional(HostFailureKind::saved_failure) : std::nullopt;
             m.failed_request = 1;
-            check(p->log.contains(LV2_LOG__Error, "had failed to load when this") == m.failed,
+            check(p->log.contains(LV2_LOG__Error, "had failed to load when it was saved") ==
+                      m.failed,
                   label() + ": a reopened failure is explained in the log, and only then");
             p->activate();
             break;

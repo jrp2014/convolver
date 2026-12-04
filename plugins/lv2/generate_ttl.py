@@ -158,6 +158,12 @@ def plugin(base, layout, vendor, version):
     # PLUG-44: the same names as the other formats' Latency values.
     latency_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{frames} frames" ; rdf:value {frames} ]' for frames in LATENCIES)
     mode_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{name}" ; rdf:value {value} ]' for value, name in GAIN_MODES)
+    # DIAG-26: with unequal counts there is no dry signal, so Mix does nothing.
+    mix_comment = (
+        'The share of filtered sound; the rest is the input, delayed by the latency.'
+        if inputs == outputs
+        else 'No effect with this layout: its input and output counts differ, so there is no input to mix in.'
+    )
     settings = [
         f"""\t[
 \t\ta lv2:ControlPort , lv2:InputPort ;
@@ -175,7 +181,7 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:index {first_setting + 1} ;
 \t\tlv2:symbol "mix" ;
 \t\tlv2:name "Mix" ;
-\t\trdfs:comment "The share of filtered sound; the rest is the input, delayed by the latency." ;
+\t\trdfs:comment "{mix_comment}" ;
 \t\tunits:unit units:pc ;
 \t\tlv2:default 100 ;
 \t\tlv2:minimum 0 ;

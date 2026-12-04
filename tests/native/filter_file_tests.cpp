@@ -835,6 +835,28 @@ void single_read(const fs::path& dir) {
     std::cout << "single read: each single file opened once; the list's entries " << list.opens
               << " times\n";
 }
+// DIAG-25: a plug-in's messages name no command-line option: a raw filter
+// that cannot be read is explained in the plug-in's terms.
+void plugin_raw_filter(const fs::path& dir) {
+    {
+        std::ofstream(dir / "short.pcm", std::ios::binary) << "abc";
+        std::ofstream(dir / "raw.cfg") << "48000 1 1 0\n0\n0\nshort.pcm\n0\n0\n0\n";
+    }
+    for (const bool plugin : {true, false}) {
+        std::string text;
+        try {
+            filter_file_state(dir / "raw.cfg", ConfigurationSelection{48000, 1, 1},
+                              detail::libsndfile_files(), nullptr, plugin);
+        } catch (const std::exception& e) {
+            text = detail::advice_text(detail::advice_of(e));
+        }
+        require(has(text, "raw filter 'short.pcm'") && !has(text, "channel count") &&
+                    has(text, "--raw") != plugin &&
+                    has(text, "Plug-ins read raw filters as mono f32le.") == plugin,
+                std::string(plugin ? "plug-in" : "command line") + " raw filter: " + text);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -854,6 +876,7 @@ int main() {
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
         {"single_read", [&] { single_read(dir); }},
+        {"plugin_raw_filter", [&] { plugin_raw_filter(dir); }},
     });
     std::error_code ec;
     fs::remove_all(dir, ec);

@@ -102,7 +102,7 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
         if (channels_known ? !detail::channels_fit(refusal.inputs, refusal.outputs, *host)
                            : refusal.kind == HostFailureKind::channels) {
             if (host->inputs == 2 && host->outputs == 2)
-                return "Choose a mono, stereo or true-stereo IR file for this stereo track.";
+                return "Choose a mono, stereo or true-stereo filter for this stereo track.";
             return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
         }
         return "The host settings have changed. Try the filter again.";
@@ -426,12 +426,15 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     const int rate = host ? host->sample_rate : 0;
     if (!host) {
         // PLUG-44: one line, not two with the message's words again.
+        // DIAG-26: a value of its own, capitalised as the others are; hosts
+        // send their audio settings when they set the plug-in up, not on Play.
         audio.push_back({"Host",
-                         "not known yet",
+                         "Not sent by the host yet",
                          {},
                          false,
-                         "The sample rate and channels the host runs the plug-in with, known "
-                         "once it sends its audio settings."});
+                         "The sample rate and channels the host runs the plug-in with. Hosts "
+                         "send them when they set the plug-in up, usually when it is added or "
+                         "the project opens."});
     } else if (c &&
                !(failure && (failure->kind == HostFailureKind::sample_rate ||
                              failure->kind == HostFailureKind::channels)) &&
@@ -819,8 +822,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     auto software = execution_line();
     if (software.starts_with("Session: "))
         software.erase(0, 9);
-    if (!facts.file_reader.empty())
-        software += "; sound files read with " + facts.file_reader;
+    if (!facts.file_reader.empty()) {
+        // DIAG-26: the session line ends its sentence; this continues it.
+        if (software.ends_with('.'))
+            software.pop_back();
+        software += "; sound files read with " + facts.file_reader + ".";
+    }
     r.reference.emplace_back("Software", software);
 
     r.log_written = facts.log_written;
@@ -1036,9 +1043,15 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 std::string report_text(const HostReport& r) {
-    auto text = "Convolver diagnostics\n" + r.title + "\nStatus: " + r.status_name + ". " +
-                r.status.text + "\n\n" + r.explanation + "\n\nFilter: " + r.filter_name +
-                (r.filter_note.empty() ? "" : " " + r.filter_note) + "\n";
+    // DIAG-26: a status line that starts with the status word ("Bypassed: the
+    // input plays unfiltered.") is not given the word twice; an empty
+    // explanation adds no blank lines; the filter's note has its own line.
+    const auto& line = r.status.text;
+    auto text = "Convolver diagnostics\n" + r.title + "\nStatus: " +
+                (line.starts_with(r.status_name) ? line : r.status_name + ". " + line) + "\n" +
+                (r.explanation.empty() ? "" : "\n" + r.explanation + "\n") +
+                "\nFilter: " + r.filter_name + "\n" +
+                (r.filter_note.empty() ? "" : "Filter note: " + r.filter_note + "\n");
     // The filter's own values, as the window shows them under its name.
     if (!r.filter_rate.empty())
         text += "Filter values: " + r.filter_rate + ", " + r.filter_channels + ", " +

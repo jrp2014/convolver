@@ -747,9 +747,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         request.preset =
             storable_preset_name(state.preset_name) ? std::move(state.preset_name) : std::string();
         if (host && next) {
+            // DIAG-26: a file chosen now is not a saved filter, whatever
+            // the check.
             if (auto m = mismatch(*next, *host,
-                                  check == HostLoadCheck::keep_until_suited ? "the saved filter"
-                                                                            : "the filter")) {
+                                  check == HostLoadCheck::keep_until_suited &&
+                                          request.kind != HostRequestKind::chosen_file
+                                      ? "the saved filter"
+                                      : "the filter")) {
                 if (!keep_mismatch) {
                     // PLUG-42 (jrp, 21 November 2026): a refusal must be one
                     // the user can trust, so the refused filter is not held
@@ -821,10 +825,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             f.kind = HostFailureKind::saved_failure;
             f.request = request;
             f.silent = true;
-            f.message = {"a filter had failed to load when this project or preset was saved",
-                         "It records the failure, not a filter.",
-                         "Load a filter made for the host's sample rate and channels, then save "
-                         "again.",
+            // DIAG-26: what the user has, not the state's failed flag.
+            f.message = {"no filter is stored in this project or preset: a filter had failed to "
+                         "load when it was saved",
+                         "Convolver had no working filter when the project or preset was saved, "
+                         "so there was none to keep with it.",
+                         "Choose a filter made for the host's sample rate and channels, then save "
+                         "the project or preset again.",
                          {}};
             saved_failure = std::move(f);
         }
@@ -1306,11 +1313,13 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
         // PLUG-40: what to do now, given a configuration the host was seen
         // playing with (HostFilter::played_with()). With the longest prefix
         // and the log's pointer it fits max_status_text except with a
-        // fractional rate and ten or more channels, where the pointer is cut.
+        // fractional rate and ten or more channels, where the pointer is cut
+        // at a word (DIAG-26).
         // The window's Fix says it in full (settings_now_known()).
         if (host)
-            return "now known: " + host_rate_text(*host) + ", " +
-                   ports(host->inputs, host->outputs) + "; choose the list again.";
+            // DIAG-26: no second colon after "Silent: ", and a subject.
+            return "settings now known (" + host_rate_text(*host) + ", " +
+                   ports(host->inputs, host->outputs) + "); choose the list again.";
         return "no list entry yet; play audio once, then choose it again.";
     }
     return "the filter could not be loaded.";
@@ -1559,8 +1568,19 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         line.status != HostStatus::load_failed && line.status != HostStatus::fault &&
         !filter.waits_for_settings())
         line.text += " Latency " + std::to_string(settings.latency) + " frames not in use yet.";
-    if (line.text.size() > max_status_text)
-        line.text.resize(max_status_text);
+    if (line.text.size() > max_status_text) {
+        // DIAG-26: cut at a word, and say that it is cut; the window and the
+        // log give the whole of it.
+        auto end = line.text.rfind(' ', max_status_text - 3);
+        if (end == std::string::npos || end == 0)
+            end = max_status_text - 3;
+        while (end > 0 && (line.text[end - 1] == ',' || line.text[end - 1] == ';' ||
+                           line.text[end - 1] == ':' || line.text[end - 1] == '.' ||
+                           line.text[end - 1] == ' '))
+            --end;
+        line.text.resize(end);
+        line.text += "...";
+    }
     return line;
 }
 

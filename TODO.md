@@ -66,6 +66,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
+| **DIAG-27** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
@@ -278,6 +279,24 @@ Foundation items are parked by owner decision instead.
   and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
+- [ ] **DIAG-27 — Cause and Fix for the macOS reader and saved-state errors.**
+  An outside audit of 0.22.79's messages (4 December 2026, its Tier 3)
+  found that most errors from `portable/audio_toolbox.cpp` are a plain
+  `std::runtime_error`: no Cause or Fix, Core Audio codes such as
+  `(Core Audio error 'fmt?')` in the problem, "not a regular file" for a
+  folder, and fractional rates through `std::to_string(double)`
+  (`44100.500000 Hz`), where `portable/io.cpp` gives advice for the same
+  failures. The saved-state and preset readers (`portable/state.cpp`,
+  `portable/presets.cpp`, `plugins/vst3/processor.cpp`,
+  `plugins/au/effect_state.cpp`, `plugins/lv2/plugin.cpp`) speak of
+  "missing state length", "trailing host state bytes", "no chunk list",
+  `atom:Chunk` and `urid:map`; `std::filesystem` and libsndfile errors in
+  `portable/config.cpp` and `portable/sound_files.cpp` surface bare; and
+  `preparation_message()` can show `std::bad_alloc`. jrp chose to keep this
+  as an item rather than fix it before the other tiers. **Done when** each
+  of these says what happened in the user's words with a Cause and Fix as
+  `io.cpp` does, the macOS reader's are checked by `native.audio_toolbox`,
+  and the state readers' by the state and adapter tests.
 - [ ] **DOC-67 — Start the checking guides from the installers.**
   [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
   [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)

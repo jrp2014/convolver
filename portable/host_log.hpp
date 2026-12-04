@@ -124,6 +124,11 @@ std::string gain_words(const HostSettings&, const FilterGains* gains);
 // found, as a phrase (an exception's problem), when it could not.
 std::string gain_mode_line(const HostSettings&, const FilterGains&, bool has_filter,
                            const std::string& why = {});
+// DIAG-24: logged when the filter's estimate could not be found (`why`, as a
+// phrase) while Estimated is chosen: Clip-safe's figure plays, and how to try
+// again. Choosing Estimated while it is chosen changes nothing in any format,
+// so the retry goes through another mode.
+std::string estimate_not_found_line(const std::string& why);
 // PLUG-64: a new Gain mode, off the audio thread, the same in every format.
 // HostFilter::estimate() finds the filter's estimate when Estimated
 // (`chosen`) needs it and gives it in place to the processor `playing`
@@ -201,8 +206,8 @@ const Advice& failure_message(const HostFailure&);
 // PLUG-40 (jrp, 21 November 2026): a list refused because the host's
 // settings were not known, once they are: "The host's settings are now known
 // (48000 Hz, 2 in, 2 out): choose the configuration list again." The
-// window's Fix says it; Status says it shorter ("now known: 48000 Hz, 2 in,
-// 2 out; choose the list again."), from the same known layout.
+// window's Fix says it; Status says it shorter ("settings now known (48000 Hz,
+// 2 in, 2 out); choose the list again."), from the same known layout.
 std::string settings_now_known(const HostLayout&);
 // The failure's message as the window shows it with this known layout:
 // failure_message(), with settings_now_known() in place of the advice to play

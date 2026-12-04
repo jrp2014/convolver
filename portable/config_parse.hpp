@@ -246,10 +246,11 @@ bool raw_filter(const std::filesystem::path& resolved, const SoundFiles&);
 // Decode every path's selected IR channel into cfg (from configuration_graph).
 // Each file is opened and decoded once, however many paths name it (PERF-6).
 // budget counts decoded samples across one resolution operation, charging
-// every path as if its file were decoded for it alone.
+// every path as if its file were decoded for it alone. `plugin`: messages
+// name no command-line option (DIAG-25).
 std::vector<DecodedIr> decode_impulses(const ParsedDocument&, Configuration& cfg,
                                        std::size_t& budget, const SoundFiles&,
-                                       RawEncoding raw_encoding = {});
+                                       RawEncoding raw_encoding = {}, bool plugin = false);
 // A sound file used directly: diagonal routing, decoded coefficients.
 Configuration decode_audio_filter(SoundFile&, std::size_t& budget, const SourceLocation&);
 
