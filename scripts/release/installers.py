@@ -158,7 +158,9 @@ if [ -z "$user" ]; then
     say 'tidied no account: the installation does not name the account that started it'
     exit 0
 fi
-home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | /usr/bin/sed -n 's/^NFSHomeDirectory: //p')
+# dscl puts a value with a space on the next line, after a space (REL-37).
+home=$(/usr/bin/dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null |
+    /usr/bin/sed -n -e 's/^NFSHomeDirectory: //p' -e '/^NFSHomeDirectory:$/{n;s/^ //p;}')
 case "$home" in
     /*) ;;
     *) say "no home folder for $user"; exit 0 ;;

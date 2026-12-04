@@ -30,21 +30,31 @@
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tools">Convolver-tools.pkg</pkg-ref>
   <pkg-ref id="io.github.jrp2014.convolver.pkg.tidy">Convolver-tidy.pkg</pkg-ref>
   <script><![CDATA[
+    var foreign = false;
     function inventory(root, receiptDir) {
         var installed = [];
         var library = root + '/Library/';
-        function bundle(path) {
+        function bundle(path, identifier) {
             path = library + 'Audio/Plug-Ins/' + path;
             if (system.files.fileExistsAtPath(path)) {
                 var info = system.files.plistAtPath(path + '/Contents/Info.plist');
+                // REL-37: a bundle with Convolver's name and another
+                // identifier is another product's; the tidy script leaves
+                // it, and the notice says whose it is not.
+                var found = info && info.CFBundleIdentifier;
+                if (found != identifier) {
+                    installed.push(path + ' — not Convolver (' + (found || 'identifier unavailable') + ')');
+                    foreign = true;
+                    return;
+                }
                 // The version the tidy script compares; the rules below say
                 // what each destination does, so no copy gets a prediction.
                 var version = info && info.CFBundleShortVersionString;
                 installed.push(path + ' — ' + (version || 'version unavailable'));
             }
         }
-        bundle('VST3/Convolver.vst3');
-        bundle('Components/Convolver.component');
+        bundle('VST3/Convolver.vst3', 'io.github.jrp2014.convolver.vst3');
+        bundle('Components/Convolver.component', 'io.github.jrp2014.convolver.au');
         var tools = library + 'Application Support/Convolver';
         if (system.files.fileExistsAtPath(tools + '/bin/convolver')) {
             var receipt = system.files.plistAtPath(receiptDir + '/io.github.jrp2014.convolver.pkg.tools.plist');
@@ -56,6 +66,7 @@
     // The tidy choice's script (scripts/release/installers.py) alone decides
     // what moves, and writes what it moved or kept to the installer log.
     function installedCopies() {
+        foreign = false;
         var home = system.env.HOME;
         var installed = inventory('', '/private/var/db/receipts');
         if (home) installed = installed.concat(inventory(home, home + '/Library/Receipts'));
@@ -64,13 +75,18 @@
         my.result.title = 'Existing Convolver installations';
         my.result.message = installed.join('\n')
             + '\n\nOnly for me: the selected items install or update to @VERSION@ in your own Library. '
-            + 'Copies for all users stay.'
+            + 'Copies for all users stay; to remove them, run '
+            + 'sudo sh "/Library/Application Support/Convolver/uninstall.sh" in Terminal.'
             + '\n\nAll users: the selected items install or update to @VERSION@ in /Library. '
             + 'Then, with Move older copies in your account to the Trash, each of your own plug-ins '
             + 'whose version is known and no newer goes to your Trash, named with its version; a newer one, '
             + 'or one of unknown version, stays, and hosts keep using it. Once none of your plug-ins is left, '
             + 'your own tools are removed if their recorded version is no newer; files you added stay. '
             + 'Window > Installer Log lists what moved and what stayed.';
+        if (foreign) {
+            my.result.message += '\n\nA bundle marked not Convolver belongs to another product with the same name. '
+                + 'Nothing moves it, but installing in its Library would write over it, so move it elsewhere first.';
+        }
         return false;
     }
   ]]></script>
