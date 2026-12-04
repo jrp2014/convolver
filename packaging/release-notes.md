@@ -45,8 +45,9 @@ pre-commit runs it whenever the file changes.
   `%LOCALAPPDATA%\Convolver\Older copies`, from a page that appears only
   when there is one; a newer copy, one whose version cannot be read, one
   that also holds the plug-in for the other kind of Windows host (32-bit
-  or 64-bit), and one reached through a junction or link stay, with a
-  warning at the end ([installers]({docs}/install.md#installers)).
+  or 64-bit), and one reached through a junction or link stay; the
+  installer warns at the end about any that hosts may keep using
+  ([installers]({docs}/install.md#installers)).
 - The Windows installer replaces a `Convolver.vst3` already in the
   all-users VST3 folder only when it is Convolver's and holds no plug-in
   for the other kind of Windows host. Any other bundle of that name, such
@@ -55,7 +56,8 @@ pre-commit runs it whenever the file changes.
   macOS installer marks a plug-in with another identifier as "not
   Convolver" rather than listing it as a Convolver version, and, with
   **Only for me**, gives the command that removes the all-users copies
-  ([Windows]({docs}/install.md#windows)).
+  ([Windows]({docs}/install.md#windows), [older copies on
+  macOS]({docs}/install.md#older-copies-on-macos)).
 - The command-line tool's `--speaker-map config` is now `--speaker-map
   cfg`; the old spelling is refused with the new one as its fix ([speaker
   labels]({docs}/command-line.md#speaker-labels)). Messages use the words
