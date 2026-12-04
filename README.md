@@ -22,23 +22,32 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
 1. **Download** the file for your computer from the
    [release page](https://github.com/jrp2014/convolver/releases/tag/v0.22.68):
    - a Mac with Apple silicon: the file ending `macos-arm64.pkg`; an Intel
-     Mac: `macos-x86_64.pkg` ([which Mac you have](docs/use/install.md#installers));
+     Mac: `macos-x86_64.pkg` ([which Mac you have](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md#installers));
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
-     your host is a [32-bit program](docs/use/install.md#32-bit-windows-hosts);
+     your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md#32-bit-windows-hosts), which needs
+     the file ending `windows-x86-unsigned-setup.exe`;
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
-     ([install on Linux](docs/use/install.md#linux)).
+     ([install on Linux](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md#where-each-plug-in-goes)).
 2. **Install.** On Windows, first install the
-   [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64), which many
-   computers already have. Open the installer and keep its choices. The Mac
-   installers are signed and notarized. The Windows installer is unsigned,
-   so Windows may say it protected your PC: choose **More info**, then
-   **Run anyway** ([install the plug-ins](docs/use/install.md)).
+   [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
+   that matches the download, which many computers already have:
+   `vc_redist.x64.exe` for the x64 installer, `vc_redist.x86.exe` for the
+   32-bit one, even on a computer that has the x64 runtime. Each installer
+   stops and says so when its runtime is missing. Open the installer and
+   keep its choices. The Mac installers are signed and notarized. The
+   Windows installer is unsigned, so Windows may say it protected your PC:
+   choose **More info**, then **Run anyway**
+   ([install the plug-ins](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md), the guide for this download).
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
    track. In Convolver's window choose **Choose Filter** > **Choose File…**
    and pick `presets/echo-48000-stereo/filter.cfg` from the
    [installed examples](docs/use/first-sound-in-a-host.md#where-the-examples-are),
    or `echo-44100-stereo` if the host runs at 44100 Hz, as GarageBand does.
+   A Mac file dialog hides the Library folder where the installer puts
+   them: press **Command-Shift-G** and paste
+   `/Library/Application Support/Convolver/` (or the same path in your home
+   folder if you installed for yourself only).
    Play: each sound comes back three times, fading.
 
 [Your first sound in a host](docs/use/first-sound-in-a-host.md) continues
@@ -87,17 +96,20 @@ explains these words and where each kind of file comes from.
 
 ## Try it
 
-From a preview package: extract the ZIP, open Terminal in its folder (on
-Windows, PowerShell, with `.\bin\convolver.exe`) and filter one of the
-bundled examples, then check the result:
+The command-line tool is quickest to try from the ZIP package for your
+computer, on the same release page, which needs no installer: extract it,
+open Terminal in its folder (on Windows, PowerShell, with
+`.\bin\convolver.exe`) and filter one of the bundled examples, then check
+the result:
 
 ```sh
 ./bin/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
 ./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
 ```
 
-The second command prints `Match`. For an unsigned Mac download, clear
-its quarantine first ([unsigned previews](docs/use/install.md#unsigned-previews)).
+The second command prints `Match`. If macOS refuses to run the tool from
+a download its release notes call unsigned, see
+[unsigned previews](docs/use/install.md#unsigned-previews).
 [Your first filter](docs/use/first-filter.md) continues from here, and
 [your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
 plug-in in a host.

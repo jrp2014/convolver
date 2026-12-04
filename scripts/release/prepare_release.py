@@ -482,6 +482,20 @@ def notes(
         '## Download',
         '**Which file should I download?**',
         picker,
+        *(
+            # REL-38: the runtime goes first, so it sits beside the installer
+            # the picker offers, not only among the known limitations.
+            [
+                'Before the Windows installer, install the Microsoft Visual C++ 2015-2022 runtime for its '
+                'architecture, if the computer lacks it: `vc_redist.x64.exe` for the x86-64 files'
+                + (', `vc_redist.x86.exe` for the 32-bit ones, even beside the x64 runtime' if windows_32_bit else '')
+                + '. The installer stops and says so when it is missing '
+                f'([Windows]({docs}/install.md#windows), '
+                "[Microsoft's downloads](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist))."
+            ]
+            if 'windows-x86_64' in recommended
+            else []
+        ),
         (
             'On macOS and Windows the ZIP archive holds the same files for copying by hand. To check a download, '
             'compare its SHA-256 with the table below: `shasum -a 256 <file>` in '
