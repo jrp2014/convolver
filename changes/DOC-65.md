@@ -44,7 +44,9 @@
 - **4 December 2026.** 1.0's Intel Mac host test may be the `macos-x86_64`
   plug-in in a host running under Rosetta on Apple silicon, recorded as a
   test under Rosetta; the Intel CI runners keep testing the AVX2 kernels,
-  which Rosetta does not run (jrp, REL-35). This settles what the 4
+  which the Intel build did not choose under Rosetta on jrp's Mac
+  ([measurement](../docs/develop/fft-measurements.md#compiler-flags-on-apple-silicon))
+  (jrp, REL-35). This settles what the 4
   December decision on previews left open for 1.0. See
   [production gates](../docs/develop/releasing.md#production-gates).
 - **4 December 2026.** Every folder of released builds' files in

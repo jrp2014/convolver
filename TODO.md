@@ -104,7 +104,8 @@ Check the open pull requests for an ID before starting anything.
 Until REL-3, from jrp, 8 November 2026: "park any non-essential corner or
 edge case robustness tests" ([decision](docs/project/decisions.md#releases)).
 No existing test is removed, and a reproduced crash, lost state, unsafe
-output or wrong audio reopens an item at once. The FFmpeg and Media
+output or wrong audio reopens an item at once. Features and optimisation
+are parked until after 1.0 (jrp, 4 December 2026). The FFmpeg and Media
 Foundation items are parked by owner decision instead.
 
 | Items | Note |
@@ -178,7 +179,8 @@ Foundation items are parked by owner decision instead.
   **Remains** macOS 15 as the deployment target and in the
   [candidates table](docs/develop/releasing.md#candidates), install guide and
   release scripts; the Windows Server 2025 and Windows 11 on Arm jobs named
-  as Windows 11's evidence; and the steps and evidence entry for
+  as Windows 11's evidence; and the steps, evidence entry and
+  [release policy](packaging/release-policy.json) production rules for
   `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
   1.0 candidate can collect that evidence.
 - [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
