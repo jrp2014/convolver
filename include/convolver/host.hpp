@@ -519,7 +519,7 @@ std::string fault_message(const HostFaults&);
 // some of `faults` were counted before it, so they belong to the filter it
 // replaced and the status does not show them (DIAG-3: they are reported as
 // met around a filter change, not divided between the filters). `held`: the
-// status shows a load failure, which comes before Fault
+// status shows a load failure, or Waiting, which come before Fault
 // (HostFilter::failure_shown()), so it shows none of them.
 //
 // `waits` (ROBUST-14): `held`, and the status shows Waiting rather than Load
@@ -727,10 +727,11 @@ class HostFilter {
     // DIAG-1: whether host_status() shows a load failure, or Waiting for a
     // kept filter that does not suit the host, either of which comes before
     // Fault. Adapters pass it to HostProcessor::hold_fault_signal() after
-    // every load and rejection, and start() after every activation, so the
-    // audio thread does not show Fault over it either. ROBUST-14: the same
-    // test as host_status_value(), so a chosen filter awaiting validation
-    // (waiting()), whose status can show Fault, does not hold the signal.
+    // every load, rejection and confirm(), and start() after every
+    // activation, so the audio thread does not show Fault over it either.
+    // ROBUST-14: the same test as host_status_value(), so a chosen filter
+    // awaiting validation (waiting()) with no newer request refused, whose
+    // status can show Fault, does not hold the signal until confirm().
     bool failure_shown() const noexcept {
         return shown_failure().has_value() || failed_;
     }

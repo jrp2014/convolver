@@ -133,16 +133,17 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
-        // ROBUST-14: without throwing (a folder that may not be read), so the
-        // error stays a ConfigurationError that the loaders explain.
+        // ROBUST-14: without throwing, so the error stays a ConfigurationError
+        // that the loaders explain. A file whose folder may not be searched
+        // cannot be checked: it is not said to be missing.
         std::error_code error;
-        const bool there = std::filesystem::exists(path, error);
+        const bool there = std::filesystem::exists(path, error) || error;
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
              there ? "The file is there, but this program may not read it."
                    : "There is no file at " + utf8_string(path) + ".",
-             there ? "Check the file's permissions."
+             there ? "Check the permissions of the file and of the folders that hold it."
                    : "Check the name and folder (letter case counts on Linux and on "
                      "case-sensitive macOS volumes).",
              {}});

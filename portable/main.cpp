@@ -623,7 +623,7 @@ std::string read_wisdom(const std::filesystem::path& path) {
         std::error_code error; // ROBUST-14: a folder that may not be read throws otherwise.
         throw convolver::detail::AdvisedError<std::runtime_error>(
             {"cannot open the FFTW wisdom file " + utf8_string(path),
-             std::filesystem::exists(path, error)
+             std::filesystem::exists(path, error) || error
                  ? "The file is there, but this program may not read it."
                  : "There is no file at that path.",
              "Check the path, or save wisdom first with --tune-fft.",

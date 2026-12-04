@@ -4203,6 +4203,29 @@ void chosen_before_host_plays() {
                     summary.find("48000 Hz") != std::string::npos,
                 ("the window's report while playing at 48 kHz: " + summary).c_str());
     }
+    // ROBUST-14 (the independent review): that read confirmed the mismatch,
+    // so Status shows Waiting, which comes before Fault; a fault met now is
+    // not written to the Status parameter as Fault.
+    {
+        std::array<float, 64> in{}, out{};
+        in[0] = std::numeric_limits<float>::quiet_NaN();
+        float* in_channel = in.data();
+        float* out_channel = out.data();
+        AudioBusBuffers input{}, output{};
+        input.numChannels = output.numChannels = 1;
+        input.channelBuffers32 = &in_channel;
+        output.channelBuffers32 = &out_channel;
+        ParameterChanges changes;
+        ProcessData d{};
+        d.symbolicSampleSize = kSample32;
+        d.numInputs = d.numOutputs = 1;
+        d.inputs = &input;
+        d.outputs = &output;
+        d.numSamples = 64;
+        d.outputParameterChanges = &changes;
+        require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
+                "Fault written to Status while it shows Waiting");
+    }
     silent("a 44.1 kHz file played at 48 kHz");
     require(p.setActive(false) == kResultOk, "before play: playback stops at last");
     silent("stopped after playback confirmed the mismatch");

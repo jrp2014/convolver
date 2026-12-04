@@ -214,6 +214,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Under control_, after every load, rejection and activation: the audio
     // thread must not show Fault over a load failure (failure_shown()).
     void hold_fault_signal() const noexcept;
+    // PLUG-27: while the host plays, confirms the filter it plays
+    // (HostFilter::confirm()) and holds the fault signal to match. Under control_.
+    void confirm_playing();
     // Audio thread: writes Fault to the Status parameter for new faults.
     void signal_faults(HostProcessor*, Steinberg::Vst::ProcessData&) noexcept;
     Steinberg::tresult arrange(Steinberg::Vst::SpeakerArrangement*, Steinberg::int32,

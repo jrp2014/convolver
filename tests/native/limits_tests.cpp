@@ -153,7 +153,10 @@ void unsearchable_folder(const fs::path& dir) {
         try {
             static_cast<void>(detail::read_configuration_text(locked / "a.cfg"));
         } catch (const detail::ConfigurationError& e) {
-            code = e.code();
+            // Not said to be missing (the independent review).
+            code = std::string(e.what()).find("There is no file") == std::string::npos
+                       ? e.code()
+                       : std::string("said to be missing: ") + e.what();
         } catch (const std::exception& e) {
             code = e.what();
         }
