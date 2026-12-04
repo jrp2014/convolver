@@ -19,8 +19,9 @@
 - **4 December 2026.** Configurations and lists stay UTF-8 only (a
   byte-order mark and CRLF line endings accepted); Convolver does not guess
   Windows-1252 or another code page, because a guess could pick a different
-  IR file. A name keeps the spelling the user gave and the file system
-  resolves it, composed and decomposed accents included. If users turn up
+  IR file. A name keeps the spelling the user gave: Convolver does not
+  normalise accents, so whether a composed spelling finds a decomposed name
+  is up to the file system. If users turn up
   with real legacy files, an explicit conversion option is the way to
   consider, not a guess (jrp, accepting an external review of text
   encoding). See [configuration](../docs/use/configuration.md).
