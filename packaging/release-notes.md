@@ -39,11 +39,13 @@ pre-commit runs it whenever the file changes.
   it. On macOS the installer lists every copy it finds and, with **Move
   older copies in your account to the Trash** (selected), moves each of your
   own plug-ins that is no newer than the all-users one to your Trash, named
-  with its version, and removes your own tools with their uninstaller. On
-  Windows an older copy in your account's VST3 folder moves, whole, to
+  with its version, and then, if none of your plug-ins is left and your
+  tools are no newer, removes them with their uninstaller. On Windows a copy in your
+  account's VST3 folder that is no newer moves, whole, to
   `%LOCALAPPDATA%\Convolver\Older copies`, from a page that appears only
-  when there is one; a newer copy, or one whose version cannot be read,
-  stays, with a warning at the end
+  when there is one; a newer copy, one whose version cannot be read, and
+  one that also holds the plug-in for the other kind of Windows host (32-bit
+  or 64-bit) stay, with a warning at the end
   ([installers]({docs}/install.md#installers)).
 - The command-line tool's `--speaker-map config` is now `--speaker-map
   cfg`; the old spelling is refused with the new one as its fix ([speaker
@@ -55,7 +57,7 @@ pre-commit runs it whenever the file changes.
 - When a host starts the LV2 plug-in in Gain mode Estimated, its log now
   names the estimate that plays from the first sample, rather than saying
   that the Clip-safe figure plays until the estimate is found, which never
-  happened.
+  happened ([the Gain mode]({docs}/plugins.md#settings)).
 - The guides are rewritten for newcomers. They start with the installer
   for each system and a short first sound in a host, explain up front what
   an impulse response, a `.cfg`, a configuration list, a preset and a
@@ -170,7 +172,7 @@ pre-commit runs it whenever the file changes.
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
 - Checks of the changes since 0.22.68 include automated tests: the macOS
-  installer was run for one account and then for all users on clean CI
+  installer was run for one account and then for all users on CI
   machines, and the Trash, the tools folder and the receipts checked; the
   Windows installer, on Windows CI machines, moved older per-user copies
   and replaced a bundle copied by hand into the all-users folder, and kept
