@@ -16,36 +16,14 @@ three more times, fading) and `repeat-48000-stereo/filter.cfg` (each sound
 once more, a quarter of a second later), then save, close and reopen the project: the filter is still
 there. Your own IR file, `.cfg` or configuration list loads the same way,
 from any folder. Presets are an [optional route](#optional-load-a-preset).
-Audacity needs a few extra steps ([In Audacity](#in-audacity)).
+Audacity needs a few extra steps ([use Convolver in Audacity](audacity.md)).
 
 You need a plug-in host that loads VST® 3, such as REAPER or Audacity
 (version 4 or later), or one that loads Audio Units, such as GarageBand or
 Logic. On macOS both formats have the same window, and the VST3 plug-in on
-Windows has it too, so the steps are the same. On Linux the VST3 plug-in
-has no window yet: use a [preset](#optional-load-a-preset) instead. On Linux the LV2 plug-in also
-works, in hosts such as Ardour: add the Convolver layout that matches the
-track (2→2 for stereo, [LV2 layouts](plugins.md#lv2-channel-layouts)) and
-pick the same `filter.cfg` with the file chooser of its **Filter**
-parameter ([LV2 filter files](plugins.md#lv2-filter-files)); its
-**Status** shows Active once the filter plays. Installing a plug-in does not
-filter an ordinary music player or everything the computer plays; for that,
-see the [Equalizer APO export](equalizer-apo.md) on Windows and
-[PipeWire](pipewire.md) on Linux.
-
-**Before you start:**
-
-- The filter's sample rate must match the host's: Convolver does not
-  resample. Audacity plays effects at its Default sample rate, which can
-  differ from the rate it exports at.
-- Changing **Latency** during playback leaves a short gap and cuts off a
-  tail that is still sounding; hosts differ in when they line the audio up
-  again ([latency and tail](plugins.md#latency-and-tail)).
-- A host's own switch that turns an effect off or offline can route audio
-  around Convolver unfiltered, unlike Convolver's bypass. With a crossover
-  that can send full-range audio to a tweeter ([bypass](plugins.md#bypass)).
-- The project saves a copy of the filter, not a link to its file: after
-  reopening, **Reload** in the **Choose Filter** menu stays dimmed until
-  you choose the file again.
+Windows has it too, so the steps are the same. On Linux, see
+[on Linux](#on-linux). Set the host to the filter's sample rate first:
+Convolver never resamples.
 
 ## 1. Choose a filter
 
@@ -184,65 +162,37 @@ choosing an entry from a list, and the folders where hosts look for presets.
 
 ## In Audacity
 
-Audacity's own preset menu and Convolver's **Choose File…** and recent files
-are the routes checked in Audacity 4.0.2 (VST3, on macOS;
-[status](../project/status.md#checks-left-before-publication)), on a build
-that had separate **Choose…** and **Recent** buttons in place of the
-**Choose Filter** menu: a filter chosen before playing was in the export
-and, after saving and reopening the project, in the next export; one chosen
-from **Recent** was in the export. **Reload**, reloading when the file
-changes, a `.vstpreset` chosen in the window, and Audacity on Windows are
-not yet checked. Audacity sets up the plug-in at 44.1 kHz until it first
-plays, so a single IR file or `.cfg` chosen before then is kept and checked
-when Audacity plays. A configuration list chosen before then should load
-when Audacity first plays with Convolver's window open, and otherwise needs
-choosing again after one playback
-([when a chosen file is checked](plugins.md#loading-a-filter)); automated
-tests check this, but not yet Audacity itself, where 0.18.10 left such a
-list silent.
-If you load a filter in an unchecked way, export a few seconds and check that
-the export has the filter you chose (for example by comparing it with
-`convolver --compare`, as in [check a stereo filter in a host](check-a-stereo-filter.md)).
+Audacity plays effects at its *Default sample rate*, which can differ from
+the rate it exports at, and its own preset menu does not import
+`.vstpreset` files. [Use Convolver in Audacity](audacity.md) gives
+the steps.
 
-1. Set *Audio setup › Audio settings › Default sample rate*, and the
-   project's rate, to the filter's rate. Audacity plays effects at the
-   Default sample rate, which can differ from the rate it exports at. Use
-   stereo or mono filters: Audacity runs the plug-in in stereo even on a
-   mono track, and a mono filter plays on each channel.
-2. Audacity's preset menu does not import `.vstpreset` files; it lists the
-   ones in the VST3 folder for all users,
-   `/Library/Audio/Presets/Convolver/Convolver/` on macOS
-   ([preset folders](presets.md#preset-folders)). Copy the presets there
-   (this needs an administrator), then restart Audacity, which reads the
-   folder once per session. For your own filter, make a preset first, as
-   in [optional: load a preset](#optional-load-a-preset), named after its
-   rate (`room-48000.vstpreset`):
+## On Linux
 
-   ```sh
-   sudo mkdir -p /Library/Audio/Presets/Convolver/Convolver
-   sudo cp presets/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
-   ```
-
-   Or skip the copying: in step 3, instead of the preset menu, open
-   Convolver's window (*Use vendor UI*) and choose the `.vstpreset` from
-   any folder with **Choose File…**
-   ([a preset in the window](plugins.md#a-preset-in-the-window)). A
-   `.vstpreset` chosen this way is not yet checked in Audacity, so the
-   export check above applies.
-3. Add Convolver as a real-time effect and choose the preset by its file
-   name from Audacity's preset menu. To see Convolver's window and status,
-   turn on *Preset options › Use vendor UI*.
-4. Play, export a few seconds and listen to the export; save the project,
-   reopen it and play again.
-
-A long filter delays the start of playback in Audacity. On an M5 Max with
-Audacity 4.0.2 and Convolver 0.19.21, a 30 s stereo filter added about
-0.12 s from Play to first sound and a 120 s filter added about 0.40 s,
-compared with no effect. The delay recurred on each Play
-([measurements](../develop/load-timing.md#a-hosts-playback-start-perf-22)).
+The VST3 plug-in has no window on Linux yet: load the example's
+[preset](#optional-load-a-preset) instead, and set Gain, Mix and Latency
+in the host's own controls. The LV2 plug-in works in hosts such as Ardour:
+add the Convolver layout that matches the track (2→2 for stereo,
+[LV2 layouts](plugins.md#lv2-channel-layouts)) and pick the same
+`filter.cfg` with the file chooser of its **Filter** parameter
+([LV2 filter files](plugins.md#lv2-filter-files)); its **Status** shows
+Active once the filter plays.
 
 ## What to expect
 
+- Installing a plug-in does not filter an ordinary music player or
+  everything the computer plays; for that, see the
+  [Equalizer APO export](equalizer-apo.md) on Windows and
+  [PipeWire](pipewire.md) on Linux.
+- The project saves a copy of the filter, not a link to its file: after
+  reopening, **Reload** in the **Choose Filter** menu stays dimmed until
+  you choose the file again.
+- Changing **Latency** during playback leaves a short gap and cuts off a
+  tail that is still sounding; hosts differ in when they line the audio up
+  again ([latency and tail](plugins.md#latency-and-tail)).
+- A host's own switch that turns an effect off or offline can route audio
+  around Convolver unfiltered, unlike Convolver's bypass. With a crossover
+  that can send full-range audio to a tweeter ([bypass](plugins.md#bypass)).
 - Each side of a filter can have 1 to 8 channels.
 - Processing is single precision, including in hosts that use 64-bit buffers.
 - After the input stops, the filter's tail still plays out.

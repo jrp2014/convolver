@@ -106,7 +106,7 @@ From the top, the window has:
   host does with that differs: most mark the project unsaved. A host that
   cannot be told (Audacity 4.0.2) is shown a change of Latency that keeps
   its value instead, so that it stores the new filter; this is checked in
-  Audacity 4.0.2 on macOS ([in Audacity](first-sound-in-a-host.md#in-audacity)).
+  Audacity 4.0.2 on macOS ([in Audacity](audacity.md)).
   The
   file is read and the filter prepared before the window responds again,
   so a very long filter can make the window (and the host) pause for a

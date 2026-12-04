@@ -62,7 +62,7 @@ If the host lists an older version than the one you installed, an older
 copy is in your own account's plug-in folder, which hosts search first.
 Keep one copy ([replace or remove](install.md#replace-or-remove)); the
 installers move such a copy for you when you install for all users
-([installers](install.md#installers)).
+([macOS](install.md#older-copies-on-macos), [Windows](install.md#windows)).
 
 ## A plug-in plays silence
 
@@ -129,7 +129,8 @@ See [PipeWire troubleshooting](pipewire.md#troubleshooting).
 
 If none of this helps, or Convolver did something it should not, open an
 issue: [report a problem](report-a-problem.md) says what to collect on each
-system and how to send it.
+system and how to send it. To ask how to do something, use
+[Q&A](https://github.com/jrp2014/convolver/discussions/categories/q-a) in the project's GitHub Discussions.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

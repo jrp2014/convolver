@@ -9,47 +9,143 @@ package or from your own build. Afterwards, follow
 
 **In short:**
 
-- Copy the whole plug-in bundle (a folder, not just the file inside it) into a
-  folder your host scans, then ask the host to rescan.
-- Preview packages contain the VST® 3 plug-in on macOS, Windows and Linux,
-  the Audio Unit on macOS and the LV2 plug-in on Linux.
-- On Windows, take the x64 package (`windows-x86_64`) unless your host is
-  a 32-bit program; the `windows-x86` package is for
-  [32-bit hosts](#32-bit-windows-hosts).
-- For Mac packages identified as signed and notarized in the release notes,
-  open the installer normally or copy the bundles from the ZIP. For unsigned
-  Mac previews, allow the installer once in
-  **Privacy & Security**, or, from the ZIP archive, clear the download
-  quarantine for the Convolver bundles only; on Windows, an installer shows a
-  SmartScreen warning.
+- On macOS and Windows, run the installer from the release page and keep its
+  choices. On Linux, copy the bundles from the ZIP archive into your plug-in
+  folders.
+- On a Mac, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
+  On Windows, take `windows-x86_64` unless your host is a
+  [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
+  runtime first if you do not have it.
+- Then open the host and let it rescan its plug-ins.
+- Every package has the VST® 3 plug-in, on macOS the Audio Unit and on Linux
+  the LV2 plug-in, with the command-line tools, example filters and these
+  guides.
 
-## What a preview package contains
+**Status:** the installers have not yet been tried by a person on a clean
+computer; the [status page](../project/status.md) says what has.
 
-`VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
-on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
-and `convolver-equalizer-apo`), example filters and their presets in `presets/`, the first-use
-examples with presets made from them in `examples/first-use/`, these pages in
-`docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. Check the package's
-SHA-256 checksum against the one published with it before going further:
-`shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
-`Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
-prints must equal the published one (case does not matter); if it does not,
-download the package again.
+<a id="installers"></a>
 
-The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
-built with Apple's AudioUnitSDK (Apache-2.0); everything else is
-GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
+## macOS
 
-Windows needs the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
-(also called the 2015–2022 runtime):
-`vc_redist.x64.exe`, or `vc_redist.x86.exe` for the
-[32-bit package](#32-bit-windows-hosts). The installer stops and says so
-if it is missing. The plug-in has
-its own FFT code and needs no other library.
+1. Download the installer for your Mac's processor from the release page:
+   the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
+   for Intel (`…-unsigned.pkg` for an unsigned preview), and
+   [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
+   M1) on Apple silicon and **Processor** on Intel.
+2. Open it. A signed and notarized installer opens normally; the release
+   notes say whether yours is. For an unsigned one, see
+   [unsigned previews](#unsigned-previews).
+3. In **Destination Select**, choose **Install for me only** for your home
+   folder's `~/Library` or **Install for all users of this computer** for
+   `/Library`. Before you choose, the installer lists the Convolver versions
+   already in both places and gives the rule each choice follows (see
+   [older copies](#older-copies-on-macos)).
+4. Keep the selected items: both plug-ins, the tools, and **Move older
+   copies in your account to the Trash**. **Customize** shows the version
+   and destination of each item and lets you leave items out.
+5. Open your host and let it rescan its plug-ins.
 
-## Where each plug-in goes
+Inside the selected Library the VST3 goes in `Audio/Plug-Ins/VST3`, the
+Audio Unit in `Audio/Plug-Ins/Components`, and the tools, examples and
+guides in `Application Support/Convolver`
+([where the examples are](first-sound-in-a-host.md#where-the-examples-are)).
 
-Close the host first. Copy the complete bundle; keep the tools, examples and
+**If GarageBand, Logic or another Audio Unit host does not list
+Convolver** after a rescan, macOS's cached list of Audio Units may be out
+of date. Refresh it and check the unit with Apple's validator:
+
+```sh
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+auval -v aufx Conv CONV
+```
+
+The unit appears as **Convolver: Convolver** among effects. Logic and
+GarageBand run the same check when they first see it.
+
+### Older copies on macOS
+
+Hosts look in your own account's plug-in folder before the all-users one
+and use the first Convolver they find there, so an older copy in your own
+folder would hide a new installation for all users. The installer deals
+with that:
+
+| You have | You choose | What happens to your copies |
+| --- | --- | --- |
+| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left, the all-users tools are installed and your own are no newer, your own tools are removed by their uninstaller, leaving any files you added; tools whose installation record is missing stay, because their version is unknown. A newer copy of yours stays, and hosts keep using it; so does one whose version cannot be read, and one reached through a linked folder. |
+| Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
+| Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
+
+The installer tidies only the account that started it, and moves nothing in
+other accounts' folders; an installation from the command line or a
+management tool that does not name that account tidies none. Its log
+(**Window > Installer Log**) lists each step under "Convolver".
+
+The 0.22.27 installer offered only the all-users location.
+
+## Windows
+
+1. Install the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (also
+   called the 2015–2022 runtime), `vc_redist.x64.exe`, if your computer
+   does not have it; the 32-bit package needs `vc_redist.x86.exe`. The
+   installer stops and says so if it is missing. The plug-in has its own
+   FFT code and needs no other library.
+2. Download the file ending `windows-x86_64-unsigned-setup.exe` from the
+   release page, or `windows-x86-unsigned-setup.exe` for a
+   [32-bit host](#32-bit-windows-hosts), and
+   [check the download](#check-the-download) if you wish.
+3. Open it. Windows may say "Windows protected your PC": choose **More
+   info**, check that the publisher is "Unknown publisher" and that the file
+   name matches, then **Run anyway**.
+4. Choose the folder for the tools, examples and guides (`C:\Program
+   Files\Convolver` by default). The plug-in goes in the all-users VST3
+   folder, `C:\Program Files\Common Files\VST3`. Upgrading removes the
+   previous version's files first, and a bundle copied there by hand is
+   replaced whole.
+5. Open your host and let it rescan its plug-ins.
+
+Hosts look in your own account's plug-in folder before the all-users one.
+If your account's VST3 folder
+(`%LOCALAPPDATA%\Programs\Common\VST3`) holds a Convolver for the same
+processor type that is no newer, the installer shows a page that moves it,
+ticked, to `%LOCALAPPDATA%\Convolver\Older copies` (beside the Convolver
+log), where hosts do not look; delete it there once you no longer need it,
+or untick the item to keep the copy where it is. If that copy is newer,
+its version cannot be read, it also holds the plug-in for the other kind
+of Windows host (32-bit or 64-bit), or you kept it, the installer says at
+the end that hosts will keep using it. The installer runs as an administrator, so if you sign in
+with another account's password to install, it looks in that account's
+folder, not yours.
+
+## Linux
+
+Linux has the ZIP archive only ([check the download](#check-the-download)
+if you wish). Extract it into a new folder and copy the
+bundles for your account:
+
+```sh
+unzip Convolver-VERSION-linux-x86_64.zip -d Convolver
+cd Convolver
+mkdir -p ~/.vst3 ~/.lv2
+cp -R VST3/Convolver.vst3 ~/.vst3/
+cp -R LV2/convolver.lv2 ~/.lv2/
+```
+
+Remove an older copy first (`rm -rf ~/.vst3/Convolver.vst3 ~/.lv2/convolver.lv2`)
+rather than copying over it, so no files from the old version stay inside
+the bundle. Then open your host and let it rescan. `lv2ls` (in Debian's
+and Ubuntu's `lilv-utils`) lists the LV2 plug-ins a host will see;
+Convolver appears once per channel layout
+([LV2 layouts](plugins.md#lv2-channel-layouts)). To filter everything the
+computer plays, continue with [PipeWire](pipewire.md).
+
+<a id="where-each-plug-in-goes"></a>
+
+## Copy a plug-in by hand
+
+On any system you can copy a bundle from the ZIP archive instead of using
+the installer. For an unsigned Mac ZIP, also clear the quarantine
+([unsigned previews](#unsigned-previews)). Close the host first. Copy the complete bundle; keep the tools, examples and
 these pages together in a separate folder.
 
 | Plug-in | System | Folder for your account | For all accounts |
@@ -64,32 +160,11 @@ Then reopen the host, turn on scanning for that format if needed, and use its
 rescan command. Exact menu names depend on the host. Steinberg lists every
 standard [VST3 location](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical%2BDocumentation/Locations%2BFormat/Plugin%2BLocations.html).
 
-**Audio Unit:** macOS caches its list of units. After copying, refresh it and
-check the unit with Apple's validator:
-
-```sh
-killall -9 AudioComponentRegistrar 2>/dev/null || true
-auval -v aufx Conv CONV
-```
-
-The unit appears as **Convolver: Convolver** among effects. Logic and
-GarageBand run the same check when they first see it.
-
-**LV2:** from the unpacked Linux package, copy the bundle for your account:
-
-```sh
-mkdir -p ~/.lv2
-cp -R LV2/convolver.lv2 ~/.lv2/
-```
-
-Replace any older `convolver.lv2` there rather than keeping both. With your
-own build, you can instead add the build folder to the host's search path,
-for example by starting the host with
+After copying an Audio Unit, refresh macOS's list of units with the two
+commands under [macOS](#macos). For the LV2 plug-in from your own build,
+you can instead add the build folder to the host's search path, for
+example by starting the host with
 `LV2_PATH="$HOME/src/convolver/build/lv2:$HOME/.lv2:/usr/local/lib/lv2:/usr/lib/lv2"`.
-`lv2ls` (in Debian's and Ubuntu's `lilv-utils`) lists what the host will
-see; Convolver appears once per channel layout
-([LV2 layouts](plugins.md#lv2-channel-layouts)). To filter everything the
-computer plays, continue with [PipeWire](pipewire.md).
 
 ## 32-bit Windows hosts
 
@@ -127,6 +202,25 @@ name of a 32-bit program.
   when they would load in a 64-bit host.
 - It has been checked only automatically, on Windows CI machines, so far.
 
+## What a preview package contains
+
+`VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
+on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
+and `convolver-equalizer-apo`), example filters and their presets in `presets/`, the first-use
+examples with presets made from them in `examples/first-use/`, these pages in
+`docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
+built with Apple's AudioUnitSDK (Apache-2.0); everything else is
+GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
+
+### Check the download
+
+Check the package's
+SHA-256 checksum against the one published with it before installing:
+`shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux, or
+`Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
+prints must equal the published one (case does not matter); if it does not,
+download the package again.
+
 ## Unsigned previews
 
 Use these steps when the release notes identify your download as unsigned.
@@ -157,70 +251,6 @@ Use these steps when the release notes identify your download as unsigned.
   file name matches, then **Run anyway**. Copying the bundle from the ZIP
   shows no warning.
 
-## Installers
-
-Preview installers are also made for macOS and Windows; Linux has the ZIP
-archive only. They have not yet been tried by a person on a clean computer. The Windows installer puts the plug-in in the
-all-users VST3 folder and the tools in the Convolver folder you choose;
-upgrading removes the previous version's files first, and a bundle copied
-there by hand is replaced whole.
-
-Hosts look in your own account's plug-in folder before the all-users one
-and use the first Convolver they find there, so an older copy in your own
-folder would hide a new installation for all users. The installers deal
-with that for you:
-
-- **Windows:** if your account's VST3 folder
-  (`%LOCALAPPDATA%\Programs\Common\VST3`) holds a Convolver for the same
-  processor type that is no newer, the installer shows a page that moves it,
-  ticked, to `%LOCALAPPDATA%\Convolver\Older copies` (beside the Convolver
-  log), where hosts do not look; delete it there once you no longer need it,
-  or untick the item to keep the copy where it is. If that copy is newer,
-  its version cannot be read, it also holds the plug-in for the other kind
-  of Windows host (32-bit or 64-bit), or you kept it, the installer says at
-  the end that hosts will keep using it. The installer runs as an administrator, so if you sign in
-  with another account's password to install, it looks in that account's
-  folder, not yours.
-- **macOS:** see below.
-
-On macOS, choose the installer for your Mac's processor: `macos-arm64`
-for Apple silicon, `macos-x86_64` for Intel. **Apple menu > About This
-Mac** shows **Chip** (such as Apple M1) on Apple silicon and **Processor**
-on Intel. In **Destination
-Select**, choose **Install for me only** for your home folder's `~/Library`
-or **Install for all users of this computer** for `/Library`. Before you
-choose, the installer lists the Convolver versions already in both places
-and gives the rule each choice follows; afterwards, its log says what moved
-and what stayed. The 0.22.27
-installer offered only the all-users location.
-
-Both plug-ins, the tools and **Move older copies in your account to the
-Trash** are selected by default. **Customize** shows the version and
-destination of each item and lets you leave items out. Inside the selected
-Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
-`Audio/Plug-Ins/Components`, and the tools, examples and guides in
-`Application Support/Convolver`
-([where the examples are](first-sound-in-a-host.md#where-the-examples-are)).
-
-| You have | You choose | What happens to your copies |
-| --- | --- | --- |
-| Copies in your own Library | All users | Each plug-in of yours that is no newer than the all-users one goes to your Trash, named with its version (`Convolver 0.22.27.vst3`); drag it back to use it again. If macOS does not let the installer use your Trash, it goes to `Library/Audio/Plug-Ins/Convolver older copies` in your home folder instead, where hosts do not look. Then, if none of your plug-ins is left, the all-users tools are installed and your own are no newer, your own tools are removed by their uninstaller, leaving any files you added; tools whose installation record is missing stay, because their version is unknown. A newer copy of yours stays, and hosts keep using it; so does one whose version cannot be read, and one reached through a linked folder. |
-| Copies for all users | Only for me | They stay, for other accounts; hosts on your account may still find them. The installer gives the command to remove them: `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`. |
-| Copies in the place you choose | That place | They are updated, unless one is newer than the installer's. |
-
-The installer tidies only the account that started it, and moves nothing in
-other accounts' folders; an installation from the command line or a
-management tool that does not name that account tidies none. Its log
-(**Window > Installer Log**) lists each step under "Convolver".
-
-To remove a per-user installation with the tools, close your host and run
-`sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
-all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
-The script removes the shipped files in its own Library and leaves your
-own presets and files. If you installed just a plug-in, remove its bundle
-from the matching Library.
-After installing, refresh the Audio Unit list as above.
-
 ## Replace or remove
 
 Close the host before replacing or removing a bundle, and keep backups of your
@@ -238,6 +268,15 @@ To remove a copied installation, delete only the bundle you copied
 and the extracted package folder. Uninstallers leave other plug-ins, projects
 and your own presets alone; on Windows, a file in use stops the uninstaller,
 which you can then run again.
+
+On macOS, to remove a per-user installation with the tools, close your host and run
+`sh "$HOME/Library/Application Support/Convolver/uninstall.sh"`. For an
+all-users installation run `sudo sh "/Library/Application Support/Convolver/uninstall.sh"`.
+The script removes the shipped files in its own Library and leaves your
+own presets and files. If you installed just a plug-in, remove its bundle
+from the matching Library. On Windows, remove Convolver (or **Convolver
+(32-bit)**) in **Settings > Apps > Installed apps** (on Windows 10,
+**Apps & features**).
 
 ## Check it worked
 

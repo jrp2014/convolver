@@ -366,8 +366,10 @@ def run_documented(cli, work, examples):
     renders = {}
     worst = 0.0
     for page, tokens in documented_commands():
-        if tokens[0] != './build/convolver':
-            raise ValueError(f'{page}: first-use commands start with ./build/convolver: {tokens}')
+        # A source build's path, or a package's (DOC-62: the first-filter
+        # guide starts from a downloaded package); both run the built CLI.
+        if tokens[0] not in ('./build/convolver', './bin/convolver'):
+            raise ValueError(f'{page}: first-use commands start with ./build/convolver or ./bin/convolver: {tokens}')
         print('+', shlex.join(tokens), flush=True)
         subprocess.run([str(cli), *tokens[1:]], cwd=work, check=True)
         if '--output' not in tokens:

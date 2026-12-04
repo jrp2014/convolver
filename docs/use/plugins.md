@@ -173,7 +173,7 @@ plug-in on Linux), and in an LV2 host with no file chooser. In
 Audacity 4.0.2 (VST3, on macOS) both routes are checked: its preset menu,
 and the window, where a filter chosen with Choose File… was kept for exports and
 saved projects and one chosen from the recent files for an export
-([in Audacity](first-sound-in-a-host.md#in-audacity)).
+([in Audacity](audacity.md)).
 
 The filter is prepared away from the audio, then installed. A filter loaded
 before any audio plays starts at once; one loaded during playback fades in
@@ -761,7 +761,8 @@ has tried, and with which version, are on the
 - Audacity 4.0.2 cannot be told that the project has changed, so Convolver
   shows it a change of Latency that keeps its value, and Audacity stores
   the new filter ([Convolver's window](plugin-window.md#what-the-window-shows)).
-- Step by step: [in Audacity](first-sound-in-a-host.md#in-audacity).
+
+- Step by step: [use Convolver in Audacity](audacity.md).
 
 ### GarageBand
 
