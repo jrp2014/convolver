@@ -844,6 +844,26 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-37 — Name another product's bundle in the macOS installer's
+  notice.** 4 December 2026, from an external review of 0.22.41 to 0.22.75
+  ([older copies on macOS](docs/use/install.md#older-copies-on-macos)).
+- [x] **REL-36 — Leave a per-user copy reached through a link.** 4 December
+  2026, from an external review of 0.22.41 to 0.22.75
+  ([Windows](docs/use/install.md#windows)).
+- [x] **REL-35 — Run the scripts on Python 3.8 and 3.9 again.** 4 December
+  2026, from an external review of 0.22.68 to 0.22.75
+  ([compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **REL-34 — Replace only Convolver's own bundle in Common Files.**
+  4 December 2026, from an external review of 0.22.68 to 0.22.75
+  ([Windows](docs/use/install.md#windows)).
+- [x] **REL-38 — Name the Windows runtime beside the download picker.**
+  4 December 2026, from an external review of 0.22.41 to 0.22.75.
+- [x] **DOC-66 — Correct two of DOC-63's diagrams.** 4 December 2026,
+  from an external review of 0.22.41 to 0.22.75
+  ([concepts](docs/use/concepts.md)).
+- [x] **DOC-65 — Make the quick start match the download.** 4 December
+  2026, from two external reviews of 0.22.41 to 0.22.75
+  ([README](README.md#quick-start)).
 - [x] **DOC-63 — Draw how filters, routes and crossovers fit together.** 3
   December 2026
   ([configuration files](docs/use/configuration.md#a-crossover-example)).
