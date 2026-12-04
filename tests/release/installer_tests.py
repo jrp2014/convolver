@@ -66,6 +66,7 @@ class InstallerTests(unittest.TestCase):
                         ' 64',
                         ' 32',
                         '"x64"',
+                        '"$COMMONFILES64\\VST3\\Convolver.vst3"',
                         'VST3"',
                         'copies"',
                         '"x86_64-win"',
@@ -80,6 +81,7 @@ class InstallerTests(unittest.TestCase):
                         ' 32',
                         ' 64',
                         '"x86"',
+                        '"$COMMONFILES32\\VST3\\Convolver.vst3"',
                         'VST3"',
                         'copies"',
                         '"x86-win"',
@@ -104,6 +106,7 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_REGISTRY_VIEW',
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
+                        'CONVOLVER_COMMON_BUNDLE',
                         'CONVOLVER_USER_VST3',
                         'CONVOLVER_USER_OLD_COPIES',
                         'CONVOLVER_PLUGIN_FOLDER',
@@ -520,6 +523,12 @@ class InstallerTests(unittest.TestCase):
             install = (output / 'install-files.nsh').read_text(encoding='utf-8')
             self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
             self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
+            # REL-34: the installer checks that bundle before it changes anything.
+            architecture = (output / 'architecture.nsh').read_text(encoding='utf-8')
+            self.assertIn('!define CONVOLVER_COMMON_BUNDLE "$COMMONFILES64\\VST3\\Convolver.vst3"', architecture)
+            nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+            on_init = nsis[nsis.index('Function .onInit') : nsis.index('FunctionEnd', nsis.index('Function .onInit'))]
+            self.assertIn('Call CheckCommonCopy', on_init)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):

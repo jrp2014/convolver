@@ -2,7 +2,8 @@
 """Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner,
 and (REL-30) the replacement of a copied bundle and the per-user copy's move,
 whole, out of the hosts' way, deciding with the moduleinfo.json reader built
-for this architecture (REL-31)."""
+for this architecture (REL-31), which also keeps a bundle in Common Files that
+is not Convolver's alone (REL-34)."""
 
 import argparse
 import ctypes
@@ -101,10 +102,15 @@ def check(nsis, platform, build):
         source = stage / f'VST3/Convolver.vst3/Contents/{plugin_folder}/Convolver.vst3'
         source.parent.mkdir(parents=True)
         source.write_bytes(b'owned plugin fixture')
+        cid = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['vst3']['processor_class_id']
+        # REL-34: as every published package's bundle, it names its class.
+        info = stage / 'VST3/Convolver.vst3/Contents/Resources/moduleinfo.json'
+        info.parent.mkdir(parents=True)
+        info.write_text(sdk_text(module_info(policy['version'], cid)) + '\n', encoding='utf-8')
         generated = root / 'generated'
         prepare(stage, generated, 'Windows', policy, architecture, moduleinfo_reader(build))
         # Keep the fixed shared plug-in location inside this test's private tree.
-        for file in ('install-files.nsh', 'uninstall-files.nsh'):
+        for file in ('install-files.nsh', 'uninstall-files.nsh', 'architecture.nsh'):
             path = generated / file
             path.write_text(path.read_text().replace(folders['common'], str(shared)), encoding='utf-8')
         # REL-30: and the account's own VST3 folder, which hosts scan first.
@@ -121,13 +127,15 @@ def check(nsis, platform, build):
         setup = root / 'setup.exe'
         run([nsis, '/DGENERATED=' + str(generated), '/DOUTPUT=' + str(setup), ROOT / 'packaging/windows/installer.nsi'])
         old, new = root / 'Install A', root / 'Install B'
-        # REL-30: a file left from a copied bundle, and an older copied bundle
-        # for this architecture in the account's own folder.
-        residue = shared / 'VST3/Convolver.vst3/Contents/Resources/old-only.txt'
-        residue.parent.mkdir(parents=True)
+        # REL-30: a file left in a bundle copied to Common Files, which goes
+        # because the bundle is Convolver's for this architecture alone
+        # (REL-34), and an older copied bundle for this architecture in the
+        # account's own folder.
+        common_copy = shared / 'VST3/Convolver.vst3'
+        seed_user_copy(common_copy, plugin_folder, '0.0.1', cid)
+        residue = common_copy / 'Contents/Resources/old-only.txt'
         residue.write_bytes(b'old')
         copy = user / 'Convolver.vst3'
-        cid = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['vst3']['processor_class_id']
         # Valid JSON in another layout than the SDK's: one line, no spaces,
         # the classes first, with a version that would keep the copy if it
         # were read as the module's.
@@ -187,6 +195,45 @@ def check(nsis, platform, build):
             assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), f'a {kind} per-user copy was moved'
         moved = sorted(p.name for p in kept.iterdir())
         assert moved == ['Convolver 0.0.1 2.vst3', 'Convolver 0.0.1.vst3'], 'a kept copy was moved'
+        # REL-36: when the account's VST3 folder, or its Convolver.vst3, is a
+        # junction to the all-users folder, the "per-user copy" is the one
+        # being installed, of the same version, so it must stay where it is.
+        shutil.rmtree(copy)
+        user.rmdir()
+        for link, target in ((user, shared / 'VST3'), (copy, common_copy)):
+            link.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(target)], check=True, capture_output=True)
+            run([setup, '/S', '/D=' + str(new)])
+            assert (common_copy / f'Contents/{plugin_folder}/Convolver.vst3').is_file(), (
+                f'a junction at {link.name} moved the installed copy out of Common Files'
+            )
+            assert sorted(p.name for p in kept.iterdir()) == moved, f'a junction at {link.name} moved a copy'
+            # Removes the junction itself, not what it leads to.
+            link.rmdir()
+        assert plugin.is_file()
+        # REL-34: a bundle in Common Files that is another product's, also
+        # holds the other architecture's binary, or whose file cannot be read
+        # stays whole, and the installer stops before changing anything, so
+        # the installed version is still there.
+        installed, refused = shared / 'VST3/Convolver.vst3.installed', root / 'Install C'
+        common_copy.rename(installed)
+        for kind, version, copy_cid, also, text in (
+            ('foreign', '0.0.1', '0' * 32, None, None),
+            ('shared', '0.0.1', cid, other_folder, None),
+            ('unknown', None, cid, None, None),
+            ('unreadable', '0.0.1', cid, None, 'not module information'),
+        ):
+            seed_user_copy(common_copy, plugin_folder, version, copy_cid, also, text=text)
+            (common_copy / 'Contents/Resources/other-product.txt').write_bytes(b'keep')
+            before = contents(common_copy)
+            run([setup, '/S', '/D=' + str(refused)], success=False)
+            assert contents(common_copy) == before, f'a {kind} bundle in Common Files changed'
+            assert (new / 'Uninstall.exe').is_file() and (new / 'bin/tool.exe').is_file(), (
+                f'a {kind} bundle in Common Files did not stop the installer before it changed anything'
+            )
+            assert not refused.exists(), f'a {kind} bundle in Common Files did not stop the installation'
+            shutil.rmtree(common_copy)
+        installed.rename(common_copy)
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.CreateFileW.argtypes = [
             wintypes.LPCWSTR,

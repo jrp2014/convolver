@@ -106,8 +106,12 @@ The 0.22.27 installer offered only the all-users location.
 4. Choose the folder for the tools, examples and guides (`C:\Program
    Files\Convolver` by default). The plug-in goes in the all-users VST3
    folder, `C:\Program Files\Common Files\VST3`. Upgrading removes the
-   previous version's files first, and a bundle copied there by hand is
-   replaced whole.
+   previous version's files first, and a Convolver bundle copied there by
+   hand is replaced whole. If the `Convolver.vst3` there is another
+   product's, cannot be identified, or also holds the plug-in for the other
+   kind of Windows host (32-bit or 64-bit), the installer leaves it alone
+   and stops before changing anything, naming the bundle: move it out of
+   that folder and run the installer again.
 5. Open your host and let it rescan its plug-ins.
 
 Hosts look in your own account's plug-in folder before the all-users one.
@@ -119,7 +123,9 @@ log), where hosts do not look; delete it there once you no longer need it,
 or untick the item to keep the copy where it is. If that copy is newer,
 its version cannot be read, it also holds the plug-in for the other kind
 of Windows host (32-bit or 64-bit), or you kept it, the installer says at
-the end that hosts will keep using it. The installer runs as an administrator, so if you sign in
+the end that hosts will keep using it. A copy reached through a junction or
+link (the folder itself, `Convolver.vst3`, or a folder above them) stays
+where it is, since it may be the copy just installed. The installer runs as an administrator, so if you sign in
 with another account's password to install, it looks in that account's
 folder, not yours.
 

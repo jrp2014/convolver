@@ -388,7 +388,9 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
         bundle = common + '\\VST3\\Convolver.vst3'
         # REL-30: replace a copied bundle whole, so none of an older copy's
         # files stay inside it. The previous installation's own uninstaller
-        # has already removed the files it owned.
+        # has already removed the files it owned. REL-34: the installer's
+        # CheckCommonCopy has stopped before any change unless the bundle is
+        # Convolver's, for this architecture alone.
         install = [
             f'${{If}} ${{FileExists}} "{bundle}\\*.*"',
             'ClearErrors',
@@ -434,6 +436,8 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                     f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
                     f'!define CONVOLVER_OTHER_REGISTRY_VIEW {folders["other"]}',
                     f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
+                    # REL-34: the bundle install-files.nsh replaces whole.
+                    f'!define CONVOLVER_COMMON_BUNDLE "{bundle}"',
                     # REL-30: the per-user VST3 folder hosts scan before Common
                     # Files, and the bundle folder of this architecture's binary.
                     '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',

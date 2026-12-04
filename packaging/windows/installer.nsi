@@ -4,6 +4,7 @@ Unicode true
 !include "x64.nsh"
 !include "Sections.nsh"
 !include "WordFunc.nsh"
+!include "FileFunc.nsh"
 !include "${GENERATED}\version.nsh"
 ; REL-28: x86_64, or x86 for the 32-bit package, which installs to the 32-bit
 ; folders and registry view, so both can be installed side by side.
@@ -26,7 +27,8 @@ Var PreviousInstallDir
 Var UserCopy
 Var UserCopyVersion
 ; What to do or what was done with it: move, newer, shared (it also holds the
-; other architecture's binary), unknown (no comparable version), moved, failed.
+; other architecture's binary), unknown (no comparable version), linked (it or
+; a folder above it is a link), moved, failed.
 Var UserCopyState
 Var UserCopyTarget
 !define MUI_ABORTWARNING
@@ -63,6 +65,14 @@ Function .onInit
     SetErrorLevel 1
     Abort
   ${EndIf}
+  ; REL-31: the reader of a copied bundle's moduleinfo.json, as hosts read it
+  ; with the VST3 SDK's own parser (moduleinfo_reader.cpp in the VST3
+  ; plug-in's folder). Status 0 and the version, 1 for another product's
+  ; file, 2 (or an error, if the reader could not run) when the file cannot
+  ; be read.
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\moduleinfo-reader.exe" "${GENERATED}\moduleinfo-reader.exe"
+  Call CheckCommonCopy
   Call DescribeUserCopy
 FunctionEnd
 
@@ -110,6 +120,12 @@ Section "Move the older copy in your account out of the hosts' way" SecTidy
   ${If} $UserCopyState != "move"
     Return
   ${EndIf}
+  ; REL-36: look again, in case a link appeared since the installer started.
+  Call UserCopyLinked
+  ${If} $R1 == 1
+    StrCpy $UserCopyState "linked"
+    Return
+  ${EndIf}
   CreateDirectory "${CONVOLVER_USER_OLD_COPIES}"
   StrCpy $UserCopyTarget "${CONVOLVER_USER_OLD_COPIES}\Convolver $UserCopyVersion.vst3"
   StrCpy $R2 2
@@ -139,28 +155,63 @@ Section "-Report"
       MessageBox MB_ICONEXCLAMATION "Hosts will keep using the newer Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
     ${Case} "unknown"
       MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. Its version could not be read, so it was left in place. Delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
+    ${Case} "linked"
+      DetailPrint "Left $UserCopy: it or a folder above it is a link, which may lead to the copy just installed."
     ${Case2} "move" "failed"
       MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
   ${EndSelect}
 SectionEnd
 
+; REL-34: the installation replaces a Convolver.vst3 already in the
+; all-users VST3 folder whole (install-files.nsh), as an upgrade must, so
+; that none of an older copy's files stay inside it. It does so only when
+; the bundle's moduleinfo.json names Convolver's processor class and the
+; bundle holds no binary for the other architecture's hosts, which this
+; installer would not put back. Any other bundle there, such as another
+; product's of the same name, stays as it is, and the installer stops before
+; changing anything. Every published Windows package has had that file.
+Function CheckCommonCopy
+  StrCpy $0 "${CONVOLVER_COMMON_BUNDLE}"
+  ${IfNot} ${FileExists} "$0\*.*"
+    Return
+  ${EndIf}
+  nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
+  Pop $1
+  Pop $2
+  ${If} $1 == 1
+    StrCpy $3 "Its moduleinfo.json names another product."
+  ${ElseIf} $1 == "error"
+  ${OrIf} $1 == "timeout"
+    StrCpy $3 "The installer could not run its check of the bundle's moduleinfo.json."
+  ${ElseIf} $1 != 0
+    StrCpy $3 "Its moduleinfo.json, which names the plug-in, is missing or cannot be read, so it may not be Convolver."
+  ${ElseIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+    StrCpy $3 "It also holds the plug-in for the other kind of Windows host (32-bit or 64-bit), which this installer would not put back."
+  ${Else}
+    Return
+  ${EndIf}
+  MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. The VST3 folder for all accounts already holds a Convolver.vst3 that the installer would have to replace whole:$\r$\n$0$\r$\n$3 Move it out of that folder, then run the installer again." /SD IDOK
+  SetErrorLevel 1
+  Abort
+FunctionEnd
+
 ; Find the copy before the Components page, and describe it there. REL-31:
-; its moduleinfo.json is read with the VST3 SDK's own parser, as hosts read
-; it (moduleinfo_reader.cpp in the VST3 plug-in's folder). A copy whose file names another
-; product's class stays without a word; one whose file cannot be read stays
-; with a warning. It moves only when its file names Convolver's processor
-; class with a version no newer, and it holds no binary for the other
-; architecture's hosts.
+; its moduleinfo.json is read with the reader .onInit unpacked. A copy whose
+; file names another product's class stays without a word; one whose file
+; cannot be read stays with a warning. It moves only when its file names
+; Convolver's processor class with a version no newer, and it holds no
+; binary for the other architecture's hosts.
 Function DescribeUserCopy
   StrCpy $UserCopy ""
   StrCpy $UserCopyVersion ""
   StrCpy $UserCopyState ""
   StrCpy $0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
-  ${If} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
-    InitPluginsDir
-    File "/oname=$PLUGINSDIR\moduleinfo-reader.exe" "${GENERATED}\moduleinfo-reader.exe"
-    ; Status 0 and the version, 1 for another product's file, 2 (or an
-    ; error, if the reader could not run) when the file cannot be read.
+  Call UserCopyLinked
+  ${If} $R1 == 1
+  ${AndIf} ${FileExists} "$0\*.*"
+    StrCpy $UserCopy $0
+    StrCpy $UserCopyState "linked"
+  ${ElseIf} ${FileExists} "$0\Contents\${CONVOLVER_PLUGIN_FOLDER}\*.*"
     nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
     Pop $1
     Pop $2
@@ -185,6 +236,30 @@ Function DescribeUserCopy
     SectionSetText ${SecTidy} ""
     !insertmacro UnselectSection ${SecTidy}
   ${EndIf}
+FunctionEnd
+
+; REL-36: $R1 is 1 when the per-user copy, its VST3 folder or either folder
+; above that is a junction or symbolic link. Such a path may lead to the
+; all-users folder, so moving "the per-user copy" would move the copy just
+; installed, or into another account's files. The macOS tidy script makes the
+; same check (scripts/release/installers.py).
+Function UserCopyLinked
+  StrCpy $R0 "${CONVOLVER_USER_VST3}\Convolver.vst3"
+  StrCpy $R2 4
+  ${Do}
+    ; FILE_ATTRIBUTE_REPARSE_POINT; -1 when the path does not exist.
+    System::Call 'kernel32::GetFileAttributesW(w R0) i .R1'
+    ${If} $R1 != -1
+      IntOp $R1 $R1 & 0x400
+      ${If} $R1 != 0
+        StrCpy $R1 1
+        Return
+      ${EndIf}
+    ${EndIf}
+    ${GetParent} $R0 $R0
+    IntOp $R2 $R2 - 1
+  ${LoopUntil} $R2 == 0
+  StrCpy $R1 0
 FunctionEnd
 
 Function SkipComponents
