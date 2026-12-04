@@ -309,13 +309,13 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
-- **4 December 2026.** The Intel Mac package (`macos-x86_64`) ships, in
-  previews and in 1.0, without a named-host test of its own; the notes list
-  its host tests as not verified, as for the Windows and Linux plug-ins.
-  It is signed and notarized like the Apple silicon package and checked
-  automatically on macOS CI machines. jrp, asked whether to find an Intel
-  Mac tester or ship it with its host tests listed as not verified: "yes,
-  ship". See [production gates](../develop/releasing.md#production-gates).
+- **4 December 2026.** The preview after 0.22.68 ships its Intel Mac
+  package (`macos-x86_64`) without a named-host test of its own, signed and
+  notarized like the Apple silicon package and checked automatically on
+  macOS CI machines. jrp, asked whether to find an Intel Mac tester or ship
+  it with its host tests not verified: "yes, ship". This covers previews
+  only; whether 1.0 needs a named-host test on an Intel Mac stays open (see
+  [production gates](../develop/releasing.md#production-gates)).
 - **3 December 2026.** The Windows installer reads a per-user copy's
   `moduleinfo.json` with the VST3 SDK's own parser, in a small program it
   carries, although the change adds lines overall: it replaces a

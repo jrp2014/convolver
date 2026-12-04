@@ -592,9 +592,8 @@ settings or jrp's own accounts:
 A production release is a full GitHub release, not a pre-release. The first
 is 1.0: signed with an Apple Developer ID and notarized on macOS, and tested
 in CI elsewhere. The Windows packages stay unsigned, so Windows shows a
-SmartScreen warning, and the Windows and Linux plug-ins, and the Intel Mac
-(`macos-x86_64`) package, may ship without named-host tests, which the
-notes then list as not verified
+SmartScreen warning, and the Windows and Linux plug-ins may ship without
+named-host tests, which the notes then list as not verified
 ([decisions](../project/decisions.md#releases)).
 `production_enabled` is false in the [release policy](../../packaging/release-policy.json)
 until jrp authorizes the release; only the JSON value `true` turns it on
