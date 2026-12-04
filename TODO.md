@@ -50,7 +50,7 @@ another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
 
-Brought up to date with `main` at `9896332` (0.22.34) on 30 November 2026.
+Brought up to date with `main` at `a5ebf22` (0.22.76) on 4 December 2026.
 
 ### In progress
 
@@ -67,7 +67,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-45** | The example presets in hosts' preset menus | jrp, 21 November 2026: after the preview |
 | **VST3-35** | Pass text to and from the host with the SDK's `StringConvert`, so non-ASCII text survives | jrp, 3 December 2026 |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
-| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026; after DOC-60 merges |
+| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 
 ### Depends on
 
@@ -96,6 +96,9 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | The decision |
 | --- | --- | --- |
 | **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41 and 0.22.68 were built from their tags |
+| **REL-34** | Settle the installed C++ interface before 1.0 makes it binding | jrp's choice on each point the item names |
+| **REL-35** | Which systems 1.0 claims, with evidence: the minimum macOS and Windows versions, and the Intel Mac's host test | jrp's choice on each; the production gates follow it |
+| **COMPAT-2** | Which released builds' files the upgrade tests keep and capture from 1.0 | jrp's choice |
 | **PERF-55** | Smoother callbacks at small buffers, from the resource audit of 29 November 2026 | A design sketch for jrp first, and whether output may change by float rounding (stages or instances finishing at different boundaries) |
 | **IO-2**, **EDGE-1** and the other **EDGE** items | First EDGE-1, with IO-2's documented route; then the other limitations users cite (IO-2's conversion, EDGE-11's other candidates, EDGE-10, EDGE-13); then EDGE-12, EDGE-9, EDGE-2, EDGE-4 and EDGE-5; then EDGE-6 to EDGE-8; EDGE-14 and EDGE-15 | Each starts with the owner's decision its row in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) names, and the plan's gate. Feedback that asks for one moves it up |
 
@@ -164,6 +167,42 @@ Foundation items are parked by owner decision instead.
   file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
   `examples/` with the 18 examples beside `examples/first-use/`, and no
   guide or message names `presets/`.
+- [ ] **REL-34 — Settle the installed C++ interface before 1.0.** From 1.0,
+  `engine.hpp`, `io.hpp` and `inspection.hpp` change incompatibly only in a
+  new major version ([versioning](docs/develop/versioning.md#minor-and-major-versions)),
+  so whatever they hold at the tag stays until 2.0. **Remains** jrp's
+  choice on: renaming `InspectionOptions::block_frames`, and the
+  `block_frames` parameters, for what they now mean (the latency, since
+  PERF-2); keeping `Dither::rectangular`, `NoiseShaping::second_order` and
+  `NoiseShaping::sony_sbm`, the historical choices the command line does
+  not offer; and keeping `Diagnostic::code`, `InspectedConfiguration::layout`
+  and `SelectionStep::outcome` as strings, which are the JSON report's
+  schema. Additions that break no caller, such as letting `AudioReader` and
+  `AudioWriter` move, can follow 1.0. `Quantizer`'s inline private members
+  and the friend declaration in `engine.hpp` fix no layout anyone may rely
+  on, since the packages are static libraries without a stable ABI
+  ([limitations](#documented-limitations)). REL-1 already drops "Before
+  1.0 a code may be corrected". **Done when** jrp has chosen on each and
+  any change is on `main` before the 1.0 tag.
+- [ ] **REL-35 — The systems 1.0 claims, with evidence.** The
+  [candidates table](docs/develop/releasing.md#candidates) proposes macOS
+  14 and Windows 11, and the Mac binaries are built for macOS 14, but the
+  production gates need a clean installation on machines at the minimum
+  versions, and GitHub has had no macOS 14 runner since 2 November 2026 and
+  has no x86-64 Windows 11 runner (the oldest it has are macOS 15, Windows
+  Server 2025 and Windows 11 on Arm). The Intel Mac package's production
+  rules in the [release policy](packaging/release-policy.json) still
+  require a named-host test, which no preview has had (jrp shipped previews
+  without one on 4 December 2026, and left 1.0 open:
+  [decisions](docs/project/decisions.md#releases)). **Remains** jrp's
+  choice of the minimum versions (tested on real machines, or the oldest
+  the runners have) and of the Intel Mac's host evidence for 1.0 (a test
+  on an Intel Mac, the `macos-x86_64` plug-in in a host running under
+  Rosetta on Apple silicon, as [Apple silicon and macOS 26](docs/develop/host-testing.md#apple-silicon-and-macos-26)
+  describes for Audacity, or listed as not verified). **Done when** the
+  candidates table, the deployment target, the install guide and the
+  policy's production rules say the same, and the evidence they need can
+  be collected.
 - [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
   December 2026 to plan one for 1.0
   ([decisions](docs/project/decisions.md#documentation)): the pages of
@@ -400,6 +439,18 @@ upstream, or state support in FFmpeg's `lv2` filter
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.33. **Done when** it is kept
   and checked.
+- [ ] **COMPAT-2 — Which released builds' files to keep from 1.0.** The
+  twelve folders in `tests/upgrade/` take 142 MiB in a checkout, about
+  12 MiB more for each preview captured, but only 25 MiB of distinct files
+  in the repository, since each capture repeats most of the previous one's
+  bytes and Git stores each distinct file once. Before 1.0 nothing is
+  promised for saved state (jrp, 28 November 2026), so each kept folder
+  protects only real users' projects. **Remains** jrp's choice: keep every
+  folder, or at 1.0 keep one per state version and the newest preview, and
+  whether captures after 1.0 are of formal releases only, or also of
+  previews that change the state. **Done when** the
+  [upgrade tests' guide](tests/upgrade/README.md) and the release steps
+  say which builds are captured and kept.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
