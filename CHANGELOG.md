@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.79] - 2026-12-04
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.79) moves older copies in your own account out of the hosts' way when you install for all users, checks a bundle in the all-users VST3 folder before replacing it, uses the guides' words in its messages and comes with guides rewritten for newcomers.
+
 ### Changed
 
 - Release notes (REL-38): beside the download picker, a preview's notes
@@ -6700,7 +6704,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.68...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.79...HEAD
+[0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
 [0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68
 [0.22.41]: https://github.com/jrp2014/convolver/compare/v0.22.33...v0.22.41
 [0.22.33]: https://github.com/jrp2014/convolver/compare/v0.22.27...v0.22.33
