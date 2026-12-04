@@ -10,6 +10,7 @@ only they are checked, in the commits since COMMIT (a pull request in CI).
 """
 
 import argparse
+import ast
 import re
 import subprocess
 import sys
@@ -356,6 +357,36 @@ def check_spdx(root, files, errors):
             errors.append(f'{name}: add an SPDX-License-Identifier line (GPL-2.0-or-later) in the first lines')
 
 
+# REL-35: calls a contributor's Python 3.8 (ruff.toml's target) lacks, which
+# ruff does not report: a method name, the keyword that makes it newer (None
+# for any use) and the version that added it.
+NEWER_PYTHON_CALLS = (
+    ('write_text', 'newline', '3.10', "write through open(..., newline='\\n')"),
+    ('read_text', 'newline', '3.13', 'read through open(..., newline=...)'),
+    ('removeprefix', None, '3.9', 'slice off the prefix after startswith()'),
+    ('removesuffix', None, '3.9', 'slice off the suffix after endswith()'),
+)
+
+
+def check_python_versions(root, files, errors):
+    for name in files:
+        if not name.endswith('.py') or is_record(name) or name.startswith('docs/'):
+            continue
+        try:
+            tree = ast.parse(read(root, name), name)
+        except SyntaxError:
+            continue  # ruff reports it
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            for method, keyword, version, instead in NEWER_PYTHON_CALLS:
+                if node.func.attr == method and (keyword is None or any(k.arg == keyword for k in node.keywords)):
+                    use = f'{method}({keyword}=...)' if keyword else f'{method}()'
+                    errors.append(
+                        f'{name}:{node.lineno}: {use} needs Python {version}, and the scripts support 3.8; {instead}'
+                    )
+
+
 def check_layout(root, files, errors):
     for top in sorted({name.split('/', 1)[0] for name in files} - TOP_LEVEL):
         errors.append(
@@ -481,7 +512,8 @@ def check_cli_options(root, files, errors):
                 words = command.split()
                 if not words:
                     continue
-                first = re.split(r'[/\\]', words[0])[-1].removesuffix('.exe')
+                # REL-35: str.removesuffix needs Python 3.9.
+                first = re.sub(r'\.exe$', '', re.split(r'[/\\]', words[0])[-1])
                 if first in known:
                     allowed, what = known[first], first
                 elif first.startswith('--') and page.startswith('docs/use/'):
@@ -652,6 +684,7 @@ def check(root):
     check_plans(root, files, defined, errors)
     check_agent_paths(root, files, errors)
     check_spdx(root, files, errors)
+    check_python_versions(root, files, errors)
     check_layout(root, files, errors)
     check_build_options(root, files, errors)
     check_cli_options(root, files, errors)

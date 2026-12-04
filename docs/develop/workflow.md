@@ -547,6 +547,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   four pages;
 - new source, script, maintained documentation and change fragment files
   carry an SPDX licence line;
+- Python outside the dated records makes none of the calls newer than
+  Python 3.8 that ruff does not report, such as `Path.write_text(newline=…)`
+  (3.10) and `str.removesuffix` (3.9), listed in
+  `scripts/check_repository.py` (REL-35);
 - only known folders and files sit at the top level of the repository, and
   every adapter under `plugins/` has tests under `tests/` and is named in
   [how the plug-ins behave](../use/plugins.md);

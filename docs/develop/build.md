@@ -706,7 +706,9 @@ are included as system headers. Warnings in the SDKs and libsndfile are theirs.
   release: Node.js only runs markdownlint here, and its other even-numbered
   releases become LTS within six months while odd-numbered ones are
   supported for only six. The scripts still run on Python 3.8 (`ruff.toml`'s target), the
-  oldest a contributor may have.
+  oldest a contributor may have; the
+  [repository checks](workflow.md#automated-checks) reject the newer calls
+  that ruff does not report.
 - **Lint tools:** pre-commit itself, ruff and clang-format are installed at
   their newest releases. pre-commit pins the other hook repositories by
   revision (ShellCheck, markdownlint-cli2 and yamllint in

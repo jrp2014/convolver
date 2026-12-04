@@ -353,7 +353,9 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     lines += [f'plugin {" ".join(shlex.quote(part) for part in bundle)}' for bundle in bundles]
     lines += [f'tools {shlex.quote(tools_receipt)}', 'exit 0']
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    # REL-35: Path.write_text takes newline only from Python 3.10.
+    with output.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write('\n'.join(lines) + '\n')
     output.chmod(0o755)
 
 
