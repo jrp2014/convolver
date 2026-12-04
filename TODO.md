@@ -820,6 +820,38 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-63 — Draw how filters, routes and crossovers fit together.** 3
+  December 2026
+  ([configuration files](docs/use/configuration.md#a-crossover-example)).
+- [x] **DOC-62 — Lead new users with the installers and a short first
+  sound.** 3 December 2026 ([install](docs/use/install.md)).
+- [x] **DIAG-23 — Name the figure an activation in Estimated plays.**
+  3 December 2026, PR #502 ([adapter contract](docs/develop/plugin-contract.md#settings)).
+- [x] **REL-33 — Let a newcomer pick a download from the release page.** 3
+  December 2026
+  ([releasing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
+- [x] **DOC-61 — Put the quick start first for new users.** 3 December
+  2026 ([README](README.md#quick-start)).
+- [x] **DIAG-21 — The glossary's words in the remaining messages.** 3
+  December 2026, PR #501
+  ([words Convolver uses](docs/use/concepts.md#words-convolver-uses)).
+- [x] **REL-31 — Read Windows plug-in metadata with the VST3 SDK.**
+  3 December 2026: the SDK's reader in a small program each Windows
+  installer carries, adopted because it is simpler overall than REL-30's
+  NSIS reader and testable on every platform
+  ([what a package holds](docs/develop/releasing.md#what-a-package-holds)).
+- [x] **CI-77 — Fix the flaky LV2 restored-state test.** 3 December 2026
+  ([intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **DOC-60 — Explain filters, impulse responses, configurations and
+  presets up front.** 3 December 2026, PR #499
+  ([concepts](docs/use/concepts.md#where-each-comes-from)).
+- [x] **REL-30 — Stop old versions lingering after an installation.**
+  2 December 2026, from jrp's 0.22.68 smoke test, where an older per-user
+  VST3 hid the new all-users one in REAPER
+  ([installers](docs/use/install.md#installers)).
+- [x] **DOC-59 — Prepare the host before a preview's smoke test.** 2
+  December 2026
+  ([smoke test for a preview](docs/develop/host-testing.md#smoke-test-for-a-preview)).
 - [x] **CI-75 — A quicker decimal text check.** 2 December 2026
   ([native production tests](docs/develop/testing.md#native-production-tests)).
 - [x] **CI-76 — Give each plug-in test its own log folder, so that no test

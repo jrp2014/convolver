@@ -309,6 +309,38 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **4 December 2026.** The preview after 0.22.68 ships its Intel Mac
+  package (`macos-x86_64`) without a named-host test of its own, signed and
+  notarized like the Apple silicon package and checked automatically on
+  macOS CI machines. jrp, asked whether to find an Intel Mac tester or ship
+  it with its host tests not verified: "yes, ship". This covers previews
+  only; whether 1.0 needs a named-host test on an Intel Mac stays open (see
+  [production gates](../develop/releasing.md#production-gates)).
+- **3 December 2026.** The Windows installer reads a per-user copy's
+  `moduleinfo.json` with the VST3 SDK's own parser, in a small program it
+  carries, although the change adds lines overall: it replaces a
+  hand-written JSON reader with the one hosts use, tested on every
+  platform. A copy whose file that parser cannot read, or that has none,
+  stays with the installer's "version could not be read" warning. jrp
+  chose "Keep the SDK reader". See
+  [what a package holds](../develop/releasing.md#what-a-package-holds).
+- **3 December 2026.** The package's `presets/` folder, which holds each
+  example as an IR file and a `.cfg` as well as a preset, is to be renamed
+  `examples/`, beside `examples/first-use/`, so that the guides no longer
+  have you choose a `.cfg` from a folder called presets (jrp, on DOC-60's
+  review of the words the guides use). TODO REL-32 does it.
+- **2 December 2026.** An installation for all users moves the installing
+  account's own Convolver plug-ins that are no newer than the all-users ones
+  out of the hosts' way by default, with an opt-out, rather than only
+  warning; a newer copy, and one whose version cannot be read, is never
+  moved. On macOS they go to the Trash; on Windows to
+  `%LOCALAPPDATA%\Convolver\Older copies`, because the Recycle Bin may
+  delete instead of keeping them (jrp's review of pull request #497 asked
+  for a destination that keeps the copy). jrp chose "Move them to the Trash",
+  and asked that it also hold for release builds, that users can see what
+  happens with mixed per-user and all-users installations, that no
+  uninstall.sh or empty folder is left behind, and that a casual user can
+  simply click through. See [installers](../use/install.md#installers).
 - **1 December 2026.** Keep the release compiler flags (`-O3`, no link-time
   optimisation) and the x86-64 baseline, with AVX2 and FMA only in the
   kernels chosen at run time: on jrp's M5 Max neither `-O2` nor link-time
@@ -1400,6 +1432,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
   tests still check every kept preview's files, so a break is seen and
   stated in the release notes. See
   [old and new versions](../use/presets.md#old-and-new-versions).
+- **3 December 2026.** The command line's speaker-label option is spelled
+  `--speaker-map cfg`, which "points directly to the `.cfg` file that
+  supplies the speaker map" (jrp), replacing `--speaker-map config`; before
+  1.0 the old spelling is not kept. See
+  [speaker labels](../use/command-line.md#speaker-labels).
 
 ## Configuration and sound
 
@@ -1806,3 +1843,9 @@ were recorded in the repository; this log is their first written record.
   and date without links, in the edges plan's Sources list too (jrp
   answered "yes" when asked whether those links should go as well). See
   [writing rules](../develop/documentation.md#writing-rules).
+- **3 December 2026.** Turn on GitHub Discussions with a Q&A category, so
+  new users can ask setup questions without filing a bug; the guides point
+  there once it is on.
+- **3 December 2026.** Plan a website for the user guides for 1.0, built
+  from `docs/use/` itself so that the pages keep one source (DOC-64). See
+  [TODO](../../TODO.md).

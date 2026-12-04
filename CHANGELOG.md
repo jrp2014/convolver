@@ -24,6 +24,174 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation (DOC-63): diagrams that GitHub draws from the page text:
+  how IR files, `.cfg` files, configuration lists, the tools and a host's
+  project fit together in [concepts](docs/use/concepts.md#where-each-comes-from),
+  and a new [crossover example](docs/use/configuration.md#a-crossover-example)
+  and the four paths of a true-stereo IR file in
+  [configuration files](docs/use/configuration.md#mono-and-true-stereo-ir-files).
+- Documentation (DOC-62): Install the plug-ins now starts with the
+  installer for each system (macOS, Windows) and the three Linux commands,
+  with Microsoft's runtime and the SmartScreen step in the Windows steps
+  and the Audio Unit cache refresh as a fix for a host that does not list
+  Convolver; copying by hand, checksums and unsigned previews follow. Your
+  first sound in a host reaches step 1 sooner (Linux and the host caveats
+  move to the end), and its Audacity steps move to their own page,
+  [use Convolver in Audacity](docs/use/audacity.md). Your first
+  filter starts from a downloaded package's `./bin/convolver`, with
+  building from source a link. Using Convolver gains a table of three
+  common setups. The README, report a problem, troubleshooting and the
+  issue chooser point questions to Q&A in the project's GitHub
+  Discussions, which jrp turned on. See [install](docs/use/install.md)
+  and [report a problem](docs/use/report-a-problem.md).
+- Releases (REL-33): a release's notes open their download section with
+  "Which file should I download?", one file for each kind of computer (the
+  installer where there is one) and how to tell an Apple silicon Mac from
+  an Intel one; the table of every file with its SHA-256, and the checks
+  and notes on earlier previews, are folded away under their own headings.
+  See [releasing](docs/develop/releasing.md#publishing-an-unsigned-preview).
+- Documentation (DOC-61): the README opens with a three-step quick start
+  (which file to download, including how to tell an Apple silicon Mac from
+  an Intel one, installing, and playing an example in a host) and the
+  "Start here" table, ahead of the measurements; its download links name
+  0.22.68, the latest preview, and the Windows column names the 32-bit
+  package and links Microsoft's Visual C++ runtime page. Your first sound
+  in a host says where the installers put the examples on macOS and
+  Windows, and the user guides share a "Using Convolver" breadcrumb. See
+  the [README](README.md#quick-start) and
+  [where the examples are](docs/use/first-sound-in-a-host.md#where-the-examples-are).
+- Command line (DIAG-21): `--speaker-map config` is now `--speaker-map cfg`,
+  naming the `.cfg` whose channel mask labels the output; `config` is
+  refused with the new spelling as its fix. See
+  [speaker labels](docs/use/command-line.md#speaker-labels).
+- Messages (DIAG-21): messages and labels use the
+  [words Convolver uses](docs/use/concepts.md#words-convolver-uses). An
+  IR file a `.cfg` names is called an IR file, not a filter
+  (`room.cfg:4:1: IR file 'irs/left.wav' not found`), and the gain advice
+  says "Check how the IR files are scaled". The window's software line
+  says "sound files read with", the log says a kept filter does not suit
+  the host's present audio settings, and the stereo refusal suggests "a
+  mono, stereo or true-stereo IR file". The LV2 Filter parameter's
+  description names an IR file, a `.cfg` or a configuration list.
+- Windows installers (REL-31): the installer reads the plug-in information
+  (`moduleinfo.json`) of an older copy in your account's VST3 folder with
+  the VST3 SDK's own reader, as hosts read it, rather than its own. A copy
+  whose information cannot be read, or that has none, now stays with the
+  installer's warning that hosts may keep using it, instead of staying
+  without a word. See [installers](docs/use/install.md#installers).
+- Documentation (DOC-60): the guides now explain up front what an impulse
+  response, a FIR filter, a `.cfg`, a configuration list, a preset and a
+  project are, that an IR and a FIR filter are the same list of numbers,
+  and where each comes from, in a new
+  [where each comes from](docs/use/concepts.md#where-each-comes-from)
+  table; the README and the user guide's summary say so in a few lines. A
+  new [one IR file per channel](docs/use/configuration.md#one-ir-file-per-channel)
+  example shows the `.cfg` for a room correction written as one mono file
+  per channel, which on its own would play on every channel, and
+  [plug-in presets](docs/use/presets.md#make-a-preset) shows a preset
+  made from each rate's entry of a configuration list and, in
+  [save one in your host](docs/use/presets.md#save-one-in-your-host),
+  where Logic, GarageBand, REAPER and Audacity save a preset of their own.
+  The guides
+  call the files a `.cfg` names IR files, not filter files (the
+  configuration page's "Filter files" section is now
+  [IR file formats](docs/use/configuration.md#ir-file-formats)), and
+  say "saved project or preset" rather than "saved state".
+- Installers (REL-30): installing for all users no longer leaves an older
+  Convolver in your own account's plug-in folder, where hosts look first
+  and would keep loading it. On macOS, the new choice **Move older copies in
+  your account to the Trash** (selected) moves each of your own plug-ins that
+  is no newer than the all-users one to your Trash, named with its version,
+  and then removes your own tools with their uninstaller, leaving files you
+  added and no empty folder or receipt behind. Before you choose a
+  destination, the installer lists every copy it found and the rule each
+  choice follows; its log then says what moved and what stayed. On Windows, an older copy in your account's VST3 folder moves,
+  whole, to `%LOCALAPPDATA%\Convolver\Older copies` from a page that
+  appears only when there is one; a newer copy, one of unknown version, and
+  one that also serves the other kind of Windows host stay, with a warning
+  at the end; and a bundle copied by hand into Common Files is replaced
+  whole. See [installers](docs/use/install.md#installers).
+
+### Fixed
+
+- LV2 plug-in (DIAG-23): when the host starts the plug-in in Estimated
+  before the filter's estimate is known, the log names the estimate that
+  plays from the first sample ("Gain mode set to Estimated: gain -1.4 dB
+  (Estimated)."). It used to say the Clip-safe figure plays until the
+  estimate is found, which never happened: the start waits for the
+  estimate, and no line said so. A filter restored while the plug-in is
+  stopped gets "The filter's estimate is ready" whether the estimate
+  arrives before or after the start. The VST3 plug-in and the Audio Unit
+  already named it in their "Started at" line. See
+  [the Gain mode](docs/use/plugins.md#settings).
+
+### For contributors
+
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  0.22.68: its example presets, the audio its own command-line tool and
+  VST3 plug-in rendered, its LV2 state and its macOS arm64 Audio Unit state.
+  Every one matches 0.22.41's byte for byte. See
+  [upgrade tests](tests/upgrade/README.md).
+- Tests (COMPAT-1): `ci_scope_tests.py`'s check that only listed files name
+  a plug-in format skips the releases' retained folders under
+  `tests/upgrade/`, which from 0.22.68 record the build's compile options
+  with the plug-ins' source paths; they are never edited, and a change there
+  runs every format's workflow.
+- Tests (DOC-62): `examples.first_use` runs the first-use commands that
+  start with a package's `./bin/convolver` as well as a source build's
+  `./build/convolver`, both with the built CLI.
+- Tests (DIAG-23): `lv2.adapter` checks the log and the level of an
+  activation in Estimated, both after the first restore and after a
+  restore while inactive, with filters whose estimate no instance has
+  cached; `vst3.adapter`'s `estimate_waits` checks that the activation's
+  "Started at" line names the estimate. See the
+  [adapter contract](docs/develop/plugin-contract.md#settings).
+- Installers (REL-31): `convolver-moduleinfo-reader`
+  (`plugins/vst3/moduleinfo_reader.cpp`), the SDK's `moduleinfoparser.cpp`
+  behind a command line, replaces REL-30's 163-line JSON reader in
+  `packaging/windows/installer.nsi`. Every VST3 build makes it; each Windows
+  installer carries the one built for its architecture, unpacks it to its
+  temporary folder and runs it before the Components page. `installers.py`
+  refuses to prepare a Windows installer without it, and
+  `windows_installer.py` now runs after the Windows candidate's build.
+- Tests (REL-31): `vst3.moduleinfo_reader` runs the reader on every
+  platform, on the layouts `moduleinfotool` and people write, another
+  product's file, missing, malformed and unreadable versions and files, a
+  folder outside the ANSI code page, a lower-case class ID and, where the build ran
+  `moduleinfotool`, the bundle's own file. `windows_installer.py` seeds its
+  per-user copies in the SDK's layout (`tests/vst3/moduleinfo_fixture.py`)
+  and adds one whose file is not module information.
+- Tests (CI-77): `lv2.adapter` no longer fails now and then with "settings
+  carried in restored state are ignored, as the ports hold them". The test
+  compared two renders that each started at a restore while active in
+  Estimated, while the plug-in searched for the estimate on its own thread,
+  as designed (PLUG-74), so under load the renders took it at different
+  blocks. An instance restored before its activation now plays first and
+  caches the estimate, so both renders take it at once, and the test also
+  checks that they match that instance's render. The plug-in is unchanged.
+  See [intermittent failures](docs/develop/ci.md#intermittent-failures).
+- Tests (REL-30): `installer_tests.py` runs the macOS tidy script on Linux
+  with stand-ins for its macOS commands; the macOS candidate's installer
+  check installs for one account and then for all users and checks the
+  Trash, the tools folder and the receipts; the Windows installer check
+  seeds a hand-copied bundle and older (its `moduleinfo.json` on one line,
+  classes first), newer, foreign, mixed-architecture, unknown-version and
+  malformed-version per-user copies, each with a class version that would
+  change the decision if read as the module's, and a second older copy of
+  the same version in commented JSON5, and checks that each moved copy is
+  whole under a name of its own.
+- Host testing (DOC-59): the preview smoke test now says to move aside any
+  other Convolver in the other Library folder before the host scans, since
+  REAPER loaded a per-user 0.22.27 instead of the 0.22.68 candidate on 2
+  December 2026; to answer macOS's microphone question and the host's own
+  audio-device, start-up and download screens before the test, and record
+  them (jrp); and to listen with the echo and repeat examples on the
+  listening clip, which is in the repository and the source archive but not
+  the binary package, rather than the identity example. See
+  [smoke test for a preview](docs/develop/host-testing.md#smoke-test-for-a-preview).
+
 ## [0.22.68] - 2026-12-02
 
 The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.68) brings lower CPU for long reverbs and less work loading, saving and restoring filters, with signed and notarized Mac downloads and the 32-bit Windows package.

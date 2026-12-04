@@ -30,48 +30,41 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.41
+0.22.68
 
 ## What changed
 
-- Long reverbs use less processor. The engine now sums a long filter in
-  blocks of up to 16,384 frames rather than 8,192, which cost 16 to 47%
-  less CPU on reverbs of 10 to 60 seconds on GitHub's Linux and Windows
-  machines at 96 kHz in 64-frame callbacks, and 33% less on a 30-second
-  reverb on an Apple M5 Max. A 10-second reverb's slowest callbacks take a
-  little longer, still far within the audio period. Filters of up to about
-  135,000 taps, such as room corrections, are processed as before. The
-  sound changes only by float rounding.
-- Filters load, and projects save and restore, with less work. A filter
-  file is read and opened fewer times; saving or restoring a long filter's
-  state needs up to 64 MiB less memory; a project with many instances in
-  Gain mode Estimated loads with less memory and leaves the host more of
-  the processor; and Audacity no longer works out the estimates again at
-  every Play for a project of nine to 64 different filters (in a test on a
-  4-processor machine, sixteen 30-second filters took 7 seconds of every
-  processor at each Play, now 0.2 seconds). In 32-bit Windows hosts on
-  some Intel processors, a long filter that fades out loads several times
-  faster (a 30-second one took up to 390 ms, now 63 to 80 ms).
-- An entry of a configuration list that is not chosen no longer stops a
-  load when its IR's path cannot be followed (a symbolic link loop, or a
-  folder that cannot be entered), as a missing IR already did not.
-- An open plug-in window costs the host less: it no longer redoes its text
-  twice a second when nothing has changed. What it shows is the same.
-- On Windows, the plug-in window's Gain and Mix sliders give screen
-  readers their settings, such as "-6 dB" and "50% wet", as on macOS,
-  rather than the slider's position.
-- The command-line tool's `--compare` compares files on disk of any length
-  a block at a time (a file from a pipe keeps the old limit), says "within
-  the limit" rather than "Warning:" for a difference it accepts, and says
-  when a render is both at another level and cut short.
-  `convolver-preset` needs much less memory to write Audio Unit and LV2
-  presets of the largest filters.
-- If you build the command-line tools with FFTW yourself, a wisdom file
-  saved by `--tune-fft` with an earlier version lacks the plans that
-  filters longer than about 135,000 taps now use, and a run with it
-  refuses such a filter: run `--tune-fft` again ([FFTW plan
-  tuning]({docs}/command-line.md#fftw-plan-tuning)). The packaged tools do
-  not use FFTW.
+- Installing for all users no longer leaves an older Convolver in your own
+  account's plug-in folder, where hosts look first and would keep loading
+  it. On macOS the installer lists every copy it finds and, with **Move
+  older copies in your account to the Trash** (selected), moves each of your
+  own plug-ins that is no newer than the all-users one to your Trash, named
+  with its version, and then, if none of your plug-ins is left and your
+  tools are no newer, removes them with their uninstaller. On Windows a copy in your
+  account's VST3 folder that is no newer moves, whole, to
+  `%LOCALAPPDATA%\Convolver\Older copies`, from a page that appears only
+  when there is one; a newer copy, one whose version cannot be read, and
+  one that also holds the plug-in for the other kind of Windows host (32-bit
+  or 64-bit) stay, with a warning at the end
+  ([installers]({docs}/install.md#installers)).
+- The command-line tool's `--speaker-map config` is now `--speaker-map
+  cfg`; the old spelling is refused with the new one as its fix ([speaker
+  labels]({docs}/command-line.md#speaker-labels)). Messages use the words
+  the guides use: a file a `.cfg` names is an IR file
+  (`room.cfg:4:1: IR file 'irs/left.wav' not found`), and the gain advice
+  says "Check how the IR files are scaled" ([words Convolver
+  uses]({docs}/concepts.md#words-convolver-uses)).
+- When a host starts the LV2 plug-in in Gain mode Estimated, its log now
+  names the estimate that plays from the first sample, rather than saying
+  that the Clip-safe figure plays until the estimate is found, which never
+  happened ([the Gain mode]({docs}/plugins.md#settings)).
+- The guides are rewritten for newcomers. They start with the installer
+  for each system and a short first sound in a host, explain up front what
+  an impulse response, a `.cfg`, a configuration list, a preset and a
+  project are and where each comes from, with diagrams of how they fit
+  together and of a crossover, and give Audacity its own page ([using
+  Convolver]({docs}/README.md)). Questions now go to Q&A in the project's
+  GitHub Discussions ([report a problem]({docs}/report-a-problem.md)).
 
 ## Known limitations
 
@@ -178,14 +171,26 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.22.41 include automated tests: the larger
-  blocks passed the audio engine's tests against an exact reference on
-  macOS, Windows and Linux, and the Windows sliders' values are checked on
-  Windows CI machines; nobody has listened to them with Narrator or NVDA
-  yet. Automated tests check that saved states are byte for byte as
-  before and that a window's idle updates no longer rebuild its text while
-  a change still shows, in the VST3 plug-in and the Audio Unit. Nobody has used the 32-bit plug-in in a host yet. For 0.22.41,
-  0.22.33 and 0.22.27, see
+- Checks of the changes since 0.22.68 include automated tests: the macOS
+  installer was run for one account and then for all users on CI
+  machines, and the Trash, the tools folder and the receipts checked; the
+  Windows installer, on Windows CI machines, moved older per-user copies
+  and replaced a bundle copied by hand into the all-users folder, and kept
+  newer ones, ones whose version
+  it could not read and ones that also serve the other kind of Windows
+  host, reading each with the VST3 SDK's own reader of plug-in
+  information. Nobody has run either installer
+  over an older copy on their own computer yet. The new messages and the LV2
+  log line are checked by automated tests. On the signed 0.22.68 Apple
+  silicon VST3, installed from its installer, REAPER 7.86 rendered the
+  stereo echo and repeat examples and the mono repeat example with exactly
+  the expected echoes, rendered the echo identically after reopening the
+  project, and kept playing it after refusing a 44.1 kHz preset at 48 kHz
+  (measured, not listened to); an older copy in the account's own plug-in
+  folder had hidden the new one until it was moved, which this preview's
+  installers now do. Nobody has used the 32-bit plug-in in a host yet. For
+  0.22.68, 0.22.41, 0.22.33 and 0.22.27, see
+  [0.22.68's notes]({base}/releases/tag/v0.22.68),
   [0.22.41's notes]({base}/releases/tag/v0.22.41),
   [0.22.33's notes]({base}/releases/tag/v0.22.33) and
   [0.22.27's notes]({base}/releases/tag/v0.22.27). Earlier automated checks covered: new in
