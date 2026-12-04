@@ -239,7 +239,9 @@ class RepositoryChecks(unittest.TestCase):
             'scripts/new.py:3: removesuffix() needs Python 3.9',
         )
         allowed = "path.write_text(text, encoding='utf-8')\nopen(path, 'w', newline='\\n')\n"
-        result = self.run_check({'scripts/new.py': script + allowed, 'historical/old.py': script + 'x.removeprefix(y)\n'})
+        result = self.run_check(
+            {'scripts/new.py': script + allowed, 'historical/old.py': script + 'x.removeprefix(y)\n'}
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_top_level_layout_and_adapter_completeness(self):

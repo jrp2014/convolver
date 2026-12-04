@@ -429,7 +429,9 @@ class InstallerTests(unittest.TestCase):
             root = Path(temporary)
             build = root / 'build/Convolver.vst3'
             (build / 'Contents').mkdir(parents=True)
-            write_lf(build / 'Contents/Info.plist', 'CFBundleIdentifier=org.example.vst3\nCFBundleShortVersionString=1.0\n')
+            write_lf(
+                build / 'Contents/Info.plist', 'CFBundleIdentifier=org.example.vst3\nCFBundleShortVersionString=1.0\n'
+            )
             link = root / 'home/Library/Audio/Plug-Ins/VST3/Convolver.vst3'
             link.parent.mkdir(parents=True)
             link.symlink_to(build, target_is_directory=True)
