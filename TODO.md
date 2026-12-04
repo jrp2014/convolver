@@ -869,6 +869,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-68 — Bring the status page and TODO up to date for the path to
+  1.0.** 4 December 2026, PR #510 ([status](docs/project/status.md)).
 - [x] **REL-37 — Name another product's bundle in the macOS installer's
   notice.** 4 December 2026, from an external review of 0.22.41 to 0.22.75
   ([older copies on macOS](docs/use/install.md#older-copies-on-macos)).

@@ -178,6 +178,16 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Records (DOC-68): the status page names the newest named-host results
+  (the signed 0.22.68 in REAPER and GarageBand), the current oracle error,
+  idle after the tail measured on the M5 Max as well, and Ardour 9 for the
+  automated Flexible-I/O check. TODO is brought up to date with `main` at
+  0.22.76, parks features and optimisation until after 1.0, and gains
+  REL-39 (renaming `InspectionOptions::block_frames`), REL-40 (macOS 15 as
+  the minimum and the Intel Mac's test under Rosetta) and COMPAT-2 (which
+  released builds' files are captured from 1.0). See
+  [status](docs/project/status.md) and
+  [TODO](TODO.md#execution-priorities).
 - Tests (REL-37): the identities check holds the notice's bundle
   identifiers to `plugins/identities.json`.
 - Tests (REL-36): the Windows installer check makes the account's VST3
