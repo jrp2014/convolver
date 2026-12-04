@@ -4,8 +4,9 @@
 ## Fixed
 
 - Windows (DIAG-27): when the Convolver log cannot be written, the lines
-  that go to the debugger output instead keep non-ASCII text, such as a
-  file name with accents, rather than showing it in the ANSI code page.
+  that go to the debugger output instead reach current debuggers with
+  non-ASCII text intact, such as a file name with accents, rather than
+  read in the ANSI code page.
 
 ## Done
 
