@@ -574,13 +574,16 @@ void pause_at(const Instance& p, WorkerPoint point) noexcept;
 // finds the filter's figure if it has none (HostFilter::estimate, which
 // filters noise for a long filter) and, while active, gives it to the playing
 // filter in place, which keeps its history: run(), which plays the port's
-// mode, ramps to it. Logs the mode when it changed. Never throws.
-void apply_gain_mode(Instance& p) noexcept {
+// mode, ramps to it. Returns the line that says so when the mode changed,
+// empty otherwise; the caller logs it (log_gain_mode()), then starts the
+// search for an estimate still wanted (Instance::search_estimate()). Never
+// throws.
+GainModeChange choose_gain_mode(Instance& p) noexcept {
     const auto mode = p.gain_mode.load(std::memory_order_relaxed);
     const bool estimate = mode == GainMode::estimate;
     const bool changed = p.gain_mode_settled.exchange(mode, std::memory_order_relaxed) != mode;
     if (!changed && p.filter.estimating() == estimate)
-        return;
+        return {};
     // DIAG-10 (jrp, 21 November 2026): the status port stays at Active while
     // the estimate is found, as the filter plays on; the log says what is
     // happening, as the other formats' Status text does. Only while a
@@ -598,15 +601,59 @@ void apply_gain_mode(Instance& p) noexcept {
     auto chosen = p.settings();
     chosen.gain_mode = mode;
     // PLUG-64: the same change in every format.
-    const auto change = change_gain_mode(p.filter, chosen, [&p] { return p.host.get(); });
+    auto change = change_gain_mode(p.filter, chosen, [&p] { return p.host.get(); });
     p.update_status();
-    if (!change.line.empty()) { // Out of memory for the line changes nothing else.
-        if (change.problem)
-            p.log_error(change.line);
-        else
-            p.log_note(change.line);
+    return change;
+}
+
+void log_gain_mode(Instance& p, const GainModeChange& change) noexcept {
+    if (change.line.empty()) // Out of memory for the line changes nothing else.
+        return;
+    if (change.problem)
+        p.log_error(change.line);
+    else
+        p.log_note(change.line);
+}
+
+// PLUG-10, under the control lock, while active: applies the newest Gain
+// mode (choose_gain_mode()) and logs it when it changed. Never throws.
+void apply_gain_mode(Instance& p) noexcept {
+    log_gain_mode(p, choose_gain_mode(p));
+    p.search_estimate(); // PLUG-74: work() found it in place.
+}
+
+// DIAG-23, in activate(): the newest Gain mode, with Estimated's estimate
+// waited for (PLUG-74: from the figure cache, or the search a restore or
+// this call started, which finish_estimate() waits for, so a render never
+// depends on its timing), and a line that names the figure the activation
+// plays from its first frame. Logged only after the wait: an estimate
+// found then plays from the first frame, so a line built before it would
+// say Clip-safe's figure plays, which nothing ever does; and an estimate
+// waited for without a change of mode is said too, as estimate_ready()
+// would have said it had it come first. Never throws.
+void activate_gain_mode(Instance& p) noexcept {
+    auto change = choose_gain_mode(p);
+    const auto awaited = [&p] {
+        return p.filter.estimating() && p.filter.filter() && !p.filter.gains().estimate_db;
+    };
+    const bool waits = awaited();
+    p.search_estimate();
+    finish_estimate(p.estimator, p.filter);
+    if (waits && !awaited()) {
+        try { // Best effort: out of memory for the line changes nothing else.
+            auto chosen = p.settings();
+            chosen.gain_mode = p.gain_mode_settled.load(std::memory_order_relaxed);
+            const auto& gains = p.filter.gains();
+            change.problem = !applied_gain_db(chosen, gains);
+            change.line =
+                change.line.empty()
+                    ? "The filter's estimate is ready: " + gain_words(chosen, &gains) + "."
+                    : gain_mode_line(chosen, gains, true);
+        } catch (...) {
+            change = {};
+        }
     }
-    p.search_estimate(); // PLUG-74: at activate(); work() found it in place.
+    log_gain_mode(p, change);
 }
 
 void activate_locked(Instance& p) {
@@ -617,10 +664,7 @@ void activate_locked(Instance& p) {
     const auto settings = p.settings();
     // PLUG-10: Estimated's figure before the processor is built, so a restored
     // session plays it from the first frame (activate() is not real-time).
-    // PLUG-74: from the figure cache, or the search a restore started, which
-    // finish_estimate() waits for: a render never depends on its timing.
-    apply_gain_mode(p);
-    finish_estimate(p.estimator, p.filter);
+    activate_gain_mode(p);
     try {
         // A fresh processor: the filter plays from the first frame, its tail
         // and history start afresh, and LV2's activate() is also its reset.

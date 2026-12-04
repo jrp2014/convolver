@@ -2786,6 +2786,7 @@ void estimate_waits() {
     d.numSamples = 512;
     HostApplication context;
     SpeakerArrangement mono = SpeakerArr::kMono;
+    std::string activation_log;
     const auto run = [&](int32 mode, MemoryStream& first, bool restore_active) {
         Processor p;
         require(p.initialize(&context) == kResultOk &&
@@ -2797,9 +2798,13 @@ void estimate_waits() {
         first.seek(0, IBStream::kIBSeekSet, nullptr);
         require(p.setState(&first) == kResultOk, "estimate waits restore");
         ProcessSetup setup{mode, kSample32, 512, 48000};
-        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
-                    p.setProcessing(true) == kResultOk,
-                "estimate waits activate");
+        {
+            const convolver::test_log::LogSince log(process_log);
+            require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                        p.setProcessing(true) == kResultOk,
+                    "estimate waits activate");
+            activation_log = log.text();
+        }
         int blocks = 2; // As gain_modes' restored instance.
         if (restore_active) {
             state.seek(0, IBStream::kIBSeekSet, nullptr);
@@ -2818,6 +2823,17 @@ void estimate_waits() {
     require(std::abs(at_activation - expected) < 1e-4,
             "an activation in Estimated did not wait for the estimate: played " +
                 std::to_string(at_activation) + ", expected " + std::to_string(expected));
+    // DIAG-23: its log line names the estimate it plays from the first frame.
+    const auto contains = [](const std::string& text, const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
+    const auto settings_text =
+        " Settings: " + convolver::gain_words(*slow.settings, &figures) + ",";
+    require(contains(activation_log, "Started at 48000 Hz, 1 in, 1 out") &&
+                contains(activation_log, settings_text) &&
+                !contains(activation_log, "until the filter's estimate is found"),
+            "an activation in Estimated does not name the estimate it plays (\"" + settings_text +
+                "\"): " + activation_log);
     const auto offline = run(kOffline, before, true);
     require(std::abs(offline - expected) < 1e-4,
             "an offline restore in Estimated did not wait for the estimate: played " +

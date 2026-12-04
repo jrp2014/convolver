@@ -2404,6 +2404,69 @@ void pending_settings_stay_active(host::World& world, const fs::path& work) {
           "pending: an activation in Estimated does not say the estimate is being found");
 }
 
+// DIAG-23: an activation in Estimated waits for the estimate (PLUG-74) and
+// plays it from the first frame, so the log names that figure and never
+// says Clip-safe's plays until the estimate is found. Each filter is 64 taps
+// of 1/64 followed by two seconds of faint noise, seeded afresh so that no
+// instance has cached its estimate (PERF-47) and the search takes time.
+Configuration slow_estimate_filter(std::uint32_t seed) {
+    std::vector<float> impulse(96000);
+    std::fill_n(impulse.begin(), 64, 1.f / 64);
+    for (std::size_t t = 512; t < impulse.size(); ++t) {
+        seed = 1664525 * seed + 1013904223;
+        impulse[t] = (static_cast<float>(seed >> 8) / 16777216.f - .5f) * 2e-6f;
+    }
+    return Configuration{
+        48000, 2, 2, 0, {}, {}, {{impulse, {{0, 1}}, {{0, 1}}}, {impulse, {{1, 1}}, {{1, 1}}}}};
+}
+void activation_names_estimate(host::World& world) {
+    const HostSettings estimated{0, 1, 0, GainMode::estimate};
+    const auto expect = [](const Configuration& c) {
+        const auto gains = filter_gains(c);
+        if (!gains.estimate_db || !gains.no_clipping_db ||
+            *gains.estimate_db - *gains.no_clipping_db < 3)
+            throw std::runtime_error("activation names estimate: figures too close");
+        return gains;
+    };
+    // Estimated chosen before the first activation, after a restore: the
+    // activation chooses the mode and waits for the estimate it searches for.
+    const auto first = slow_estimate_filter(23), second = slow_estimate_filter(2323);
+    const auto first_gains = expect(first), second_gains = expect(second);
+    auto p = instance(world, first);
+    check(p->restore(state_of(first), chunk(world)) == LV2_STATE_SUCCESS,
+          "activation names estimate: restore");
+    p->gain_mode = 1;
+    p->activate();
+    const auto level = [](const FilterGains& g) { return std::pow(10.0, *g.estimate_db / 20); };
+    const auto played = play_constant(*p, 512);
+    check(close_to(played[256], level(first_gains)),
+          "activation names estimate: Estimated plays from the first frame, " +
+              std::to_string(played[256]));
+    const auto line = "Gain mode set to Estimated: " + gain_words(estimated, &first_gains) + ".";
+    check(p->log.contains(LV2_LOG__Note, line),
+          "activation names estimate: the log does not say \"" + line + "\"");
+    check(!p->log.contains(LV2_LOG__Note, "until the filter's estimate is found"),
+          "activation names estimate: the log says Clip-safe plays until the estimate is found");
+    // Restored while inactive in Estimated: the restore starts the search,
+    // and the activation, whose mode has not changed, waits for it. The
+    // line is the one the estimator's thread logs when it finishes first, so
+    // this half catches a silent activation only when the activation wins
+    // (as it does with a two-second filter in the sanitizer build).
+    p->deactivate();
+    check(p->restore(state_of(second), chunk(world)) == LV2_STATE_SUCCESS,
+          "activation names estimate: restore while inactive");
+    p->activate();
+    const auto again = play_constant(*p, 512);
+    check(close_to(again[256], level(second_gains)),
+          "activation names estimate: a restored filter plays its estimate from the first "
+          "frame, " +
+              std::to_string(again[256]));
+    const auto ready =
+        "The filter's estimate is ready: " + gain_words(estimated, &second_gains) + ".";
+    check(p->log.contains(LV2_LOG__Note, ready),
+          "activation names estimate: the log does not say \"" + ready + "\"");
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) {
         std::cerr << "usage: " << argv[0]
@@ -2428,6 +2491,7 @@ int main(int argc, char** argv) {
         settings_ports(world, work);
         estimate_offline(world, work);
         pending_settings_stay_active(world, work);
+        activation_names_estimate(world);
         oversized_files(world, work);
         path_state(world, work);
         refused_first_loads(world, work);
