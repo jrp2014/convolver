@@ -79,7 +79,7 @@ choices are in the FFT guide; read this page when you need the evidence or
 are about to measure again.
 
 Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
-[PERF-2 backend and wisdom comparison](#backend-and-wisdom-comparison) ·
+[backend and wisdom comparison](#backend-and-wisdom-comparison) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
 [PFFFT experiment](#pffft-ordered-transform-experiment) ·
 [PFFFT, Ooura and FFTW on Linux](#pffft-ooura-and-fftw-on-linux) ·

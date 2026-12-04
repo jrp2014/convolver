@@ -234,15 +234,22 @@ def check_user_pages(root, files, defined, errors):
     prefixes = sorted({identifier.rsplit('-', 1)[0] for identifier in defined}, key=len, reverse=True)
     if not prefixes:
         return
-    # Case is ignored so that an anchor made from a heading that names an ID
-    # such as plug-in-comparisons-plug-2 is caught too.
-    usage = re.compile(r'(?<![A-Za-z0-9_])(' + '|'.join(map(re.escape, prefixes)) + r')-(\d+)(?![0-9])', re.IGNORECASE)
+    alternatives = '(' + '|'.join(map(re.escape, prefixes)) + r')-(\d+)(?![0-9])'
+    in_words = re.compile(r'(?<![A-Za-z0-9_-])' + alternatives)
+    # An anchor made from a heading that names an ID is in lower case, such as
+    # plug-in-comparisons-plug-2, so case is ignored in a link's anchor only:
+    # elsewhere room-gain-3.wav is a file name, not GAIN-3.
+    in_anchor = re.compile(r'(?<![A-Za-z0-9_])' + alternatives, re.IGNORECASE)
+    anchors = re.compile(r'(?:\]\(|^\[[^\]]+\]:[ \t]*)<?[^)\s>]*#([^)\s>]+)')
     for name in files:
         if not (name in USER_PAGES or (name.startswith(USER_FOLDERS) and name.endswith('.md'))):
             continue
         for number, line in enumerate(read(root, name).splitlines(), 1):
+            found = list(in_words.finditer(line))
+            for anchor in anchors.finditer(line):
+                found += in_anchor.finditer(anchor.group(1))
             # Only a defined ID counts, so that a size such as FFT-4096 passes.
-            match = next((found for found in usage.finditer(line) if found.group(0).upper() in defined), None)
+            match = next((each for each in found if each.group(0).upper() in defined), None)
             if match:
                 errors.append(
                     f'{name}:{number}: {match.group(0)} is a TODO ID; pages for users say what it means '

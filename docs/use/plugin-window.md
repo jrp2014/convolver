@@ -49,8 +49,9 @@ From the top, the window has:
   long name loses its middle, never its extension; hold the pointer over
   it for all of it. The project keeps the preset's name with the filter,
   and the file's name too (the Audio Unit beside its preset name, VST3 in
-  the part of the project its window saves), so both are still there after reopening the
-  project, but not the file's folder: see
+  a small record of its own that the host keeps with the project and its
+  presets), so both are still there after reopening the project, but not
+  the file's folder: see
   [loading a filter](plugins.md#loading-a-filter). A preset
   the host saves through its own preset menu keeps the name of the preset
   that was loaded, if any, not the name the host gives it. A project saved
@@ -301,13 +302,13 @@ above, except:
   it is the same as the host's own bypass button, which it follows, and the
   host's undo and automation record it. The Audio Unit's window has none,
   since Audio Unit hosts show their own bypass button.
-- The filter's name after reopening comes from the part of the project
-  the window saves, and is shown only while the filter saved with it
+- The filter's name after reopening comes from that record, whether or
+  not the window was open, and is shown only while the filter saved with it
   plays: a preset or an undo that brings another filter shows "Restored
   filter", unless it holds a preset's own name, which it shows instead. A
   refused preset leaves the playing filter's name, on screen and in the
-  saved project, although the host sends the window's part of that preset
-  too. A preset made by `convolver-preset` holds that part too, naming the
+  saved project, although the host sends that preset's record too. A
+  preset made by `convolver-preset` holds such a record too, naming the
   file it was made from.
 - Bypass changed in the window or by the host shows as Bypassed at once,
   before audio next runs.
