@@ -196,16 +196,22 @@ Function CheckCommonCopy
   ${OrIf} $1 == "timeout"
     StrCpy $3 "The installer could not run its check of the bundle's moduleinfo.json."
   ${ElseIf} $1 != 0
-  ${AndIf} $PreviousInstallDir != ""
-  ${AndIf} ${FileExists} "$PreviousInstallDir\Uninstall.exe"
-  ${AndIfNot} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+    StrCpy $3 "Its moduleinfo.json, which names the plug-in, cannot be read, so it may not be Convolver."
     ; What an interrupted upgrade or uninstallation leaves: the previous
     ; version's uninstaller, still registered, deleted moduleinfo.json and
     ; then stopped at a file a host held open. Its own installation is
-    ; still recorded, so the bundle is what is left of it.
-    Return
-  ${ElseIf} $1 != 0
-    StrCpy $3 "Its moduleinfo.json, which names the plug-in, is missing or cannot be read, so it may not be Convolver."
+    ; still recorded, so the bundle is what is left of it. A file that is
+    ; there but unreadable never counts.
+    ${IfNot} ${FileExists} "$0\Contents\Resources\moduleinfo.json"
+      StrCpy $3 "Its moduleinfo.json, which names the plug-in, is missing, so it may not be Convolver."
+      ${If} $PreviousInstallDir != ""
+        ${If} ${FileExists} "$PreviousInstallDir\Uninstall.exe"
+          ${IfNot} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
+            Return
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
   ${ElseIf} ${FileExists} "$0\Contents\${CONVOLVER_OTHER_PLUGIN_FOLDER}\*.*"
     StrCpy $3 "It also holds the plug-in for the other kind of Windows host (32-bit or 64-bit), which this installer would not put back."
   ${Else}

@@ -222,9 +222,15 @@ def check(nsis, platform, build):
             ('shared', '0.0.1', cid, other_folder, None),
             ('unknown', None, cid, None, None),
             ('unreadable', '0.0.1', cid, None, 'not module information'),
+            # Without the file, as an interrupted upgrade leaves it, but also
+            # with the other architecture's binary, which this installer
+            # would not put back.
+            ('shared without moduleinfo.json', '0.0.1', cid, other_folder, None),
         ):
             seed_user_copy(common_copy, plugin_folder, version, copy_cid, also, text=text)
             (common_copy / 'Contents/Resources/other-product.txt').write_bytes(b'keep')
+            if 'without' in kind:
+                (common_copy / 'Contents/Resources/moduleinfo.json').unlink()
             before = contents(common_copy)
             run([setup, '/S', '/D=' + str(refused)], success=False)
             assert contents(common_copy) == before, f'a {kind} bundle in Common Files changed'
