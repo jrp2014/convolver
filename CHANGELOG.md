@@ -26,6 +26,20 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Release notes (REL-38): beside the download picker, a preview's notes
+  now say to install the Visual C++ runtime for the Windows installer's
+  architecture first, `vc_redist.x64.exe` or, for the 32-bit files,
+  `vc_redist.x86.exe`; the known limitations no longer repeat it for the
+  x64 package alone ([releasing](docs/develop/releasing.md#candidates)).
+- README (DOC-65): the quick start names the Visual C++ runtime for each
+  Windows download, `vc_redist.x86.exe` for the 32-bit installer as well
+  as `vc_redist.x64.exe`, which each installer checks for; its links to
+  the installation guide go to the guide of the release it links, so they
+  describe the installer people download; it says how to reach the Mac
+  Library folder that file dialogs hide; and "Try it" says the
+  command-line tool is quickest from the ZIP package. The release steps
+  move those links with each preview
+  ([after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)).
 - Documentation (DOC-63): diagrams that GitHub draws from the page text:
   how IR files, `.cfg` files, configuration lists, the tools and a host's
   project fit together in [concepts](docs/use/concepts.md#where-each-comes-from),
@@ -116,6 +130,41 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- macOS installer (REL-37): the notice of existing installations marks a
+  `Convolver.vst3` or `Convolver.component` with another identifier as
+  "not Convolver" (one whose identifier cannot be read, "identity
+  unknown") and says to move it before installing in its Library,
+  instead of listing it as a Convolver version. With **Only for me**, it
+  now gives the command that removes the all-users copies, as the
+  installation guide said it did. The step that moves older copies also
+  finds an account whose home folder's path has a space in it; before, it
+  tidied nothing for such an account. See
+  [older copies on macOS](docs/use/install.md#older-copies-on-macos).
+- Windows installer (REL-36): an older copy in your account's VST3 folder
+  is no longer moved when that folder, its `Convolver.vst3` or a folder
+  above them is a junction or symbolic link. If the folder led to the
+  all-users VST3 folder, the installer would have moved the copy it had
+  just installed out of the hosts' way. Unless the linked copy is then the
+  version just installed, the installer says at the end that hosts may keep
+  using it. The macOS tidy step already made this check. See [Windows](docs/use/install.md#windows).
+- Windows installer (REL-34): a `Convolver.vst3` already in the all-users
+  VST3 folder is replaced only when its `moduleinfo.json` names Convolver
+  and it holds no plug-in for the other kind of Windows host (32-bit or
+  64-bit). Before, the installer deleted any bundle of that name there,
+  including another product's or a hand-assembled one holding both
+  architectures. Such a bundle now stays as it is, and the installer stops
+  before changing anything and names it. What an upgrade interrupted by an
+  open host leaves, with the previous installation still recorded, is
+  still replaced. See
+  [Windows](docs/use/install.md#windows).
+- Guides (DOC-66): the [concepts](docs/use/concepts.md) diagram no
+  longer draws two mono IR files (`left.wav`, `right.wav`) loading straight
+  into the plug-in or the command line: a set of one file per channel is
+  named together by a `.cfg`, and one IR file loads directly. The
+  true-stereo diagram and text in
+  [configuration files](docs/use/configuration.md#mono-and-true-stereo-ir-files)
+  number the IR channels 0 to 3, as the `.cfg` below them does, and say
+  which lines change for a reverb in the other order.
 - LV2 plug-in (DIAG-23): when the host starts the plug-in in Estimated
   before the filter's estimate is known, the log names the estimate that
   plays from the first sample ("Gain mode set to Estimated: gain -1.4 dB
@@ -129,6 +178,38 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Records (DOC-68): the status page names the newest named-host results
+  (the signed 0.22.68 in REAPER and GarageBand), the current oracle error,
+  idle after the tail measured on the M5 Max as well, and Ardour 9 for the
+  automated Flexible-I/O check. TODO is brought up to date with `main` at
+  0.22.76, parks features and optimisation until after 1.0, and gains
+  REL-39 (renaming `InspectionOptions::block_frames`), REL-40 (macOS 15 as
+  the minimum and the Intel Mac's test under Rosetta) and COMPAT-2 (which
+  released builds' files are captured from 1.0). See
+  [status](docs/project/status.md) and
+  [TODO](TODO.md#execution-priorities).
+- Tests (REL-37): the identities check holds the notice's bundle
+  identifiers to `plugins/identities.json`.
+- Tests (REL-36): the Windows installer check makes the account's VST3
+  folder, and then its `Convolver.vst3`, a junction to the all-users copy
+  of the same version, and checks that an upgrade leaves the installed copy
+  in place.
+- Scripts (REL-35): the release scripts, the LV2 plug-in's Turtle generator
+  and the repository checks run on Python 3.8 and 3.9 again, as the build
+  guide says they do. Generating the macOS installer's tidy script raised
+  `TypeError` on Python 3.9 (macOS's own `python3`), because
+  `Path.write_text()` takes `newline=` only from Python 3.10, and the
+  repository checks used `str.removesuffix` (3.9). They now write through
+  `open(..., newline='\n')`, and the repository checks reject those calls,
+  which ruff does not report
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- Tests (REL-34): the Windows installer check gives its staged bundle a
+  `moduleinfo.json`, as every published package's has, seeds the
+  hand-copied bundle in Common Files as Convolver's, and checks that a
+  foreign, mixed-architecture, version-less or unreadable bundle there
+  stops the installer with the bundle and the installed version untouched,
+  and that a retry after an interrupted upgrade, which left the bundle
+  without its `moduleinfo.json`, goes ahead.
 - Tests (COMPAT-1): the upgrade tests keep the files of the published
   0.22.68: its example presets, the audio its own command-line tool and
   VST3 plug-in rendered, its LV2 state and its macOS arm64 Audio Unit state.

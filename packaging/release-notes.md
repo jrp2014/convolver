@@ -43,10 +43,21 @@ pre-commit runs it whenever the file changes.
   tools are no newer, removes them with their uninstaller. On Windows a copy in your
   account's VST3 folder that is no newer moves, whole, to
   `%LOCALAPPDATA%\Convolver\Older copies`, from a page that appears only
-  when there is one; a newer copy, one whose version cannot be read, and
-  one that also holds the plug-in for the other kind of Windows host (32-bit
-  or 64-bit) stay, with a warning at the end
+  when there is one; a newer copy, one whose version cannot be read, one
+  that also holds the plug-in for the other kind of Windows host (32-bit
+  or 64-bit), and one reached through a junction or link stay; the
+  installer warns at the end about any that hosts may keep using
   ([installers]({docs}/install.md#installers)).
+- The Windows installer replaces a `Convolver.vst3` already in the
+  all-users VST3 folder only when it is Convolver's and holds no plug-in
+  for the other kind of Windows host. Any other bundle of that name, such
+  as another product's or one holding both architectures, now stays as it
+  is: the installer stops before changing anything and names it. The
+  macOS installer marks a plug-in with another identifier as "not
+  Convolver" rather than listing it as a Convolver version, and, with
+  **Only for me**, gives the command that removes the all-users copies
+  ([Windows]({docs}/install.md#windows), [older copies on
+  macOS]({docs}/install.md#older-copies-on-macos)).
 - The command-line tool's `--speaker-map config` is now `--speaker-map
   cfg`; the old spelling is refused with the new one as its fix ([speaker
   labels]({docs}/command-line.md#speaker-labels)). Messages use the words
@@ -172,10 +183,12 @@ pre-commit runs it whenever the file changes.
   machines, and the Trash, the tools folder and the receipts checked; the
   Windows installer, on Windows CI machines, moved older per-user copies
   and replaced a bundle copied by hand into the all-users folder, and kept
-  newer ones, ones whose version
-  it could not read and ones that also serve the other kind of Windows
-  host, reading each with the VST3 SDK's own reader of plug-in
-  information. Nobody has run either installer
+  newer ones, ones whose version it could not read, ones that also serve
+  the other kind of Windows host and ones reached through a junction,
+  reading each with the VST3 SDK's own reader of plug-in information; it
+  stopped, changing nothing, at a foreign, mixed-architecture,
+  version-less or unreadable bundle in the all-users folder. Nobody has
+  run either installer
   over an older copy on their own computer yet. The new messages and the LV2
   log line are checked by automated tests. On the signed 0.22.68 Apple
   silicon VST3, installed from its installer, REAPER 7.86 rendered the
