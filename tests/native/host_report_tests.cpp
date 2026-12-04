@@ -122,6 +122,34 @@ void cases() {
          {"Fix: Choose an IR file, .cfg, configuration list or Convolver .vstpreset",
           "load a Convolver preset"},
          {"Silent"}},
+        // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
+        // heard, why and how to hear audio again, and no more.
+        {"restored failure, the window chooses files",
+         [&] {
+             HostFilter f(8);
+             HostState failed;
+             failed.failed = true;
+             f.load(failed, stereo, [](const HostPlayback&) {});
+             auto x = facts(stereo);
+             x.chooses_files = true;
+             return host_report(f, x);
+         },
+         HostStatus::load_failed,
+         {"No filter is playing.",
+          "Cause: The project or preset was saved after a filter failed to load.",
+          "Fix: Choose a filter to hear audio again."},
+         {"Note:", "Convolver plays silence"}},
+        {"restored failure, no window",
+         [&] {
+             HostFilter f(8);
+             HostState failed;
+             failed.failed = true;
+             f.load(failed, stereo, [](const HostPlayback&) {});
+             return host_report(f, facts(stereo));
+         },
+         HostStatus::load_failed,
+         {"No filter is playing.", "Fix: Load a Convolver preset to hear audio again."},
+         {"Choose a filter"}},
         {"empty, Gain -20 dB",
          [&] {
              HostFilter f(8);

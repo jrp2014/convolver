@@ -191,7 +191,7 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
                            "plays when the host next starts the plug-in with them.";
         }
         // DIAG-28 (jrp, 4 December 2026): a restored failure says first what
-        // the user hears, in his words; the log keeps the full message.
+        // the user hears, in jrp's words; the log keeps the full message.
         if (explained->kind == HostFailureKind::saved_failure && !kept_after_refusal) {
             m.problem = "No filter is playing.";
             m.plays.clear();
