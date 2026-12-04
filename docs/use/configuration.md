@@ -119,15 +119,15 @@ routes `2.5` and `5.5` play at gain 0.5
 ([route numbers](#route-numbers-combine-a-channel-and-a-gain)):
 
 ```mermaid
-flowchart LR
+flowchart TB
     inL["Input 0 (left)"]
     inR["Input 1 (right)"]
-    inL -->|IR channel 0| o0["Output 0: left low"]
-    inL -->|IR channel 1| o1["Output 1: left mid"]
-    inL -->|"IR channel 2, gain 0.5"| o2["Output 2: left high, +0.5 ms"]
-    inR -->|IR channel 3| o3["Output 3: right low"]
-    inR -->|IR channel 4| o4["Output 4: right mid"]
-    inR -->|"IR channel 5, gain 0.5"| o5["Output 5: right high, +0.5 ms"]
+    inL -->|IR channel 0| o0["Output 0<br/>left low"]
+    inL -->|IR channel 1| o1["Output 1<br/>left mid"]
+    inL -->|"IR channel 2<br/>route 2.5: gain 0.5"| o2["Output 2<br/>left high, +0.5 ms"]
+    inR -->|IR channel 3| o3["Output 3<br/>right low"]
+    inR -->|IR channel 4| o4["Output 4<br/>right mid"]
+    inR -->|"IR channel 5<br/>route 5.5: gain 0.5"| o5["Output 5<br/>right high, +0.5 ms"]
 ```
 
 Its bands only show the routing; they are not a crossover for real
@@ -195,10 +195,18 @@ which add up on each output:
 
 ```mermaid
 flowchart LR
-    L["Left input"] -->|"IR channel 0: left to left"| OL["Left output"]
-    L -->|"IR channel 1: left to right"| OR["Right output"]
-    R["Right input"] -->|"IR channel 2: right to left"| OL
-    R -->|"IR channel 3: right to right"| OR
+    L["Left input"]
+    R["Right input"]
+    c0["IR channel 0<br/>left to left"]
+    c1["IR channel 1<br/>left to right"]
+    c2["IR channel 2<br/>right to left"]
+    c3["IR channel 3<br/>right to right"]
+    OL["Left output<br/>(sum of two paths)"]
+    OR["Right output<br/>(sum of two paths)"]
+    L --> c0 --> OL
+    L --> c1 --> OR
+    R --> c2 --> OL
+    R --> c3 --> OR
 ```
 
 **A `.cfg` with the audio's channel counts plays as written**, so it

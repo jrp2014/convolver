@@ -92,6 +92,48 @@ the format folders build, from the bottom up. Each links the ones named in
 its row; of the libraries only `Convolver::core` and `Convolver::io` are installed
 ([package guide](library.md)), the rest stay in the build (REL-19).
 
+Each arrow points to a library the target links, except that
+`Convolver::io` compiles the configuration objects in rather than linking
+`convolver_configuration`. An arrow that another path of arrows already
+implies is left out (every plug-in links `Convolver::host` too, and
+`Convolver::io` links `Convolver::core`). Test targets and
+`convolver-moduleinfo-reader` are left out, `convolver_au` stands for the
+Audio Unit's adapter library too (whose other file reader, libsndfile, links
+`Convolver::io`), and the [shared macOS window](#the-shared-macos-window) is
+compiled into each bundle rather than linked.
+
+```mermaid
+flowchart TD
+    cli["convolver,<br/>convolver-equalizer-apo"]
+    presettool["convolver-preset"]
+    lv2["convolver_lv2"]
+    vst3["convolver_vst3"]
+    au["convolver_au"]
+    chosen["convolver_chosen_file"]
+    filterfile["convolver_filter_file"]
+    presets["convolver_presets"]
+    toolbox["convolver_audio_toolbox<br/>(macOS)"]
+    io["Convolver::io<br/>(with libsndfile)"]
+    config["convolver_configuration"]
+    host["Convolver::host"]
+    core["Convolver::core<br/>(with the build's FFT backend)"]
+    cli --> io
+    presettool --> io & filterfile & presets
+    lv2 --> io & filterfile & presets
+    vst3 -->|"Linux, Windows"| io
+    vst3 --> chosen
+    vst3 -->|macOS| toolbox
+    au --> chosen
+    au -->|by default| toolbox
+    chosen --> filterfile & presets
+    filterfile --> config & host
+    presets --> host
+    toolbox --> config
+    io -->|"carries its objects"| config
+    config --> core
+    host --> core
+```
+
 | Target | Sources | Links | Used by |
 | --- | --- | --- | --- |
 | `convolver_core` (`Convolver::core`, installed) | `engine.cpp`, `partitions.cpp`, the kernels, `attenuation.cpp`, the build's one FFT backend | The FFT library, threads | Everything below |

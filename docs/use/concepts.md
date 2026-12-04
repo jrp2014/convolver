@@ -81,29 +81,26 @@ use these words for the files you give Convolver and for what a host saves.
 How they fit together: IR files are the samples; a `.cfg` routes channels
 through them, and is needed to use a set of mono files, one per channel; a
 configuration list picks a `.cfg` or IR file for the audio's rate and
-channels. You give Convolver any of the three, and a host
-keeps a copy of the filter in its project or preset.
+channels. You give Convolver any of the three. A host keeps a copy of the
+filter in its project or preset, and `convolver-preset` makes a preset from
+any of them (from a list, the first entry or the one its options choose).
 
 ```mermaid
 flowchart LR
-    ir["IR file<br/>(one file, such as hall.wav)"]
-    perchannel["One IR file per channel<br/>(left.wav, right.wav)"]
-    cfg[".cfg configuration<br/>routes, gains, delays"]
-    list["Configuration list<br/>an entry for each rate and channel count"]
-    cli["Command-line tool"]
-    plugin["Plug-in in a host"]
-    saved["Project or preset<br/>(a copy of the filter)"]
-    ir -->|named by| cfg
-    perchannel -->|"named together by"| cfg
-    cfg -->|named by| list
-    ir -->|named by| list
-    ir --> cli
-    cfg --> cli
-    list --> cli
-    ir --> plugin
-    cfg --> plugin
-    list -->|"entry for the host's rate and channels"| plugin
-    plugin -->|"host saves a copy"| saved
+    subgraph give["You give Convolver one of these"]
+        direction TB
+        ir["IR file<br/>(one file, such as hall.wav)"]
+        cfg[".cfg configuration<br/>(names the IR files, such as one per channel,<br/>and sets routes, gains and delays)"]
+        list["Configuration list<br/>(the command line and plug-ins pick the entry<br/>for the audio's rate and channels)"]
+        ir -->|named by| cfg
+        cfg -->|named by| list
+        ir -->|named by| list
+    end
+    give --> cli["Command-line tool"]
+    give --> plugin["Plug-in in a host"]
+    give --> tool["convolver-preset<br/>(from a list, the first entry<br/>or the one its options choose)"]
+    tool -->|makes a preset| saved["Project or preset<br/>(a copy of the filter)"]
+    plugin <-->|"saves, reopens"| saved
 ```
 
 Whichever it is, the filter must be made for the sample rate the audio
