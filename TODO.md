@@ -116,7 +116,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| The rest of **PLUG-25** and **CFG-3** | Marking a host rate as not yet confirmed, and reading Windows-1252 names; each also needs jrp's decision |
+| The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -442,11 +442,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
   CamillaDSP, each refusing what it cannot represent; after CFG-1.
-- [ ] **CFG-3 — Read configurations saved in Windows-1252.** Non-UTF-8 names
-  are refused with advice (PR #211). **Remains:** jrp's decision whether to
-  read them, a `.cfg` compatibility choice recorded in the decisions log
-  either way. **Done when** he has decided and, if he wants it, such names
-  load with a test.
 - [ ] **COMPAT-1 — Files from released builds.** Thirteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
   0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79
