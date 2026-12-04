@@ -6,8 +6,8 @@
 - Release notes (REL-38): beside the download picker, a preview's notes
   now say to install the Visual C++ runtime for the Windows installer's
   architecture first, `vc_redist.x64.exe` or, for the 32-bit files,
-  `vc_redist.x86.exe`, instead of leaving it among the known limitations
-  ([releasing](../docs/develop/releasing.md#candidates)).
+  `vc_redist.x86.exe`; the known limitations no longer repeat it for the
+  x64 package alone ([releasing](../docs/develop/releasing.md#candidates)).
 
 ## Done
 

@@ -21,8 +21,9 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
 
 1. **Download** the file for your computer from the
    [release page](https://github.com/jrp2014/convolver/releases/tag/v0.22.68):
-   - a Mac with Apple silicon: the file ending `macos-arm64.pkg`; an Intel
-     Mac: `macos-x86_64.pkg` ([which Mac you have](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md#installers));
+   - a Mac with Apple silicon (**Apple menu > About This Mac** shows
+     **Chip**, such as Apple M1): the file ending `macos-arm64.pkg`; an
+     Intel Mac (it shows **Processor**): `macos-x86_64.pkg`;
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
      your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v0.22.68/docs/use/install.md#32-bit-windows-hosts), which needs
      the file ending `windows-x86-unsigned-setup.exe`;
@@ -107,7 +108,8 @@ the result:
 ./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
 ```
 
-The second command prints `Match`. If macOS refuses to run the tool from
+The second command prints `Match`. On Windows the tools need the same
+Visual C++ runtime as the installer (step 2 of the quick start). If macOS refuses to run the tool from
 a download its release notes call unsigned, see
 [unsigned previews](docs/use/install.md#unsigned-previews).
 [Your first filter](docs/use/first-filter.md) continues from here, and

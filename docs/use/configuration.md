@@ -239,10 +239,10 @@ hall.wav
 If the reverb's order is left to left, right to left, left to right, right
 to right, swap the IR channel numbers `1` and `2`: the line under
 `hall.wav` in the left-to-right path becomes `2`, and in the right-to-left
-path `1`; the input and output lines stay as they are. A reverb that comes as two
-stereo files, one for each input side, needs the same four paths: name the
-left input's file on the first two and the right input's file on the last
-two, each with IR channels `0` and `1`.
+path `1`; the input and output lines stay as they are. A reverb that comes
+as two stereo files, one for each input side, needs the same four paths:
+name the left input's file on the first two and the right input's file on
+the last two, each with IR channels `0` and `1`.
 
 Convolver 4.4, the 2006 Windows version, refused an IR file whose channel
 count differed from the audio's, so a mono or true-stereo reverb needed a

@@ -490,7 +490,8 @@ def notes(
                 'architecture, if the computer lacks it: `vc_redist.x64.exe` for the x86-64 files'
                 + (', `vc_redist.x86.exe` for the 32-bit ones, even beside the x64 runtime' if windows_32_bit else '')
                 + '. The installer stops and says so when it is missing '
-                f'([Windows]({docs}/install.md#windows), '
+                # No anchor: a tag before 0.22.74 has no Windows heading.
+                f'([installation guide]({docs}/install.md), '
                 "[Microsoft's downloads](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist))."
             ]
             if 'windows-x86_64' in recommended

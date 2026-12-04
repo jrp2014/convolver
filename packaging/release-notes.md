@@ -105,10 +105,6 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> The Windows window has not been tried with a screen
   reader yet.
 - <!-- generated -->
-- The x64 Windows package needs the Microsoft Visual C++ 2015-2022 x64
-  runtime, which most computers already have; the installer says if it is
-  missing ([Microsoft's
-  downloads](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)).
 - <!-- previews --> A developer preview. The project has tried previews in
   REAPER, GarageBand and Audacity on one Mac and checks every package
   automatically on macOS, Windows and Linux; nobody has listened to a
