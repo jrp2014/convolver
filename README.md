@@ -28,7 +28,7 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
      your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v0.22.79/docs/use/install.md#32-bit-windows-hosts), which needs
      the file ending `windows-x86-unsigned-setup.exe`;
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
-     ([install on Linux](https://github.com/jrp2014/convolver/blob/v0.22.79/docs/use/install.md#where-each-plug-in-goes)).
+     ([install on Linux](https://github.com/jrp2014/convolver/blob/v0.22.79/docs/use/install.md#linux)).
 2. **Install.** On Windows, first install the
    [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
    that matches the download, which many computers already have:

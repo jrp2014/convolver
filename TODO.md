@@ -99,7 +99,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41 and 0.22.68 were built from their tags |
+| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were built from their tags |
 
 ### Parked
 
@@ -189,8 +189,8 @@ Foundation items are parked by owner decision instead.
   smoke test's [listening clip](examples/host-audio/README.md),
   `examples/host-audio/transients-48000-stereo.wav`, is in the repository
   and the source archive but not in the binary ZIPs or installers, so jrp
-  took it from the source archive for the 0.22.68 and 0.22.79 smoke tests
-  and resampled it for GarageBand at 44.1 kHz. **Done when** each package
+  took it from the source archive for the 0.22.68 and 0.22.79 smoke tests,
+  resampling it for GarageBand at 44.1 kHz in the second. **Done when** each package
   carries it (and a 44.1 kHz copy, if the examples gain one), the package
   checks look for it, and the [smoke
   test](docs/develop/host-testing.md#smoke-test-for-a-preview) takes it from
