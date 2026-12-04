@@ -92,12 +92,15 @@ the format folders build, from the bottom up. Each links the ones named in
 its row; of the libraries only `Convolver::core` and `Convolver::io` are installed
 ([package guide](library.md)), the rest stay in the build (REL-19).
 
-Each arrow points to a library the target links; an arrow that another
-path of arrows already implies is left out (every plug-in links
-`Convolver::host` too, and `Convolver::io` links `Convolver::core`).
-Test targets are left out, and so is the
-[shared macOS window](#the-shared-macos-window), which each bundle compiles
-in rather than links.
+Each arrow points to a library the target links, except that
+`Convolver::io` compiles the configuration objects in rather than linking
+`convolver_configuration`. An arrow that another path of arrows already
+implies is left out (every plug-in links `Convolver::host` too, and
+`Convolver::io` links `Convolver::core`). Test targets and
+`convolver-moduleinfo-reader` are left out, `convolver_au` stands for the
+Audio Unit's adapter library too (whose other file reader, libsndfile, links
+`Convolver::io`), and the [shared macOS window](#the-shared-macos-window) is
+compiled into each bundle rather than linked.
 
 ```mermaid
 flowchart TD

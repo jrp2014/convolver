@@ -537,9 +537,9 @@ flowchart LR
     mix --> bypass --> out
 ```
 
-There is no dry signal when the filter's input and output counts differ,
-as a crossover's do, and in the cases [bypass](#bypass) lists when no
-filter plays: then Mix stays at 100% and Bypass fades to silence.
+Where there is no dry signal, as with a crossover, Mix stays at 100% and
+Bypass fades to silence; the Mix row above and [bypass](#bypass) say when
+that is.
 
 Which Gain mode to choose:
 

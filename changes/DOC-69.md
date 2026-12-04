@@ -25,5 +25,5 @@
 ## Done
 
 - [x] **DOC-69 — Make the docs diagrams readable on GitHub, and add two.**
-  4 December 2026, from an external review of the diagrams
+  4 December 2026, PR #516, from an external review of the diagrams
   ([concepts](../docs/use/concepts.md)).
