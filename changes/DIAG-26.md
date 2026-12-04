@@ -4,9 +4,9 @@
 ## Fixed
 
 - Plug-ins (DIAG-26): a project or preset saved after a failed load now
-  says "no filter is stored in this project or preset: a filter had failed
-  to load when it was saved", with a cause in plain words, where it said
-  "It records the failure, not a filter." The window's Host row reads "Not
+  says "no filter is stored in this project or preset, because a filter
+  had failed to load when it was saved", with a cause in plain words, where
+  it said "It records the failure, not a filter." The window's Host row reads "Not
   sent by the host yet" before the host's audio settings arrive, and its
   tooltip says hosts send them when they set the plug-in up. The Status
   parameter's text is cut at a word with "..." when it is longer than a
@@ -41,5 +41,5 @@
 ## Done
 
 - [x] **DIAG-26 — Message wording the diagnostics audit of 0.22.79 found
-  wrong.** 4 December 2026, PR #PR
+  wrong.** 4 December 2026, PR #517
   ([Convolver's window](../docs/use/plugin-window.md)).

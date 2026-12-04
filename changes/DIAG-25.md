@@ -27,5 +27,5 @@
 ## Done
 
 - [x] **DIAG-25 — No command-line options or repository paths in the
-  plug-ins' messages.** 4 December 2026, PR #PR
+  plug-ins' messages.** 4 December 2026, PR #517
   ([IR file formats](../docs/use/configuration.md#ir-file-formats)).

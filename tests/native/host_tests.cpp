@@ -661,8 +661,9 @@ void failure_reasons() {
     reopened.load(failed_state, stereo);
     require(reopened.failure()->kind == Kind::saved_failure &&
                 reopened.failure()->request.number == 1 && reopened.failure()->silent &&
-                contains(reopened.error(), "no filter is stored in this project or preset: a "
-                                           "filter had failed to load when it was saved"),
+                contains(reopened.error(), "no filter is stored in this project or preset, "
+                                           "because a filter had failed to load when it was "
+                                           "saved"),
             "saved failure not recorded");
     require(test::started(reopened, stereo).filter->paths[0].impulse == std::vector<float>{0} &&
                 reopened.failure()->kind == Kind::saved_failure,
@@ -3162,7 +3163,7 @@ void status_lines() {
                 contains(started_line(g, stereo, 64, nullptr, false), "Convolver never resamples"),
             "silent start line does not explain");
     g.load(saved_failure, stereo);
-    require(contains(loaded_line(g, true), "with no filter in it") &&
+    require(contains(loaded_line(g, true), "Convolver plays silence: no filter is stored") &&
                 contains(loaded_line(g, true), "plays silence"),
             "saved failure load line");
 

@@ -185,9 +185,7 @@ std::string wider_entry_sentence(const std::string& entry, const HostLayout& hos
 std::string loaded_line(const HostFilter& filter, bool host_known) {
     const auto request = request_words(filter.accepted());
     if (const auto& f = filter.failure(); f && f->kind == HostFailureKind::saved_failure)
-        return request +
-               "Loaded a saved project or preset with no filter in it, so Convolver plays "
-               "silence: " +
+        return request + "Loaded a saved project or preset. Convolver plays silence: " +
                detail::advice_line(f->message);
     if (const auto& c = filter.filter())
         return request + "Loaded " + filter_words(*c) +

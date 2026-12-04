@@ -826,8 +826,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             f.request = request;
             f.silent = true;
             // DIAG-26: what the user has, not the state's failed flag.
-            f.message = {"no filter is stored in this project or preset: a filter had failed to "
-                         "load when it was saved",
+            f.message = {"no filter is stored in this project or preset, because a filter had "
+                         "failed to load when it was saved",
                          "Convolver had no working filter when the project or preset was saved, "
                          "so there was none to keep with it.",
                          "Choose a filter made for the host's sample rate and channels, then save "

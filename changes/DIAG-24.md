@@ -13,4 +13,4 @@
 ## Done
 
 - [x] **DIAG-24 — A retry for a missing estimate that works.** 4 December
-  2026, PR #PR ([settings](../docs/use/plugins.md#settings)).
+  2026, PR #517 ([settings](../docs/use/plugins.md#settings)).
