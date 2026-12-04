@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Install the plug-ins
 
+[Using Convolver](README.md)
+
 For anyone putting a Convolver plug-in where a host can find it, from a preview
 package or from your own build. Afterwards, follow
 [your first sound in a host](first-sound-in-a-host.md).
@@ -38,8 +40,11 @@ The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
 
-Windows needs the Microsoft Visual C++ 2015–2022 x64 runtime, or the x86
-runtime for the [32-bit package](#32-bit-windows-hosts). The plug-in has
+Windows needs the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
+(also called the 2015–2022 runtime):
+`vc_redist.x64.exe`, or `vc_redist.x86.exe` for the
+[32-bit package](#32-bit-windows-hosts). The installer stops and says so
+if it is missing. The plug-in has
 its own FFT code and needs no other library.
 
 ## Where each plug-in goes
@@ -99,7 +104,7 @@ name of a 32-bit program.
   package, built from the same source. The plug-in has the same identity,
   so projects and presets made with one open with the other.
 - It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
-  (`vc_redist.x86.exe` from Microsoft), even on a computer that already has
+  (`vc_redist.x86.exe` from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)), even on a computer that already has
   the x64 one.
 - Copy `VST3\Convolver.vst3` from the ZIP to
   `%CommonProgramFiles(x86)%\VST3\` (`C:\Program Files (x86)\Common Files\VST3`),
@@ -178,7 +183,10 @@ with that for you:
   folder, not yours.
 - **macOS:** see below.
 
-On macOS, choose the installer for your Mac's processor. In **Destination
+On macOS, choose the installer for your Mac's processor: `macos-arm64`
+for Apple silicon, `macos-x86_64` for Intel. **Apple menu > About This
+Mac** shows **Chip** (such as Apple M1) on Apple silicon and **Processor**
+on Intel. In **Destination
 Select**, choose **Install for me only** for your home folder's `~/Library`
 or **Install for all users of this computer** for `/Library`. Before you
 choose, the installer lists the Convolver versions already in both places
@@ -190,7 +198,9 @@ Both plug-ins, the tools and **Move older copies in your account to the
 Trash** are selected by default. **Customize** shows the version and
 destination of each item and lets you leave items out. Inside the selected
 Library the VST3 goes in `Audio/Plug-Ins/VST3`, the Audio Unit in
-`Audio/Plug-Ins/Components` and the tools in `Application Support/Convolver`.
+`Audio/Plug-Ins/Components`, and the tools, examples and guides in
+`Application Support/Convolver`
+([where the examples are](first-sound-in-a-host.md#where-the-examples-are)).
 
 | You have | You choose | What happens to your copies |
 | --- | --- | --- |
@@ -235,6 +245,8 @@ The host lists Convolver among its effects. If it does not, read the host's
 scan log and see [troubleshooting](troubleshooting.md#the-host-does-not-list-convolver).
 
 To build the plug-ins yourself, see [build from source](../develop/build.md#plug-ins).
+
+**Next:** [your first sound in a host](first-sound-in-a-host.md).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Check a crossover in a host
 
+[Using Convolver](README.md) · [Check a stereo filter in a host](check-a-stereo-filter.md)
+
 For anyone who has downloaded a preview package and wants to see, from start to
 finish, that the Convolver plug-in can split stereo into six outputs in their
 host, as a three-way crossover does. You will render the 2→6 crossover example

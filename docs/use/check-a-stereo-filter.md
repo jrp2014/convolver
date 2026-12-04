@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Check a stereo filter in a host
 
+[Using Convolver](README.md) · [Your first sound in a host](first-sound-in-a-host.md)
+
 For anyone who has downloaded a preview package and wants to see, from start to
 finish, that the Convolver plug-in filters exactly as it should in their host.
 You will install the package, render the stereo example through the plug-in,

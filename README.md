@@ -1,12 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-**Download:** [Convolver 0.22.41 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.41).
-On Mac, choose the signed and notarized installer for Apple silicon or Intel.
-Windows downloads are unsigned; a separate 32-bit package serves
-[32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts). See the
-[installation guide](docs/use/install.md).
-
 Convolver applies finite impulse response (FIR) filters to multichannel audio:
 digital room correction, crossovers, convolution reverb, and routing or mixing
 channels, using filters made by tools such as DRC, REW or Audiolense, or a
@@ -19,6 +13,63 @@ or design them. It runs on macOS, Linux and Windows as:
   (macOS) and LV2 (Linux), each with up to 8 input and 8 output channels;
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
+
+**Download:** [Convolver 0.22.68 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.68),
+the latest developer preview ([every release](https://github.com/jrp2014/convolver/releases)).
+
+## Quick start
+
+1. **Download** the file for your computer from the
+   [release page](https://github.com/jrp2014/convolver/releases/tag/v0.22.68):
+   - a Mac with Apple silicon: the file ending `macos-arm64.pkg`; an Intel
+     Mac: `macos-x86_64.pkg` ([which Mac you have](docs/use/install.md#installers));
+   - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
+     your host is a [32-bit program](docs/use/install.md#32-bit-windows-hosts);
+   - Linux: the file ending `linux-x86_64.zip`, which has no installer
+     ([where each plug-in goes](docs/use/install.md#where-each-plug-in-goes)).
+2. **Install.** On Windows, first install the
+   [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (x64), which many
+   computers already have. Open the installer and keep its choices. The Mac
+   installers are signed and notarized. The Windows installer is unsigned,
+   so Windows may say it protected your PC: choose **More info**, then
+   **Run anyway** ([install the plug-ins](docs/use/install.md)).
+3. **Play an example.** Open your plug-in host, such as REAPER or
+   GarageBand, let it find new plug-ins, and add Convolver to a stereo
+   track. In Convolver's window choose **Choose Filter** > **Choose File…**
+   and pick `presets/echo-48000-stereo/filter.cfg` from the
+   [installed examples](docs/use/first-sound-in-a-host.md#where-the-examples-are),
+   or `echo-44100-stereo` if the host runs at 44100 Hz, as GarageBand does.
+   Play: each sound comes back three times, fading.
+
+[Your first sound in a host](docs/use/first-sound-in-a-host.md) continues
+from there. On Linux, where the plug-ins have no window, it uses a preset
+or the LV2 plug-in's file chooser instead.
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
+| Plug-in window | Yes, in both | Yes | No: the host's own controls |
+| Command-line tools | Yes | Yes | Yes |
+| Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
+| Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
+
+<img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
+
+The screenshot shows a source build in REAPER.
+
+## Start here
+
+| I want to… | Read |
+| --- | --- |
+| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
+| Download the preview (macOS, Windows, Linux) | [0.22.68 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.68), or [every release](https://github.com/jrp2014/convolver/releases) |
+| Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
+| Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
+| Find any page | [Documentation index](docs/README.md) |
+| See what is ready, decided or planned | [Status](docs/project/status.md), [decisions](docs/project/decisions.md), [TODO](TODO.md), [changelog](CHANGELOG.md) |
+
+## Filters and where they come from
 
 A filter is an IR file (one impulse response per channel, in a sound file
 such as WAV), a Convolver **`.cfg`** configuration describing filters and
@@ -33,18 +84,45 @@ plug-in has no file chooser, as with the VST3 plug-in on Linux
 ([plug-in presets](docs/use/presets.md)). [Concepts](docs/use/concepts.md#where-each-comes-from)
 explains these words and where each kind of file comes from.
 
-| | macOS | Windows | Linux |
-| --- | --- | --- | --- |
-| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11; needs the Microsoft Visual C++ 2015–2022 x64 runtime | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
-| Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
-| Plug-in window | Yes, in both | Yes | No: the host's own controls |
-| Command-line tools | Yes | Yes | Yes |
-| Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
-| Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
+## Try it
 
-<img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
+From a preview package: extract the ZIP, open Terminal in its folder (on
+Windows, PowerShell, with `.\bin\convolver.exe`) and filter one of the
+bundled examples, then check the result:
 
-The screenshot shows a source build in REAPER.
+```sh
+./bin/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
+./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
+```
+
+The second command prints `Match`. For an unsigned Mac download, clear
+its quarantine first ([unsigned previews](docs/use/install.md#unsigned-previews)).
+[Your first filter](docs/use/first-filter.md) continues from here, and
+[your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
+plug-in in a host.
+
+### From source
+
+With CMake 3.20 or later, a C++20 compiler, libsndfile, Python 3.8 or later
+and, except on macOS, which uses its own Accelerate framework, single-precision
+FFTW (`brew install cmake libsndfile`, or
+`sudo apt-get install cmake g++ python3 libfftw3-dev libsndfile1-dev`):
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+Then filter one of the bundled examples:
+
+<!-- first-use-example -->
+```sh
+./build/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
+```
+
+`stereo.wav` should match `examples/first-use/stereo/expected.wav`. If the build
+stops, [build from source](docs/develop/build.md#when-a-build-fails) explains
+the usual causes; Windows builds use vcpkg ([Windows](docs/develop/build.md#windows)).
 
 ## What sets it apart
 
@@ -237,9 +315,12 @@ playing for hours with the window closed. Convolver is built for that:
 
 ## Preview status
 
-[0.22.41](https://github.com/jrp2014/convolver/releases/tag/v0.22.41) is the latest developer preview.
-The signed 0.22.33 VST3 passed playback, render and project-reopen checks in REAPER on
-Apple silicon. Earlier previews have also been tried in Audacity and GarageBand.
+[0.22.68](https://github.com/jrp2014/convolver/releases/tag/v0.22.68) is the latest developer preview.
+Its signed Mac VST3 passed render, project-reopen and refused-filter
+checks in REAPER on Apple silicon, measured rather than listened to, and in
+GarageBand the Audio Unit's window and GarageBand's own controls each
+showed changes made in the other. Earlier previews have
+also been tried in Audacity.
 Nobody has yet
 tried the Windows window, the 32-bit Windows package or the packaged LV2
 plug-in in a host, listened
@@ -248,57 +329,6 @@ user. The [status page](docs/project/status.md) says what each check found
 and on which version, and the [changelog](CHANGELOG.md) what each preview
 changed. Processing is single precision; [limits](docs/use/limits.md)
 lists what Convolver does not do.
-
-## Start here
-
-| I want to… | Read |
-| --- | --- |
-| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
-| Download the preview (macOS, Windows, Linux) | [0.22.41 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.41) |
-| Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
-| Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
-| Find any page | [Documentation index](docs/README.md) |
-| See what is ready, decided or planned | [Status](docs/project/status.md), [decisions](docs/project/decisions.md), [TODO](TODO.md), [changelog](CHANGELOG.md) |
-
-## Try it
-
-From a preview package: extract the ZIP, open Terminal in its folder (on
-Windows, PowerShell, with `.\bin\convolver.exe`) and filter one of the
-bundled examples, then check the result:
-
-```sh
-./bin/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
-./bin/convolver --compare stereo.wav examples/first-use/stereo/expected.wav
-```
-
-The second command prints `Match`. For an unsigned Mac download, clear
-its quarantine first ([unsigned previews](docs/use/install.md#unsigned-previews)).
-[Your first filter](docs/use/first-filter.md) continues from here, and
-[your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
-plug-in in a host.
-
-### From source
-
-With CMake 3.20 or later, a C++20 compiler, libsndfile, Python 3.8 or later
-and, except on macOS, which uses its own Accelerate framework, single-precision
-FFTW (`brew install cmake libsndfile`, or
-`sudo apt-get install cmake g++ python3 libfftw3-dev libsndfile1-dev`):
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-```
-
-Then filter one of the bundled examples:
-
-<!-- first-use-example -->
-```sh
-./build/convolver --filter examples/first-use/stereo/filter.cfg --input examples/first-use/stereo/input.wav --output stereo.wav
-```
-
-`stereo.wav` should match `examples/first-use/stereo/expected.wav`. If the build
-stops, [build from source](docs/develop/build.md#when-a-build-fails) explains
-the usual causes; Windows builds use vcpkg ([Windows](docs/develop/build.md#windows)).
 
 ## Repository
 

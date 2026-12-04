@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Troubleshooting
 
+[Using Convolver](README.md)
+
 For anyone whose filter does not load, play or sound as expected. Find the
 symptom, then follow the fix.
 

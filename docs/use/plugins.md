@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # How the plug-ins behave
 
+[Using Convolver](README.md)
+
 For anyone using Convolver in a plug-in host who needs to know exactly what it
 does: channels, latency, bypass, loading filters and what happens when a filter
 does not fit. Installing is in [install](install.md); making presets is in
