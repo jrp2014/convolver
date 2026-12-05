@@ -18,3 +18,4 @@ Convolver behaves now.
 | [Finished items, 8 to 20 November 2026](2026-11-20-done-items.md) | The 48 entries of TODO's done list at `549ec9c` (0.16.8), moved out of TODO unchanged |
 | [Open items before DOC-19](2026-11-20-open-item-history.md) | The 67 open items, the loading-responsiveness record and the documented limitations as written on 20 November 2026, before DOC-19 cut each item to a line or two and each limitation to one line |
 | [Finished items through 0.22.0](2026-11-29-done-items.md) | 99 entries already listed as done in 0.22.0, moved from TODO at 0.22.17 |
+| [Finished items, 29 November to 5 December 2026](2026-12-05-done-items.md) | The 166 entries of TODO's done list at the fold for the preview after 0.22.79 (0.22.86), moved from TODO unchanged apart from relative links |

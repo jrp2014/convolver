@@ -30,52 +30,56 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.68
+0.22.79
 
 ## What changed
 
-- Installing for all users no longer leaves an older Convolver in your own
-  account's plug-in folder, where hosts look first and would keep loading
-  it. On macOS the installer lists every copy it finds and, with **Move
-  older copies in your account to the Trash** (selected), moves each of your
-  own plug-ins that is no newer than the all-users one to your Trash, named
-  with its version, and then, if none of your plug-ins is left and your
-  tools are no newer, removes them with their uninstaller. On Windows a copy in your
-  account's VST3 folder that is no newer moves, whole, to
-  `%LOCALAPPDATA%\Convolver\Older copies`, from a page that appears only
-  when there is one; a newer copy, one whose version cannot be read, one
-  that also holds the plug-in for the other kind of Windows host (32-bit
-  or 64-bit), and one reached through a junction or link stay; the
-  installer warns at the end about any that hosts may keep using
-  ([installers]({docs}/install.md#installers)).
-- The Windows installer replaces a `Convolver.vst3` already in the
-  all-users VST3 folder only when it is Convolver's and holds no plug-in
-  for the other kind of Windows host. Any other bundle of that name, such
-  as another product's or one holding both architectures, now stays as it
-  is: the installer stops before changing anything and names it. The
-  macOS installer marks a plug-in with another identifier as "not
-  Convolver" rather than listing it as a Convolver version, and, with
-  **Only for me**, gives the command that removes the all-users copies
-  ([Windows]({docs}/install.md#windows), [older copies on
-  macOS]({docs}/install.md#older-copies-on-macos)).
-- The command-line tool's `--speaker-map config` is now `--speaker-map
-  cfg`; the old spelling is refused with the new one as its fix ([speaker
-  labels]({docs}/command-line.md#speaker-labels)). Messages use the words
-  the guides use: a file a `.cfg` names is an IR file
-  (`room.cfg:4:1: IR file 'irs/left.wav' not found`), and the gain advice
-  says "Check how the IR files are scaled" ([words Convolver
-  uses]({docs}/concepts.md#words-convolver-uses)).
-- When a host starts the LV2 plug-in in Gain mode Estimated, its log now
-  names the estimate that plays from the first sample, rather than saying
-  that the Clip-safe figure plays until the estimate is found, which never
-  happened ([the Gain mode]({docs}/plugins.md#settings)).
-- The guides are rewritten for newcomers. They start with the installer
-  for each system and a short first sound in a host, explain up front what
-  an impulse response, a `.cfg`, a configuration list, a preset and a
-  project are and where each comes from, with diagrams of how they fit
-  together and of a crossover, and give Audacity its own page ([using
-  Convolver]({docs}/README.md)). Questions now go to Q&A in the project's
-  GitHub Discussions ([report a problem]({docs}/report-a-problem.md)).
+- Convolver's window and its Status parameter use plainer words. Status
+  tells two kinds of waiting apart: **Waiting for host** until the host
+  sends its audio settings, and **Mismatch** once it has and the filter
+  does not suit them, which plays silence (or Mix's dry share) until they
+  change; **Fault** is now **Audio fault**. The Gain mode menu reads
+  Manual, Auto (Estimated) and Clip-safe (Static) in every format. When a
+  file is refused, the window gives the reason first, then what plays and
+  the quickest fix, with the whole explanation under **Failed load
+  details**, and a project saved after a failed load says that no filter
+  is playing and to choose one. The window has no Silent badge of its own
+  any more: a refusal that leaves nothing playing reads Load failed, as
+  Status does. Rows and buttons are renamed, among them
+  **Host audio settings**, **Tail**, **Theoretical peak**, **Recent
+  Filters**, **Show Log in Finder** (**in Explorer** on Windows) and
+  **Technical details** ([Convolver's window]({docs}/plugin-window.md),
+  [status and the Convolver log]({docs}/plugins.md#status-and-the-convolver-log)).
+- Messages give advice that works where you read them. Inside a host they
+  no longer name command-line options or pages in the source repository:
+  a raw (`.pcm` or `.raw`) filter that cannot be read gets the advice to
+  convert it to WAV. A file that cannot be opened is called a sound file,
+  not an audio input. The advice for a filter whose estimate cannot be found
+  now says to choose another Gain mode and then Auto (Estimated), or load
+  the filter again; choosing it again did nothing. An IR file name that
+  leads to a folder, or a file Convolver may not read, says so rather than
+  "not found", and a file beneath a folder Convolver may not search says
+  that it cannot tell whether the file is there and to give it access (on
+  macOS, in System Settings), on the command line and in the plug-ins.
+  LV2 lines in the host's log name the instance (`Convolver LV2 #2:`), so
+  two instances can be told apart ([IR file
+  formats]({docs}/configuration.md#ir-file-formats), [the Gain
+  mode]({docs}/plugins.md#settings)).
+- Screen readers get clearer names in the window on macOS and Windows: the
+  filter's facts ("Filter sample rate"), the typed values with their unit
+  ("Gain (dB)") and the status box; on macOS VoiceOver no longer reads
+  some labels twice, and says "Diagnostics copied" when you press Copy Diagnostics.
+- Fixes: the VST3 plug-in saves the filter's name with a project in hosts
+  that take a project's data a part at a time, as the VST3 rules allow,
+  where that part of the save failed before, and a save the host reports
+  as failed now fails. When two
+  loads overlap, the Audio Unit's log names the refusal it made. The LV2
+  plug-in no longer assumes the host aligned its block length in memory.
+  A fault while a chosen filter waits for the host to play it, as in
+  Audacity before playback, is logged as a fault, not as a failed load.
+- The guides' diagrams read at a normal size on GitHub, and a new one
+  shows the order in which the filter, Gain, Mix and Bypass act on the
+  sound ([how the plug-ins behave]({docs}/plugins.md#settings)).
 
 ## Known limitations
 
@@ -178,27 +182,23 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.22.68 include automated tests: the macOS
-  installer was run for one account and then for all users on GitHub's
-  test machines, and the Trash, the tools folder and the receipts checked; the
-  Windows installer, on GitHub's Windows test machines, moved older per-user copies
-  and replaced a bundle copied by hand into the all-users folder, and kept
-  newer ones, ones whose version it could not read, ones that also serve
-  the other kind of Windows host and ones reached through a junction,
-  reading each with the VST3 SDK's own reader of plug-in information; it
-  stopped, changing nothing, at a foreign, mixed-architecture,
-  version-less or unreadable bundle in the all-users folder. Nobody has
-  run either installer
-  over an older copy on their own computer yet. The new messages and the LV2
-  log line are checked by automated tests. On the signed 0.22.68 Apple
-  silicon VST3, installed from its installer, REAPER 7.86 rendered the
-  stereo echo and repeat examples and the mono repeat example with exactly
-  the expected echoes, rendered the echo identically after reopening the
-  project, and kept playing it after refusing a 44.1 kHz preset at 48 kHz
-  (measured, not listened to); an older copy in the account's own plug-in
-  folder had hidden the new one until it was moved, which this preview's
-  installers now do. Nobody has used the 32-bit plug-in in a host yet. For
-  0.22.68, 0.22.41, 0.22.33 and 0.22.27, see
+- Checks of the changes since 0.22.79 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux, of the window's and Status's
+  new words, the unit in the typed values' screen-reader names, the
+  messages and a VST3 save through a host stream that takes a few bytes at
+  a time. Nobody has seen the new
+  words in a host or used a screen reader with them yet. On the signed 0.22.79 Apple silicon packages, installed
+  over 0.22.68 from the installer, REAPER 7.86 (VST3) rendered the stereo
+  repeat and echo examples and the mono repeat example with the expected
+  echoes, Gain, Mix and bypass changed the measured levels, and every
+  rendered frame matched after reopening the project and after refusing a
+  44.1 kHz preset during playback, with the refusal explained in the log;
+  in GarageBand 10.4.15 (Audio Unit) the window responded after 31 seconds
+  idle, Gain, Mix and Latency matched GarageBand's own controls both ways,
+  and exports held the echo, and none when bypassed (measured, not
+  listened to). Nobody has used the 32-bit plug-in in a host yet. For
+  0.22.79, 0.22.68, 0.22.41, 0.22.33 and 0.22.27, see
+  [0.22.79's notes]({base}/releases/tag/v0.22.79),
   [0.22.68's notes]({base}/releases/tag/v0.22.68),
   [0.22.41's notes]({base}/releases/tag/v0.22.41),
   [0.22.33's notes]({base}/releases/tag/v0.22.33) and

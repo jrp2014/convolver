@@ -306,9 +306,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   edges' ranked order stays as it is "in the absence of better evidence"
   (jrp: "leave the current ranked order in the absence of better
   evidence"). See [edges plan](plans/2026-11-06-edges-over-other-convolvers.md#the-identity-these-edges-build).
+- **4 December 2026.** `scripts/ci_scope.py` stays rather than being
+  replaced by the workflows' path filters, and CI-78 goes ahead during the
+  freeze before 1.0, measured on the same runners before and after with the
+  same checks made (jrp, from the engineering audit of 0.22.80). See
+  [CI triggers](../develop/ci.md#ci-triggers).
 
 ## Releases
 
+- **4 December 2026.** The engineering audit of 0.22.80 proposed sharing
+  the upgrade folders' identical files; every folder stays whole, as
+  COMPAT-2 decided, since Git stores the 159 MiB checkout as 25.4 MiB of
+  distinct objects (jrp). See
+  [files from released builds](../../tests/upgrade/README.md).
 - **4 December 2026.** Until 1.0, only fixes, the independent
   walkthrough's findings (REL-3) and the work 1.0 needs (REL-32, REL-39,
   REL-40, VST3-35, DIAG-22) go ahead; PLUG-10, PLUG-45, PERF-50, PERF-55,
@@ -1325,6 +1335,27 @@ Contents: [direction](#direction) · [releases](#releases) ·
   [largest block and Latency on Apple silicon](../develop/fft-measurements.md#largest-block-and-latency-on-apple-silicon).
 - **29 November 2026.** The badge beside the filter name describes playback.
   A refused choice belongs beside Choose Filter in the instance that received it.
+- **4 December 2026.** The Status line keeps its short ASCII wording and
+  does not add the filter's name: in a short host field, what plays and why
+  is worth more than a long file name, which the window already shows (jrp,
+  accepting an external review of text encoding). Text the plug-in gives
+  the host is converted so that Unicode would arrive intact if it is ever
+  added. See [format notes](../develop/plugin-contract.md#format-notes).
+- **4 December 2026.** jrp adopted the whole diagnostics audit of 0.22.79:
+  Waiting split into Waiting for host and Mismatch, the Gain mode labels
+  Auto (Estimated) and Clip-safe (Static), and every window rename, taking
+  the clearer or more consistent of two offered wordings, otherwise the
+  first. Status words stay without "(silent)": Status never names silence
+  that is not happening. See
+  [Convolver's window](../use/plugin-window.md).
+- **4 December 2026.** jrp kept silence after a failed load or restore with
+  no filter (the 21 October decision stands): after a failed load the user
+  expected a particular filter, and passing dry audio could make a broken
+  session sound plausible; equal channel counts say nothing about whether
+  the missing filter attenuated or corrected the room. A deliberately empty
+  instance still passes audio. A refused replacement keeps "Load failed,
+  previous filter kept". See
+  [status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
 
 ## Identities and file formats
 
@@ -1582,6 +1613,17 @@ were recorded in the repository; this log is their first written record.
   project thread; PR #489). It changes processor load
   and the output by float rounding only; there is still no user setting
   for it (29 November 2026).
+- **4 December 2026.** Configurations and lists stay UTF-8 only (a
+  byte-order mark and CRLF line endings accepted); Convolver does not guess
+  Windows-1252 or another code page, because a guess could pick a different
+  IR file. When a required file name is not valid UTF-8 and cannot be
+  resolved by its exact bytes, the error identifies the line and the
+  offending byte. A name keeps the spelling the user gave: Convolver does not
+  normalise accents, so whether a composed spelling finds a decomposed name
+  is up to the file system. If users turn up
+  with real legacy files, an explicit conversion option is the way to
+  consider, not a guess (jrp, accepting an external review of text
+  encoding). See [configuration](../use/configuration.md).
 
 ## Diagnostics
 
@@ -1769,6 +1811,9 @@ were recorded in the repository; this log is their first written record.
 - **29 November 2026.** Resolve PFFFT's newest stable release when configuring
   a fresh build, so new builds can pick up an upstream release without a
   Convolver commit (FFT-9).
+- **4 December 2026.** The scripts keep Python 3.8 as their minimum (jrp,
+  from the engineering audit of 0.22.80). See
+  [compilers and CI machines](../develop/build.md#compilers-and-ci-machines).
 
 ## Documentation
 
@@ -1881,3 +1926,7 @@ were recorded in the repository; this log is their first written record.
 - **3 December 2026.** Plan a website for the user guides for 1.0, built
   from `docs/use/` itself so that the pages keep one source (DOC-64). See
   [TODO](../../TODO.md).
+- **4 December 2026.** TODO's done list is cleared at the next fold, once
+  each entry is recorded in the changelog or the decisions log (jrp, from
+  the engineering audit of 0.22.80). See
+  [clearing processed records](../develop/workflow.md#clearing-processed-records).
