@@ -371,14 +371,21 @@ class GateTests(Fixture):
         host.update(sample_rates=[44100, 48000, 96000, 192000], channels=[1, 2, 6])
         self.gate.check(self.candidate, self.policy, self.root, production=True)
 
+    def test_a_short_smoke_test_is_host_evidence(self):
+        # REL-1's beta gate (jrp, 5 December 2026): one rate and one layout,
+        # as a short smoke test covers, are enough; the notes name them.
+        host = self.record('macos-arm64')['evidence']['host']['vst3']
+        host.update(sample_rates=[48000], channels=[2])
+        self.gate.check(self.candidate, self.policy, self.root, production=True)
+
     def test_host_evidence_missing_a_rate_or_layout(self):
         for field, value in [
-            ('sample_rates', [44100, 48000]),
-            ('channels', [2, 6]),
+            ('sample_rates', []),
+            ('channels', []),
             ('sample_rates', None),
             ('channels', 'mono and stereo'),
-            ('sample_rates', [{'rate': 44100}, 48000, 96000]),
-            ('channels', [True, 2]),
+            ('sample_rates', [{'rate': 44100}]),
+            ('channels', [True]),
         ]:
             candidate = copy.deepcopy(self.candidate)
             record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')

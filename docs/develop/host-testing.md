@@ -812,6 +812,13 @@ Latency); see the [finished items](../archive/todo/README.md) and the
 
 ## Production qualification
 
+1.0 does not need this list: its host evidence is the short
+[smoke test](#smoke-test-for-a-preview) on the exact files in each macOS
+format, with the Intel package [under Rosetta](#intel-mac-host-under-rosetta)
+(jrp, 5 December 2026: 1.0 is treated as a beta;
+[production gates](releasing.md#production-gates)). The list is the fuller
+qualification for a later release.
+
 1. Download through the actual user-facing route, retaining quarantine metadata.
    Install the signed package and scan without disabling security. Check
    `convolver-preset` operation too.
@@ -847,9 +854,11 @@ cases; no measured DAW deadline envelope is advertised.
    process actually loading the plug-in runs as Intel too.
 3. Rescan, load the candidate and record the installed bundle path and version.
    Check its executable with `lipo -archs` and record `x86_64`. Run the
-   [production qualification](#production-qualification) for each format
-   (VST3 and Audio Unit), including the three rates, mono and stereo, and
-   save/reopen. Record failures or any untested case in the report.
+   [smoke test](#smoke-test-for-a-preview) for each format (VST3 and Audio
+   Unit), or after 1.0 the [production qualification](#production-qualification),
+   and record the rates and channel counts covered, failures and any
+   untested case in the report. REAPER can also be started under Rosetta
+   from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
 4. Attach the [host evidence](releasing.md#production-gates) for each tested
    file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
    instead records `native-intel`. Native Intel CI continues to check AVX2

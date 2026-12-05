@@ -124,6 +124,9 @@ other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 Check 6 runs on the exact candidate before each preview is published. The
 independent walkthrough (check 7) starts with the newest published package.
+None of the others holds back 1.0, which is treated as a beta: they follow
+after it, and its notes list them as not verified (jrp, 5 December 2026,
+[production gates](../develop/releasing.md#production-gates)).
 The other follow-up host checks use the signed 0.22.87 package as their
 baseline. When a later fix changes the behaviour under test, repeat
 that check on the next published preview. Record the build used and the

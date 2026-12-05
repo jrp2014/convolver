@@ -615,13 +615,22 @@ final file hashes:
   final assessment, for both macOS packages.
 - Clean installation from a download, upgrade and uninstall, on machines at the
   minimum system versions, using the [Windows jobs listed above](#candidates) for Windows 11.
-- The [production qualification](host-testing.md#production-qualification) in
-  named hosts on macOS, including the Intel package on Intel hardware or under
-  Rosetta on Apple silicon, projects moved between architectures, and state saved by the
-  previous release restored.
-- Callback timing under recorded workloads, and an independent tester's
-  walkthrough.
+- A host test on macOS for each plug-in format and architecture: for 1.0,
+  the short [smoke test](host-testing.md#smoke-test-for-a-preview) on the
+  exact files, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
+  silicon, with the Intel package under Rosetta, including a project saved
+  by the previous release reopened. The fuller
+  [production qualification](host-testing.md#production-qualification)
+  waits until after 1.0.
 - A final dependency and licence review, and jrp's explicit authorization.
+
+1.0 is treated as a beta (jrp, 5 December 2026,
+[decision](../project/decisions.md#releases)): the independent walkthrough
+(REL-3), the responsiveness qualification and the
+[checks left](../project/status.md#checks-left-before-publication) do not
+hold it back. The 1.0 release-notes pull request lists, as known
+limitations for full releases, each of them that has not been done on the
+release's files, as not verified.
 
 Promotion also needs every platform's files, matching sources and notices, and
 unchanged final hashes. Signing comes before the final hashes. A passing CI run
@@ -665,9 +674,10 @@ bare `https://` is refused, REL-23). A `host` entry also gives `formats`, the pl
 formats it tested (`vst3`, `au`, `lv2`), and `host`, `host_version` and
 `os_build`, each as text (`"host_version": "7.29"`, not a list or a number:
 the gate refuses anything else as it reads the file, REL-20), `architecture`,
-`sample_rates` (at least 44100, 48000 and 96000) and `channels` (at least 1
-and 2); a test that also covered other rates or layouts lists them too
-(REL-15). The release notes name only host tests the gate accepted. Where a platform's host tests are
+`sample_rates` and `channels`, the rates and channel counts it covered, at
+least one of each; the notes name them with the test (REL-1's gate for
+1.0, which replaced REL-15's 44.1, 48 and 96 kHz, mono and stereo). The
+release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
 two entries, for example REAPER with `"formats": ["vst3"]` and GarageBand

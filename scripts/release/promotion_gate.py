@@ -51,10 +51,6 @@ def passed(entry, digest):
     return entry.get('result') == 'passed' and entry.get('artifact_sha256') == digest and link(entry.get('record'))
 
 
-REQUIRED_SAMPLE_RATES = {44100, 48000, 96000}
-REQUIRED_CHANNELS = {1, 2}
-
-
 def _whole_numbers(value):
     """The whole numbers a list holds; nothing for anything else, so evidence
     of the wrong shape is refused rather than failing the gate."""
@@ -63,21 +59,27 @@ def _whole_numbers(value):
     return {item for item in value if isinstance(item, int) and not isinstance(item, bool)}
 
 
+def host_rates_and_channels(host):
+    """The sample rates and channel counts a host test covered, each sorted;
+    the release notes name them with the test."""
+    return tuple(sorted(_whole_numbers(host.get('sample_rates')))), tuple(sorted(_whole_numbers(host.get('channels'))))
+
+
 def host_covered(host, platform):
     """Whether host evidence names its host, version and system build, each
-    as text, and covers the platform's architecture, 44.1, 48 and 96 kHz,
-    mono and stereo. The release notes name only tests this accepts, so the
-    gate and the notes read the same validated record (REL-20).
-    REL-15 (jrp's first-pass review of 0.18.27 to 0.18.34): evidence that
-    also covers other rates or layouts (192 kHz, a 6-channel crossover)
-    covers these too."""
+    as text, covers the platform's architecture, and lists at least one
+    sample rate and one channel count it covered, as whole numbers. The
+    release notes name only tests this accepts, with the rates and layouts
+    each covered, so the gate and the notes read the same validated record
+    (REL-20). Since 1.0 is treated as a beta, a short smoke test in each
+    format is enough (jrp, 5 December 2026); REL-15 asked for 44.1, 48 and
+    96 kHz, mono and stereo, in every test."""
     modes = platform.get('production', {}).get('host_execution')
     return (
         all(text(host.get(key)) for key in HOST_FIELDS)
         and host.get('architecture') == platform['architecture']
         and (host.get('host_execution') in modes if modes else 'host_execution' not in host)
-        and _whole_numbers(host.get('sample_rates')) >= REQUIRED_SAMPLE_RATES
-        and _whole_numbers(host.get('channels')) >= REQUIRED_CHANNELS
+        and all(host_rates_and_channels(host))
     )
 
 

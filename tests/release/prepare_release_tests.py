@@ -36,6 +36,10 @@ def git(directory, *args):
     ).stdout.strip()
 
 
+# How the notes give the fixture's host coverage (REL-1's beta gate names each test's own).
+C = ', at 44.1, 48 and 96 kHz on mono and stereo tracks'
+
+
 class TagCiTests(unittest.TestCase):
     def setUp(self):
         self.passed = {
@@ -847,6 +851,8 @@ class ProductionTests(Fixture):
                             'os_build': 'build ' + platform,
                             'record': f'https://example.org/{platform}/host',
                             'format': format_name,
+                            'sample_rates': (44100, 48000, 96000),
+                            'channels': (1, 2),
                             **({'host_execution': 'rosetta'} if platform == 'macos-x86_64' else {}),
                         }
                         for format_name in formats
@@ -865,7 +871,7 @@ class ProductionTests(Fixture):
         self.assertFalse([line for line in limitations if 'Not verified' in line], limitations)
         self.assertIn(
             '[REAPER 7.86](https://example.org/windows-x86_64/host) on Windows (build windows-x86_64, x86_64) '
-            'for VST3;',
+            f'for VST3{C};',
             sentence,
         )
         for platform in facts:
@@ -900,7 +906,7 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['windows-x86_64']['zip']['outstanding'], [])
         sentence, limitations = self.lines(evidence)
         self.assertNotIn('on Linux', sentence)
-        self.assertIn('on Windows (build windows-x86_64, x86_64) for VST3;', sentence)
+        self.assertIn(f'on Windows (build windows-x86_64, x86_64) for VST3{C};', sentence)
         self.assertEqual(self.hostless(limitations), ('VST3 and LV2 on Linux', True))
         # A failed host test is never ignored, even where one may be missing.
         failed = self.full_evidence()
@@ -914,15 +920,15 @@ class ProductionTests(Fixture):
             'host (vst3, lv2)',
             problems,
         )
-        # A host test that does not cover mono and stereo verifies nothing,
-        # and the gate refuses it: such notes are never published.
+        # A host test that names no layout it covered verifies nothing, and
+        # the gate refuses it: such notes are never published.
         short = {
             'host': 'REAPER',
             'host_version': '7.86',
             'os_build': 'b',
             'architecture': 'x86_64',
             'sample_rates': [44100, 48000, 96000],
-            'channels': [2],
+            'channels': [],
         }
         evidence = self.full_evidence({'windows-x86_64': short})
         self.assertEqual(self.facts(evidence)['windows-x86_64']['zip']['outstanding'], ['host:vst3'])
@@ -965,9 +971,9 @@ class ProductionTests(Fixture):
         self.assertFalse([p for p in problems if 'evidence' in p], problems)
         sentence, _ = self.lines(evidence)
         self.assertIn(
-            '[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3; '
+            f'[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3{C}; '
             '[GarageBand 10.4](https://example.org/macos-arm64/host/au) on macOS (build macos-arm64, arm64) for '
-            'the Audio Unit;',
+            f'the Audio Unit{C};',
             sentence,
         )
 
@@ -989,7 +995,7 @@ class ProductionTests(Fixture):
         sentence, limitations = self.lines(evidence)
         self.assertIn(
             '[REAPER 7.86](https://example.org/windows-x86_64/host) on Windows (build windows-x86_64, x86_64) for '
-            'VST3, with the ZIP archive;',
+            f'VST3, with the ZIP archive{C};',
             sentence,
         )
         self.assertEqual(self.hostless(limitations), ('VST3 on the Windows (x86_64) installer', True))
@@ -1013,9 +1019,10 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['installer']['hosts'][0]['record'], 'https://example.org/bitwig')
         self.assertEqual(facts['zip']['hosts'][0]['record'], 'https://example.org/windows-x86_64/host')
         sentence, limitations = self.lines(evidence)
-        self.assertIn('on Windows (build windows-x86_64, x86_64) for VST3, with the ZIP archive;', sentence)
+        self.assertIn(f'on Windows (build windows-x86_64, x86_64) for VST3, with the ZIP archive{C};', sentence)
         self.assertIn(
-            '[Bitwig Studio 6.0](https://example.org/bitwig) on Windows (other, x86_64) for VST3, with the installer;',
+            '[Bitwig Studio 6.0](https://example.org/bitwig) on Windows (other, x86_64) for VST3, '
+            f'with the installer{C};',
             sentence,
         )
         self.assertIsNone(self.hostless(limitations))
@@ -1044,8 +1051,8 @@ class ProductionTests(Fixture):
         self.assertFalse([p for p in problems if 'evidence' in p], problems)
         sentence, _ = self.lines(evidence)
         reaper = '[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for '
-        self.assertIn(reaper + 'VST3;', sentence)
-        self.assertIn(reaper + 'the Audio Unit, with the ZIP archive;', sentence)
+        self.assertIn(reaper + f'VST3{C};', sentence)
+        self.assertIn(reaper + f'the Audio Unit, with the ZIP archive{C};', sentence)
         self.assertIn(
             '[GarageBand 10.4](https://example.org/garageband) on macOS (build macos-arm64, arm64) for '
             'the Audio Unit, with the installer',
@@ -1100,6 +1107,20 @@ class VerificationFactsTests(unittest.TestCase):
             kinds['host'] = {'vst3': self.entry(digest, host)}
         return {'evidence': kinds}
 
+    def short_smoke(self):
+        """Windows x86-64 with only a ZIP, whose VST3 host test covered
+        48 kHz in stereo."""
+        rules = {'signed': False, 'unverified': []}
+        platform = {'id': 'windows-x86_64', 'os': 'Windows', 'architecture': 'x86_64', 'formats': ['vst3']}
+        policy = {
+            'required_production_evidence': ['automated', 'clean_install', 'host'],
+            'platforms': [dict(platform, production=rules)],
+        }
+        record = {'id': 'windows-x86_64', 'artifact': 'w.zip'}
+        record.update(self.evidence('w.zip', 'REAPER'))
+        record['evidence']['host']['vst3'].update(sample_rates=[48000], channels=[2])
+        return policy, {'assets': [{'name': 'w.zip', 'sha256': 'w.zip'}], 'platforms': [record]}
+
     def lines(self, hosts):
         """Windows x86-64 with a ZIP and installers `a.exe` and `b.exe`, the
         host test of each file as `hosts` names it, and Windows on Arm,
@@ -1133,12 +1154,25 @@ class VerificationFactsTests(unittest.TestCase):
         sentence, limitations = prepare_release.production_lines(policy, candidate, 'DOCS', 'BASE', 'TAG')
         return facts, sentence, ProductionTests.hostless(limitations)
 
+    def test_a_short_smoke_test_is_named_with_what_it_covered(self):
+        # REL-1's beta gate (jrp, 5 December 2026): one rate and one layout
+        # are enough, and the notes say which.
+        policy, candidate = self.short_smoke()
+        facts = prepare_release.verification_facts(policy, candidate)
+        self.assertEqual(facts[0]['files'][0]['hosts'][0]['sample_rates'], (48000,))
+        sentence, _ = prepare_release.production_lines(policy, candidate, 'DOCS', 'BASE', 'TAG')
+        self.assertIn('for VST3, at 48 kHz on stereo tracks.', sentence)
+        self.assertEqual(
+            prepare_release.coverage((44100, 48000, 96000), (1, 2, 6)),
+            'at 44.1, 48 and 96 kHz on mono, stereo and 6-channel tracks',
+        )
+
     def test_several_installers_are_named_by_file(self):
         facts, sentence, hostless = self.lines({'w.zip': 'REAPER', 'a.exe': 'REAPER'})
         self.assertEqual(
             [f['label'] for f in facts[1]['files']], ['ZIP archive', 'installer `a.exe`', 'installer `b.exe`']
         )
-        self.assertIn('on Windows (b, x86_64) for VST3, with the ZIP archive and installer `a.exe`.', sentence)
+        self.assertIn(f'on Windows (b, x86_64) for VST3, with the ZIP archive and installer `a.exe`{C}.', sentence)
         self.assertEqual(hostless, ('VST3 on the Windows (x86_64) installer `b.exe`', True))
         # No file is named both as tested and as lacking a host test.
         for file in facts[1]['files']:

@@ -32,6 +32,7 @@ from promotion_gate import (
     check,
     evidence_holds,
     host_covered,
+    host_rates_and_channels,
     host_tests,
     passed,
     platform_files,
@@ -177,6 +178,8 @@ def verification_facts(policy, candidate):
                         if key in tests[f]
                     },
                     format=f,
+                    sample_rates=host_rates_and_channels(tests[f])[0],
+                    channels=host_rates_and_channels(tests[f])[1],
                 )
                 for f in held
             ]
@@ -255,6 +258,14 @@ def macos_signing_text(signers):
     )
 
 
+def coverage(rates, channels):
+    """A host test's rates and layouts in words: 'at 44.1 and 48 kHz on mono
+    and stereo tracks'."""
+    khz = [f'{rate / 1000:g}' for rate in rates]
+    layouts = [{1: 'mono', 2: 'stereo'}.get(count, f'{count}-channel') for count in channels]
+    return f'at {systems(khz)} kHz on {systems(layouts)} tracks'
+
+
 def production_lines(policy, candidate, docs, base, tag):
     """The opening paragraph's signing and host-test sentences and the
     generated known limitations of a full release, from its candidate records."""
@@ -300,14 +311,10 @@ def production_lines(policy, candidate, docs, base, tag):
                 tested.append(
                     f'[{host["host"]} {host["host_version"]}]({host["record"]}) on {fact["system"]} '
                     f'({host["os_build"]}, {fact["architecture"]}{mode}) for {systems(FORMATS[f] for f in same)}'
-                    f'{which}'
+                    f'{which}, {coverage(host["sample_rates"], host["channels"])}'
                 )
     if tested:
-        sentence.append(
-            'Tested by hand in a host with the files below, at 44.1, 48 and 96 kHz on mono and stereo tracks: '
-            + '; '.join(tested)
-            + '.'
-        )
+        sentence.append('Tested by hand in a host with the files below: ' + '; '.join(tested) + '.')
     status = f'[status]({base}/blob/{tag}/docs/project/status.md)'
     # REL-17: what lacks a host test, by plug-in format, with the formats
     # each system (or architecture, or file) lacks named together.

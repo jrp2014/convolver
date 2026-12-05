@@ -12,8 +12,10 @@ items are listed under [done](#done).
 **In short:** jrp has published seventeen developer previews. The latest,
 [0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87)
 (5 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
-([decision](docs/project/decisions.md#releases)). The next milestone is an
-independent user running a published preview (REL-3).
+([decision](docs/project/decisions.md#releases)). The next milestone is 1.0,
+treated as a beta: CI, signing, clean installations and a short Mac smoke
+test on its files gate it, and the independent walkthrough (REL-3) and the
+checks left follow (jrp, 5 December 2026).
 [Status](docs/project/status.md) shows what users can run now and the checks
 left, and [decisions](docs/project/decisions.md) what jrp has decided. The
 [limitations table](#documented-limitations) lists current constraints.
@@ -70,8 +72,8 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
-| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session on 0.22.87 |
+| **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
+| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -92,7 +94,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were built from their tags |
+| **REL-1**, **PLUG-20** | A production candidate and its evidence file, with the short Mac smoke test on its files as the host evidence; the dependency check against the signed-off licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were built from their tags |
 
 ### Parked
 
@@ -130,7 +132,10 @@ Foundation items are parked by owner decision instead.
   refuses while `production_enabled` is false. The published 0.22.27,
   0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
-  candidate and its evidence file. The 1.0 release notes repeat,
+  candidate and its evidence file, whose host evidence is the short Mac
+  smoke test on its files, one test per format and architecture with the
+  rates and layouts it covered (jrp, 5 December 2026: 1.0 is treated as a
+  beta). The 1.0 release notes repeat,
   under What changed, the C++ interfaces preview users of the library lose
   (REL-19's changelog entry lists them), since a later preview's notes
   replace that section. Before tagging 1.0, every packaged guide drops its
