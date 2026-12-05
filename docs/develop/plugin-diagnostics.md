@@ -336,8 +336,9 @@ format.
   and LV2's `instantiate` (through the host's `log:log`, on standard error
   without it). LV2's later lines start `Convolver LV2 #N:`, N counting the
   instances in the process, as the window titles of VST3 and the Audio Unit
-  do (DIAG-30); the refusal in `instantiate` keeps `Convolver:`. A failed save (`getState`, `SaveState`, LV2 `save` when the
-  filter itself was not stored) logs `save_failure_message`.
+  do (DIAG-30); the refusal in `instantiate` keeps `Convolver:`. A failed
+  save (`getState`, `SaveState`, LV2 `save` when the filter itself was not
+  stored) logs `save_failure_message`.
 - **Processing faults** (jrp's review of 24 October 2026). `HostProcessor`
   counts, per `process()` call and without locking or allocating, rejected
   input (nonfinite or out-of-range samples, played as silence), output

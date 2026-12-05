@@ -15,12 +15,13 @@
   (`Convolver LV2 #2:`), so two instances can be told apart; the VST3
   plug-in's Technical details give libsndfile's version, as the Audio
   Unit's give the reader's. On Windows the file dialog is titled Choose
-  Filter. See [status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log).
+  Filter, and its file name box is labelled "IR file, .cfg, list or
+  .vstpreset:". See [status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log).
 - Plug-in window (DIAG-30): screen readers call the filter's facts "Filter
   sample rate" and so on, apart from the host's; the typed Gain and Mix
   values carry their unit ("Gain (dB)"); the status box is "Filter status
-  details"; Bypass reads what bypass plays now. On macOS the fact headings,
-  the note's label and the watch note are read once, and VoiceOver says
+  details"; Bypass reads what bypass plays now. On macOS the Host and signal rows'
+  labels, the note's label and the watch note are read once, and VoiceOver says
   "Diagnostics copied" when Copy Diagnostics is pressed.
 
 ## For contributors
