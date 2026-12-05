@@ -50,7 +50,7 @@ incomplete.
 | Cause | Fix |
 | --- | --- |
 | The bundle is in a folder the host does not scan, or only part of it was copied | Copy the whole bundle to a [plug-in folder](install.md#where-each-plug-in-goes) and rescan |
-| macOS quarantined the downloaded, unsigned bundle | Clear the quarantine for the Convolver bundle only ([unsigned previews](install.md#unsigned-previews)) |
+| macOS quarantined the downloaded, unsigned bundle | Clear the quarantine for the Convolver bundle only ([unsigned downloads](install.md#unsigned-downloads)) |
 | The package is for another processor or system | Use the package for your processor (Intel or Apple silicon, x64) and system; on Windows, the `windows-x86` package for a 32-bit host and the x64 one otherwise ([32-bit hosts](install.md#32-bit-windows-hosts)) |
 | A runtime library is missing (Windows) | Install the Microsoft Visual C++ 2015–2022 runtime: x64, or x86 for the 32-bit package |
 | The Audio Unit was not noticed | Run `killall -9 AudioComponentRegistrar`, then `auval -v aufx Conv CONV` |

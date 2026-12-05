@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md)
 
-For anyone putting a Convolver plug-in where a host can find it, from a preview
+For anyone putting a Convolver plug-in where a host can find it, from a
 package or from your own build. Afterwards, follow
 [your first sound in a host](first-sound-in-a-host.md).
 
@@ -30,12 +30,12 @@ computer; the [status page](../project/status.md) says what has.
 
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
-   for Intel (`…-unsigned.pkg` for an unsigned preview), and
+   for Intel (`…-unsigned.pkg` for an unsigned download), and
    [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
    M1) on Apple silicon and **Processor** on Intel.
 2. Open it. A signed and notarized installer opens normally; the release
    notes say whether yours is. For an unsigned one, see
-   [unsigned previews](#unsigned-previews).
+   [unsigned downloads](#unsigned-downloads).
 3. In **Destination Select**, choose **Install for me only** for your home
    folder's `~/Library` or **Install for all users of this computer** for
    `/Library`. If Convolver is already installed, a warning when the
@@ -164,7 +164,7 @@ computer plays, continue with [PipeWire](pipewire.md).
 
 On any system you can copy a bundle from the ZIP archive instead of using
 the installer. For an unsigned Mac ZIP, also clear the quarantine
-([unsigned previews](#unsigned-previews)). Close the host first. Copy the complete bundle; keep the tools, examples and
+([unsigned downloads](#unsigned-downloads)). Close the host first. Copy the complete bundle; keep the tools, examples and
 these pages together in a separate folder.
 
 | Plug-in | System | Folder for your account | For all accounts |
@@ -221,7 +221,9 @@ name of a 32-bit program.
   when they would load in a 64-bit host.
 - It has been checked only automatically, on GitHub's Windows test machines, so far.
 
-## What a preview package contains
+<a id="what-a-preview-package-contains"></a>
+
+## What a package contains
 
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
@@ -241,7 +243,9 @@ SHA-256 checksum against the one published with it before installing:
 prints must equal the published one (case does not matter); if it does not,
 download the package again.
 
-## Unsigned previews
+<a id="unsigned-previews"></a>
+
+## Unsigned downloads
 
 Use these steps when the release notes identify your download as unsigned.
 

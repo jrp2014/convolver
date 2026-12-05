@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md) · [Troubleshooting](troubleshooting.md)
 
-For anyone trying a Convolver preview who found something wrong, or something
+For anyone using Convolver who found something wrong, or something
 hard to follow. It says what to collect on macOS, Windows and Linux, and
 where to send it.
 
@@ -21,8 +21,7 @@ where to send it.
 - For a question about setting up or using Convolver, rather than
   something wrong, ask in [Q&A](https://github.com/jrp2014/convolver/discussions/categories/q-a) in the project's GitHub Discussions.
 
-**Status:** Convolver is a developer preview, and reports from people
-trying it decide what is fixed next. The [status page](../project/status.md)
+**Status:** reports from people using Convolver decide what is fixed next. The [status page](../project/status.md)
 says what is ready and what has not been checked yet, and
 [limits](limits.md) what Convolver does not do.
 

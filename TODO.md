@@ -129,16 +129,10 @@ Foundation items are parked by owner decision instead.
   refuses while `production_enabled` is false. The published 0.22.27,
   0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
-  candidate and its evidence file. The 1.0 release notes repeat,
-  under What changed, the C++ interfaces preview users of the library lose
-  (REL-19's changelog entry lists them), since a later preview's notes
-  replace that section. Before tagging 1.0, every packaged guide drops its
-  developer-preview notices and preview wording (the README's and
-  `docs/use/README.md`'s notices; in `docs/use/`, `install.md`'s preview
-  sections and anchors, and the pages that say "preview package" or
-  "previews"; `git grep -n -i preview -- README.md docs/use` lists them), and
-  `inspection.hpp` drops "Before 1.0 a code may be corrected"; the generated
-  release text already follows the release (REL-21).
+  candidate and its evidence file. The 1.0 wording (no developer-preview
+  notices in the README and guides, the lost C++ interfaces in the release
+  notes, stable diagnostic codes) is ready to merge with the candidate; the
+  generated release text already follows the release (REL-21).
   **Done when** one candidate run gives signed, notarized macOS packages and
   the Windows and Linux packages, each gate recorded as passed in its
   evidence file, and jrp publishes them as 1.0.

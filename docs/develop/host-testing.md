@@ -213,7 +213,7 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    filename in `platform.installer_evidence`. Open a signed and notarized
    installer normally or copy the signed ZIP’s bundles with quarantine intact. If Gatekeeper blocks either, record the warning before
    changing anything. For an unsigned package, use the
-   [unsigned preview instructions](../use/install.md#unsigned-previews).
+   [unsigned download instructions](../use/install.md#unsigned-downloads).
    Record the installation route, the macOS version, the exact text of each warning, and
    whether the installed bundles still carry a quarantine flag
    (`xattr -l /Library/Audio/Plug-Ins/VST3/Convolver.vst3` lists

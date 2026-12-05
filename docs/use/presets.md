@@ -51,7 +51,7 @@ Contents: [make a preset](#make-a-preset) · [convert a VST3 preset](#convert-a-
 
 ## Make a preset
 
-Preview packages have `convolver-preset` in `bin/`. A source build makes it
+Packages have `convolver-preset` in `bin/`. A source build makes it
 beside `convolver` (`build/convolver-preset`, or in `build/Release/` with Visual
 Studio).
 

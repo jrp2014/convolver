@@ -15,7 +15,7 @@ or design them. It runs on macOS, Linux and Windows as:
 - a **C++20 library** you can build into your own program.
 
 **Download:** [Convolver 0.22.87 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.87),
-the latest developer preview ([every release](https://github.com/jrp2014/convolver/releases)).
+the latest release ([every release](https://github.com/jrp2014/convolver/releases)).
 
 ## Quick start
 
@@ -73,7 +73,7 @@ The screenshot shows the 0.22.87 preview in REAPER.
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
-| Download the preview (macOS, Windows, Linux) | [0.22.87 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.87), or [every release](https://github.com/jrp2014/convolver/releases) |
+| Download Convolver (macOS, Windows, Linux) | [0.22.87 release](https://github.com/jrp2014/convolver/releases/tag/v0.22.87), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Ask a question about setting up or using it | [Q&A in Discussions](https://github.com/jrp2014/convolver/discussions/categories/q-a) |
@@ -111,7 +111,7 @@ the result:
 The second command prints `Match`. On Windows the tools need the same
 Visual C++ runtime as the installer (step 2 of the quick start). If macOS refuses to run the tool from
 a download its release notes call unsigned, see
-[unsigned previews](docs/use/install.md#unsigned-previews).
+[unsigned downloads](docs/use/install.md#unsigned-downloads).
 [Your first filter](docs/use/first-filter.md) continues from here, and
 [your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
 plug-in in a host.
@@ -146,7 +146,7 @@ rounding: a room correction, a crossover or a reverb's impulse response,
 with no colouring of its own. Convolution itself is a well-known technique;
 the effort here has gone into making it accurate, light on the system,
 robust and unsurprising. Each point links to the guide, test or measurement
-behind it, and [preview status](#preview-status) says what has not yet been
+behind it, and [status](#status) says what has not yet been
 tried.
 
 - **Accurate.** Automated tests on Linux, macOS and Windows compare the
@@ -328,9 +328,11 @@ playing for hours with the window closed. Convolver is built for that:
   can include it; with LV2, export with some silence after the audio
   ([latency and tail](docs/use/plugins.md#latency-and-tail)).
 
-## Preview status
+<a id="preview-status"></a>
 
-[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87) is the latest developer preview.
+## Status
+
+[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87) is the latest release.
 Its signed Mac VST3 passed render, project-reopen and refused-filter
 checks in REAPER on Apple silicon, measured rather than listened to, and in
 GarageBand the Audio Unit's window and GarageBand's own controls each
@@ -341,7 +343,7 @@ tried the Windows window, the 32-bit Windows package or the packaged LV2
 plug-in in a host, listened
 for clicks during live changes, or followed these guides as an independent
 user. The [status page](docs/project/status.md) says what each check found
-and on which version, and the [changelog](CHANGELOG.md) what each preview
+and on which version, and the [changelog](CHANGELOG.md) what each version
 changed. Processing is single precision; [limits](docs/use/limits.md)
 lists what Convolver does not do.
 
