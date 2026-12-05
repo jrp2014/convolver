@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "advice.hpp"
 #include "b_format.hpp"
 #include "bytes.hpp"
 #include "cases.hpp"
@@ -1223,6 +1224,63 @@ void sound_file_header_tests(const fs::path& dir) {
                              "sync.raw", "mpc.raw", "bw.raw", "unknown.raw"})
         fs::remove(dir / name);
 }
+// DIAG-29: the readers' own refusals, shared by the macOS reader (which
+// only macOS builds compile), say what happened with a Cause and Fix.
+void reader_advice_tests(const fs::path& dir) {
+    const auto advised = [](const Advice& a, const std::string& problem, const std::string& cause) {
+        return a.problem == problem && a.cause.find(cause) != std::string::npos &&
+               detail::ends_sentence(a.cause) && !a.fix.empty() && detail::ends_sentence(a.fix);
+    };
+    const auto named = "cannot open sound file " + detail::utf8_string(dir / "absent.wav");
+    require(advised(detail::open_refusal(dir / "absent.wav", detail::OpenRefusal::missing), named,
+                    "There is no file at that path."),
+            "a missing sound file");
+    require(advised(detail::open_refusal(dir, detail::OpenRefusal::missing),
+                    "cannot open sound file " + detail::utf8_string(dir), "not a file"),
+            "a folder chosen as a sound file");
+    require(advised(detail::open_refusal("-", detail::OpenRefusal::missing),
+                    "cannot open sound file -", "standard input"),
+            "standard input as a sound file");
+    const auto access = detail::open_refusal(dir / "absent.wav", detail::OpenRefusal::access,
+                                             "Core Audio error -54", "A sandboxed host.");
+    require(advised(access, named, "did not let this program read it (Core Audio error -54).") &&
+                access.fix == detail::permissions_fix && access.note == "A sandboxed host.",
+            "a sound file the system refused, with the code and the sandbox note");
+    for (const auto why :
+         {detail::OpenRefusal::damaged, detail::OpenRefusal::encoding, detail::OpenRefusal::other})
+        require(advised(detail::open_refusal(dir / "absent.wav", why, "code"), named, " (code)."),
+                "the system's code ends the cause");
+    require(advised(detail::read_failure(dir / "absent.wav", "code"),
+                    "cannot read sound file " + detail::utf8_string(dir / "absent.wav") +
+                        ": reading stopped part way",
+                    "(code)."),
+            "a read that failed part way");
+    const auto fraction = detail::unsupported_rate(dir / "absent.wav", 44100.5);
+    require(
+        fraction.problem.ends_with("its sample rate, 44100.5 Hz, is not a whole number of hertz"),
+        "a fractional rate: " + fraction.problem);
+    // A header's rate out of range, through the libsndfile reader.
+    const auto fast = dir / "fast.wav";
+    wave(fast, 48000, 1, {.5f, .25f});
+    {
+        std::fstream f(fast, std::ios::binary | std::ios::in | std::ios::out);
+        const std::uint32_t rate = 800000;
+        f.seekp(24);
+        for (int b = 0; b < 4; ++b)
+            f.put(static_cast<char>((rate >> (8 * b)) & 0xffU));
+    }
+    try {
+        detail::libsndfile_files().open(fast);
+        throw std::runtime_error("an 800 kHz header was read");
+    } catch (const std::runtime_error& e) {
+        require(advised(detail::advice_of(e),
+                        "unsupported sound file " + detail::utf8_string(fast) +
+                            ": its sample rate, 800000 Hz, is outside 1 to 768000 Hz",
+                        "usually means the file is damaged"),
+                std::string("an 800 kHz header: ") + e.what());
+    }
+    fs::remove(fast);
+}
 // PERF-6: paths of one configuration that name the same file share one decode.
 // Each path still gets its own channel, errors keep their locations, and the
 // decoded-sample limit charges every reference as before (limits_tests).
@@ -2185,6 +2243,7 @@ int main() {
         {"run", [&] { run(dir); }},
         {"speaker_tests", [&] { speaker_tests(dir); }},
         {"sound_file_header_tests", [&] { sound_file_header_tests(dir); }},
+        {"reader_advice_tests", [&] { reader_advice_tests(dir); }},
         {"shared_filter_files", [&] { shared_filter_files(dir); }},
         {"wave64_tests", [&] { wave64_tests(dir); }},
         {"quantizer_memory_tests", quantizer_memory_tests},

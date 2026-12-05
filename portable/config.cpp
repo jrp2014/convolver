@@ -975,7 +975,16 @@ std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
         canonical_paths_.emplace(path, resolved);
         return resolved;
     } catch (const std::filesystem::filesystem_error& e) {
-        throw ConfigurationError("unreadable", where, Advice{e.what()});
+        // DIAG-29: in the user's words, with the system's own in the cause.
+        throw ConfigurationError(
+            "unreadable", where,
+            {"cannot follow the path " + utf8_string(e.path1().empty() ? path : e.path1()),
+             "The path leads nowhere: a link on the way may point to itself or to something "
+             "that has gone (" +
+                 e.code().message() + ").",
+             "Check the links and folders on the way to the file, or name the file by its own "
+             "path.",
+             {}});
     }
 }
 

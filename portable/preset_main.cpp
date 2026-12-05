@@ -160,9 +160,13 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                 state = std::move(read.state);
                 filter_file_name = std::move(read.filter_name);
             } catch (const std::invalid_argument& e) {
+                // The reader's own cause where it knows one (DIAG-29: cut short).
+                auto read = advice_of(e);
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
-                    {utf8_string(input) + ": " + advice_of(e).problem,
-                     "Only a .vstpreset that holds a Convolver filter can be converted.",
+                    {utf8_string(input) + ": " + read.problem,
+                     read.cause.empty()
+                         ? "Only a .vstpreset that holds a Convolver filter can be converted."
+                         : std::move(read.cause),
                      "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
                      "preset from the filter itself (an IR, .cfg or configuration list).",
                      {}});

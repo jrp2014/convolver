@@ -51,10 +51,15 @@ read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
         failure.message.problem = path + ": " + failure.message.problem;
         return std::nullopt;
     } catch (const std::invalid_argument& e) {
-        // Another plug-in's preset, or a damaged one.
+        // Another plug-in's preset, or a damaged one: the reader's own
+        // cause where it knows one (DIAG-29: cut short).
+        auto read = detail::advice_of(e);
         failure.kind = HostFailureKind::state_unreadable;
-        failure.message = {path + ": " + detail::advice_of(e).problem,
-                           "Only a .vstpreset that holds a Convolver filter can be loaded here.",
+        failure.message = {path + ": " + read.problem,
+                           read.cause.empty()
+                               ? "Only a .vstpreset that holds a Convolver filter can be loaded "
+                                 "here."
+                               : std::move(read.cause),
                            use_instead,
                            {}};
         return std::nullopt;

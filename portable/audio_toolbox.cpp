@@ -9,6 +9,7 @@
 // them. Integer samples become floats by the same exact scaling;
 // tests/native/audio_toolbox_tests.cpp
 // compares the two readers on every format both read.
+#include "advice.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
 #include "sound_files.hpp"
@@ -33,69 +34,54 @@
 
 namespace convolver::detail {
 namespace {
-constexpr auto sandbox_hint = "a sandboxed host, such as GarageBand, lets a plug-in read only "
-                              "the files chosen in its window";
+// DIAG-29: the note open_refusal() adds where a sandbox can be the reason.
+constexpr auto sandbox_hint = "A sandboxed host, such as GarageBand, lets a plug-in read only the "
+                              "files chosen in its window.";
 // Carbon's file errors (MacErrors.h), which Core Audio passes on.
 constexpr OSStatus file_not_found = -43, permission_error = -54, access_denied = -5000;
-// What a Core Audio status means for someone choosing a filter file, with the
-// code itself (four characters when printable, as Apple documents them).
-std::string explain(OSStatus status) {
-    std::string meaning;
-    switch (status) {
-    case kAudioFileUnsupportedFileTypeError:
-        meaning = "macOS does not recognise it as a sound file";
-        break;
-    case kAudioFileUnsupportedDataFormatError:
-        meaning = "macOS cannot decode this sound file's encoding";
-        break;
-    case kAudioFileInvalidFileError:
-    case kAudioFileInvalidChunkError:
-    case kAudioFileInvalidPacketOffsetError:
-    case kAudioFileEndOfFileError:
-        meaning = std::string(damaged_file_advice);
-        break;
-    case kAudioFilePermissionsError:
-    case permission_error:
-    case access_denied:
-        meaning = std::string("permission denied (") + sandbox_hint + ")";
-        break;
-    case file_not_found:
-        meaning = "no such file";
-        break;
-    default:
-        meaning = "macOS could not read it";
-        break;
-    }
+// A Core Audio status as Apple documents it: four characters when they are
+// printable, otherwise the number.
+std::string status_code(OSStatus status) {
     const auto code = static_cast<std::uint32_t>(status);
     std::string text;
     for (int shift = 24; shift >= 0; shift -= 8) {
         const auto c = static_cast<char>((code >> shift) & 0xffU);
-        if (c < 32 || c > 126) {
-            text.clear();
-            break;
-        }
+        if (c < 32 || c > 126)
+            return "Core Audio error " + std::to_string(status);
         text += c;
     }
-    return meaning + " (Core Audio error " +
-           (text.empty() ? std::to_string(status) : "'" + text + "'") + ")";
+    return "Core Audio error '" + text + "'";
 }
-std::string missing(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (std::filesystem::exists(path, ec))
-        return "not a regular file";
-    // A sandbox may refuse even to say whether the file is there.
-    if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted)
-        return std::string("permission denied (") + sandbox_hint + ")";
-    if (ec && ec != std::errc::no_such_file_or_directory)
-        return ec.message();
-    return "no such file";
+// What a Core Audio status means for someone choosing a filter file, with
+// the code itself in the cause.
+Advice refusal(const std::filesystem::path& path, OSStatus status) {
+    switch (status) {
+    case kAudioFileUnsupportedFileTypeError:
+        return open_refusal(path, OpenRefusal::damaged,
+                            "macOS does not recognise it as a sound file: " + status_code(status));
+    case kAudioFileUnsupportedDataFormatError:
+        return open_refusal(path, OpenRefusal::encoding, status_code(status));
+    case kAudioFileInvalidFileError:
+    case kAudioFileInvalidChunkError:
+    case kAudioFileInvalidPacketOffsetError:
+    case kAudioFileEndOfFileError:
+        return open_refusal(path, OpenRefusal::damaged, status_code(status));
+    case kAudioFilePermissionsError:
+    case permission_error:
+    case access_denied:
+        return open_refusal(path, OpenRefusal::access, status_code(status), sandbox_hint);
+    case file_not_found:
+        return open_refusal(path, OpenRefusal::missing, {}, sandbox_hint);
+    default:
+        return open_refusal(path, OpenRefusal::other, status_code(status));
+    }
 }
 // What both readers check before opening: a regular file, not standard input.
-void require_file(const std::filesystem::path& path, const std::string& opening) {
+void require_file(const std::filesystem::path& path) {
     std::error_code ec;
     if (path == "-" || !std::filesystem::is_regular_file(path, ec))
-        throw std::runtime_error(
-            opening + (path == "-" ? "standard input cannot be a filter" : missing(path)));
+        throw AdvisedError<std::runtime_error>(
+            open_refusal(path, OpenRefusal::missing, {}, sandbox_hint));
 }
 
 // IO-11: a WAV whose sizes were never filled in, as AudioToolbox is shown it:
@@ -152,8 +138,7 @@ class ToolboxFile final : public SoundFile {
     // once for that and once by AudioToolbox.
     ToolboxFile(const std::filesystem::path& path, const HeaderInspection& header)
         : path_(path), ambisonic_(header.ambisonic) {
-        const auto opening = "cannot open sound file " + detail::utf8_string(path) + ": ";
-        require_file(path, opening);
+        require_file(path);
         // Held by file_ from here on, so every refusal below disposes of it
         // (jrp's review: a file refused after opening was left open).
         OSStatus opened = noErr;
@@ -162,13 +147,11 @@ class ToolboxFile final : public SoundFile {
             file_.wave->sizes = *sizes;
             file_.wave->descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
             if (file_.wave->descriptor < 0) {
-                // The hint only where a sandbox can be the cause, as in missing().
                 const std::error_code error(errno, std::generic_category());
-                const bool denied = error == std::errc::permission_denied ||
-                                    error == std::errc::operation_not_permitted;
-                throw std::runtime_error(
-                    opening + error.message() +
-                    (denied ? std::string(" (") + sandbox_hint + ")" : std::string()));
+                throw AdvisedError<std::runtime_error>(
+                    access_refused(error)
+                        ? open_refusal(path, OpenRefusal::access, error.message(), sandbox_hint)
+                        : open_refusal(path, OpenRefusal::other, error.message()));
             }
             opened = AudioFileOpenWithCallbacks(file_.wave.get(), &SizedWave::read, nullptr,
                                                 &SizedWave::length, nullptr, kAudioFileWAVEType,
@@ -183,25 +166,23 @@ class ToolboxFile final : public SoundFile {
                 kCFAllocatorDefault, reinterpret_cast<const UInt8*>(native.data()),
                 static_cast<CFIndex>(native.size()), false);
             if (!url)
-                throw std::runtime_error(opening + "the path is not valid");
+                throw AdvisedError<std::runtime_error>(
+                    open_refusal(path, OpenRefusal::other, "macOS cannot use the path"));
             opened = ExtAudioFileOpenURL(url, &file_.ref);
             CFRelease(url);
         }
         if (opened != noErr) {
             file_.ref = nullptr;
-            throw std::runtime_error(opening + explain(opened));
+            throw AdvisedError<std::runtime_error>(refusal(path, opened));
         }
         AudioStreamBasicDescription format{};
         UInt32 size = sizeof format;
         if (const auto status = ExtAudioFileGetProperty(
                 file_.ref, kExtAudioFileProperty_FileDataFormat, &size, &format))
-            throw std::runtime_error(opening + explain(status));
+            throw AdvisedError<std::runtime_error>(refusal(path, status));
         const double rate = format.mSampleRate;
         if (!(rate >= 1 && rate <= max_sample_rate) || rate != std::floor(rate))
-            throw std::runtime_error("unsupported sound file " + detail::utf8_string(path) +
-                                     ": the rate, " + std::to_string(rate) +
-                                     " Hz, is not a whole number of hertz from 1 to " +
-                                     std::to_string(max_sample_rate));
+            throw AdvisedError<std::runtime_error>(unsupported_rate(path, rate));
         info_ = {static_cast<int>(rate), format.mChannelsPerFrame};
         validate_file_info(path, info_);
         AudioStreamBasicDescription client{};
@@ -214,7 +195,7 @@ class ToolboxFile final : public SoundFile {
         client.mBytesPerFrame = client.mBytesPerPacket = 4 * format.mChannelsPerFrame;
         if (const auto status = ExtAudioFileSetProperty(
                 file_.ref, kExtAudioFileProperty_ClientDataFormat, sizeof client, &client))
-            throw std::runtime_error(opening + explain(status));
+            throw AdvisedError<std::runtime_error>(refusal(path, status));
         SInt64 frames = 0;
         size = sizeof frames;
         if (ExtAudioFileGetProperty(file_.ref, kExtAudioFileProperty_FileLengthFrames, &size,
@@ -249,10 +230,10 @@ class ToolboxFile final : public SoundFile {
         buffers.mBuffers[0].mDataByteSize = frames * 4 * static_cast<UInt32>(channels);
         buffers.mBuffers[0].mData = data.data();
         if (const auto status = ExtAudioFileRead(file_.ref, &frames, &buffers))
-            throw std::runtime_error("audio read failed: " + explain(status));
+            throw AdvisedError<std::runtime_error>(read_failure(path_, status_code(status)));
         for (std::size_t i = 0; i < std::size_t{frames} * channels; ++i)
             if (!std::isfinite(data[i]))
-                throw detail::AdvisedError<std::runtime_error>(invalid_sample_message(
+                throw AdvisedError<std::runtime_error>(invalid_sample_message(
                     path_, position_ + i / channels, i % channels + 1, info_.sample_rate));
         position_ += frames;
         return frames;
@@ -262,7 +243,7 @@ class ToolboxFile final : public SoundFile {
         const OSStatus status = ref ? ExtAudioFileDispose(ref) : noErr;
         file_.close_audio_file();
         if (status != noErr)
-            throw std::runtime_error("audio close failed: " + explain(status));
+            throw AdvisedError<std::runtime_error>(read_failure(path_, status_code(status)));
     }
 
   private:
@@ -301,18 +282,19 @@ class ToolboxFile final : public SoundFile {
 std::unique_ptr<SoundFile> open_raw_file(const std::filesystem::path& path, RawSpec spec,
                                          RawEncoding encoding) {
     validate_audio_info(spec);
-    const auto opening = "cannot open sound file " + detail::utf8_string(path) + ": ";
-    require_file(path, opening);
+    require_file(path);
     // Opened first, so a file the sandbox hides is reported as that.
     if (!std::ifstream(path, std::ios::binary))
-        throw std::runtime_error(opening + "it cannot be opened (" + sandbox_hint + ")");
+        throw AdvisedError<std::runtime_error>(
+            open_refusal(path, OpenRefusal::access, {}, sandbox_hint));
     std::error_code ec;
     const auto bytes = std::filesystem::file_size(path, ec);
     if (ec)
-        throw std::runtime_error(opening + ec.message());
+        throw AdvisedError<std::runtime_error>(
+            open_refusal(path, OpenRefusal::other, ec.message()));
     const auto frame_bytes = raw_sample_bytes(encoding.sample) * spec.channels;
     if (bytes % frame_bytes)
-        throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
+        throw AdvisedError<std::runtime_error>(raw_incomplete_frame());
     return open_stored_samples(path, {spec, encoding, 0, bytes / frame_bytes}, true, sandbox_hint);
 }
 
@@ -335,9 +317,13 @@ const SoundFiles& audio_toolbox_files() {
             // (the fourth review); libsndfile refuses such a file.
             const auto header = inspect_header(path);
             if (raw_filter_name(path) && header.marker != HeaderMarker::container)
-                throw std::runtime_error("cannot open sound file " + detail::utf8_string(path) +
-                                         ": a headerless .pcm or .raw filter is read only when "
-                                         "a .cfg names it, with its rate and channels");
+                throw AdvisedError<std::runtime_error>(
+                    {"cannot open sound file " + utf8_string(path) +
+                         ": a headerless .pcm or .raw filter is read only when a .cfg names it",
+                     "The file has no header, so its sample rate and channels are not known.",
+                     "Name it in a .cfg, which gives its rate and channels, or convert it to WAV, "
+                     "for example with SoX.",
+                     {}});
             // A damaged WAV is refused as the libsndfile reader refuses it.
             // IO-12: stored samples are read as that reader reads them,
             // whatever AudioToolbox would make of them.

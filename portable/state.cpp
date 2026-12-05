@@ -35,6 +35,14 @@ namespace {
 // gain mode (Set too); then the filter as before.
 constexpr std::uint32_t magic = 0x53564e43, version = 5;
 constexpr std::size_t settings_words = 5;
+// DIAG-29: what a reader says, after "the saved project or preset could not
+// be read: " (state_read_message()), in the user's words.
+constexpr auto damaged_settings = "its Gain, Mix, Latency or Gain mode setting is damaged";
+constexpr auto more_than_needed = "it holds more data than its filter takes";
+std::string too_large() {
+    return "it is larger than Convolver's limit of " +
+           std::to_string(max_host_state_bytes / (1024 * 1024)) + " MiB";
+}
 constexpr std::uint32_t settings_flag = 8; // Version 5: the settings follow.
 // The words the settings take in this version (none before version 3).
 constexpr std::size_t settings_words_in(std::uint32_t format) noexcept {
@@ -122,7 +130,7 @@ struct Reader {
     std::size_t left = data.size();
     void take(std::span<std::byte> into) {
         if (left < into.size())
-            throw std::invalid_argument("truncated host state");
+            throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
         if (read) {
             if (!into.empty())
                 (*read)(into);
@@ -140,8 +148,11 @@ struct Reader {
     }
     std::uint32_t count(std::size_t limit, std::size_t bytes_per_item = 4) {
         auto n = word();
-        if (n > limit || n > left / bytes_per_item)
-            throw std::invalid_argument("invalid host state count");
+        if (n > limit)
+            throw std::invalid_argument("it records a size larger than Convolver allows");
+        // More items than the bytes left can hold: the data stops short.
+        if (n > left / bytes_per_item)
+            throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
         return n;
     }
     float sample() {
@@ -363,7 +374,8 @@ HostStateHeader read_header(Reader& r) {
              "version's convolver-preset.",
              {}});
     if (format < 1)
-        throw std::invalid_argument("unsupported host state version " + std::to_string(format));
+        throw std::invalid_argument("its version number, " + std::to_string(format) +
+                                    ", is not one Convolver writes");
     auto flags = r.word();
     // Version 2 only ever marks a failed load (flag 4); a failed load never
     // holds a filter. Versions 3 to 5 may mark one or not; only version 5
@@ -372,7 +384,7 @@ HostStateHeader read_header(Reader& r) {
                  : format < 5 ? 7U
                               : 15U) ||
         (flags & 5) == 5 || (format == 2 && !(flags & 4)))
-        throw std::invalid_argument("invalid host state flags");
+        throw std::invalid_argument("its record of what it holds is damaged");
     HostStateHeader header;
     header.filter = (flags & 1) != 0;
     header.bypass = (flags & 2) != 0;
@@ -387,12 +399,12 @@ HostStateHeader read_header(Reader& r) {
                 if (i + j < size)
                     name[i + j] = byte;
                 else if (byte != 0)
-                    throw std::invalid_argument("invalid host state preset name");
+                    throw std::invalid_argument("its preset name is damaged");
             }
         }
         // Version 5 is written only for a name, and only a storable one.
         if (!storable_preset_name(name))
-            throw std::invalid_argument("invalid host state preset name");
+            throw std::invalid_argument("its preset name is damaged");
         header.preset_name = std::move(name);
     }
     if (format >= 3 && (format < 5 || (flags & settings_flag))) {
@@ -405,7 +417,7 @@ HostStateHeader read_header(Reader& r) {
             // Version 4 is written only for a mode other than Set; version 5
             // for any.
             if ((format == 4 && mode == 0) || mode >= gain_mode_count)
-                throw std::invalid_argument("invalid host state settings");
+                throw std::invalid_argument(damaged_settings);
             settings.gain_mode = static_cast<GainMode>(mode);
         }
         if (!std::isfinite(settings.gain_db) || settings.gain_db < min_gain_db ||
@@ -413,7 +425,7 @@ HostStateHeader read_header(Reader& r) {
             settings.mix > 1 ||
             std::find(host_latencies.begin(), host_latencies.end(), settings.latency) ==
                 host_latencies.end())
-            throw std::invalid_argument("invalid host state settings");
+            throw std::invalid_argument(damaged_settings);
         header.settings = settings;
     }
     return header;
@@ -421,7 +433,7 @@ HostStateHeader read_header(Reader& r) {
 } // namespace
 HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size) {
     if (size > max_host_state_bytes)
-        throw std::length_error("host state exceeds limit");
+        throw std::length_error(too_large());
     if (start.size() > size)
         throw std::invalid_argument("host state header beyond the state");
     Reader r{start.first(std::min(start.size(), host_state_header_bytes))};
@@ -430,7 +442,7 @@ HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::
     // requires.
     const auto read = std::min(start.size(), host_state_header_bytes) - r.left;
     if (!header.filter && read != size)
-        throw std::invalid_argument("trailing host state bytes");
+        throw std::invalid_argument(more_than_needed);
     return header;
 }
 namespace {
@@ -445,7 +457,9 @@ HostState decode(Reader& r) {
         Configuration c;
         auto rate = r.word();
         if (rate > static_cast<std::uint32_t>(max_sample_rate))
-            throw std::invalid_argument("invalid sample rate");
+            throw std::invalid_argument("its filter's sample rate, " + std::to_string(rate) +
+                                        " Hz, is above Convolver's limit of " +
+                                        std::to_string(max_sample_rate) + " Hz");
         c.sample_rate = static_cast<int>(rate);
         c.input_channels = r.word();
         c.output_channels = r.word();
@@ -476,19 +490,19 @@ HostState decode(Reader& r) {
         state.configuration = std::move(c);
     }
     if (r.left)
-        throw std::invalid_argument("trailing host state bytes");
+        throw std::invalid_argument(more_than_needed);
     return state;
 }
 } // namespace
 HostState decode_host_state(std::span<const std::byte> bytes) {
     if (bytes.size() > max_host_state_bytes)
-        throw std::length_error("host state exceeds limit");
+        throw std::length_error(too_large());
     Reader r{bytes};
     return decode(r);
 }
 HostState decode_host_state(std::size_t size, const HostStateRead& read) {
     if (size > max_host_state_bytes)
-        throw std::length_error("host state exceeds limit");
+        throw std::length_error(too_large());
     Reader r{{}, &read, size};
     return decode(r);
 }

@@ -306,7 +306,7 @@ def refused_sound_filter_tests(d):
     cases = (
         (garbage, ['refused-garbage.wav', 'Format not recognised', 'Export it again']),
         (truncated, ['refused-truncated.wav', 'truncated or invalid RIFF/WAVE size']),
-        (wide, ['refused-wide.wav', 'channels 1..256']),
+        (wide, ['refused-wide.wav', 'it has 300 channels', 'Cause: Convolver reads sound files with 1 to 256']),
     )
     for ir, texts in cases:
         message = call(['--filter', ir, '--input', good, '--output', out], ok=False).stderr.decode()

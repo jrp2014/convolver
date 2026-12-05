@@ -530,7 +530,7 @@ def message_tests(root):
     nine = root / 'nine.wav'
     write_pcm16(nine, 48000, [[16384, 0]] * 9)
     cases = (
-        ((junk, root / 'g.aupreset'), [str(junk), "no 'VST3' header", 'make the preset from the filter']),
+        ((junk, root / 'g.aupreset'), [str(junk), 'it is not a VST3 preset', 'make the preset from the filter']),
         ((nine, root / 'g.aupreset'), ['9 inputs and 9 outputs', 'command-line tool, convolver']),
         (
             ('--sample-rate', 44100, cfg, root / 'g.vstpreset'),
@@ -592,7 +592,7 @@ def reading_tests(root):
     pipe = root / 'pipe.vstpreset'
     os.mkfifo(pipe)
     limit = 64 * 1024 * 1024 + 4096
-    for size, expected in ((limit, "no 'VST3' header"), (2 * limit, 'too large to be a Convolver preset')):
+    for size, expected in ((limit, 'it is not a VST3 preset'), (2 * limit, 'too large to be a Convolver preset')):
         written = 0
 
         def feed(size=size):

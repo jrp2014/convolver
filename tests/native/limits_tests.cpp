@@ -93,6 +93,12 @@ void canonical_errors(const fs::path& dir) {
                         errors[0].include_chain().size() == 1 &&
                         errors[0].include_chain()[0].line == 1,
                     "canonical error must carry its file and include chain");
+            // DIAG-29: in the user's words, with a Cause and Fix.
+            const std::string text = errors[0].what();
+            require(text.find("cannot follow the path") != std::string::npos &&
+                        text.find("\nCause: ") != std::string::npos &&
+                        text.find("\nFix: ") != std::string::npos,
+                    "canonical error must say what happened: " + text);
         } else {
             // PERF-46 (jrp, 1 December 2026): an IR that cannot be resolved,
             // like a missing one, does not stop the list while its entry is

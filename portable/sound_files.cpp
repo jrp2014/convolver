@@ -473,14 +473,101 @@ void validate_audio_info(AudioInfo info) {
         throw std::invalid_argument("audio rate must be 1.." + std::to_string(max_sample_rate) +
                                     " Hz and channels 1.." + std::to_string(max_channel_count));
 }
+Advice unsupported_rate(const std::filesystem::path& path, double rate) {
+    const bool whole = rate == std::floor(rate);
+    const auto hertz = whole && std::fabs(rate) < 1e15 ? std::to_string(std::int64_t(rate))
+                                                       : general_text(rate, 9);
+    if (!whole && rate > 0 && rate <= max_sample_rate)
+        return {"unsupported sound file " + detail::utf8_string(path) + ": its sample rate, " +
+                    hertz + " Hz, is not a whole number of hertz",
+                "Convolver reads sound files at a whole number of hertz.",
+                "Resample it, for example with SoX or FFmpeg.",
+                {}};
+    const auto most = std::to_string(max_sample_rate);
+    return {"unsupported sound file " + detail::utf8_string(path) + ": its sample rate, " + hertz +
+                " Hz, is outside 1 to " + most + " Hz",
+            "Convolver reads sound files from 1 to " + most +
+                " Hz; a rate outside that range usually means the file is damaged.",
+            "Export it again from the program that made it, or resample it, for example with SoX "
+            "or FFmpeg.",
+            {}};
+}
 void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
-    try {
-        validate_audio_info(info);
-    } catch (const std::invalid_argument& e) {
-        // The file's own metadata is out of range: a data error, not a caller error.
-        throw std::runtime_error("unsupported sound file " + detail::utf8_string(path) + ": " +
-                                 e.what());
+    // The file's own metadata is out of range: a data error, not a caller error.
+    if (info.sample_rate <= 0 || info.sample_rate > max_sample_rate)
+        throw AdvisedError<std::runtime_error>(unsupported_rate(path, info.sample_rate));
+    if (info.channels == 0 || info.channels > max_channel_count) {
+        const auto most = std::to_string(max_channel_count);
+        throw AdvisedError<std::runtime_error>(
+            {"unsupported sound file " + detail::utf8_string(path) +
+                 (info.channels ? ": it has " + std::to_string(info.channels) +
+                                      " channels, more than Convolver's " + most
+                                : std::string(": it has no channels")),
+             "Convolver reads sound files with 1 to " + most + " channels.",
+             info.channels ? "Split it into files with fewer channels, for example with SoX or "
+                             "FFmpeg, and name them in a .cfg."
+                           : "Export it again from the program that made it.",
+             {}});
     }
+}
+Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::string_view reason,
+                    std::string_view hint) {
+    const auto with_detail = [&](std::string cause) {
+        if (!reason.empty())
+            cause += " (" + std::string(reason) + ")";
+        return cause + ".";
+    };
+    Advice a{"cannot open sound file " + detail::utf8_string(path), {}, {}, {}};
+    std::error_code ec;
+    switch (why) {
+    case OpenRefusal::missing:
+        if (path == "-") {
+            a.cause = "A filter is read from a file, not from standard input.";
+            a.fix = "Name the filter's file.";
+        } else if (std::filesystem::exists(path, ec)) {
+            a.cause = "The path leads to a folder or something else that is not a file.";
+            a.fix = "Choose the sound file itself.";
+        } else if (const auto cause = open_failure_cause(path)) {
+            // ROBUST-14: beneath a folder that may not be searched, whether
+            // the file is there cannot be told.
+            a.cause = *cause;
+            a.fix = std::string(permissions_fix);
+            a.note = std::string(hint);
+        } else {
+            a.cause = "There is no file at that path.";
+            a.fix = "Check the name and folder.";
+            a.note = "Letter case counts on Linux and on case-sensitive macOS volumes.";
+        }
+        break;
+    case OpenRefusal::access:
+        a.cause = with_detail("The file is there, but the system did not let this program read it");
+        a.fix = std::string(permissions_fix);
+        a.note = std::string(hint);
+        break;
+    case OpenRefusal::damaged:
+        a.cause = with_detail("The file is damaged or incomplete, or is not a sound file");
+        a.fix = "Export it again from the program that made it, or convert it to WAV (PCM or "
+                "float), for example with SoX or FFmpeg.";
+        break;
+    case OpenRefusal::encoding:
+        a.cause = with_detail("This kind of file can be read, but not the encoding inside it");
+        a.fix = "Convert it to WAV (PCM or float), for example with SoX or FFmpeg.";
+        break;
+    case OpenRefusal::other:
+        a.cause = with_detail("The system could not read it");
+        a.fix = "Check that the file is complete and that its drive is still connected, or convert "
+                "it to WAV (PCM or float), for example with SoX or FFmpeg.";
+        break;
+    }
+    return a;
+}
+Advice read_failure(const std::filesystem::path& path, std::string_view reason) {
+    return {"cannot read sound file " + detail::utf8_string(path) + ": reading stopped part way",
+            "The system reported a fault while reading it" +
+                (reason.empty() ? std::string() : " (" + std::string(reason) + ")") + ".",
+            "Check that the file is still there and its drive still connected, then load it "
+            "again.",
+            {}};
 }
 namespace {
 // Samples read with the standard library and decoded by decode_raw_samples().
@@ -495,10 +582,13 @@ class StoredSampleFile final : public SoundFile {
         file_.open(path, std::ios::binary);
         if (file_)
             file_.seekg(static_cast<std::streamoff>(samples.offset));
-        if (!file_)
-            throw std::runtime_error(
-                "cannot open sound file " + detail::utf8_string(path) + ": it cannot be opened" +
-                (hint.empty() ? std::string() : " (" + std::string(hint) + ")"));
+        if (!file_) {
+            std::error_code ec;
+            throw AdvisedError<std::runtime_error>(open_refusal(
+                path,
+                std::filesystem::exists(path, ec) ? OpenRefusal::access : OpenRefusal::missing, {},
+                hint));
+        }
     }
     AudioInfo info() const noexcept override {
         return samples_.info;
@@ -522,7 +612,7 @@ class StoredSampleFile final : public SoundFile {
                    static_cast<std::streamsize>(bytes_.size()));
         const auto got = static_cast<std::size_t>(file_.gcount());
         if (file_.bad())
-            throw std::runtime_error(headerless_ ? "RAW audio read failed" : "audio read failed");
+            throw AdvisedError<std::runtime_error>(read_failure(path_, {}));
         if (got % frame_bytes_) {
             if (headerless_)
                 throw AdvisedError<std::runtime_error>(raw_incomplete_frame());
