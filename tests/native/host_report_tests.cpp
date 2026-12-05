@@ -776,7 +776,7 @@ void cases() {
         fact(host_report(estimated, facts(stereo, moded)), "Theoretical peak");
     require(estimated.gains().estimate_db &&
                 *estimated.gains().estimate_db > *estimated.gains().no_clipping_db &&
-                estimate_note.note == "(Gain mode Clip-safe rules out clipping)",
+                estimate_note.note == "(Gain mode Clip-safe (Static) rules out clipping)",
             "loudest peak in Estimated: " + estimate_note.note);
     // PLUG-52: a long reverb's bound is far above the level Estimated finds,
     // so the note names Estimated before the Gain that rules out clipping.
@@ -796,8 +796,9 @@ void cases() {
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
         // In Manual no estimate is found yet: the note says to try it.
         const auto untried = fact(host_report(long_filter, facts(stereo)), "Theoretical peak").note;
-        require(untried == "(rarely reached by music: try Gain mode Estimated; set Manual gain "
-                           "to −36.2 dB or lower)",
+        require(untried ==
+                    "(rarely reached by music: try Gain mode Auto (Estimated); set Manual gain "
+                    "to −36.2 dB or lower)",
                 "far bound in Manual before an estimate: " + untried);
         require(long_filter.estimate(true), "the reverb's estimate");
         const auto estimate = long_filter.gains().estimate_db;
@@ -809,7 +810,7 @@ void cases() {
             played.replace(0, 1, "−");
         const auto set_note =
             fact(host_report(long_filter, facts(stereo)), "Theoretical peak").note;
-        require(set_note == "(rarely reached by music: Gain mode Estimated plays " + played +
+        require(set_note == "(rarely reached by music: Gain mode Auto (Estimated) plays " + played +
                                 "; set Manual gain to −36.2 dB or lower)",
                 "far bound in Manual: " + set_note);
         const auto estimate_mode =
@@ -817,7 +818,7 @@ void cases() {
                  "Theoretical peak")
                 .note;
         require(estimate_mode ==
-                    "(rarely reached by music; Gain mode Clip-safe rules out clipping)",
+                    "(rarely reached by music; Gain mode Clip-safe (Static) rules out clipping)",
                 "far bound in Estimated: " + estimate_mode);
     }
     // PLUG-44: hosts without Convolver's window show only the Gain setting,
