@@ -10,7 +10,8 @@ installed bundles' signatures hold (including Developer ID and tickets for
 signed packages); the installed component passes au.bundle's checks and
 `auval -strict`, which lists and loads its window; the installed CLI runs;
 an installation for all users moves the account's own copies to its Trash
-and removes its own tools (REL-30); and the shipped uninstall.sh removes
+and removes its own tools (REL-30); an update removes an earlier version's
+examples from presets/ (REL-32); and the shipped uninstall.sh removes
 every installed file.
 
 This is an automated package check, not clean-install qualification: the
@@ -162,6 +163,29 @@ def home_update(installer, expected, identities, version):
     print('Per-user mixed-version update and uninstall passed with the system installation in place')
 
 
+def system_update(installer, expected):
+    """REL-32: installing over an all-users installation, as root, removes an
+    earlier version's examples from presets/ and keeps a file of the
+    account's own there. A candidate built before REL-32 has no such step."""
+    if 'examples/examples.json' not in expected:
+        print('Candidate made before REL-32: no examples in presets/ to remove')
+        return
+    old = [SUPPORT / 'presets' / name for name in ('README.md', 'examples.json')]
+    old += [SUPPORT / 'presets/echo-48000-stereo' / name for name in ('impulse.wav', 'filter.cfg')]
+    old.append(SUPPORT / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset')
+    own = SUPPORT / 'presets/my-room.vstpreset'
+    for path in (*old, own):
+        run(['sudo', 'mkdir', '-p', path.parent])
+        run(['sudo', 'sh', '-c', 'printf "old example" > "$1"', 'sh', path])
+    run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
+    left = [str(path) for path in old if path.exists()]
+    assert not left, f"the all-users update left an earlier version's examples: {left}"
+    assert not (SUPPORT / 'presets/echo-48000-stereo').exists(), 'the all-users update left an empty example folder'
+    assert own.read_bytes() == b'old example', "the all-users update changed a file of the account's own"
+    run(['sudo', 'rm', '-r', SUPPORT / 'presets'])
+    print("All-users update removed the earlier examples and kept the account's own file")
+
+
 def read_choices(installer, target):
     """(the installation check's advisory, {choice identifier: choice})."""
     result = run(['installer', '-showChoicesXML', '-pkg', installer, '-target', target], capture_output=True)
@@ -311,6 +335,7 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         )
         run([SUPPORT / 'bin/convolver', '--version'], capture_output=True)
         validate_audio_unit()
+        system_update(installer, expected)
         if also:
             also()
         if has_home:

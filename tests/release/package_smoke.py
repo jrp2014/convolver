@@ -134,7 +134,6 @@ def check(root, validator=None, probe=None, version=None):
     root = Path(root).resolve()
     for name in (
         'VST3/Convolver.vst3',
-        'examples/examples.json',
         'examples/first-use/stereo/first-use-stereo.vstpreset',
         'docs/use/README.md',
         'docs/use/first-sound-in-a-host.md',
@@ -159,10 +158,14 @@ def check(root, validator=None, probe=None, version=None):
     from documentation_examples import check as check_documentation
 
     check_documentation(root)
-    examples = json.loads((root / 'examples/examples.json').read_text())
+    # REL-32 and REL-41: the examples' folder and the listening clip. A pull
+    # request's publishing dry run checks a candidate built before them with
+    # these scripts, so their presets/ folder and no clip pass here;
+    # verify_artifact.py holds every new candidate to examples/.
+    examples_folder = 'examples' if (root / 'examples/examples.json').is_file() else 'presets'
+    examples = json.loads((root / examples_folder / 'examples.json').read_text())
     assert len(examples) == 18, 'expected mono/stereo x three rates x identity/echo/repeat'
-    # REL-41: the smoke test's listening clip, 20 s of stereo at each rate.
-    for rate in (48000, 44100):
+    for rate in (48000, 44100) if examples_folder == 'examples' else ():
         with wave.open(str(root / f'examples/host-audio/transients-{rate}-stereo.wav'), 'rb') as clip:
             assert (clip.getframerate(), clip.getnchannels(), clip.getnframes()) == (rate, 2, 20 * rate), rate
     with temporary_directory(prefix='convolver-relocation-') as temporary:
@@ -206,7 +209,7 @@ def check(root, validator=None, probe=None, version=None):
             assert converted.read_bytes() == shipped.read_bytes(), f'{name} preset differs'
             assert not (folder / 'filter.vstpreset').exists(), f'{name} preset still has the old name'
         for example in examples:
-            folder = relocated / 'examples' / example['name']
+            folder = relocated / examples_folder / example['name']
             output = folder / 'converted ü.vstpreset'
             named = ['--name', example['name']]  # As shipped (PLUG-53).
             subprocess.run([str(tool), *named, str(folder / 'impulse.wav'), str(output)], check=True)
