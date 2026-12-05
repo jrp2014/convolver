@@ -51,6 +51,9 @@ paste the folder's path and press Return.
 2. Add Convolver to the track as an effect. Its window opens from the
    plug-in's slot: in GarageBand, from the plug-in's button in the track's
    Plug-ins area.
+
+   <img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
+
 3. Choose **Choose Filter** > **Choose File…** under the filter's name, or drop
    the file on the window,
    and pick `presets/identity-RATE-LAYOUT/filter.cfg` for your track's rate
@@ -84,9 +87,9 @@ symbol, when the filter fits and plays. The host's Status parameter reads
 has not sent its audio settings yet; hosts usually send them when you add
 the plug-in or open the project. If it stays, start playback once.
 
-<img src="images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS with the stereo example active: Sample rate 48000 Hz, Channels 2 in to 2 out, and the Audio section saying the host suits the filter" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
 
-The window above plays the first-use stereo example in REAPER on macOS.
+The window above plays `echo-48000-stereo/filter.cfg` in REAPER on macOS.
 
 If the status reads **Mismatch** or **Load failed**, the message under the name says which value differs and
 what to change: set the host to the filter's rate, use a track with the

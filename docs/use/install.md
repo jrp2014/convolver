@@ -41,6 +41,9 @@ computer; the [status page](../project/status.md) says what has.
    `/Library`. Before you choose, the installer lists the Convolver versions
    already in both places and gives the rule each choice follows (see
    [older copies](#older-copies-on-macos)).
+
+   <img src="images/mac-installer-destination.jpg" alt="The Convolver 0.22.87 installer on macOS at Destination Select, asking How do you want to install this software? with Install for all users of this computer selected and Install for me only below it" width="500">
+
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version
    and destination of each item and lets you leave items out.

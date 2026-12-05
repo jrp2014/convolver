@@ -91,6 +91,11 @@ Audio Unit), then the
 differs and what to change. The LV2 plug-in shows Load failed on its `status`
 output and writes the reason to the host's log.
 
+<img src="images/window-rate-mismatch.jpg" alt="Convolver's window after a 48000 Hz project was reopened at 44100 Hz: the badge reads Mismatch, and the orange box says The saved filter is for 48000 Hz, and the host runs at 44100 Hz. Convolver plays silence, with its Cause (Convolver never resamples) and Fix (load a filter made for 44100 Hz, or set the host's project or audio device to 48000 Hz). Host sample rate is flagged: the filter is for 48000 Hz" width="560">
+
+Above, a project saved at 48000 Hz and reopened at 44100 Hz: the filter is
+kept, plays silence, and returns once the host runs at 48000 Hz again.
+
 If Status shows **Audio fault**, the audio itself went wrong while it played: the
 output became too large (lower the input level or the filter's gain), the
 host sent invalid samples (check the plug-ins before Convolver), an Audio
