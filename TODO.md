@@ -48,7 +48,7 @@ parked ([decisions](docs/project/decisions.md#releases)).
 package, following only the documentation (REL-3). The
 [walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
 starts with the newest published package. The outstanding host checks use
-the signed 0.22.33 as their baseline. Finishing a dependable product matters more than
+the signed 0.22.87 as their baseline. Finishing a dependable product matters more than
 another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
@@ -64,8 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
-| **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
 | **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
@@ -76,7 +74,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
-| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.33 | jrp's Mac session on 0.22.33 |
+| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session on 0.22.87 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **DOC-64** | A website for the user guides, built from `docs/use/` | The run-up to 1.0, and jrp's approval of the site tool |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
@@ -185,7 +183,7 @@ Foundation items are parked by owner decision instead.
   link it.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the signed 0.22.33 files, with REAPER step 11's check that a file
+  4) on the signed 0.22.87 files, with REAPER step 11's check that a file
   chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
   each check passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
@@ -250,21 +248,6 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-22 — Recognise an `.aupreset` given as a filter.** An
-  `.aupreset` is XML text, so `convolver-preset room.aupreset x.vstpreset`
-  and `convolver --inspect room.aupreset` read it as a configuration list
-  and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
-  **Done when** both say that an `.aupreset` is not a filter they read (and
-  that `convolver-preset` converts only a `.vstpreset`), with a test.
-- [ ] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
-  Most errors from `portable/audio_toolbox.cpp`, the saved-state and preset
-  readers, and bare `std::filesystem` or libsndfile failures reach users
-  without a Cause or Fix and in internal terms (Core Audio codes, "missing
-  state length", `atom:Chunk`), where `portable/io.cpp` advises (outside
-  audit of 0.22.79, Tier 3; jrp kept it as an item, 4 December 2026).
-  **Done when** each says what happened in the user's words with a Cause
-  and Fix, checked by `native.audio_toolbox` and the state and adapter
-  tests.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -330,7 +313,7 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
 - [ ] **AU-4 — User guide and host matrix.** GarageBand, checks 5 and 8 in
   [checks left](docs/project/status.md#checks-left-before-publication), on
-  0.22.33's files; other hosts on request. **Done when** they pass or jrp
+  0.22.87's files; other hosts on request. **Done when** they pass or jrp
   narrows them.
 - [ ] **AU-6 — Editor window.** VoiceOver (check 5); the host's
   responsiveness while a long chosen filter loads; a host that runs the unit
@@ -454,7 +437,7 @@ upstream, or state support in FFmpeg's `lv2` filter
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
   0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
   ([upgrade tests](tests/upgrade/README.md)).
-  **Remains:** a REAPER project saved with 0.22.33. **Done when** it is kept
+  **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.
 - [ ] **COMPAT-2 — Which released builds' files to keep from 1.0.** Every
   folder in `tests/upgrade/` stays; from 1.0, only formal releases and the
