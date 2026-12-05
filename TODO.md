@@ -64,7 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **LV2-11** | The restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 
@@ -324,11 +323,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
   §3.2). **Done when** one helper serves all three formats, the log line is
   the same in each, and the adapter tests pass unchanged.
-- [ ] **LV2-11 — A safe failure message in the restored-state test.** The
-  `parted` helper in `tests/lv2/adapter_tests.cpp` reads past the second
-  render when it is the shorter one; only a failing run reaches it
-  (external review, 4 December 2026). **Done when** it also checks the
-  second render's end and says when the lengths differ.
 - [ ] **PLUG-72 — `HostFilter`'s state as one value.** Its state is read
   from 14 flags and optionals through eight derived predicates
   (`plays_suiting`, `kept_unsuited`, `waits_for_settings`, `awaiting`,
