@@ -264,15 +264,6 @@ Foundation items are parked by owner decision instead.
   **Done when** each says what happened in the user's words with a Cause
   and Fix, checked by `native.audio_toolbox` and the state and adapter
   tests.
-- [ ] **DOC-67 — Start the checking guides from the installers.**
-  [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
-  [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)
-  still extract the ZIP and copy the bundle into the account's own plug-in
-  folder by hand, where hosts look first, so after an installation for all
-  users that copy would hide the installed one (external review, 4 December
-  2026). **Done when** both start from the installed plug-in and examples,
-  with the ZIP as the alternative, and the command-line steps name where
-  the installed tools are.
 
 ## Plug-ins: VST3, LV2 and AU
 

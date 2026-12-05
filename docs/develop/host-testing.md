@@ -393,8 +393,8 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    until a load is accepted)
    and a log line `Started at 44100 Hz, ...` explaining it. Set both back to
    48000 Hz: the echo returns. Copy the log into the report.
-10. Follow sections 4 to 6 of
-    [check a stereo filter in a host](../use/check-a-stereo-filter.md#4-render-the-example-in-the-host)
+10. Follow sections 3 to 5 of
+    [check a stereo filter in a host](../use/check-a-stereo-filter.md#3-render-the-example-in-the-host)
     in a new project: render the stereo example through its preset, save and
     reopen, and load the presets that do not fit. Record the output of each
     `convolver --compare` and every place the guide's menu names or results
@@ -476,7 +476,7 @@ works, as the script records nothing.
 
 It covers steps 2 (apart from the device rate, which you set), 3, 4 (load
 and Status only), 6 and 7 of [REAPER](#reaper-vst3), in the guide's
-[render and reopen](../use/check-a-stereo-filter.md#4-render-the-example-in-the-host)
+[render and reopen](../use/check-a-stereo-filter.md#3-render-the-example-in-the-host)
 form. Listening, bypass, the refused presets, the wrong host rate, the
 window, Latency and the crossover stay manual until the script grows to
 cover them, one addition per run (HOST-13 in [TODO](../../TODO.md)). jrp's first run, on
