@@ -507,7 +507,7 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
     j.key("expected_output_channels");
     r.options.expected_outputs ? j.number(r.options.expected_outputs) : j.null();
     j.key("block_frames");
-    j.number(r.options.block_frames);
+    j.number(r.options.latency_frames);
     j.key("reason");
     j.string(r.selection_reason);
     j.key("selected");
@@ -642,7 +642,7 @@ int run_inspection(int argc, char** argv) {
             else if (option == "--output-channels")
                 options.expected_outputs = count(value(), max_channel_count, "--output-channels");
             else if (option == "--block-size")
-                options.block_frames = count(value(), max_block_frames, "--block-size", 0);
+                options.latency_frames = count(value(), max_block_frames, "--block-size", 0);
             else if (option == "--all-configurations")
                 options.all_configurations = true;
             else if (option == "--syntax-only")

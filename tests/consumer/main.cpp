@@ -30,8 +30,12 @@ int main() {
         writer.write(h);
         writer.close();
         c = convolver::load_configuration(path, 48000, 1);
-        const auto report = convolver::inspect_configuration(path);
-        if (!report.valid || report.configurations.at(0).analysis->tail_frames != h.size() - 1)
+        convolver::InspectionOptions options;
+        options.latency_frames = 16;
+        const auto report = convolver::inspect_configuration(path, options);
+        if (!report.valid ||
+            report.configurations.at(0).analysis->latency_frames != options.latency_frames ||
+            report.configurations.at(0).analysis->tail_frames != h.size() - 1)
             throw std::runtime_error("installed inspection API mismatch");
         std::filesystem::remove(path);
 #endif

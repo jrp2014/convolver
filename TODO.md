@@ -64,7 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 
 ### Depends on
 
@@ -155,13 +154,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
-  chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
-  `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
-  **Remains** renaming `InspectionOptions::block_frames` to
-  `latency_frames`, for what it has meant since PERF-2, in a pull request
-  labelled `version:minor`. **Done when** that is on `main` before the 1.0
-  tag.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.87 files, with REAPER step 11's check that a file

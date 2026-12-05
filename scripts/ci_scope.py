@@ -13,8 +13,8 @@ changed file is one of these kinds:
   tests/native/benchmarks/ and only their dated results in docs/benchmarks/.
 - packaged documentation: pages copied into the preview packages. These also
   need the candidate workflow, which runs the packaged guide's examples;
-  a guide in docs/use/ needs it only if it has such an example or shows an
-  image, before or after the change.
+  a guide in docs/use/ needs it only if the change alters such an example
+  or the images it shows (CI-81).
 - one plug-in format's own files (CI-13): its adapter and its tests. These
   need that format's workflow. The macOS window that VST3 and the Audio Unit
   share (plugins/editor/mac/) counts as a format of its own here, needing
@@ -122,11 +122,11 @@ PACKAGED = (
 )
 # The guides, docs/use/*.md. The candidates run their marked commands from a
 # package (tests/release/documentation_examples.py), so a change to a guide
-# builds them only when the page has such a command before or after the
-# change (CI-34, jrp's choice of 8 November 2026). A page that shows an image
-# builds them too, as only the packaging checks where its images come from
-# (scripts/release/package_docs.py). Other prose changes are left to Lint,
-# and main still packages every page.
+# builds them only when it alters such a command (CI-34, jrp's choice of
+# 8 November 2026, narrowed on 5 December 2026 by CI-81). A change to the
+# images a page shows builds them too, as only the packaging checks where its
+# images come from (scripts/release/package_docs.py). Other prose changes are
+# left to Lint, and main still packages every page.
 # The pages of TESTED whose marked commands examples.first_use runs
 # (tests/plugins/fixtures.py DOCUMENTED and MARKER). Only a change to those
 # commands builds and tests everything; other edits to these pages count as
@@ -136,6 +136,18 @@ FIRST_USE = re.compile(r'<!-- first-use-example -->\s*```sh\n(.*?)\n```', re.DOT
 GUIDES = 'docs/use/'
 EXAMPLE = re.compile(r'<!-- (?:executable|refused)-example -->')
 IMAGE = re.compile(r'!\[|<img\s')
+# What the candidates' documentation check runs from a guide: each marked
+# example's kind, its command and, for a refused one, the message it quotes
+# (tests/release/documentation_examples.py reads them the same way); and
+# each image's file, which the package must hold (CI-81).
+EXAMPLE_BLOCK = re.compile(
+    r'<!-- (executable|refused)-example -->\s*```sh\n(.*?)\n[ \t]*```'
+    r'(?:(?:(?!<!--|```).)*?```text\n(.*?)\n[ \t]*```)?',
+    re.DOTALL,
+)
+# Each image's destination as written, angle brackets included, since
+# package_docs reads it so.
+IMAGE_FILE = re.compile(r'!\[[^\]]*\]\(\s*([^)\s]+)|<img\s[^>]*?src\s*=\s*["\']([^"\']+)')
 
 # Files that only one plug-in format builds or tests (CI-13). Nothing outside
 # these folders and the format's workflow may refer to them; the shared
@@ -464,13 +476,32 @@ def carried_versions(path, commits):
     return texts or None
 
 
+def shown(text):
+    """What the candidates check in a guide: its marked examples and images
+    (CI-81). Markers count on their own too, so a marker the check cannot
+    read still counts as a change."""
+    examples = [
+        (kind, command, ' '.join((message or '').split())) for kind, command, message in EXAMPLE_BLOCK.findall(text)
+    ]
+    return len(EXAMPLE.findall(text)), examples, len(IMAGE.findall(text)), IMAGE_FILE.findall(text)
+
+
 def guide_needs_candidates(path, commits=None):
-    """Whether a guide has a command the candidates run, or shows an image,
-    before or after the change: before is the base commit (HEAD^1), or,
-    for a result carried forward, each of COMMITS (CI-69). A page that
-    cannot be read counts as one."""
+    """Whether a change to a guide alters what the candidates check in it:
+    a command they run or an image they package (CI-81). The other side of
+    the change is the base commit (HEAD^1), or, for a result carried
+    forward, each of COMMITS (CI-69). A page that is new, removed, missing
+    from one of those commits, or that cannot be read counts as changed
+    when any version has an example or an image; edits elsewhere on the
+    page change nothing the candidates check."""
     texts = versions(path) if commits is None else carried_versions(path, commits)
-    return texts is None or any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
+    if texts is None:
+        return True
+    expected = 2 if commits is None else 1 + len(commits)
+    if len(texts) != expected:
+        return any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
+    first = shown(texts[0])
+    return any(shown(text) != first for text in texts[1:])
 
 
 def carried_kind(path):

@@ -439,17 +439,35 @@ class Classification(unittest.TestCase):
                         break
 
     def test_guides(self):
-        """A guide in docs/use/ builds the candidates only when it has a
-        command they run, before or after the change (CI-34)."""
+        """A guide in docs/use/ builds the candidates only when the change
+        alters a command they run or an image they package (CI-34, CI-81)."""
         page = 'docs/use/install.md'
+        example = '<!-- executable-example -->\n```sh\n./bin/convolver --compare a.wav b.wav\n```\n'
+        refused = (
+            '<!-- refused-example -->\n```sh\n./bin/convolver --filter f --input i --output o\n```\n'
+            '\nIt prints:\n\n```text\nconvolver: refused\n```\n'
+        )
+        image = 'Prose with ![a logo](images/logo.png).\n'
         cases = [
             (['Prose.\n', 'Changed prose.\n'], False),
             (['Prose.\n'], False),  # Added or deleted.
             (['<!-- executable-example -->\n```sh\nconvolver\n```\n', 'Prose.\n'], True),  # Removed.
             (['Prose.\n', '<!-- refused-example -->\n'], True),  # Added.
-            (['Prose with ![a logo](images/logo.png).\n'], True),  # Only packaging checks images.
+            ([image], True),  # Only packaging checks images.
             (['<img src="images/logo.png" alt="">\n', 'Prose.\n'], True),
             (None, True),  # Cannot be read: build them.
+            # CI-81: prose around unchanged examples and images builds nothing.
+            (['Intro.\n\n' + example + image, 'Introduction.\n\n' + example + image], False),
+            (['Intro.\n\n' + refused, 'Introduction.\n\n' + refused], False),
+            ([image.replace('a logo', 'the logo'), image], False),  # Alt text is not checked.
+            ([example.replace('b.wav', 'c.wav'), example], True),  # A changed command.
+            ([refused.replace('refused\n```', 'refuses\n```'), refused], True),  # A changed quoted message.
+            ([refused.replace('refused-', 'executable-'), refused], True),  # Now expected to work.
+            ([image.replace('logo.png', 'mark.png'), image], True),  # Another image file.
+            ([image.replace('(images/logo.png)', '(<images/logo.png>)'), image], True),  # package_docs reads <>.
+            ([example + example, example], True),  # One example more.
+            (['<!-- executable-example -->\nNo block.\n', '<!-- executable-example -->\n'], False),
+            (['<!-- executable-example -->\nNo block.\n', 'No block.\n'], True),  # A marker removed.
         ]
         for texts, build in cases:
             with self.subTest(texts=texts):
@@ -479,6 +497,9 @@ class Classification(unittest.TestCase):
         for page in run:
             with self.subTest(page=page.name):
                 self.assertRegex(texts[page], ci_scope.EXAMPLE)
+                # CI-81: the scope compares what the check reads, block for block.
+                read = [match.groups('') for match in examples.EXAMPLE.finditer(texts[page])]
+                self.assertEqual(ci_scope.EXAMPLE_BLOCK.findall(texts[page]), read)
 
     def test_packaged_sources_build_the_candidates(self):
         """Every source file that only packaging builds or reads, and every
@@ -1488,6 +1509,20 @@ class CarryForward(unittest.TestCase):
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'true')
             self.contents[(guide, self.MAIN)] = '# Guide\n'
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'false')
+            # CI-81: the image in every text, with only the prose changed, carries the result.
+            commit(with_image + 'Reworded.\n', 'prose beside the image')
+            self.contents[(guide, self.BASE)] = with_image
+            self.contents[(guide, self.MAIN)] = with_image + 'Other prose.\n'
+            self.assertFalse(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            # Another image file in the main commit alone builds them.
+            self.contents[(guide, self.MAIN)] = with_image.replace('window.png', 'door.png')
+            self.assertTrue(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            commit('# Guide\n\nThe window, reworded.\n', 'prose only again')
+            self.contents[(guide, self.BASE)] = '# Guide\n'
             self.contents[(guide, self.MAIN)] = with_image
             self.assertFalse(ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE])['package'])
 
