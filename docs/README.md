@@ -83,7 +83,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Testing](develop/testing.md) | Reference | What each native, historical, fuzz and release test establishes and its limits, and the Equalizer APO export's tests |
 | [Plug-in tests](develop/plugin-testing.md) | Reference | The plug-in comparisons, lifecycle sequences and each format's tests, validators and headless hosts |
 | [CI](develop/ci.md) | Reference | Evidence from failed runs, intermittent failures, and which events and changes run which jobs |
-| [Load timing](develop/load-timing.md) | Reference | How the load-timing tests measure loading, their limits, verdicts and records (PERF-9) |
+| [Load timing](develop/load-timing.md) | Reference | How the load-timing tests measure loading, their limits, verdicts and records |
 | [Host testing](develop/host-testing.md) | How-to | Testing in real hosts: the preview smoke test, production qualification, Equalizer APO on a device |
 | [Taking on and reviewing work](develop/workflow.md) | How-to | Claiming a TODO item, handoff notes, definition of done, independent review, merge, repository checks |
 | [Documentation guide](develop/documentation.md) | Reference | Readers and kinds of page, writing rules, pages agents follow, which page owns each topic, link checks |
@@ -145,24 +145,23 @@ plans are parked.
 [Completed and superseded plans](archive/plans/README.md) are archived,
 including the plug-in distribution, formats and editor plans, the
 first-preview acceptance plan, the load and restore consolidation
-(PLUG-39) and the host-test automation (HOST-9, AU-18, HOST-11; its rest is HOST-13), whose open work is now in the maintained
+and the host-test automation, whose open work is now in the maintained
 guides and TODO.
 
-- [Plug-in windows on Windows and Linux](project/plans/2026-11-10-windows-linux-plugin-windows.md)
-  (PLUG-34, VST3-12, VST3-13, Reference): what any route needs first (a sound-file
-  reader and the window's behaviour in shared code), the routes compared, and
-  the chosen order (Windows first, Linux later). The Windows window shipped
+- [Plug-in windows on Windows and Linux](project/plans/2026-11-10-windows-linux-plugin-windows.md):
+  what any route needs first (a sound-file reader and the window's
+  behaviour in shared code), the routes compared, and the chosen order
+  (Windows first, Linux later). The Windows window shipped
   in 0.13.12; its host checks and the Linux window remain.
-- [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md)
-  (EDGE-1 to EDGE-14, PERF-2, PERF-3, IO-2): how Convolver compares with Altiverb,
-  Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
+- [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
+  how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
   the edges it already has, the ranked edges to build after the first
-  walkthrough, and the rules each keeps. The non-uniform engine (PERF-2,
-  0.13.2) and EDGE-11's idle after the tail (0.14.0) are built from it.
+  walkthrough, and the rules each keeps. The engine that adds no delay
+  (0.13.2) and the idle after the tail (0.14.0) are built from it.
 - [Media Foundation transform](project/plans/2026-10-21-media-foundation-transform.md)
-  (HOST-3, parked): a Windows audio effect for Media Player Legacy, DirectShow players and
+  (parked): a Windows audio effect for Media Player Legacy, DirectShow players and
   Media Foundation or WinRT applications, with APO and Equalizer APO alternatives
   for system-wide processing. The Equalizer APO route is now the
-  [Equalizer APO export](use/equalizer-apo.md) (HOST-4).
-- [FFmpeg filter](project/plans/2026-10-21-ffmpeg-filter.md) (FFMPEG-1 to
-  FFMPEG-5, parked): a libavfilter filter; the pipe already works.
+  [Equalizer APO export](use/equalizer-apo.md).
+- [FFmpeg filter](project/plans/2026-10-21-ffmpeg-filter.md)
+  (parked): a libavfilter filter; the pipe already works.

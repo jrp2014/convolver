@@ -12,7 +12,7 @@
   (filters up to 10 s) or 250 ms (30 s).
 - Only optimised builds without sanitizers are judged. A run whose timing
   cannot be qualified is skipped in CTest, never passed.
-- Separately, [a host's playback start](#a-hosts-playback-start-perf-22)
+- Separately, [a host's playback start](#a-hosts-playback-start)
   records jrp's Audacity measurement and the tool that times the plug-in's
   part of it.
 
@@ -179,7 +179,9 @@ off the CPU, using at most 0.30 ms of it. Deadlines while a full-history
 30 s filter plays at these buffers need a machine that qualifies, and
 remain part of HOST-17.
 
-## 32-bit Windows (PERF-59)
+<a id="32-bit-windows-perf-59"></a>
+
+## 32-bit Windows
 
 On PR #454's head `c30101a` (run 46488255071, 30 November 2026), the 32-bit
 Windows VST3 job failed `vst3.load_timing`: every run of the 30 s filter
@@ -237,7 +239,9 @@ build (AMD EPYC 7763) the hash was unchanged at 4.5 ms and the tail 1.1 ms
 less. `kernel_sums()` still reads the taps on its own: its sums must keep
 their order, so it cannot share the hash's loop without changing them.
 
-## A host's playback start (PERF-22)
+<a id="a-hosts-playback-start-perf-22"></a>
+
+## A host's playback start
 
 Audacity 4.0.2 makes a fresh VST3 pair at every Play and hands it the state
 it saved; the Convolver log shows a start at each one. So every Play decodes

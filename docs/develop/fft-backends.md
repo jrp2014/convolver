@@ -23,7 +23,7 @@
 - In the dated uniform-engine measurements, long filters spent most time in
   the per-partition multiply-accumulate. Recheck that balance after an engine
   change. The initial PERF-2 comparison used Accelerate for both engines;
-  the separate [backend measurements](fft-measurements.md#perf-2-backend-and-wisdom-comparison)
+  the separate [backend measurements](fft-measurements.md#backend-and-wisdom-comparison)
   compare FFTW planning, and a [paired Ooura run](fft-measurements.md#ooura-with-the-nonuniform-engine)
   gives absolute one-core CPU estimates.
 - An optimized (SIMD) FFTW build matters more than planner settings. Homebrew's

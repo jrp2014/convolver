@@ -419,7 +419,7 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('On the signed 0.22.27 and 0.22.33 Apple silicon VST3s, REAPER 7.86', text)
         # Check 10 ran on the 0.16.14 candidate; the chosen-file path changed after it (status.md).
         self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
-        self.assertIn('with the 0.16.14 candidate', text)
+        self.assertIn('with a 0.16.14 test build', text)
         # What a crossover or mono filter gets in Ardour (HOST-10).
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugins.md#ardour', text)
         self.assertIn('new in 0.13.20, the Gain mode', text)

@@ -17,7 +17,7 @@ when CI runs which of them is in [CI](ci.md).
   `lv2lint`) and headless hosts (lilv, AVAudioEngine, Ardour). None of them proves
   a named commercial host works; that is [host testing](host-testing.md).
 
-Contents: [plug-in comparisons](#plug-in-comparisons-plug-2) ·
+Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [lifecycle sequences](#lifecycle-sequences-plug-7) ·
 [load timing](#load-timing-perf-9) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
@@ -25,7 +25,9 @@ Contents: [plug-in comparisons](#plug-in-comparisons-plug-2) ·
 [AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
 [Ardour, headless](#ardour-headless)
 
-## Plug-in comparisons (PLUG-2)
+<a id="plug-in-comparisons-plug-2"></a>
+
+## Plug-in comparisons
 
 Every plug-in adapter is held to the same rules by one harness,
 [`tests/plugins/harness.hpp`](../../tests/plugins/harness.hpp). Each format's test
@@ -251,7 +253,7 @@ and the JSON records are on [load timing](load-timing.md).
 ## Plug-in format tests
 
 What each plug-in format's own tests cover, beyond the shared
-[comparisons](#plug-in-comparisons-plug-2). How the plug-ins behave for users
+[comparisons](#plug-in-comparisons). How the plug-ins behave for users
 is in [how the plug-ins behave](../use/plugins.md).
 
 ### VST3 tests
@@ -770,7 +772,7 @@ AU-4.
 ### AVAudioEngine render
 
 After installing the component, the Audio Unit workflow plays the
-[first-use fixtures](#plug-in-comparisons-plug-2) through it with Apple's own
+[first-use fixtures](#plug-in-comparisons) through it with Apple's own
 hosting stack (AU-15): AVAudioEngine in offline manual rendering mode, with
 the unit as an `AVAudioUnitEffect`. This shares no code with Convolver's
 tests or with pluginval. It is a workflow step, not a CTest test, because it
@@ -915,7 +917,7 @@ jobs do not install.
 headless tools from Ubuntu's `ardour` package (Ardour 9 on Ubuntu 26.04
 in CI; it also finds Ardour 8's tools, which CI used until 20 November
 2026); the bundle it is given, `convolver.lv2` or `Convolver.vst3`, chooses
-the format. Its cases are [first-use fixtures](#plug-in-comparisons-plug-2)
+the format. Its cases are [first-use fixtures](#plug-in-comparisons)
 at a Latency:
 
 | Format | Cases |

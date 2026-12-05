@@ -2,7 +2,7 @@
 # Release notes text
 
 The words of the next release's notes that change from one release to the
-next (REL-13). [`prepare_release.py`](../scripts/release/prepare_release.py)
+next. [`prepare_release.py`](../scripts/release/prepare_release.py)
 reads this file and adds the rest: the download table, the guides, the
 signing, the host tests from the evidence and how the release was built.
 Each preview's release-notes pull request updates it
@@ -111,7 +111,7 @@ pre-commit runs it whenever the file changes.
   works after closing, or a request delayed over 100 ms by another plug-in's
   work, can still reach the closed plug-in and crash the host.
 - <!-- previews --> The Windows window has been checked only automatically,
-  on Windows CI machines: it opens, and the plug-in validator's window tests
+  on GitHub's Windows test machines: it opens, and the plug-in validator's window tests
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
 - <!-- full releases --> The Windows window has not been tried with a screen
   reader yet.
@@ -157,7 +157,7 @@ pre-commit runs it whenever the file changes.
   playing, and the recent files and Reload in the Choose Filter menu; in
   Audacity, a configuration list chosen before playing (failed on 0.18.10,
   fixed in 0.18.12), the recent files, and save and reopen. The Windows and
-  Linux packages were checked only automatically, on CI machines that had
+  Linux packages were checked only automatically, on GitHub's test machines that had
   never built Convolver: the tools and examples ran from them, the plug-in's
   library loaded and listed its classes, and the Windows installer installed
   and removed itself, on Windows Server 2025 and on Windows 11 on Arm, where
@@ -172,16 +172,16 @@ pre-commit runs it whenever the file changes.
 - In Audacity, a filter chosen with Convolver's Choose File…, even before
   playing, is kept for exports and saved projects, and one chosen from its
   recent files for exports (checked in Audacity 4.0.2 on macOS on 21
-  November 2026 with the 0.16.14 candidate, whose window had separate
+  November 2026 with a 0.16.14 test build, whose window had separate
   Choose… and Recent buttons; Choose… before playing was checked again on
   0.18.10 on 22 November; not yet repeated on this version; Audacity's own
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
 - Checks of the changes since 0.22.68 include automated tests: the macOS
-  installer was run for one account and then for all users on CI
-  machines, and the Trash, the tools folder and the receipts checked; the
-  Windows installer, on Windows CI machines, moved older per-user copies
+  installer was run for one account and then for all users on GitHub's
+  test machines, and the Trash, the tools folder and the receipts checked; the
+  Windows installer, on GitHub's Windows test machines, moved older per-user copies
   and replaced a bundle copied by hand into the all-users folder, and kept
   newer ones, ones whose version it could not read, ones that also serve
   the other kind of Windows host and ones reached through a junction,
@@ -211,7 +211,7 @@ pre-commit runs it whenever the file changes.
   new in 0.18.12, the changes [its notes]({base}/releases/tag/v0.18.12)
   list; new in 0.18.10, the changes
   [its notes]({base}/releases/tag/v0.18.10) list, apart from those checked
-  on 0.18.10 above and the Audacity routes checked on the 0.16.14 candidate;
+  on 0.18.10 above and the Audacity routes checked on the 0.16.14 test build;
   new in 0.14, the quicker restore of the playing filter and the saving once
   the sound has stopped; new in 0.13.20, the Gain mode, a `.vstpreset`
   chosen in the window, choosing a file on a track with more inputs than the
