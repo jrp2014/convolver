@@ -27,7 +27,7 @@ does not fit. Installing is in [install](install.md); making presets is in
   The Audio Unit and the VST3 plug-in on macOS and Windows also have a
   [window](plugin-window.md) that shows the status, why it is silent and
   what to change, the filter and settings, what plays in plain words, with
-  Copy Diagnostics and Show Log; the VST3 plug-in on Linux and the LV2
+  Copy Diagnostics and Show Log in Finder (in Explorer on Windows); the VST3 plug-in on Linux and the LV2
   plug-in have no window yet.
 - Convolver adds no processing delay by default: the filtered sound comes
   out as the filter shapes it, with no wait for blocks of audio. (A filter
@@ -90,7 +90,7 @@ track with as many outputs as inputs, which plays on each channel
 list, an entry with exactly the host's inputs comes first; otherwise the
 entry for the host's rate and outputs with the most inputs below the host's
 is chosen. The Convolver log (for LV2, the host's log) and the window's
-**File, software and log** lines (List entry) name that entry and say why.
+**Technical details** lines (List entry) name that entry and say why.
 
 Channels are numbered in the host's order, and the `.cfg` routes refer to them
 in that order. For VST3 the order follows the speaker arrangement: 5.1 is left,
@@ -161,7 +161,7 @@ differed from the defaults, so it leaves them as they are; save it again
 to have it reset them. Bypass stays as the host has it. Another plug-in's preset,
 a damaged file or a preset saved with no filter is refused, and the
 message says what to choose instead. The window then shows the preset's
-own name, or, for a preset that holds none, the preset file's name. **Reload**, and **Reload When the File Changes**,
+own name, or, for a preset that holds none, the preset file's name. **Reload**, and **Auto-Reload While Window Is Open**,
 read the preset again, which sets the settings back to the
 preset's, as choosing it again would.
 
@@ -197,7 +197,7 @@ before any audio plays starts at once; one loaded during playback fades in
   settings.", even if the host has started the plug-in briefly at another
   rate, as Audacity does at 44.1 kHz to pass on an edit. Once the host
   plays, the filter plays if it fits; if not, it plays silence and Status
-  says "Silent" with the filter's and the host's rates.
+  reads Mismatch, with the filter's and the host's rates.
 - **When Convolver takes the result of that check:** when its window is
   open during playback, and in the Audio Unit also when the host reads
   Status. In the
@@ -294,7 +294,7 @@ happens next depends on the format:
   filter is kept, saved with the project, and plays silence (Mix's dry
   share and bypass still pass the input where [bypass](#bypass) says) until
   the host starts the plug-in with its rate and channels. Status reads
-  Waiting and names what the filter waits for (`Silent, waiting for 44100
+  Mismatch and names what the filter waits for (`Silent, waiting for 44100
   Hz: the host runs at 48000 Hz.`), since nothing was refused; the log says it waits for audio settings that suit it, and
   the window says it plays when the host starts the plug-in with them. A
   configuration list with no entry for the host's rate and channels is
@@ -338,9 +338,9 @@ example (some hosts show only the status name in the first column):
 | No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (without a window, on Linux: `… Load a Convolver preset.`) |
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
-| Waiting | `Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.` (for a file chosen in the window: `Filter selected. Waiting for the host's audio settings.`, see [when a chosen file is checked](#loading-a-filter)) |
-| Waiting (a kept filter that does not suit the host) | `Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.` (`Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out. …` for the channels) |
-| Fault | `Fault: output too large, silenced and the filter restarted. Details in the Convolver log.` |
+| Waiting for host | `Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.` (for a file chosen in the window: `Filter selected. Waiting for the host's audio settings.`, see [when a chosen file is checked](#loading-a-filter)) |
+| Mismatch (a kept filter that does not suit the host) | `Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.` (`Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out. …` for the channels) |
+| Audio fault | `Audio fault: output too large, silenced and the filter restarted. Details in the Convolver log.` |
 | Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
 
 **Active** means a filter is loaded and the host has started the plug-in at
@@ -348,7 +348,7 @@ a rate and channel layout the filter suits. It does not follow the host's
 transport: a paused or stopped project still reads Active, as the filter is
 ready to play the moment audio arrives. **Bypassed** shows while the host's
 bypass (or, in VST3, the window's Bypass checkbox) is on and a filter is
-loaded; a problem (Load failed, Fault) still shows first. A host that
+loaded; a problem (Load failed, Audio fault) still shows first. A host that
 switches the effect off altogether, rather than bypassing it, may route the
 audio around Convolver and stop calling it, so the status can stay as it
 was; what you hear then is the host's doing.
@@ -373,34 +373,36 @@ filter stays silent even with bypass on. A
 filter at Mix
 0% adds `Mix 0%: only the dry signal plays.`
 
-**Fault** means something went wrong in the audio while it played, with or
+**Audio fault** means something went wrong in the audio while it played, with or
 without a filter loaded: the output became too large to represent (an extreme
 input level or filter gain), the host sent invalid samples (not a number or
 infinite, usually from a plug-in before Convolver), or an Audio Unit host
 passed buffers that do not match its setup (a VST3 host gets an error back
 from the call instead). Convolver silences the affected audio rather than pass it on, and
 the log says what happened, how often and what to change. The status stays at
-Fault until a filter loads or the host restarts the plug-in (stops
+Audio fault until a filter loads or the host restarts the plug-in (stops
 and starts it, for example by changing the sample rate). A load that fails
 shows Load failed instead, as the more urgent message, and faults from before
-a filter loaded do not come back once it plays; the log still records them. Some hosts show Fault
+a filter loaded do not come back once it plays; the log still records them. Some hosts show Audio fault
 while playing but fill in the log line and the text only when the project is
 saved or the host restarts the plug-in.
 
-**Waiting** means a filter is loaded but the host has not sent its audio
-settings (sample rate and channels) yet, usually because it has not started
-the plug-in; pressing Play is not needed. Once it sends them, the status
-becomes Active if the filter fits. If it does not, the filter is kept and
-the status stays Waiting, with what the filter waits for (`Silent, waiting
-for 44100 Hz: the host runs at 48000 Hz.`), until the host starts the
-plug-in with settings that suit it; the status is orange, not red, as
-nothing was refused (the window's [status](plugin-window.md)). Load
-failed always means a request was refused or a filter could not start. Some hosts show a separate copy of the
-plug-in in its window, not the one that plays. Audacity's real-time effects
-window is one: its copy usually reads Waiting, but Audacity may start it briefly at
-44100 Hz, whatever the project's rate, and then it can read `Silent,
-waiting for 48000 Hz: the host runs at 44100 Hz` while the playing copy is
-fine. When the window and the sound disagree, trust the log: each copy has its
+**Waiting for host** means a filter is loaded but the host has not sent its
+audio settings (sample rate and channels) yet, usually because it has not
+started the plug-in; pressing Play is not needed. Once it sends them, the
+status becomes Active if the filter fits.
+
+**Mismatch** means the host has sent its settings and the filter does not
+suit them: the filter is kept, and Status says what it waits for (`Silent,
+waiting for 44100 Hz: the host runs at 48000 Hz.`) until the host starts the
+plug-in with settings that suit it. It is orange, not red, as nothing was
+refused (the window's [status](plugin-window.md)). Load failed always means
+a request was refused or a filter could not start. Some hosts show a
+separate copy of the plug-in in its window, not the one that plays.
+Audacity's real-time effects window is one: its copy usually reads Waiting
+for host, but Audacity may start it briefly at 44100 Hz, whatever the
+project's rate, and then it can read Mismatch (`Silent, waiting for 48000
+Hz: the host runs at 44100 Hz`) while the playing copy is fine. When the window and the sound disagree, trust the log: each copy has its
 own number (`VST3 #1`, `VST3 #2`), and the one playing logs `Started at` with
 the rate the host plays at.
 
@@ -426,7 +428,7 @@ a filter is still loading: the earlier status shows until it is done, as
 these formats load on the host's own thread. Some things no plug-in
 can see: a host that stops calling Convolver instead of bypassing it (see
 Active above), a separate copy the host makes for export or playback (see
-Waiting above), and whether the host applied the latency Convolver
+Mismatch above), and whether the host applied the latency Convolver
 reports. If a track sounds late after a Latency change, stop and start
 playback, and check that the host's delay compensation is on.
 
@@ -435,7 +437,7 @@ filter for another rate than playback's is refused during playback even
 when an export at the filter's rate works. Audacity 4 plays real-time
 effects at the rate in *Audio setup › Audio settings › Default sample rate*
 (44100 Hz unless changed). Check the playing copy's `Started at` line in
-the log for the rate it runs at (in Audacity the window's Host line
+the log for the rate it runs at (in Audacity the window's Host audio settings line
 can belong to a copy that does not play), and set the host's playback rate
 to the filter's. Every refusal for the rate ends its Fix with "The host may
 play at a different rate from the one it exports at.", wherever the Fix is
@@ -499,7 +501,7 @@ start at the host's sample rate and when a save failed.
 The Audio Unit, and the VST3 plug-in on macOS and Windows, have a window of
 their own: the filter and its status, why it is silent and what to change,
 Choose Filter and its menu, the settings, what plays in plain words, and the
-file, software and log details, with Copy Diagnostics and Show Log. Each
+technical details, with Copy Diagnostics and Show Log in Finder (in Explorer on Windows). Each
 part is described in [Convolver's window](plugin-window.md).
 
 ## Settings
@@ -513,7 +515,7 @@ defaults play exactly as Convolver did before the settings existed.
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
 | **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
-| **Gain mode** | Manual, Estimated or Clip-safe | Manual | Which gain plays. **Manual** plays Gain. **Estimated** plays the filter's own estimate of how much to turn it down, found by playing noise through it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. |
+| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays. **Manual** plays Gain. **Auto (Estimated)** plays the filter's own estimate of how much to turn it down, found by playing noise through it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe (Static)** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. |
 | **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
@@ -545,8 +547,8 @@ Which Gain mode to choose:
 
 | Your filter | Gain mode | Why |
 | --- | --- | --- |
-| Room correction or a crossover that boosts some frequencies | **Clip-safe** | No input within full scale can clip, whatever the music |
-| A reverb or another long filter | **Estimated** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
+| Room correction or a crossover that boosts some frequencies | **Clip-safe (Static)** | No input within full scale can clip, whatever the music |
+| A reverb or another long filter | **Auto (Estimated)** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
 | A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
 
 - In a host's own controls (its generic window or parameter list), a
@@ -674,7 +676,7 @@ as Steinberg's own tests measure it, so it adds the latency: an instance
 with no filter reports 256 samples at a Latency of 256, because its output
 still carries the last 256 samples of input after the input stops. After a filter is replaced during
 playback, both keep reporting the longest tail used until the host stops the
-plug-in, and then report the filter's own, as the window's Ring-out row
+plug-in, and then report the filter's own, as the window's Tail row
 does (shown when it says more than the filter's Length). LV2 cannot report a tail, so hosts that stop processing at the end
 of a region may cut it off: render with a little silence after the audio.
 
@@ -779,7 +781,7 @@ has tried, and with which version, are on the
   rate it exports at: set it to the filter's rate
   ([status and the Convolver log](#status-and-the-convolver-log)).
 - Its real-time effects window shows a separate copy of the plug-in, which
-  can read Waiting or Silent while the copy that plays is fine. Trust the
+  can read Waiting for host or Mismatch while the copy that plays is fine. Trust the
   log: the copy that plays logs `Started at` with its rate
   ([status and the Convolver log](#status-and-the-convolver-log)).
 - Audacity 4.0.2 cannot be told that the project has changed, so Convolver
@@ -873,7 +875,7 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 | --- | --- | --- | --- |
 | 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade) |
 | 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
-| 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Fault |
+| 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |
 | then | `out_1` … `out_M` | Audio output | Output channels in order |
 | then | `control` | Atom input | The host sets or asks for the filter file |
@@ -881,7 +883,7 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 | then | `gain` | Control input | Gain, −100 to +24 dB (default 0) |
 | then | `mix` | Control input | Mix, 0 to 100% (default 100) |
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
-| last | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Estimated, 2 Clip-safe (default 0) |
+| last | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in; Loading is shown while the newest file choice

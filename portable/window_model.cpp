@@ -25,6 +25,7 @@ StatusTone tone_of(int status) {
     case status_number(HostStatus::load_failed):
         return StatusTone::failure;
     case status_number(HostStatus::fault):
+    case status_number(HostStatus::mismatch): // DIAG-28: it plays silence.
         return StatusTone::warning;
     default:
         return StatusTone::plain;
@@ -38,6 +39,7 @@ StatusSymbol symbol_of(int status) {
     case status_number(HostStatus::load_failed):
         return StatusSymbol::failed;
     case status_number(HostStatus::unchecked):
+    case status_number(HostStatus::mismatch):
         return StatusSymbol::waiting;
     case status_number(HostStatus::fault):
         return StatusSymbol::fault;
@@ -82,11 +84,19 @@ std::string status_help_of(int status, const std::string& silence) {
                "start. The message says what plays and how to put it right; this clears when "
                "a filter loads and plays.";
     case status_number(HostStatus::unchecked):
-        return "Waiting: the filter is loaded but does not play yet, until the host's audio "
-               "settings suit it. It plays as soon as they do.";
+        return "Waiting for host: the filter is loaded, and the host has not sent its audio "
+               "settings yet, so Convolver cannot check it. Hosts send them when they set the "
+               "plug-in up; it plays as soon as they suit it.";
+    case status_number(HostStatus::mismatch):
+        return "Mismatch: the filter is loaded, but the host's sample rate or channels do not "
+               "suit it, so it does not play: the outputs are silent, or only Mix's dry share or "
+               "bypass's input plays. It clears by itself when the host's settings change to "
+               "suit the filter; otherwise choose a filter made for them.";
     case status_number(HostStatus::fault):
-        return "Fault: the audio met a problem while the filter played. The message says what "
-               "plays; Copy Diagnostics gives the details for a problem report.";
+        return "Audio fault: the audio met a problem while it played, and Convolver silenced "
+               "the samples affected. The message says what plays; Copy Diagnostics gives the "
+               "details for a problem report. It clears when a filter loads or the host restarts "
+               "the plug-in.";
     case status_number(HostStatus::bypassed):
         return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
                                     "turned off.")
@@ -125,8 +135,8 @@ WindowContent window_content(const HostReport* report, bool can_load) {
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
-        c.status_name = "Not available";
-        c.problem = "Convolver could not read its report from the plug-in.";
+        c.status_name = "Status unavailable"; // DIAG-28
+        c.problem = "Could not read the plug-in's current status.";
         // DIAG-17: nothing is known about what bypass plays.
         c.bypass_help = "Turns the filter off; the host records the change like any other.";
         c.fix = "Close this window and open it again. If it keeps happening, the Convolver log "
@@ -138,22 +148,27 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         const auto status = refused ? r.playback_status : r.status.status;
         c.status = status_number(status);
         c.title = r.title;
+        // DIAG-28: a refusal that leaves nothing playing reads Load failed,
+        // as the Status parameter does, not a word of the window's own.
         const bool silent = refused && status == HostStatus::load_failed;
-        c.status_name = silent ? "Silent" : host_status_names.at(static_cast<std::size_t>(status));
+        c.status_name = host_status_names.at(static_cast<std::size_t>(status));
         c.status_help = silent ? r.plays : status_help_of(c.status, r.bypass_silence);
         c.bypass_help = bypass_help_of(r.bypass_silence);
         c.tone = tone_of(c.status);
         c.symbol = symbol_of(c.status);
-        c.problem = refused ? r.refusal_advice : r.problem;
-        // PLUG-52: Waiting with a problem (a kept filter that does not suit
-        // the host) plays silence, so it is drawn in the warning colour; the
-        // word stays Waiting, and Waiting before the host starts stays plain.
-        if (c.status == status_number(HostStatus::unchecked) &&
-            (refused ? r.sample_rate > 0 : !c.problem.empty()))
+        c.problem = r.problem;
+        // PLUG-52: a kept filter that does not suit the host is Mismatch
+        // (DIAG-28), drawn in the warning colour by tone_of(); Waiting for
+        // host is too when its message reports a problem of its own (a
+        // notice), but not for a refusal, which has its own red box.
+        if (!refused && c.status == status_number(HostStatus::unchecked) && !c.problem.empty())
             c.tone = StatusTone::warning;
         c.plays = r.plays;
         if (refused) {
-            c.reference.push_back({"Last load", r.explanation});
+            // DIAG-28: why the file was refused and the quickest fix, in the
+            // box; the whole explanation stays under the details.
+            c.fix = r.refusal_advice;
+            c.reference.push_back({"Failed load details", r.explanation});
         } else {
             c.cause = r.cause;
             c.fix = r.fix;
@@ -167,7 +182,7 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         if (silent && r.filter_rate.empty())
             c.filter_name = "No filter loaded";
         if (status == HostStatus::no_filter && can_load) {
-            c.filter_name = "Choose a filter";
+            c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
         }
         c.filter_note = r.filter_note;
@@ -205,12 +220,15 @@ std::string latency_note(double frames, int sample_rate, bool waits, bool next_s
     if (frames <= 0)
         time = "No added delay";
     else if (sample_rate > 0)
-        time = "adds " + detail::fixed_text(1000 * frames / sample_rate, 1) + " ms";
+        time = "Adds " + detail::fixed_text(1000 * frames / sample_rate, 1) + " ms";
+    // DIAG-28: what plays meanwhile, and when the choice applies, in the
+    // host's terms.
     if (waits)
-        return time.empty() ? "Not in use yet" : time + ", not in use yet";
+        return time.empty() ? "Pending: the previous latency still plays"
+                            : time + "; pending: the previous latency still plays";
     if (next_start)
-        return time.empty() ? "Selected for the next start"
-                            : time + ", selected for the next start";
+        return time.empty() ? "Applies when the host next starts the plug-in"
+                            : time + "; applies when the host next starts the plug-in";
     return time;
 }
 
@@ -262,8 +280,9 @@ std::string choice_help(std::string_view name) {
     if (name == "Gain mode")
         // DIAG-25: in the host's terms; the command line's options are not
         // named in a plug-in.
-        return "Which gain plays. Manual: the Gain setting. Estimated: a gain Convolver works "
-               "out for the filter by passing test noise through it, out of earshot. Clip-safe: "
+        return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
+               "Convolver works out for the filter by passing test noise through it, out of "
+               "earshot. Clip-safe (Static): "
                "the gain at which no input within full scale can clip; it is not a limiter, so "
                "input above full scale still can. Each filter plays at its own figure; the Gain "
                "setting is kept for Manual.";

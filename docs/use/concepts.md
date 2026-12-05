@@ -64,7 +64,7 @@ use these words for the files you give Convolver and for what a host saves.
 | Preset | A plug-in's filter and settings saved in the host's preset format (`.vstpreset`, `.aupreset` or an LV2 preset bundle) and loaded from the host's preset menu. A Convolver preset holds the whole filter. The host saves one from its preset menu, and `convolver-preset` makes one from a filter ([plug-in presets](presets.md)) | a `.cfg` or IR file |
 | Project | The host's saved document, which keeps Convolver's filter and settings as a preset does. Ardour calls it a session | |
 | Settings | Gain, Gain mode, Mix, Latency and Bypass, in Convolver's window; hosts list them as parameters, with the read-only Status ([settings](plugins.md#settings)) | |
-| Audio settings | The sample rate and channels the host gives the plug-in, usually when the plug-in is added or the project opens, not when you press Play. Until then the Status parameter of a plug-in with a filter loaded reads Waiting: Convolver cannot yet tell whether the filter fits | |
+| Audio settings | The sample rate and channels the host gives the plug-in, usually when the plug-in is added or the project opens, not when you press Play. Until then the Status parameter of a plug-in with a filter loaded reads Waiting for host: Convolver cannot yet tell whether the filter fits | |
 
 ## Where each comes from
 

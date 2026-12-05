@@ -479,7 +479,8 @@ void Processor::confirm_playing() {
         return;
     filter_.confirm(known_layout());
     // ROBUST-14 (the independent review): confirming can show a kept
-    // filter's wait for settings that suit it, which comes before Fault.
+    // filter's wait for settings that suit it (Mismatch), which comes before
+    // Audio fault.
     hold_fault_signal();
 }
 HostStatusLine Processor::status() {

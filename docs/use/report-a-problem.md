@@ -51,8 +51,8 @@ Convolver version, so it also says which version you ran.
 
 ### macOS
 
-In Convolver's window, press **Copy Diagnostics**, on the **File, software
-and log** row. It copies the filter's details, the software versions
+In Convolver's window, press **Copy Diagnostics**, on the **Technical
+details** row. It copies the filter's details, the software versions
 and this instance's recent log lines as text, ready to paste.
 
 If the window will not open, copy the whole log in Terminal instead:
@@ -63,7 +63,7 @@ pbcopy < ~/Library/Logs/Convolver/Convolver.log
 
 GarageBand and other sandboxed hosts keep that file inside their own
 folder, `~/Library/Containers/<host>/Data/Library/Logs/Convolver/`, which
-**Show Log** in the window opens. If the window will not open there, copy
+**Show Log in Finder** in the window opens. If the window will not open there, copy
 the last hour's lines from the system log instead, and give the Convolver
 version in the report, since these lines do not name it:
 

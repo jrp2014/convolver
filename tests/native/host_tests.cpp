@@ -2409,8 +2409,9 @@ void processing_faults() {
             "observe");
     auto line = host_status(f, layout);
     require(line.status == HostStatus::fault &&
-                line.text == "Fault: output too large, silenced and the filter restarted. Details "
-                             "in the Convolver log.",
+                line.text ==
+                    "Audio fault: output too large, silenced and the filter restarted. Details "
+                    "in the Convolver log.",
             "overflow status line");
     require(host_status(f, layout, false).text.find("could not be written") != std::string::npos,
             "unwritable log not mentioned");
@@ -2547,7 +2548,7 @@ void processing_faults() {
     const auto changed = fault_message(window);
     require(changed.find("around a filter change") != std::string::npos &&
                 changed.find("shows only those met after it took over") != std::string::npos &&
-                changed.find("status shows Fault") == std::string::npos &&
+                changed.find("status shows Audio fault") == std::string::npos &&
                 changed.find("invalid samples") != std::string::npos,
             "faults around a filter change explained as shown");
     require(!p.faults_since_clear() && !p.fault_to_signal(),
@@ -2578,10 +2579,11 @@ void processing_faults() {
                 host_status(h, layout).status == HostStatus::load_failed,
             "a fault after a rejected replacement");
     const auto held_text = fault_message(held);
-    require(held_text.find("status shows Load failed instead of Fault") != std::string::npos &&
-                held_text.find("status shows Fault") == std::string::npos &&
+    require(held_text.find("status shows Load failed instead of Audio fault") !=
+                    std::string::npos &&
+                held_text.find("status shows Audio fault") == std::string::npos &&
                 held_text.find("invalid samples") != std::string::npos,
-            "the log says the status shows Fault over Load failed");
+            "the log says the status shows Audio fault over Load failed");
     h.load(HostState{mono()}, layout, {}, {}, &p);
     require(!h.failure_shown(), "an accepted load clears failure_shown");
     p.hold_fault_signal(h.failure_shown());
@@ -2865,10 +2867,10 @@ void status_lines() {
     check(host_status(f, std::nullopt), Status::unchecked,
           "Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.",
           "unchecked");
-    // Checked at activation: silence, and what it waits for (PLUG-44:
-    // Waiting, as nothing failed to load).
+    // Checked at activation: silence, and what it waits for (PLUG-44,
+    // DIAG-28: Mismatch, as nothing failed to load).
     static_cast<void>(test::started(f, stereo));
-    check(host_status(f, stereo), Status::unchecked,
+    check(host_status(f, stereo), Status::mismatch,
           "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.",
           "mismatch at activation");
     f.load(HostState{a}, stereo);
@@ -2930,14 +2932,14 @@ void status_lines() {
                     kept.failure()->silent && kept.failure()->kind == HostFailureKind::channels &&
                     !kept.rejection(),
                 "a restored filter that does not suit yet was not kept silent");
-        check(host_status(kept, stereo), Status::unchecked,
+        check(host_status(kept, stereo), Status::mismatch,
               "Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.", "kept, unsuited");
         // Before the host's settings are known again, only what it waits for.
-        check(host_status(kept, std::nullopt), Status::unchecked,
+        check(host_status(kept, std::nullopt), Status::mismatch,
               "Filter kept, waiting for 2 in, 6 out.", "kept, unsuited, host unknown");
         // Mix lets the dry signal through where the counts are all equal:
         // not here (a crossover), so still silent.
-        check(host_status(kept, stereo, true, HostSettings{0, .5}), Status::unchecked,
+        check(host_status(kept, stereo, true, HostSettings{0, .5}), Status::mismatch,
               "Silent, waiting for", "kept crossover, Mix 50%");
         static_cast<void>(test::started(kept, six));
         require(!kept.failure(), "the kept filter does not play on buses that suit it");
@@ -2953,22 +2955,22 @@ void status_lines() {
         HostFilter kept(8);
         kept.load(HostState{other_rate}, std::nullopt);
         static_cast<void>(test::started(kept, stereo));
-        check(host_status(kept, stereo, true, {}, true), Status::unchecked,
+        check(host_status(kept, stereo, true, {}, true), Status::mismatch,
               "Bypass is on: only the dry signal plays. Waiting for 44100 Hz: the host runs at "
               "48000 Hz.",
               "kept at another rate, bypassed");
         // Whatever Gain and Mix are: bypass passes the input untouched.
-        check(host_status(kept, stereo, true, HostSettings{-6, .5}, true), Status::unchecked,
+        check(host_status(kept, stereo, true, HostSettings{-6, .5}, true), Status::mismatch,
               "Bypass is on: only the dry signal plays.",
               "kept at another rate, Gain -6 dB, Mix 50%, bypassed");
         // Not bypassed, Mix 50%: the dry share plays (PLUG-36's rule).
-        check(host_status(kept, stereo, true, HostSettings{0, .5}), Status::unchecked,
+        check(host_status(kept, stereo, true, HostSettings{0, .5}), Status::mismatch,
               "Only the dry signal plays, waiting for 44100 Hz: the host runs at 48000 Hz.",
               "kept at another rate, Mix 50%");
         HostFilter unsuited(8);
         unsuited.load(HostState{crossover}, std::nullopt);
         static_cast<void>(test::started(unsuited, stereo));
-        check(host_status(unsuited, stereo, true, {}, true), Status::unchecked,
+        check(host_status(unsuited, stereo, true, {}, true), Status::mismatch,
               "Silent, waiting for 2 in, 6 out", "kept crossover, bypassed");
         // A kept filter the adapter could not start has no processor: nothing
         // plays, bypassed or not.

@@ -278,14 +278,14 @@ void properties(const au_test::LogSince& log) {
     check(unit.load(state_of(identity(44100, 2))), "stereo preset");
     require(report_changes.load() > 0, "no report change after a load");
     r = report(unit);
-    require(r.status_name == "Waiting", "before start: " + text(r.status_name));
+    require(r.status_name == "Waiting for host", "before start: " + text(r.status_name));
     check(unit.configure(44100, 1, 1, 512), "mono formats");
     const auto before = report_changes.load();
     check(unit.initialize(), "mono initialization");
     require(report_changes.load() > before, "no report change after initialization");
     r = report(unit);
-    // PLUG-44: kept, not refused, so Waiting, with the same explanation.
-    require(r.status.status == HostStatus::unchecked && r.status_name == "Waiting" &&
+    // PLUG-44: kept, not refused, so Mismatch (DIAG-28), with the same explanation.
+    require(r.status.status == HostStatus::mismatch && r.status_name == "Mismatch" &&
                 r.status.text.rfind("Silent, waiting for 2 in, 2 out: the host has 1 in, 1 out.",
                                     0) == 0,
             "mono track: " + text(r.status_name) + ": " + text(r.status.text));
@@ -412,7 +412,7 @@ void window() {
                 "the refresh after that built a report");
     }
     const auto r = report(unit);
-    require([view.statusField.stringValue isEqualToString:@"Waiting"],
+    require([view.statusField.stringValue isEqualToString:@"Mismatch"],
             "window status " + text(view.statusField.stringValue));
     // DIAG-2: the problem and what plays, then the cause and the fix as
     // labelled rows; the note in its own row; and Choose Filter under the
@@ -502,7 +502,7 @@ void window() {
     // accessibility client it need not report one, so only names are checked.
     require([view.statusField.accessibilityLabel isEqualToString:@"Status"], "status label");
     require([view.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
-                [view.logButton.title isEqualToString:@"Show Log"],
+                [view.logButton.title isEqualToString:@"Show Log in Finder"],
             "button titles: " + text(view.diagnosticsButton.title) + ", " +
                 text(view.logButton.title));
     require(view.explanationView.accessibilityLabel.length > 0 && !view.explanationView.editable &&
@@ -730,8 +730,8 @@ void window() {
     };
     NSPopUpButton* mode = view.settingMenus[0];
     require(mode.numberOfItems == 3 && [mode.itemTitles[0] isEqualToString:@"Manual"] &&
-                [mode.itemTitles[1] isEqualToString:@"Estimated"] &&
-                [mode.itemTitles[2] isEqualToString:@"Clip-safe"] &&
+                [mode.itemTitles[1] isEqualToString:@"Auto (Estimated)"] &&
+                [mode.itemTitles[2] isEqualToString:@"Clip-safe (Static)"] &&
                 mode.indexOfSelectedItem == 0 &&
                 [mode.accessibilityLabel isEqualToString:@"Gain mode"] &&
                 [mode isDescendantOf:view.settingSliders[0].superview] &&
@@ -777,12 +777,12 @@ void window() {
     check(AudioUnitGetParameter(unit.get(), au::latency_parameter, kAudioUnitScope_Global, 0, &now),
           "Latency value");
     require(now == 4, "the Latency menu did not set Latency: " + std::to_string(now));
-    require(shows(@"adds 11.6 ms") && !contains(view.explanationView.string, "is chosen"),
+    require(shows(@"Adds 11.6 ms") && !contains(view.explanationView.string, "is chosen"),
             "the window does not show the new Latency in use:\n" +
                 text(view.explanationView.string) + "\n" + text(view.settingValues[3].stringValue));
     check(AudioUnitSetParameter(unit.get(), au::latency_parameter, kAudioUnitScope_Global, 0, 3, 0),
           "Latency from the host");
-    require(shows(@"adds 5.8 ms") && latency.indexOfSelectedItem == 3 &&
+    require(shows(@"Adds 5.8 ms") && latency.indexOfSelectedItem == 3 &&
                 !contains(view.explanationView.string, "is chosen"),
             "the Latency menu did not follow the host");
 
@@ -986,27 +986,30 @@ void files() {
     const NSRect refusal_frame = in_view(view.filterNoteField);
     const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
     const NSRect name_now = in_view(view.filterNameField);
-    require(
-        report(unit).status_name == "Load failed" &&
-            [view.statusField.stringValue isEqualToString:@"Active"] &&
-            [view.explanationView.string
-                hasPrefix:@"Choose a mono, stereo or true-stereo filter for this stereo track"] &&
-            refused_height > active_height + 20 &&
-            std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
-            std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
-            NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-            [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-            [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
-            !view.filterNoteField.superview.hidden &&
-            NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
-            NSMinY(message_frame) > NSMaxY(refusal_frame),
-        "refusal layout: height " + std::to_string(refused_height) + " vs " +
-            std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) + " vs " +
-            text(NSStringFromRect(name_then)) + ", chooser " +
-            text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
-            text(NSStringFromRect(chooser_then)) + ", refusal " +
-            text(NSStringFromRect(refusal_frame)) + ", message " +
-            text(NSStringFromRect(message_frame)));
+    require(report(unit).status_name == "Load failed" &&
+                [view.statusField.stringValue isEqualToString:@"Active"] &&
+                // DIAG-28: the reason first, in bold, and the quickest fix in its row.
+                !report(unit).problem.empty() &&
+                [view.explanationView.string hasPrefix:@(report(unit).problem.c_str())] &&
+                contains(
+                    view.explanationView.string,
+                    "\tFix:\tChoose a mono, stereo or true-stereo filter for this stereo track.") &&
+                refused_height > active_height + 20 &&
+                std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
+                std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
+                !view.filterNoteField.superview.hidden &&
+                NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
+                NSMinY(message_frame) > NSMaxY(refusal_frame),
+            "refusal layout: height " + std::to_string(refused_height) + " vs " +
+                std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
+                " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
+                text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
+                text(NSStringFromRect(chooser_then)) + ", refusal " +
+                text(NSStringFromRect(refusal_frame)) + ", message " +
+                text(NSStringFromRect(message_frame)));
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");
@@ -1301,7 +1304,7 @@ void chosen_before_rendering() {
     // jrp (20 November 2026): an unrendered start at 44.1 kHz is too little
     // evidence to say the filter is wrong.
     auto r = report(unit);
-    require(r.status_name == "Waiting" &&
+    require(r.status_name == "Waiting for host" &&
                 r.status.text == "Filter selected. Waiting for the host's audio settings.",
             "chosen before rendering: " + text(r.status_name) + ": " + text(r.status.text));
     unit.uninitialize();
@@ -1330,7 +1333,7 @@ void chosen_before_rendering() {
     render_block(unit, 2, 2);
     unit.uninitialize();
     r = report(unit);
-    require(r.status_name == "Waiting",
+    require(r.status_name == "Waiting for host",
             "rendered, stopped, unread: " + text(r.status_name) + ": " + text(r.status.text));
     // A report read while the host renders at 44.1 kHz confirms the
     // mismatch: the kept file waits for 48 kHz (PLUG-44), with both rates.
@@ -1338,7 +1341,7 @@ void chosen_before_rendering() {
     render_block(unit, 2, 2);
     r = report(unit);
     const std::string silent = text(r.status.text);
-    require(r.status_name == "Waiting" &&
+    require(r.status_name == "Mismatch" &&
                 silent.find("Silent, waiting for 48000 Hz: the host runs at 44100 Hz") == 0 &&
                 silent.find("44100 Hz") != std::string::npos &&
                 silent.find("48000 Hz") != std::string::npos,
@@ -1378,7 +1381,7 @@ void chosen_before_rendering() {
     check(choose(fresh, (folder / "slow.wav").string()),
           "a 44.1 kHz file chosen after a zero-frame render");
     r = report(fresh);
-    require(r.status_name == "Waiting" && rate_of(fresh) == 44100,
+    require(r.status_name == "Waiting for host" && rate_of(fresh) == 44100,
             "chosen after a zero-frame render: " + text(r.status_name) + ": " +
                 text(r.status.text));
     fresh.uninitialize();
@@ -1469,11 +1472,11 @@ void faults(const au_test::LogSince& log) {
     // not know Render's faults yet; the window's next read, half a second
     // later, explains them.
     auto r = report(unit);
-    for (int i = 0; i < 200 && r.status_name != "Fault"; ++i) {
+    for (int i = 0; i < 200 && r.status_name != "Audio fault"; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         r = report(unit);
     }
-    require(r.status_name == "Fault" && contains(r.explanation, logged),
+    require(r.status_name == "Audio fault" && contains(r.explanation, logged),
             "fault report: " + text(r.status_name) + ": " + text(r.explanation));
     require(status_value(unit) == fault, "reading the report cleared Fault");
     require(count(log.text(), logged) == 1, "fault not logged once");
@@ -1482,7 +1485,7 @@ void faults(const au_test::LogSince& log) {
         render();
         r = report(unit);
     }
-    require(r.status_name == "Fault" && status_value(unit) == fault,
+    require(r.status_name == "Audio fault" && status_value(unit) == fault,
             "Fault lost while faults go on");
     require(count(log.text(), logged) == 1,
             "polling logged the faults again: " + std::to_string(count(log.text(), logged)));
@@ -1492,7 +1495,7 @@ void faults(const au_test::LogSince& log) {
     // formats it rendered with, but no processor runs.
     unit.uninitialize();
     r = report(unit);
-    require(r.status_name == "Fault" &&
+    require(r.status_name == "Audio fault" &&
                 contains(r.plays, "The filter is kept and plays when the host starts again.") &&
                 !contains(r.plays, "keeps playing"),
             "a fault, then stopped: " + text(r.status_name) + ": " + text(r.plays));

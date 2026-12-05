@@ -19,9 +19,12 @@
 // not a stable interface.
 namespace convolver {
 // The Status parameter's value names, in HostStatus order.
-inline constexpr std::array<const char*, 6> host_status_names{"Active",  "No filter", "Load failed",
-                                                              "Waiting", "Fault",     "Bypassed"};
-static_assert(static_cast<std::size_t>(HostStatus::bypassed) == host_status_names.size() - 1);
+// DIAG-28: Waiting split into "Waiting for host" and "Mismatch", and Fault
+// named "Audio fault".
+inline constexpr std::array<const char*, 7> host_status_names{
+    "Active",      "No filter", "Load failed", "Waiting for host",
+    "Audio fault", "Bypassed",  "Mismatch"};
+static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_names.size() - 1);
 
 // What the adapter knows besides its HostFilter, under its control lock.
 // PLUG-46: a tail and the rate it counts at (0 for the host's), which the
@@ -89,8 +92,8 @@ struct HostReport {
     // The window's heading: a named preset's own name (PLUG-53), otherwise
     // the accepted filter's file name, with its extension (for saved state,
     // the name saved beside it, PLUG-22;
-    // "Restored filter" when none was, PLUG-31; "None"), and a note about
-    // the newest request when it was refused.
+    // "Saved filter (no name)" when none was, PLUG-31, DIAG-28; "No filter loaded"), and a note
+    // about the newest request when it was refused.
     std::string filter_name, filter_note;
     // For a refused choice, show the accepted filter's state beside its name
     // and the first remedy beside Choose Filter. Status still reports the refusal.

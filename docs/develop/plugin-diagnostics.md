@@ -86,15 +86,18 @@ are silent or refused a load in two places, with the same words in every
 format.
 
 - **A read-only Status parameter** whose value is a `HostStatus` (Active, No
-  filter, Load failed, Waiting, Fault, Bypassed; PLUG-22 renamed
-  Playing to Active and added Bypassed as the last value, so saved automation
-  of other parameters is unaffected; DOC-9 renamed Not checked yet to Waiting,
-  the value unchanged) and whose text for the current value
+  filter, Load failed, Waiting for host, Audio fault, Bypassed, Mismatch;
+  PLUG-22 renamed Playing to Active and added Bypassed as the last value, so
+  saved automation of other parameters is unaffected; DOC-9 renamed Not
+  checked yet to Waiting, the value unchanged; DIAG-28 renamed Waiting to
+  Waiting for host and Fault to Audio fault, and added Mismatch as the last
+  value for a kept filter that does not suit the host, which had shared
+  Waiting) and whose text for the current value
   is `host_status()`'s one line of at most 127 ASCII characters
   ([`host.hpp`](../../include/convolver/host.hpp)). The status follows
   `HostFilter::failure()`, so a refused replacement shows Load failed while
   the previous filter plays, as LV2's status port does. Before the host's
-  configuration is known it is Waiting and names the filter's rate and
+  configuration is known it is Waiting for host and names the filter's rate and
   channels ("waiting for audio settings from the host"). Adapters with [settings](plugin-contract.md#settings) pass them, so that the
   line says what is heard when no filter plays (jrp's review of 0.5.5): the
   input at the level Gain and Mix give it when no filter is loaded, and only
@@ -190,7 +193,7 @@ format.
   the filter's name for the heading (the file's name with its extension;
   after a restore the name saved with the project, `HostRequest::name` in
   the Audio Unit, or VST3's controller state (which a `.vstpreset` made by
-  `convolver-preset` also holds, PLUG-31), or "Restored filter" without
+  `convolver-preset` also holds, PLUG-31), or "Saved filter (no name)" without
   one, which claims no origin the host did not give; PLUG-22, PLUG-31.
   One rule in `HostFilter` (`offer_name()`, PLUG-39 step 4) shows a name
   only while its filter plays: VST3 offers the controller state's name
@@ -293,7 +296,7 @@ format.
   GarageBand 10.4.14 marks the project changed from that, not from
   `ClassInfo` alone. While faults
   go on, a read takes them in (and logs them) at most every 10 seconds, once
-  Render's Fault is explained.
+  Render's Audio fault is explained.
 - **The Convolver log** (`host_log()` in
   [`host_log.hpp`](../../portable/host_log.hpp)): one dated line per accepted
   load (`accepted_line()`, worded the same by the VST3 plug-in and the Audio
@@ -344,7 +347,7 @@ format.
   from any thread. On the control side, `HostFilter::observe()` takes them and
   returns the new ones, which adapters log with `fault_message()`;
   `HostFilter::faults()` keeps them until an accepted load or `activate()`,
-  and `host_status()` shows them as Fault unless a load failure is shown.
+  and `host_status()` shows them as Audio fault unless a load failure is shown.
   An activation is recorded only once its processor will play (ROBUST-8):
   `HostFilter::activation()` finds what to play and why, and changes
   nothing. Every adapter starts its processor, at a host start and for a
@@ -359,25 +362,25 @@ format.
   failure instead (`fail_activation()`), with the count started again, as
   no processor plays on.
   While one is shown, the report says so (`held`), and its log text says
-  that the status shows Load failed instead of Fault, or Waiting while a
-  kept filter waits for audio settings that suit it (`waits`). A chosen
-  filter awaiting validation (PLUG-27) shows no failure from its start, so
-  that start holds nothing: `failure_shown()` makes the same test as
-  `host_status_value()`, and the adapters hold the signal again after
+  that the status shows Load failed instead of Audio fault, or Mismatch
+  while a kept filter waits for audio settings that suit it (`waits`). A
+  chosen filter awaiting validation (PLUG-27) shows no failure from its
+  start, so that start holds nothing: `failure_shown()` makes the same test
+  as `host_status_value()`, and the adapters hold the signal again after
   `confirm()`, which can show the wait.
   One baseline serves both sides (jrp's review of 0.4.43): an adapter passes
   its `HostProcessor` to `HostFilter::load()`, which, when it accepts the
   filter, takes one snapshot of the counts (`HostProcessor::clear_faults()`)
   as both the audio thread's new baseline and the point `observe()` counts
   from. Faults from before the snapshot, the preparation window included, are
-  still returned by the next `observe()`, but no longer shown as Fault. That
+  still returned by the next `observe()`, but no longer shown as Audio fault. That
   report sets `changed`, and its log text says the faults were met around a
   filter change and that the status shows only those after it; they are not
   divided between the two filters (DIAG-3, jrp's simplification review of
   5 November 2026: exact attribution near a replacement does not change the
   audio), and the audio thread signals only faults after it
   (`faults_since_clear()`, `fault_to_signal()`, `fault_signalled()`, once per
-  baseline). The audio thread never publishes Fault over Load failed: an
+  baseline). The audio thread never publishes Audio fault over Load failed: an
   accepted load sets `hold_fault_signal(failure_shown())` before the
   snapshot, and VST3 and the Audio Unit set it again after every rejection
   and activation; LV2's status port puts Load failed first itself. When an
@@ -399,7 +402,7 @@ format.
   `restore()`, `work()` and `record_dropped()`. The allocation-starvation
   lifecycle tests cover restored state on all three formats; the
   file-loading paths are checked by review only. The audio
-  thread shows a new fault at once without logging: VST3 writes Fault to the
+  thread shows a new fault at once without logging: VST3 writes Audio fault to the
   Status parameter as an output parameter change, and when the host passes it
   to the controller (`setParamNormalized`), the controller asks the
   processor, which explains; it also explains on
@@ -407,14 +410,14 @@ format.
   may call on the audio thread). Each episode is logged, even if its text
   repeats the last line. The Audio Unit's
   Render sets the parameter's value, and the next request for its text, save,
-  restore, initialization or cleanup explains. LV2 shows Fault on its status
+  restore, initialization or cleanup explains. LV2 shows Audio fault on its status
   port in the same `run()` and schedules a fault report (worker request
   generation 0, never answered; one at a time, and only for faults no
   report covered yet), whose `work()` logs through `log:log`; without
   a worker, the next save, restore, activation or deactivation does.
 
 LV2 keeps its own routes (the `status` port, whose values are Active, No
-filter, Load failed, Loading and Fault, and `log:log`) and does not write
+filter, Load failed, Loading and Audio fault, and `log:log`) and does not write
 the file. An editor (HOST-2) would show the same text.
 
 VST3's controller reaches the processor of its own instance directly
