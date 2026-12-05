@@ -2141,8 +2141,9 @@ void status_parameter() {
                 value() == HostStatus::unchecked,
             "kept first load not shown: " + shown());
     // PLUG-62: worded as every format words it.
-    require(contains(log_text(), "It does not suit the host's present audio settings, so it is "
-                                 "kept until it does. Convolver plays silence. The filter is for "
+    require(contains(log_text(), "The filter does not suit the host's present audio settings, "
+                                 "so Convolver keeps it until they do. Convolver plays silence. "
+                                 "The filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz.") &&
                 contains(log_text(), convolver::kept_rather_than_refused_sentence),
             "kept first load not logged: " + log_text());

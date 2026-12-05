@@ -350,9 +350,7 @@ struct Instance {
             convolver::search_estimate(estimator, filter, [this] { return host.get(); });
         if (!why.empty())
             try {
-                log_error("The filter's estimate could not be found (" + why +
-                          "), so Estimated plays the Clip-safe figure; choose Estimated again to "
-                          "retry.");
+                log_error(estimate_not_found_line(why));
             } catch (...) {
             }
     }

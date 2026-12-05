@@ -354,8 +354,8 @@ void inspect_wave64(const std::filesystem::path& path, std::istream& file, std::
             {cannot_read(path, "its Wave64 header gives an encoding this program would decode "
                                "wrongly"),
              "It uses the extended format (WAVE_FORMAT_EXTENSIBLE) with samples that are neither "
-             "PCM nor 32- or 64-bit float, such as A-law or µ-law, which libsndfile 1.2.2 "
-             "decodes as integers in a Wave64 file.",
+             "PCM nor 32- or 64-bit float, such as A-law or µ-law, which Convolver does not "
+             "read from a Wave64 file.",
              "Convert it to WAV, RF64 or Wave64 with PCM or float samples, for example with SoX "
              "or FFmpeg.",
              {}});

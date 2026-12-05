@@ -260,11 +260,13 @@ std::string slider_help(std::string_view name, std::string_view reset_click) {
 
 std::string choice_help(std::string_view name) {
     if (name == "Gain mode")
-        return "Which gain plays. Manual: the Gain setting. Estimated: the filter's own "
-               "estimate, from noise played through it, as convolver --gain-db auto finds. "
-               "Clip-safe: the gain at which no input within full scale can clip, as convolver "
-               "--gain-db no-clip; it is not a limiter, so input above full scale still can. "
-               "Each filter plays at its own figure; the Gain setting is kept for Manual.";
+        // DIAG-25: in the host's terms; the command line's options are not
+        // named in a plug-in.
+        return "Which gain plays. Manual: the Gain setting. Estimated: a gain Convolver works "
+               "out for the filter by passing test noise through it, out of earshot. Clip-safe: "
+               "the gain at which no input within full scale can clip; it is not a limiter, so "
+               "input above full scale still can. Each filter plays at its own figure; the Gain "
+               "setting is kept for Manual.";
     if (name == "Latency")
         return "The delay Convolver adds, in frames. Smaller is less delay and more processor "
                "load. A new choice plays at once, after a gap in the sound; if it cannot be "
@@ -294,7 +296,7 @@ std::string choose_help(bool split) {
                                    : ", reloads it, or loads a recent one; you can also drop the "
                                      "file on this window.";
     return "Loads an IR file, .cfg, configuration list or Convolver .vstpreset as the filter (a "
-           "preset brings its Gain, Mix and Latency too)" +
+           "preset brings its Gain, Gain mode, Mix and Latency too)" +
            menu +
            " The project keeps the filter itself and its file's name, as a preset does, so "
            "moving the file later does not change it.";

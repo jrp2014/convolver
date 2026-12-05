@@ -625,6 +625,18 @@ def test_refusals(work):
     result = run(broken / 'cut.cfg', work / 'never', ok=False)
     assert 'cut.wav' in result.stderr and 'Export it again' in result.stderr, result.stderr
     assert not (work / 'never').exists()
+    # DIAG-25: a raw filter cut short, or holding a sample that is not a
+    # number, gets this tool's advice: it has no --raw-filter-format.
+    (broken / 'short.pcm').write_bytes(b'\0\0\0')
+    (broken / 'nan.pcm').write_bytes(b'\0\0\xc0\x7f')
+    for name in ('short', 'nan'):
+        write_cfg(broken / f'{name}.cfg', f'48000 1 1 0\n0\n0\n{name}.pcm\n0\n0\n0\n')
+        result = run(broken / f'{name}.cfg', work / 'never', ok=False)
+        text = result.stderr
+        assert f'{name}.pcm' in text and 'convert it to WAV' in text.replace('Convert', 'convert'), text
+        assert '--raw-filter-format' not in text and 'This tool reads raw filters as mono' in text, text
+        assert ('cut short' in text) == (name == 'short'), text
+        assert not (work / 'never').exists()
 
     usage = run('--help')
     assert 'Include:' in usage.stdout

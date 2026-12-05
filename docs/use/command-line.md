@@ -648,7 +648,7 @@ The error codes are:
 | `syntax-only-scope` | `--syntax-only` was given an IR file or a list, which it does not check |
 | `unreadable` | The filter given, or a list entry, is not there or cannot be read (permissions, a read error) |
 | `missing-asset` | An IR file named by a configuration is not there, or is `-` |
-| `unreadable-asset` | An IR file is there, and starts like a sound file or is named by a configuration, but cannot be read: damaged, or in a format or layout this Convolver does not read |
+| `unreadable-asset` | An IR file is there, and starts like a sound file or is named by a configuration, but cannot be read: damaged, in a format or layout this Convolver does not read, a folder, or a file the system does not let it read |
 | `damaged-asset` | An IR file opened but its samples could not be read: cut short, a sample that is not a number, or a raw filter that is not a whole number of samples |
 | `empty-ir` | An IR file holds no samples |
 | `ir-channel` | A path names a channel its IR file does not have |

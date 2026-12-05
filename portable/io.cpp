@@ -573,8 +573,9 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
                               ? "'flac --decode', SoX or FFmpeg"
                               : "oggdec, SoX or FFmpeg") +
                          ".",
-                     "Or build Convolver against a libsndfile that has them: see 'FLAC and Ogg' "
-                     "in the command-line guide."});
+                     // DIAG-25: plug-in users meet it too, so no build advice.
+                     "Convolver's packages are built without them; a build from source can "
+                     "include them."});
         throw;
     }
     if (raw) {

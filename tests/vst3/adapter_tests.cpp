@@ -1597,9 +1597,10 @@ void bypassed_log_lines() {
             "bypassed log second activation");
     auto kept = wrong;
     kept.bypass = true;
-    require(p.setState(stream(kept).get()) == kResultOk &&
-                logged("so it is kept until it does. Bypass is on: only the dry signal plays."),
-            "a kept filter while bypassed is logged as playing");
+    require(
+        p.setState(stream(kept).get()) == kResultOk &&
+            logged("so Convolver keeps it until they do. Bypass is on: only the dry signal plays."),
+        "a kept filter while bypassed is logged as playing");
     p.setActive(false);
     p.terminate();
 }
@@ -1718,8 +1719,9 @@ void status_and_log() {
                        "Convolver log." &&
                 status() == convolver::HostStatus::unchecked,
             "kept first load not shown");
-    require(contains(log_text(), "It does not suit the host's present audio settings, so it is "
-                                 "kept until it does. Convolver plays silence. The filter is for "
+    require(contains(log_text(), "The filter does not suit the host's present audio settings, "
+                                 "so Convolver keeps it until they do. Convolver plays silence. "
+                                 "The filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz. Cause: Convolver "
                                  "never resamples") &&
                 contains(log_text(), convolver::kept_rather_than_refused_sentence),
@@ -4004,7 +4006,7 @@ void list_read_again() {
             ("list read again: after playing at 48 kHz, the window's Fix: " +
              (r ? r->fix : std::string("none")))
                 .c_str());
-    require(p.status().text.find("now known: 48000 Hz, 1 in, 1 out") != std::string::npos,
+    require(p.status().text.find("settings now known (48000 Hz, 1 in, 1 out)") != std::string::npos,
             ("list read again: after playing at 48 kHz, Status: " + p.status().text).c_str());
     // It plays again, starting as Audacity 4.0.2 starts real-time playback
     // (VST3Wrapper::Initialize): it hands back the state it last read from
