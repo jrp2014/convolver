@@ -4,8 +4,8 @@
 // that records the edits, a frame that records resize requests, and a
 // filter file to load, and the plug-in set up as the Mix-note cases need.
 #pragma once
+#include "component_handler.hpp"
 #include "pluginterfaces/gui/iplugview.h"
-#include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -24,70 +24,6 @@ inline void require(bool value, const std::string& message) {
     if (!value)
         throw std::runtime_error(message);
 }
-
-// What a host's component handler receives from the controller.
-class Handler final : public IComponentHandler, public IComponentHandler2 {
-  public:
-    tresult PLUGIN_API beginEdit(ParamID id) override {
-        edits.push_back({'b', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
-        edits.push_back({'p', id, value});
-        return kResultOk;
-    }
-    tresult PLUGIN_API endEdit(ParamID id) override {
-        edits.push_back({'e', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API restartComponent(int32 flags) override {
-        if (flags & kLatencyChanged)
-            ++latency_restarts;
-        return kResultOk;
-    }
-    tresult PLUGIN_API setDirty(TBool state) override {
-        dirty += state ? 1 : 0;
-        return kResultOk;
-    }
-    tresult PLUGIN_API requestOpenEditor(FIDString) override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API startGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API finishGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
-        QUERY_INTERFACE(_iid, obj, FUnknown::iid, IComponentHandler)
-        QUERY_INTERFACE(_iid, obj, IComponentHandler::iid, IComponentHandler)
-        QUERY_INTERFACE(_iid, obj, IComponentHandler2::iid, IComponentHandler2)
-        *obj = nullptr;
-        return kNoInterface;
-    }
-    uint32 PLUGIN_API addRef() override {
-        return 1;
-    }
-    uint32 PLUGIN_API release() override {
-        return 1;
-    }
-    struct Edit {
-        char kind;
-        ParamID id;
-        ParamValue value;
-    };
-    // The edits of one parameter as the kinds in order ("bpe").
-    std::string kinds(ParamID id) const {
-        std::string out;
-        for (const auto& e : edits)
-            if (e.id == id)
-                out += e.kind;
-        return out;
-    }
-    std::vector<Edit> edits;
-    int latency_restarts = 0;
-    int dirty = 0;
-};
 
 // The host's window frame: records the sizes the view asks for and, as hosts
 // do, gives the view its new size (onSize).

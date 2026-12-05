@@ -3,6 +3,7 @@
 #include "../plugins/test_log.hpp"
 #include "advice.hpp"
 #include "bytes.hpp"
+#include "component_handler.hpp"
 #include "editor.hpp"
 #include "figure_cache.hpp"
 #include "host_log.hpp"
@@ -142,76 +143,7 @@ void play_block(Processor& p, int inputs, int outputs, int frames) {
 // The default Latency, the delay these tests expect unless they choose another.
 constexpr uint32 latency_samples = convolver::default_host_latency;
 constexpr int L = static_cast<int>(latency_samples); // For frame indexes.
-// What a host's component handler receives from the controller: restart
-// requests (kLatencyChanged), edits and dirty marks.
-class Handler final : public IComponentHandler, public IComponentHandler2 {
-  public:
-    tresult PLUGIN_API beginEdit(ParamID id) override {
-        edits.push_back({'b', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
-        edits.push_back({'p', id, value});
-        return kResultOk;
-    }
-    tresult PLUGIN_API endEdit(ParamID id) override {
-        edits.push_back({'e', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API restartComponent(int32 flags) override {
-        restarts.push_back(flags);
-        if (on_restart)
-            on_restart(flags);
-        return kResultOk;
-    }
-    tresult PLUGIN_API setDirty(TBool state) override {
-        dirty += state ? 1 : 0;
-        return dirty_result;
-    }
-    tresult PLUGIN_API requestOpenEditor(FIDString) override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API startGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API finishGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
-        QUERY_INTERFACE(_iid, obj, FUnknown::iid, IComponentHandler)
-        QUERY_INTERFACE(_iid, obj, IComponentHandler::iid, IComponentHandler)
-        if (offers_dirty) {
-            QUERY_INTERFACE(_iid, obj, IComponentHandler2::iid, IComponentHandler2)
-        }
-        *obj = nullptr;
-        return kNoInterface;
-    }
-    uint32 PLUGIN_API addRef() override {
-        return 1;
-    }
-    uint32 PLUGIN_API release() override {
-        return 1;
-    }
-    // False: a host without IComponentHandler2 (Audacity 4.0.2, VST3-17).
-    // Set before setComponentHandler, which asks for it once.
-    bool offers_dirty = true;
-    tresult dirty_result = kResultOk; // What setDirty answers.
-    struct Edit {
-        char kind;
-        ParamID id;
-        ParamValue value;
-    };
-    std::vector<Edit> edits;
-    // How many restart requests asked the host to read the latency again;
-    // the Status text asks for kParamValuesChanged on every change.
-    std::size_t latency_restarts() const {
-        return static_cast<std::size_t>(std::count_if(
-            restarts.begin(), restarts.end(), [](int32 f) { return (f & kLatencyChanged) != 0; }));
-    }
-    std::vector<int32> restarts;
-    std::function<void(int32)> on_restart; // What a host does when asked to restart.
-    int dirty = 0;
-};
+using convolver::vst3::test::Handler;
 // PERF-53: write_state() writes the length, then the state as
 // encode_host_state() gives it, encoding into the stream; read_state()
 // decodes from the stream, and refuses a state cut short or longer than its
