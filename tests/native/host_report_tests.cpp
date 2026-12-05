@@ -384,7 +384,7 @@ void cases() {
          },
          HostStatus::fault,
          {"The host sent invalid samples (3 times). The filter keeps playing.",
-          "Fix: Bypass the plug-ins before Convolver", "Note: The status shows Fault until"},
+          "Fix: Bypass the plug-ins before Convolver", "Note: The status shows Audio fault until"},
          {}},
         // PLUG-39 step 4 (jrp's review, 20 November 2026): with bypass on,
         // a fault and a refused replacement describe what bypass plays, not
@@ -1228,7 +1228,7 @@ void actions() {
                 faulted.problem == "The filter failed while processing (2 times)." &&
                 contains(faulted.cause, "fault in Convolver") &&
                 faulted.note.starts_with("Also: the host sent invalid samples (once). The status "
-                                         "shows Fault until"),
+                                         "shows Audio fault until"),
             "processing failure: " + faulted.explanation);
     // Faults are counted with no filter too: the window then says what
     // plays (PLUG-52: the heading's "No filter loaded" says there is no filter) and still

@@ -2548,7 +2548,7 @@ void processing_faults() {
     const auto changed = fault_message(window);
     require(changed.find("around a filter change") != std::string::npos &&
                 changed.find("shows only those met after it took over") != std::string::npos &&
-                changed.find("status shows Fault") == std::string::npos &&
+                changed.find("status shows Audio fault") == std::string::npos &&
                 changed.find("invalid samples") != std::string::npos,
             "faults around a filter change explained as shown");
     require(!p.faults_since_clear() && !p.fault_to_signal(),
@@ -2579,10 +2579,11 @@ void processing_faults() {
                 host_status(h, layout).status == HostStatus::load_failed,
             "a fault after a rejected replacement");
     const auto held_text = fault_message(held);
-    require(held_text.find("status shows Load failed instead of Fault") != std::string::npos &&
-                held_text.find("status shows Fault") == std::string::npos &&
+    require(held_text.find("status shows Load failed instead of Audio fault") !=
+                    std::string::npos &&
+                held_text.find("status shows Audio fault") == std::string::npos &&
                 held_text.find("invalid samples") != std::string::npos,
-            "the log says the status shows Fault over Load failed");
+            "the log says the status shows Audio fault over Load failed");
     h.load(HostState{mono()}, layout, {}, {}, &p);
     require(!h.failure_shown(), "an accepted load clears failure_shown");
     p.hold_fault_signal(h.failure_shown());

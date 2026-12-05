@@ -81,8 +81,8 @@ Under the filter's name the window shows **Sample rate** and **Channels**
 (`2 in → 2 out`), and beside it the status: **Active**, with a green
 symbol, when the filter fits and plays. The host's Status parameter reads
 `Filter loaded: 48000 Hz, 2 in, 2 out.` **Waiting for host** means the host
-has not sent its audio settings yet; most hosts send them when you add the
-plug-in, and pressing play makes the rest send them.
+has not sent its audio settings yet; hosts usually send them when you add
+the plug-in or open the project. If it stays, start playback once.
 
 <img src="images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS with the stereo example active: Sample rate 48000 Hz, Channels 2 in to 2 out, and the Audio section saying the host suits the filter" width="560">
 

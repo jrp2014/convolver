@@ -1879,12 +1879,13 @@ void status_and_log() {
                 "Fault written over Load failed");
         // Nor does the log say Fault shows (jrp's review of 0.5.2).
         {
-            const auto shows_fault = count(log_text(), "The status shows Fault");
+            const auto shows_fault = count(log_text(), "The status shows Audio fault");
             MemoryStream explained;
-            require(p.getState(&explained) == kResultOk &&
-                        contains(log_text(), "The status shows Load failed instead of Fault") &&
-                        count(log_text(), "The status shows Fault") == shows_fault,
-                    "the log says the status shows Fault over Load failed");
+            require(
+                p.getState(&explained) == kResultOk &&
+                    contains(log_text(), "The status shows Load failed instead of Audio fault") &&
+                    count(log_text(), "The status shows Audio fault") == shows_fault,
+                "the log says the status shows Audio fault over Load failed");
         }
         require(p.setState(stream(good).get()) == kResultOk, "good after refusal");
         ParameterChanges released(4);

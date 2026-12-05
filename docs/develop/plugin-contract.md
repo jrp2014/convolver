@@ -181,7 +181,9 @@ before they set the sample rate and channel layout (VST3 `setState` before
   window treat the host's configuration as not known and say "Filter
   selected. Waiting for the host's audio settings." (jrp, 20 November 2026;
   `HostFilter::waiting()`, `shown_failure()`); the log still says what each
-  start found. Once played, a mismatch shows as Mismatch (`Silent, waiting for …`) with both rates; the window keeps Waiting for host during a placeholder start even after a later refusal (DIAG-28). A configuration list cannot be read
+  start found. Once played, a mismatch shows as Mismatch (`Silent, waiting
+  for …`) with both rates; the window keeps Waiting for host during a
+  placeholder start even after a later refusal (DIAG-28). A configuration list cannot be read
   without a configuration: it chooses its entry for the one the host last
   started with (`known_layout()`), and before any start it is refused as
   any file is, with jrp's words, "No entry selected. ... Play audio once so

@@ -75,8 +75,9 @@ From the top, the window has:
   nothing left to play shows **Load failed**, as the Status parameter does.
   The symbol is coloured for Active (green), Load failed (red), and Audio
   fault and Mismatch (orange); the word is in the ordinary text colour, so it
-  reads at any tone. Waiting for host is plain, unless its message reports
-  a problem of its own. Hold the pointer over the
+  reads at any tone. Waiting for host is plain; it turns orange only when
+  its own message reports a problem, never for a refused file, which has
+  its red box. Hold the pointer over the
   word for what it means and when it clears.
 - **Choose Filter**, directly under the filter facts and aligned with the
   filter's name: one menu with every file action,

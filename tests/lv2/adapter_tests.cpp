@@ -1145,7 +1145,7 @@ void worker_loads(host::World& world, const fs::path& work) {
               "a fault while the replacement was prepared shows as Fault against it");
         check(p->log.contains(LV2_LOG__Error, "invalid samples") &&
                   p->log.contains(LV2_LOG__Error, "around a filter change") &&
-                  !p->log.contains(LV2_LOG__Error, "status shows Fault"),
+                  !p->log.contains(LV2_LOG__Error, "status shows Audio fault"),
               "a fault while the replacement was prepared is not explained as around a filter "
               "change");
     }

@@ -1060,10 +1060,10 @@ inline constexpr std::size_t max_status_text = 127; // VST3's String128, less it
 // is chosen and the filter has no estimate, so Clip-safe's gain plays, or
 // when the filter has no gain figure at all and plays silence.
 // The status alone, in the order host_status() gives it (PLUG-39 step 4): a
-// load failure (Waiting instead for a filter that waits for settings that
+// load failure (Mismatch instead for a filter that waits for settings that
 // suit it, HostFilter::waits_for_settings()), then a fault (unless a failed
 // load left no filter), then Bypassed with a filter, then the filter (Active
-// once the host's configuration is known, Waiting before), then a failed
+// once the host's configuration is known, Waiting for host before), then a failed
 // load, then No filter. `host_known`: the instance plays under a known configuration.
 // Adapters with a status of their own (LV2's port) map this value rather
 // than ordering the record again.

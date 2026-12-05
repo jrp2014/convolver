@@ -1195,11 +1195,12 @@ std::string fault_lines(const HostFaults& f) {
     return text;
 }
 constexpr const char* fault_clears =
-    "The status shows Fault until a filter is loaded again or the host restarts the plug-in.";
+    "The status shows Audio fault until a filter is loaded again or the host restarts the plug-in.";
 // The current filter's faults while the status shows Load failed, which comes
 // first (the 0.5.2 review: the log said Fault was shown).
 constexpr const char* fault_held =
-    "The status shows Load failed instead of Fault, because a load failure comes first; these "
+    "The status shows Load failed instead of Audio fault, because a load failure comes first; "
+    "these "
     "faults are cleared when a filter is loaded or the host restarts the plug-in.";
 } // namespace
 
