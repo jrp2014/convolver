@@ -530,7 +530,7 @@ def notes(
             f'[check a crossover]({docs}/check-a-crossover-in-a-host.md).\n'
             f'- [Limits]({docs}/limits.md): what Convolver does not do.\n'
             # DOC-64: the guides as a website, which follows main.
-            f'- Every guide, with search, on the [user-guide website]({site_address(repository)}).'
+            f'- The newest guides, with search, on the [user-guide website]({site_address(repository)}).'
         ),
         '## What changed',
         f'Since {text["previous"]}:',

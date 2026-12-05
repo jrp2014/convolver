@@ -299,8 +299,8 @@ of MkDocs 1.x, using MkDocs' own `readthedocs` theme. On the site:
   from elsewhere.
 
 The build is strict: a link to a missing page or anchor fails it. Lint's
-pre-commit builds the site for every pull request that changes
-`docs/use/` or `docs/site/`, and the `User-guide website` workflow
+pre-commit builds the site, with the latest stable MkDocs NG, for every
+pull request, and the `User-guide website` workflow
 (`.github/workflows/site.yml`) publishes it to GitHub Pages after each such
 change reaches `main`. To look at it locally:
 

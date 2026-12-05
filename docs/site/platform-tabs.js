@@ -43,7 +43,8 @@
   }
 
   function openTarget() {
-    var id = decodeURIComponent(window.location.hash.slice(1));
+    var id;
+    try { id = decodeURIComponent(window.location.hash.slice(1)); } catch (e) { return; }
     var target = id && document.getElementById(id);
     var tab = target && target.closest('.platform-tab');
     if (tab) {
@@ -58,6 +59,7 @@
       var bar = document.createElement('div');
       bar.className = 'platform-tab-bar';
       bar.setAttribute('role', 'tablist');
+      bar.setAttribute('aria-label', 'System');
       block.querySelectorAll(':scope > .platform-tab').forEach(function (tab, index) {
         var button = document.createElement('button');
         button.type = 'button';
@@ -66,16 +68,20 @@
         button.setAttribute('role', 'tab');
         tab.setAttribute('role', 'tabpanel');
         tab.id = tab.id || 'platform-tab-' + number + '-' + index;
+        button.id = tab.id + '-button';
         button.setAttribute('aria-controls', tab.id);
+        tab.setAttribute('aria-labelledby', button.id);
         button.addEventListener('click', function () {
           remember(tab.dataset.system);
           showEverywhere(tab.dataset.system);
         });
         button.addEventListener('keydown', function (event) {
           var all = Array.prototype.slice.call(bar.children);
-          var step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-          if (!step) return;
-          var next = all[(all.indexOf(button) + step + all.length) % all.length];
+          var here = all.indexOf(button);
+          var moves = { ArrowRight: here + 1, ArrowLeft: here - 1, Home: 0, End: all.length - 1 };
+          if (!(event.key in moves)) return;
+          event.preventDefault();
+          var next = all[(moves[event.key] + all.length) % all.length];
           next.focus();
           next.click();
         });
@@ -87,6 +93,13 @@
       showEverywhere(stored() || guess() || 'macOS');
       openTarget();
       window.addEventListener('hashchange', openTarget);
+      // A link to the heading already in the address bar changes no hash.
+      document.addEventListener('click', function (event) {
+        var link = event.target.closest && event.target.closest('a[href^="#"]');
+        if (link && link.getAttribute('href') === window.location.hash) {
+          window.setTimeout(openTarget, 0);
+        }
+      });
     }
   });
 })();

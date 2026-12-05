@@ -39,6 +39,7 @@ SITE = ROOT / 'docs/site'
 CONFIG = SITE / 'mkdocs.yml'
 ASSETS = ('platform-tabs.css', 'platform-tabs.js', 'diagrams.mjs')
 NAV_PAGE = re.compile(r'^\s+- [^:]+: (\S+\.md)$', re.MULTILINE)
+FENCE = re.compile(r'^\s*(`{3,}|~{3,})')
 HEADING = re.compile(r'^(#{2,6}) (.+?)\s*$')
 SYSTEMS = ('macOS', 'Windows', 'Linux')
 # Lines that belong to the heading after them (an old anchor kept for links).
@@ -73,11 +74,16 @@ def headings(lines):
     """(line index, level, title) of each heading outside code fences."""
     found, fence = [], None
     for index, line in enumerate(lines):
-        stripped = line.lstrip()
-        if stripped.startswith(('```', '~~~')):
-            marker = stripped[:3]
-            fence = None if fence == marker else (fence or marker)
-            continue
+        opening = FENCE.match(line)
+        if opening:
+            marker = opening.group(1)
+            if fence is None:
+                fence = marker
+                continue
+            # A fence closes only on its own character, at least as long.
+            if marker[0] == fence[0] and len(marker) >= len(fence) and not line.strip()[len(marker) :]:
+                fence = None
+                continue
         match = None if fence else HEADING.match(line)
         if match:
             found.append((index, len(match.group(1)), match.group(2)))

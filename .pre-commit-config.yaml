@@ -82,7 +82,7 @@ repos:
         language: python
         pass_filenames: false
         files: >-
-          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|tests/user_site_tests\.py)
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|tests/user_site_tests\.py|\.pre-commit-config\.yaml)
       - id: user-site
         name: User-guide website builds (DOC-64, latest stable MkDocs NG)
         entry: python scripts/build_user_site.py --check

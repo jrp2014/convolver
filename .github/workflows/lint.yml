@@ -39,14 +39,14 @@ jobs:
           node-version: 'lts/*'
       - name: Install lint runner
         run: python -m pip install --upgrade pre-commit packaging
-      - name: Resolve latest stable formatters for the environment cache
+      - name: Resolve latest stable formatters and MkDocs NG for the environment cache
         id: tools
         run: |
           python - <<'PYTHON'
           import json, os
           from packaging.version import Version
           from urllib.request import urlopen
-          for package, key in (('clang-format', 'clang'), ('ruff', 'ruff')):
+          for package, key in (('clang-format', 'clang'), ('ruff', 'ruff'), ('mkdocs-ng', 'mkdocs')):
               with urlopen(f'https://pypi.org/pypi/{package}/json', timeout=30) as response:
                   releases = json.load(response)['releases']
               versions = [v for v, files in releases.items()
@@ -62,9 +62,10 @@ jobs:
         with:
           path: ~/.cache/pre-commit
           key: >-
-            ${{ format('pre-commit-v2-{0}-{1}-py{2}-node{3}-{4}-clang{5}-ruff{6}',
+            ${{ format('pre-commit-v2-{0}-{1}-py{2}-node{3}-{4}-clang{5}-ruff{6}-mkdocs{7}',
             runner.os, runner.arch, steps.python.outputs.python-version, steps.node.outputs.node-version,
-            hashFiles('.pre-commit-config.yaml'), steps.tools.outputs.clang, steps.tools.outputs.ruff) }}
+            hashFiles('.pre-commit-config.yaml'), steps.tools.outputs.clang, steps.tools.outputs.ruff,
+            steps.tools.outputs.mkdocs) }}
       - name: Formatting, shell, Markdown, YAML, workflow and repository checks
         run: pre-commit run --all-files --show-diff-on-failure
       - name: Large binary files this pull request adds (CI-58)

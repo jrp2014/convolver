@@ -225,7 +225,6 @@ RELEASE_SHARED = (
     'scripts/release/contract.py',  # resolve.py and sources.py import it.
     'packaging/release-policy.json',  # contract.py reads it.
     'packaging/trademarks/vst.json',  # plugins/vst3/CMakeLists.txt reads it.
-    'scripts/release/package_docs.py',  # The user-guide website (DOC-64) stages with it.
 )
 # Release files that only publishing reads (CI-62): the evidence a production
 # release is held to, and the script that prepares a release and its tests.

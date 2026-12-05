@@ -74,6 +74,9 @@ class Tabs(unittest.TestCase):
         self.assertEqual(site.platform_tabs(lone), lone)
         fenced = '# Page\n\n```text\n## macOS\n## Windows\n```\n'
         self.assertEqual(site.platform_tabs(fenced), fenced)
+        # A longer fence holds a shorter one; only its own length closes it.
+        nested = '# Page\n\n````markdown\n```sh\n```\n## macOS\n## Windows\n````\n'
+        self.assertEqual(site.platform_tabs(nested), nested)
 
     def test_install_and_report_a_problem_have_tabs(self):
         for page in ('install.md', 'report-a-problem.md'):
