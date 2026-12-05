@@ -106,7 +106,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   state matches 0.22.41's byte for byte. 0.22.79's too (run 47429736385,
   commit aed67550, #515), with the same largest difference and state
   matching 0.22.68's byte for byte, and 0.22.87's (run 47553061810, commit
-  89aa2016) likewise, matching 0.22.79's.
+  89aa2016, #539) likewise, matching 0.22.79's.
 
 ## The checks
 
@@ -178,8 +178,8 @@ trims a filter's trailing silent partitions (PERF-52), and 0.22.41's renders
 match 0.22.33's byte for byte. Every file of 0.22.68's, renders and LV2 and
 Audio Unit state, matches 0.22.41's byte for byte, apart from the records
 of the release and its build (0.22.68's `au.json` also lists the packaged
-targets and compile options), and so does every file of 0.22.79's and 0.22.87's,
-their records apart. A GCC 13.3 Release build of `main` with Ooura
+targets and compile options), and so does every file of 0.22.79's and
+0.22.87's, their records apart. A GCC 13.3 Release build of `main` with Ooura
 reproduced them within 1.8% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is

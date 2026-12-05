@@ -537,7 +537,7 @@ full releases only. Its merge makes the tag.
    at commit 33f9e2b, #404; 0.22.27's to 0.22.41's at commit 24fedf47, #468,
    run 46613911730; 0.22.68's at commit ca977d06, #506, run 47224824832;
    0.22.79's at commit aed67550, #515, run 47429736385; 0.22.87's at commit
-   89aa2016, run 47553061810; a base64 archive
+   89aa2016, #539, run 47553061810; a base64 archive
    printed in the log, as for 0.18.29, can be too long to copy back from
    it). On a draft, start the
    workflow by hand ("Run workflow" on the branch), remove the job before
