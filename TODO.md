@@ -708,7 +708,9 @@ only after the plan's
 and the owner's decision its row names, and keeps its
 [non-negotiables](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#non-negotiables).
 
-- [ ] **EDGE-1 — A filter for every sample rate in one plug-in state.** For
+- [ ] **EDGE-1 — A filter for every sample rate in one plug-in state.** The
+  [implementation plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
+  covers channel changes, portable recall and diagnostics for multiple formats. For
   a player that runs the plug-in at each track's own rate, which no offline
   conversion can serve; first in the edges since 23 November 2026. Users of
   other players ask which filter plays after a rate change (jrp's review of
