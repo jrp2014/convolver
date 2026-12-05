@@ -1877,8 +1877,17 @@ void estimates_limited() {
                 "a queued search did not run when the slot was freed");
         estimator.stop();
     }
-    // stop() ends a search waiting for a slot, without searching.
+    // An already-cancelled request gives up before the first 20 ms poll.
+    // Try several times so an isolated scheduling delay cannot fail the check.
     limited.hold(true);
+    bool immediate = false;
+    for (int attempt = 0; attempt < 5 && !immediate; ++attempt) {
+        const auto start = std::chrono::steady_clock::now();
+        require(!detail::hold_search_slot(true, true), "a cancelled search took the occupied slot");
+        immediate = std::chrono::steady_clock::now() - start < std::chrono::milliseconds(20);
+    }
+    require(immediate, "an already-cancelled search waited for a slot poll");
+    // stop() ends a search waiting for a slot, without searching.
     {
         HostEstimator estimator(ready);
         HostFilter f;
