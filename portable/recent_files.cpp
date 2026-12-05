@@ -2,6 +2,8 @@
 #include "recent_files.hpp"
 #include "host_log.hpp"
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <random>
 #include <system_error>
@@ -17,7 +19,17 @@ bool save(const std::vector<std::string>& files) {
     if (path.has_parent_path())
         std::filesystem::create_directories(path.parent_path(), ec);
     auto temporary = path;
-    const auto nonce = std::to_string(std::random_device{}());
+    // ROBUST-14: std::random_device may throw (no entropy source); the clock
+    // then stands in, as in figure_cache.cpp, rather than the list going
+    // unsaved.
+    std::uint64_t number = 0;
+    try {
+        number = std::random_device{}();
+    } catch (...) {
+    }
+    number ^=
+        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto nonce = std::to_string(number);
     temporary += "." + nonce + ".tmp";
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);

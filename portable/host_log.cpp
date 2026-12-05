@@ -2,6 +2,7 @@
 #include "host_log.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "host_common.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -304,7 +305,9 @@ std::string figure_text(double db) {
 
 std::string gain_words(const HostSettings& s, const FilterGains* gains) {
     if (s.gain_mode == GainMode::set)
-        return "gain " + setting_text(s.gain_db, min_gain_db, max_gain_db) + " dB";
+        // ROBUST-14: the gain that plays; a host's NaN plays as 0 dB.
+        return "gain " + setting_text(detail::clamp_gain_db(s.gain_db), min_gain_db, max_gain_db) +
+               " dB";
     const std::string mode = gain_mode_name(s.gain_mode);
     if (!gains)
         return "gain by " + mode;
@@ -394,7 +397,8 @@ std::string settings_words(const HostSettings& s, HostDrySignal dry, const Filte
     if (dry != HostDrySignal::present)
         return gain + ", mix 100% wet (" + no_dry_reason(dry) + ", so there is no dry signal)" +
                latency;
-    return gain + ", mix " + setting_text(100 * s.mix, 0, 100) + "% wet" + latency;
+    return gain + ", mix " + setting_text(100 * detail::clamp_mix(s.mix), 0, 100) + "% wet" +
+           latency;
 }
 
 std::string bypass_sentence(bool host_known, bool dry) {
@@ -423,7 +427,7 @@ std::string failure_consequence(const HostFailure& failure, const HostLayout* ho
     const auto s = unfiltered_sound(used, false);
     if (s.silent)
         return "Convolver plays silence.";
-    const auto mix = setting_text(100 * std::clamp(used.mix, 0.0, 1.0), 0, 100) + "%";
+    const auto mix = setting_text(100 * detail::clamp_mix(used.mix), 0, 100) + "%";
     return "With Mix at " + mix + " wet, only the dry signal plays: the input " +
            (s.unchanged ? std::string("unchanged") : "at " + s.level) + ".";
 }

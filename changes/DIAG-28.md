@@ -45,7 +45,10 @@
   Mac and Windows editor and adapter tests (`au.editor`, `au.adapter`,
   `vst3.editor`, the Windows window's test) expect the new words;
   `native.host_report` also checks a refusal during a placeholder start,
-  a restored failure and a refused preset.
+  a restored failure and a refused preset. The log's note on faults held
+  behind a kept filter (ROBUST-14) now reads "The status shows Mismatch
+  instead of Audio fault", and `native.host_report` checks that the word is
+  the Status parameter's own.
 
 ## Done
 

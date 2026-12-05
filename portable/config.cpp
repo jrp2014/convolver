@@ -161,17 +161,19 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::ifstream file(path, std::ios::binary);
-    if (!file)
+    if (!file) {
+        // ROBUST-14: without throwing, so the error stays a ConfigurationError
+        // that the loaders explain.
+        auto cause = open_failure_cause(path);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
-             std::filesystem::exists(path) ? "The file is there, but this program may not read it."
-                                           : "There is no file at " + utf8_string(path) + ".",
-             std::filesystem::exists(path)
-                 ? "Check the file's permissions."
-                 : "Check the name and folder (letter case counts on Linux and on "
-                   "case-sensitive macOS volumes).",
+             cause ? std::move(*cause) : "There is no file at " + utf8_string(path) + ".",
+             cause ? std::string(permissions_fix)
+                   : "Check the name and folder (letter case counts on Linux and on "
+                     "case-sensitive macOS volumes).",
              {}});
+    }
     // PERF-46: read in pieces up to one byte past the limit, so a short
     // configuration costs its own size rather than 1 MiB set to zero.
     std::string text;
@@ -787,24 +789,22 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Write the IR file's name, relative to the configuration's "
                      "folder.",
                      {}});
-            // DIAG-26: a folder, or a file the system will not let the host
-            // look at (a sandboxed host), is there: "not found" would mislead.
+            // DIAG-26: a folder is there, so "not found" would mislead; so
+            // would it for a path the system will not let the host look at
+            // (a sandboxed host, a folder that may not be searched), where
+            // whether the file is there cannot be told (ROBUST-14).
             const auto where = utf8_string(std::filesystem::absolute(resolved, ec));
             if (std::filesystem::is_directory(resolved, ec))
                 throw folder();
             std::error_code status_error;
             static_cast<void>(std::filesystem::status(resolved, status_error));
-            // macOS privacy and sandbox refusals give EPERM, Unix modes EACCES.
-            if (status_error == std::errc::permission_denied ||
-                status_error == std::errc::operation_not_permitted)
+            if (access_refused(status_error))
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
                     {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
                      "The system did not let this program look at " + where +
-                         " or a folder above it.",
-                     "Give the program access to that folder (on macOS: System Settings, "
-                     "Privacy & Security, Files and Folders), or check the permissions of the "
-                     "folders that hold it.",
+                         " or a folder above it, so it cannot tell whether the file is there.",
+                     std::string(permissions_fix),
                      {}});
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
@@ -941,14 +941,16 @@ Resolver::Resolver(Visitor visitor, ErrorHandler on_error, ListObserver on_list,
         // no canonical form on Linux, where it links to "pipe:[N]", yet it
         // exists and opens, so it is known by its absolute path instead. A
         // path that does not lead to anything, such as a symlink loop, is
-        // still reported as unreadable.
+        // still reported as unreadable. ROBUST-14: so is one beneath a folder
+        // that may not be searched, which reading then explains
+        // (read_configuration_text()), rather than as a bare file-system error.
         files_.canonical = [](const std::filesystem::path& p) {
             std::error_code ec;
             auto resolved = std::filesystem::weakly_canonical(p, ec);
             if (!ec)
                 return resolved;
             std::error_code status_error;
-            if (!std::filesystem::exists(p, status_error))
+            if (!std::filesystem::exists(p, status_error) && !access_refused(status_error))
                 throw std::filesystem::filesystem_error("cannot make canonical path", p, ec);
             return std::filesystem::absolute(p).lexically_normal();
         };

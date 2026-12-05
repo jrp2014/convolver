@@ -111,6 +111,10 @@ inline constexpr int max_bus_channels = identity::max_channels;
 // meaning in both, and VST3 orders channels by bit. 0 (no named speakers) for
 // any arrangement using other speakers, kMono (kSpeakerM) included.
 std::uint32_t wav_speakers(Steinberg::Vst::SpeakerArrangement) noexcept;
+// Reads or writes all `size` bytes, in as many calls as the stream takes:
+// IBStream may transfer fewer bytes than asked and still succeed. False if it
+// stops short. ROBUST-14: the controller's state too, which wrote once.
+bool transfer(Steinberg::IBStream*, void* data, std::size_t size, bool writing);
 // Reads restored state.
 HostState read_state(Steinberg::IBStream*);
 // PLUG-58: only what a state says before its filter, read past without
@@ -210,6 +214,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Under control_, after every load, rejection and activation: the audio
     // thread must not show Fault over a load failure (failure_shown()).
     void hold_fault_signal() const noexcept;
+    // PLUG-27: while the host plays, confirms the filter it plays
+    // (HostFilter::confirm()) and holds the fault signal to match. Under control_.
+    void confirm_playing();
     // Audio thread: writes Fault to the Status parameter for new faults.
     void signal_faults(HostProcessor*, Steinberg::Vst::ProcessData&) noexcept;
     Steinberg::tresult arrange(Steinberg::Vst::SpeakerArrangement*, Steinberg::int32,

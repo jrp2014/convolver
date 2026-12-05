@@ -140,9 +140,10 @@ Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Featur
     log.feature.printf = log_printf;
     log.feature.vprintf = log_vprintf;
     if (features.max_block) {
-        max_block_ = *features.max_block;
+        const std::int32_t frames = *features.max_block;
+        std::memcpy(max_block_.data() + 1, &frames, sizeof frames);
         options_.push_back({LV2_OPTIONS_INSTANCE, 0, urids.map(LV2_BUF_SIZE__maxBlockLength),
-                            sizeof(std::int32_t), urids.map(LV2_ATOM__Int), &max_block_});
+                            sizeof(std::int32_t), urids.map(LV2_ATOM__Int), max_block_.data() + 1});
     }
     options_.push_back({LV2_OPTIONS_INSTANCE, 0, 0, 0, 0, nullptr});
     const LV2_Feature map{LV2_URID__map, urids.map_feature()};
