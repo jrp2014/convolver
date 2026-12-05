@@ -64,8 +64,9 @@ class Inspector {
   public:
     Inspector(const std::filesystem::path& path, const InspectionOptions& options,
               detail::InspectionLimits limits,
-              std::vector<std::optional<Configuration>>* decoded = nullptr)
-        : options_(options), limits_(limits), decoded_(decoded) {
+              std::vector<std::optional<Configuration>>* decoded = nullptr,
+              detail::Chooser who = detail::Chooser::audio)
+        : options_(options), limits_(limits), decoded_(decoded), who_(who) {
         report_.path = path;
         report_.options = options;
     }
@@ -295,7 +296,7 @@ class Inspector {
                 auto cfg = detail::configuration_graph(l.document->configuration);
                 const auto decoded =
                     detail::decode_impulses(*l.document, cfg, budget_, detail::libsndfile_files(),
-                                            options_.raw_filter_encoding);
+                                            options_.raw_filter_encoding, who_);
                 for (std::size_t i = 0; i < decoded.size(); ++i) {
                     auto& f = result.paths[i];
                     f.resolved = decoded[i].resolved;
@@ -710,6 +711,7 @@ class Inspector {
     std::map<std::filesystem::path, bool> raw_files_;
     // PERF-45: each entry's filter as verified, beside report_.configurations.
     std::vector<std::optional<Configuration>>* decoded_ = nullptr;
+    detail::Chooser who_ = detail::Chooser::audio; // Whose words raw-filter advice uses.
     std::optional<Configuration> verified_;
     // EDGE-3: the second selection pass, the first pass's leaf steps it may
     // select (traversal indices, in visiting order) and how many it visited.
@@ -726,7 +728,8 @@ InspectionReport inspect_configuration(const std::filesystem::path& path,
 InspectionReport detail::inspect_configuration(const std::filesystem::path& path,
                                                const InspectionOptions& options,
                                                InspectionLimits limits,
-                                               std::vector<std::optional<Configuration>>* decoded) {
+                                               std::vector<std::optional<Configuration>>* decoded,
+                                               Chooser who) {
     if (options.expected_rate < 0 || options.expected_rate > max_sample_rate ||
         options.expected_inputs > max_channel_count || options.expected_outputs > max_channel_count)
         throw std::invalid_argument("expected audio properties out of range");
@@ -745,6 +748,6 @@ InspectionReport detail::inspect_configuration(const std::filesystem::path& path
         throw std::invalid_argument("configuration must be a file");
     if (decoded)
         decoded->clear();
-    return Inspector(path, options, limits, decoded).run();
+    return Inspector(path, options, limits, decoded, who).run();
 }
 } // namespace convolver

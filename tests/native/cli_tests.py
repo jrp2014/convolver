@@ -1105,6 +1105,23 @@ def diagnostics_audit_tests(d):
     cfg.write_text('48000 1 1 0\n0\n0\ndiag-short.pcm\n0\n0\n0\n')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert '--raw-filter-format' in text and 'channel count' not in text and '--raw-format ' not in text, text
+    # A folder or an unopenable file with a raw filter's name is unreadable,
+    # not a damaged raw filter, and gets no sample-type advice.
+    (d / 'diag-folder.pcm').mkdir()
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.pcm\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert 'is a folder, not a sound file' in text and '[unreadable-asset]' in text, text
+    assert '--raw-filter-format' not in text, text
+    if os.name == 'posix' and os.geteuid() != 0:  # root reads any file
+        locked = d / 'diag-locked.pcm'
+        locked.write_bytes(bytes(8))
+        locked.chmod(0)
+        try:
+            cfg.write_text('48000 1 1 0\n0\n0\ndiag-locked.pcm\n0\n0\n0\n')
+            text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+            assert '[unreadable-asset]' in text and '--raw-filter-format' not in text, text
+        finally:
+            locked.chmod(0o644)
 
 
 def named_output_tests(d):
