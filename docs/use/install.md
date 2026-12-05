@@ -38,9 +38,12 @@ computer; the [status page](../project/status.md) says what has.
    [unsigned previews](#unsigned-previews).
 3. In **Destination Select**, choose **Install for me only** for your home
    folder's `~/Library` or **Install for all users of this computer** for
-   `/Library`. Before you choose, the installer lists the Convolver versions
-   already in both places and gives the rule each choice follows (see
-   [older copies](#older-copies-on-macos)).
+   `/Library`. If Convolver is already installed, a warning when the
+   installer opens lists the versions in both places and gives the rule
+   each choice follows (see [older copies](#older-copies-on-macos)).
+
+   <img src="images/mac-installer-destination.jpg" alt="The Convolver 0.22.87 installer on macOS at Destination Select, asking How do you want to install this software? with Install for all users of this computer selected and Install for me only below it" width="500">
+
 4. Keep the selected items: both plug-ins, the tools, and **Move older
    copies in your account to the Trash**. **Customize** shows the version
    and destination of each item and lets you leave items out.
@@ -222,8 +225,9 @@ name of a 32-bit program.
 
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
-and `convolver-equalizer-apo`), example filters and their presets in `presets/`, the first-use
-examples with presets made from them in `examples/first-use/`, these pages in
+and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
+examples and presets made from them in `examples/first-use/`, a listening
+clip to play through Convolver in `examples/host-audio/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).

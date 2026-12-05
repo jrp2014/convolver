@@ -462,7 +462,7 @@ def notes(
         f'Convolver {version} for {AUDIENCE_32_BIT if windows_32_bit else AUDIENCE}: the VST® 3 plug-in, on macOS the '
         'Audio Unit, on Linux the LV2 plug-in, the `convolver` command-line tool, `convolver-preset` and '
         '`convolver-equalizer-apo`, with '
-        'example presets and the user guides.'
+        'example filters and presets, and the user guides.'
     )
     if production:
         opening = f'{contents} {signing}'

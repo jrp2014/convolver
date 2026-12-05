@@ -88,9 +88,9 @@ To build Convolver yourself, see [build from source](../develop/build.md).
 ## Tools in a preview package
 
 A preview package holds the VST3 plug-in, on macOS the Audio Unit too, on
-Linux the LV2 plug-in too, three tools in `bin/`, example presets in
-`presets/`, the [first-use examples](first-filter.md#2-filter-the-examples)
-with presets made from them in `examples/first-use/`, these pages in
+Linux the LV2 plug-in too, three tools in `bin/`, example filters and their presets in
+`examples/`, with the [first-use examples](first-filter.md#2-filter-the-examples)
+and presets made from them in `examples/first-use/`, these pages in
 `docs/use/` and licence notices in `licenses/`.
 Check the package's SHA-256 checksum against the one published with it before
 installing ([install](install.md)).
@@ -120,7 +120,7 @@ Makes a plug-in preset from an IR, a `.cfg` or a configuration list
 <!-- executable-example -->
 
 ```sh
-./bin/convolver-preset presets/echo-48000-stereo/filter.cfg echo.vstpreset
+./bin/convolver-preset examples/echo-48000-stereo/filter.cfg echo.vstpreset
 ```
 
 ### convolver-equalizer-apo
@@ -132,7 +132,7 @@ so you can make the export on a Mac and copy the folder to Windows
 <!-- executable-example -->
 
 ```sh
-./bin/convolver-equalizer-apo presets/echo-48000-stereo/filter.cfg room
+./bin/convolver-equalizer-apo examples/echo-48000-stereo/filter.cfg room
 ```
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

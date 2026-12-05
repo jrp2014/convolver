@@ -5,7 +5,8 @@ Run once per published preview, on Linux x86-64, with the release's own Linux
 package unpacked. Every expected file is rendered by that package's binaries:
 its `convolver` command-line tool and its VST3 plug-in, which
 `convolver_vst3_render` loads from the package as a host does. The package's
-example presets and their filters are copied byte for byte.
+examples (`examples/`) are copied byte for byte; packages published
+before REL-32 hold them in `presets/` and `examples/first-use/`.
 
     python3 tests/upgrade/capture.py --package DIR --render build/convolver_vst3_render \
         --version 0.13.2 --source-commit SHA --run-id ID --zip Convolver-0.13.2-...zip ...
@@ -58,16 +59,16 @@ def run(args):
     return result.stdout
 
 
-def cases(package):
+def cases(package, folder):
     """Every preset the package ships, with the filter a user would pick for the CLI."""
     found = []
-    for entry in json.loads((package / 'presets/examples.json').read_text()):
+    for entry in json.loads((package / folder / 'examples.json').read_text()):
         name = entry['name']
         found.append(
             {
                 'name': name,
-                'preset': f'package/presets/{name}/{name}.vstpreset',
-                'filter': f'package/presets/{name}/filter.cfg',
+                'preset': f'package/{folder}/{name}/{name}.vstpreset',
+                'filter': f'package/{folder}/{name}/filter.cfg',
                 'rate': entry['rate'],
                 'inputs': entry['channels'],
                 'outputs': entry['channels'],
@@ -89,6 +90,18 @@ def cases(package):
                 'input': f'package/examples/first-use/{name}/input.wav',
             }
         )
+    return found
+
+
+def capture_examples(package, out):
+    folder = 'examples' if (package / 'examples/examples.json').is_file() else 'presets'
+    found = cases(package, folder)
+    out.mkdir(parents=True)
+    # REL-32: retain the source layout, including first-use in older packages.
+    # No upgrade test plays the listening clips added by REL-41.
+    if folder == 'presets':
+        shutil.copytree(package / folder, out / 'package' / folder)
+    shutil.copytree(package / 'examples', out / 'package/examples', ignore=shutil.ignore_patterns('host-audio'))
     return found
 
 
@@ -137,10 +150,7 @@ def main():
     if manifest['version'] != args.version or manifest['source_commit'] != args.source_commit:
         sys.exit('the package is not the named version and commit')
 
-    out.mkdir(parents=True)
-    for folder in ('presets', 'examples/first-use'):
-        shutil.copytree(package / folder, out / 'package' / folder)
-    found = cases(package)
+    found = capture_examples(package, out)
     write_inputs(out, found)
     (out / 'expected').mkdir()
     with tempfile.TemporaryDirectory() as temporary:

@@ -80,7 +80,7 @@ class RepositoryChecks(unittest.TestCase):
 
     def test_pages_for_users_name_no_todo_id(self):
         # DOC-71: IDs belong to contributors' pages, not to the user guides.
-        for name in ('README.md', 'docs/README.md', 'docs/use/guide.md'):
+        for name in ('README.md', 'docs/README.md', 'docs/use/guide.md', 'examples/first-use/README.md'):
             with self.subTest(name=name):
                 content = (BASE.get(name) or SPDX_MD) + 'Fixed in PLUG-1.\n'
                 lines = content.count('\n')

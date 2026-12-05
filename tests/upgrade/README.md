@@ -36,8 +36,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
 
 ## What each folder holds
 
-- `package/`: the release's example presets (`presets/`) and first-use
-  examples (`examples/first-use/`), copied byte for byte from its Linux ZIP.
+- `package/`: the release's examples, copied byte for byte from its Linux
+  ZIP: `examples/`, or before REL-32 the example presets in `presets/` and
+  the first-use examples in `examples/first-use/`.
   The macOS ZIPs hold the same bytes; the Windows ZIP differs only in the
   `.cfg` and `examples.json` files' line endings (CRLF).
 - `inputs/`: the input for each preset rate and channel count, 1,024 frames of

@@ -59,6 +59,7 @@ name: Draft preview release
       - tests/release/documentation_examples.py
       - scripts/release/candidate.py
       - scripts/release/installers.py
+      - packaging/macos/prune-old-examples.sh
       - scripts/trademarks.py
       - plugins/identities.json
 

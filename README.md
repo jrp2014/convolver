@@ -42,7 +42,7 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
    track. In Convolver's window choose **Choose Filter** > **Choose File…**
-   and pick `presets/echo-48000-stereo/filter.cfg` from the
+   and pick `examples/echo-48000-stereo/filter.cfg` from the
    [installed examples](docs/use/first-sound-in-a-host.md#where-the-examples-are),
    or `echo-44100-stereo` if the host runs at 44100 Hz, as GarageBand does.
    A Mac file dialog hides the Library folder where the installer puts
@@ -64,9 +64,9 @@ or the LV2 plug-in's file chooser instead.
 | Filtering everything the computer plays | No | Through [Equalizer APO](docs/use/equalizer-apo.md) | Through [PipeWire](docs/use/pipewire.md) |
 | Hosts a person has tried | REAPER, Audacity and GarageBand | None yet | None yet; Ardour runs in the automated tests |
 
-<img src="docs/use/images/convolver-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS, playing the bundled stereo example: Active, 48000 Hz, 2 in to 2 out, with the Gain, Mix and Latency controls and the routing below" width="560">
+<img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
 
-The screenshot shows a source build in REAPER.
+The screenshot shows the 0.22.87 preview in REAPER.
 
 ## Start here
 

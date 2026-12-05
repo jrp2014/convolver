@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Installer ownership is an exact mapping, never a recursive removal scope."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -34,7 +35,7 @@ class InstallerTests(unittest.TestCase):
         owned = self.installers.destinations(
             [
                 'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3',
-                'presets/identity-48000-stereo/identity-48000-stereo.vstpreset',
+                'examples/identity-48000-stereo/identity-48000-stereo.vstpreset',
                 'bin/convolver-preset.exe',
             ],
             'Windows',
@@ -44,8 +45,14 @@ class InstallerTests(unittest.TestCase):
             owned['VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3'],
             '$COMMONFILES64\\VST3\\Convolver.vst3\\Contents\\x86_64-win\\Convolver.vst3',
         )
-        user_files = {'$INSTDIR\\presets\\my-own.vstpreset', '$COMMONFILES64\\VST3\\Other.vst3'}
+        user_files = {'$INSTDIR\\examples\\my-own.vstpreset', '$COMMONFILES64\\VST3\\Other.vst3'}
         self.assertTrue(user_files.isdisjoint(owned.values()))
+        # REL-32: packages hold examples/, so presets/ is no longer theirs.
+        with self.assertRaisesRegex(ValueError, 'outside installer ownership'):
+            self.installers.destinations(['presets/identity.vstpreset'], 'Windows')
+        # Only the checks of an older candidate accept it.
+        older = self.installers.destinations(['presets/identity.vstpreset'], 'Windows', older=True)
+        self.assertEqual(older['presets/identity.vstpreset'], '$INSTDIR\\presets\\identity.vstpreset')
 
     def test_windows_32_bit_installer(self):
         # REL-28: the 32-bit installer owns the same files in the 32-bit
@@ -176,7 +183,7 @@ class InstallerTests(unittest.TestCase):
             paths = [
                 'VST3/Convolver.vst3/Contents/MacOS/Convolver',
                 'Components/Convolver.component/Contents/MacOS/Convolver',
-                'presets/identity.vstpreset',
+                'examples/identity.vstpreset',
             ]
             mapping = self.installers.destinations(paths, 'Darwin')
             for root in roots:
@@ -187,7 +194,7 @@ class InstallerTests(unittest.TestCase):
                 support = root / 'Library/Application Support/Convolver'
                 self.installers.write_uninstaller(mapping, support / 'uninstall.sh')
             user_support = roots[1] / 'Library/Application Support/Convolver'
-            preset = user_support / 'presets/custom.vstpreset'
+            preset = user_support / 'examples/custom.vstpreset'
             preset.write_bytes(b'user preset')
             subprocess.run(['sh', user_support / 'uninstall.sh'], check=True)
             self.assertEqual(preset.read_bytes(), b'user preset')
@@ -508,6 +515,79 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(script.rstrip().endswith('exit 0'))
             if shutil.which('shellcheck'):
                 subprocess.run(['shellcheck', '-s', 'sh', output / 'tidy-scripts/postinstall'], check=True)
+
+    @unittest.skipUnless(Path('/usr/bin/perl').exists() and shutil.which('sh'), 'uses the macOS system Perl and sh')
+    def test_old_examples_go_on_upgrade(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage, output = root / 'stage', root / 'installer'
+            (stage / 'bin').mkdir(parents=True)
+            (stage / 'bin/convolver').write_bytes(b'owned')
+            self.installers.prepare(stage, output, 'Darwin', {'version': '1.2.3'})
+            script = output / 'tools-scripts/preinstall'
+            support = root / 'home folder/Library/Application Support/Convolver'
+            old = support / 'presets'
+            echo = old / 'echo-48000-stereo'
+            echo.mkdir(parents=True)
+            owned = echo / 'impulse.wav'
+            owned.write_bytes(b'old impulse')
+            edited = echo / 'filter.cfg'
+            edited.write_bytes(b'edited config')
+            manifest = support / 'artifact-manifest.json'
+
+            def upgrade():
+                subprocess.run(['sh', script, 'package.pkg', support, '/'], check=True)
+
+            for record in (None, '{', '[]', '{"files": []}', '{"files": {}}'):
+                with self.subTest(record=record):
+                    if record is not None:
+                        manifest.write_text(record)
+                    upgrade()
+                    self.assertEqual(owned.read_bytes(), b'old impulse')
+
+            def digest(data):
+                return hashlib.sha256(data).hexdigest()
+
+            files = {
+                'presets/echo-48000-stereo/impulse.wav': digest(owned.read_bytes()),
+                'presets/echo-48000-stereo/filter.cfg': digest(b'shipped config'),
+                'presets/identity-44100-mono/filter.cfg': digest(b'unchanged'),
+                'presets/my-room.cfg': digest(b'own file'),
+            }
+            other = old / 'identity-44100-mono'
+            other.mkdir()
+            (other / 'filter.cfg').write_bytes(b'unchanged')
+            (old / 'my-room.cfg').write_bytes(b'own file')
+            linked = old / 'repeat-48000-mono'
+            library = old / 'user-library'
+            library.mkdir()
+            library_ir = library / 'impulse.wav'
+            library_ir.write_bytes(b'my library')
+            linked.symlink_to(library, target_is_directory=True)
+            files['presets/repeat-48000-mono/impulse.wav'] = digest(library_ir.read_bytes())
+            independent = old / 'echo-44100-stereo'
+            independent.mkdir()
+            (independent / 'impulse.wav').write_bytes(b'unchanged')
+            (independent / '.DS_Store').write_bytes(b'Finder metadata')
+            files['presets/echo-44100-stereo/impulse.wav'] = digest(b'unchanged')
+            custom = old / 'identity-44100-stereo'
+            custom.mkdir()
+            (custom / 'impulse.wav').write_bytes(b'unchanged')
+            own = custom / 'filter.vstpreset'
+            own.write_bytes(b'own preset')
+            files['presets/identity-44100-stereo/impulse.wav'] = digest(b'unchanged')
+            manifest.write_text(json.dumps({'files': files}))
+            upgrade()
+            upgrade()  # A retry preserves the same files.
+            self.assertEqual(owned.read_bytes(), b'old impulse')
+            self.assertTrue(linked.is_symlink())
+            self.assertEqual(library_ir.read_bytes(), b'my library')
+            self.assertEqual((custom / 'impulse.wav').read_bytes(), b'unchanged')
+            self.assertEqual(list(independent.iterdir()), [independent / '.DS_Store'])
+            self.assertFalse(other.exists())
+            self.assertEqual(edited.read_bytes(), b'edited config')
+            self.assertEqual(own.read_bytes(), b'own preset')
+            self.assertEqual((old / 'my-room.cfg').read_bytes(), b'own file')
 
     def test_windows_installer_replaces_a_copied_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:
