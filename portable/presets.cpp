@@ -323,12 +323,11 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                                                         {}});
     std::ifstream file(path, std::ios::binary);
     if (!file) {
-        const bool there = fs::exists(path, error);
+        auto cause = detail::open_failure_cause(path); // ROBUST-14
         throw detail::AdvisedError<std::runtime_error>(
             {"cannot open " + name,
-             there ? "The file is there, but this program may not read it."
-                   : "There is no file at that path.",
-             there ? "Check the file's permissions."
+             cause ? std::move(*cause) : "There is no file at that path.",
+             cause ? std::string(detail::permissions_fix)
                    : "Check the name and folder (letter case counts on Linux and on "
                      "case-sensitive macOS volumes).",
              {}});

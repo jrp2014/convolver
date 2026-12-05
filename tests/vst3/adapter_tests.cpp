@@ -4206,6 +4206,29 @@ void chosen_before_host_plays() {
                     summary.find("48000 Hz") != std::string::npos,
                 ("the window's report while playing at 48 kHz: " + summary).c_str());
     }
+    // ROBUST-14 (the independent review): that read confirmed the mismatch,
+    // so Status shows Waiting, which comes before Fault; a fault met now is
+    // not written to the Status parameter as Fault.
+    {
+        std::array<float, 64> in{}, out{};
+        in[0] = std::numeric_limits<float>::quiet_NaN();
+        float* in_channel = in.data();
+        float* out_channel = out.data();
+        AudioBusBuffers input{}, output{};
+        input.numChannels = output.numChannels = 1;
+        input.channelBuffers32 = &in_channel;
+        output.channelBuffers32 = &out_channel;
+        ParameterChanges changes;
+        ProcessData d{};
+        d.symbolicSampleSize = kSample32;
+        d.numInputs = d.numOutputs = 1;
+        d.inputs = &input;
+        d.outputs = &output;
+        d.numSamples = 64;
+        d.outputParameterChanges = &changes;
+        require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
+                "Fault written to Status while it shows Waiting");
+    }
     silent("a 44.1 kHz file played at 48 kHz");
     require(p.setActive(false) == kResultOk, "before play: playback stops at last");
     silent("stopped after playback confirmed the mismatch");
@@ -4393,6 +4416,28 @@ void saved_filter_name() {
         const auto saved = decode_controller_state(bytes);
         require(saved.name == "room.wav" && saved.identity == identity,
                 "controller state does not hold the name");
+        // ROBUST-14: IBStream may write fewer bytes than asked and still
+        // succeed; the controller writes on until all are taken.
+        struct Trickle : MemoryStream {
+            tresult PLUGIN_API write(void* buffer, int32 bytes, int32* written) override {
+                return MemoryStream::write(buffer, std::min<int32>(bytes, 7), written);
+            }
+        } trickled;
+        require(first.c.getState(&trickled) == kResultOk &&
+                    trickled.getSize() == controller.getSize(),
+                "the controller's state was not written in short writes");
+        // A write that counts every byte but reports an error failed: the
+        // save fails, for the processor and the controller alike.
+        struct Refusing : MemoryStream {
+            tresult PLUGIN_API write(void* buffer, int32 bytes, int32* written) override {
+                MemoryStream::write(buffer, bytes, written);
+                return kInternalError;
+            }
+        } refused_controller, refused_component;
+        require(first.c.getState(&refused_controller) != kResultOk,
+                "the controller's save succeeded through a write that reported an error");
+        require(first.p.getState(&refused_component) != kResultOk,
+                "the processor's save succeeded through a write that reported an error");
         // Another filter's state, for the mismatch below.
         require(first.c.load_file(other.string()) && first.p.getState(&hall) == kResultOk,
                 "second file");
@@ -6521,6 +6566,10 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"preset_name_heading", preset_name_heading},
         {"status_and_log", status_and_log},
     };
+    // CI-78: with a preset (vst3.preset), only the cases that use it run;
+    // the rest take no input, and vst3.adapter runs them.
+    if (!preset_path.empty())
+        list.clear();
     if (preset_name)
         list.insert(list.begin(),
                     {"preset_filter_name", [&] { preset_filter_name(preset_path, *preset_name); }});

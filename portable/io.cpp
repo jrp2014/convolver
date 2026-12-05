@@ -190,6 +190,12 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
             a.cause = "The system refused to create it (" + library + ").";
             a.fix = "Check that the folder is writable and that the file is not open in "
                     "another program, or choose another place.";
+        } else if (const auto cause = detail::open_failure_cause(path);
+                   cause && !std::filesystem::exists(path, ec)) {
+            // ROBUST-14: beneath a folder that may not be searched, whether
+            // the file is there cannot be told.
+            a.cause = *cause;
+            a.fix = detail::permissions_fix;
         } else if (!std::filesystem::exists(path, ec)) {
             a.cause = "There is no file at that path.";
             a.fix = "Check the name and folder.";
@@ -527,9 +533,15 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
         sf.format = SF_FORMAT_RAW | SF_FORMAT_PCM_S8;
         if (path == "-")
             validate_raw_stdin(frame_bytes);
-        if (path != "-" && std::filesystem::is_regular_file(path) &&
-            std::filesystem::file_size(path) % frame_bytes)
-            throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
+        if (path != "-") {
+            // ROBUST-14: a size that cannot be read (a folder that may not be
+            // read) is left to the open below, which explains it.
+            std::error_code error;
+            const bool regular = std::filesystem::is_regular_file(path, error);
+            const auto bytes = regular ? std::filesystem::file_size(path, error) : 0;
+            if (regular && !error && bytes % frame_bytes)
+                throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
+        }
     } else {
         std::optional<detail::HeaderInspection> inspected;
         if (!header)

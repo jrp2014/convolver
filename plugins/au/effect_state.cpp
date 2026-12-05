@@ -152,20 +152,6 @@ Advice foreign(CFDictionaryRef dict, const AudioComponentDescription& desc) {
 }
 } // namespace
 
-std::string Effect::error() {
-    const Locked lock(*this);
-    return filter_.error();
-}
-
-std::string Effect::rejection_line() noexcept {
-    try {
-        const Locked lock(*this);
-        return rejected_line(filter_, host() != nullptr, bypass_.load());
-    } catch (...) { // Out of memory for the line: it is dropped.
-        return {};
-    }
-}
-
 OSStatus Effect::SaveState(CFPropertyListRef* out) {
     if (!out)
         return kAudioUnitErr_InvalidPropertyValue;
@@ -274,7 +260,7 @@ void Effect::fail_unrecorded() noexcept {
 
 void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& request,
                     const Configuration* carried) {
-    std::string faults;
+    std::string faults, line;
     bool latency = false;
     {
         const Locked lock(*this);
@@ -282,11 +268,17 @@ void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& 
         filter_.reject(kind, why, request, carried);
         latency = silence_failed_first_load();
         update_status();
+        // ROBUST-14: under the same lock as the rejection, so a load or restore
+        // on another thread cannot change the failure the line explains.
+        try {
+            line = rejected_line(filter_, host() != nullptr, bypass_.load());
+        } catch (...) { // Out of memory for the line: it is dropped.
+        }
     }
     if (latency)
         tell_listeners(notice_latency);
     log_faults(faults);
-    log(rejection_line());
+    log(line);
     notify_status();
 }
 

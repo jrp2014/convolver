@@ -3,7 +3,8 @@ cmake_minimum_required(VERSION 3.20)
 # relocates the package (the fixture the installed cases share), and every
 # other value configures, builds and tests one consumer in a directory of
 # its own, so CTest can run the cases side by side; a case that asks for a
-# missing component ends once configuration has refused it.
+# missing component ends once configuration has refused it, and source-no-ctest
+# once configuration has checked that Convolver left testing to its parent.
 function(run)
     execute_process(COMMAND ${ARGV} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
     if(NOT result EQUAL 0)
@@ -64,6 +65,16 @@ function(consumer name)
     if(ARGN MATCHES "-DMISSING_COMPONENT=")
         if(NOT run_output MATCHES "Convolver refused the missing component")
             message(FATAL_ERROR "The ${name} consumer configured without checking a refusal:\n${run_output}")
+        endif()
+        return()
+    endif()
+    # CI-78: a parent without CTest changes only what Convolver configures:
+    # its tests must stay off and BUILD_TESTING undefined, which the consumer
+    # project checks as it configures. Building and testing it would repeat
+    # source-core, which builds the same sources with the same options.
+    if(ARGN MATCHES "-DCONSUMER_CTEST=OFF")
+        if(NOT run_output MATCHES "Convolver left testing to a parent without CTest")
+            message(FATAL_ERROR "The ${name} consumer configured without checking its parent's testing:\n${run_output}")
         endif()
         return()
     endif()

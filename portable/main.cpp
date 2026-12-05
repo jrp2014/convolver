@@ -502,7 +502,7 @@ class PipedFilter {
         for (const auto* part : {&advice.problem, &advice.cause, &advice.fix, &advice.note})
             relative = relative || part->find(folder) != std::string::npos;
         if (relative) {
-            replace(advice.problem, (folder_ / "").string(), "");
+            replace(advice.problem, utf8_string(folder_ / ""), ""); // DIAG-7, as above.
             advice.cause = "The filter came from a pipe, so Convolver read it into a temporary "
                            "file to load it, and a relative file name in it is looked for beside "
                            "that copy, not beside the pipe.";
@@ -619,13 +619,15 @@ std::string read_wisdom(const std::filesystem::path& path) {
         bad_option("--fft-wisdom cannot read standard input", {},
                    "Give the path of a wisdom file that --tune-fft saved.");
     std::ifstream file(path, std::ios::binary);
-    if (!file)
+    if (!file) {
+        auto cause = convolver::detail::open_failure_cause(path); // ROBUST-14
         throw convolver::detail::AdvisedError<std::runtime_error>(
             {"cannot open the FFTW wisdom file " + utf8_string(path),
-             std::filesystem::exists(path) ? "The file is there, but this program may not read it."
-                                           : "There is no file at that path.",
-             "Check the path, or save wisdom first with --tune-fft.",
+             cause ? std::move(*cause) : "There is no file at that path.",
+             cause ? std::string(convolver::detail::permissions_fix)
+                   : "Check the path, or save wisdom first with --tune-fft.",
              {}});
+    }
     constexpr std::size_t limit = 1024 * 1024;
     std::string text(limit + 1, '\0');
     file.read(text.data(), static_cast<std::streamsize>(text.size()));
@@ -908,7 +910,10 @@ int run(int argc, char** argv) {
                            "Run --tune-fft on its own, then pass the file to --fft-wisdom when "
                            "filtering.");
             // Reject existing targets before the potentially lengthy calibration.
-            if (std::filesystem::exists(std::filesystem::symlink_status(tune)))
+            // ROBUST-14: a path that cannot be checked is left to the
+            // exclusive creation that saves the wisdom, which explains it.
+            std::error_code status_error;
+            if (std::filesystem::exists(std::filesystem::symlink_status(tune, status_error)))
                 bad_option(utf8_string(tune) + " already exists",
                            "--tune-fft never replaces a file.",
                            "Choose a new file name, or remove the old file first.");

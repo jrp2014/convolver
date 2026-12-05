@@ -821,9 +821,10 @@ if(CONVOLVER_BUILD_TESTS)
         # install step copies the consumer project and relocates the package
         # once for all of them. consumer_builds configure, build and test a
         # consumer; consumer_checks only configure one that a component's
-        # refusal stops, or start the installed tools.
-        set(consumer_builds installed-core source-core source-no-ctest)
-        set(consumer_checks missing-host missing-component stale-io)
+        # refusal stops or whose parent has no CTest (CI-78), or start the
+        # installed tools.
+        set(consumer_builds installed-core source-core)
+        set(consumer_checks source-no-ctest missing-host missing-component stale-io)
         if(CONVOLVER_BUILD_IO)
             list(APPEND consumer_builds installed-io)
         else()
