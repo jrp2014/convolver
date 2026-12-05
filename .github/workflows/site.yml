@@ -1,0 +1,60 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The user-guide website (DOC-64): docs/use/ built with the latest stable
+# MkDocs NG by scripts/build_user_site.py and published on GitHub Pages
+# from main. Pull requests that change the guides build it in lint's
+# pre-commit instead; this workflow only publishes.
+name: User-guide website
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'docs/use/**'
+      - 'docs/site/**'
+      - 'scripts/build_user_site.py'
+      - 'scripts/release/package_docs.py'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publication at a time; a newer push replaces a queued one.
+concurrency:
+  group: user-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Install MkDocs NG
+        run: |
+          python -m pip install --upgrade mkdocs-ng
+          python -m mkdocs --version
+      - name: Build the site
+        run: python scripts/build_user_site.py --output site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

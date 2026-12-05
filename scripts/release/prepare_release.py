@@ -398,6 +398,12 @@ def notes_text(path=NOTES_TEXT):
     }
 
 
+def site_address(repository):
+    """The user-guide website (DOC-64): the repository's GitHub Pages site."""
+    owner, _, name = repository.partition('/')
+    return f'https://{owner.lower()}.github.io/{name}/'
+
+
 def notes(
     version, tag, repository, run, commit, files, sums, qualification, production=None, candidate=None, signers=None
 ):
@@ -522,7 +528,9 @@ def notes(
             install + f'- [Your first sound in a host]({docs}/first-sound-in-a-host.md), then '
             f'[check a stereo filter]({docs}/check-a-stereo-filter.md) or '
             f'[check a crossover]({docs}/check-a-crossover-in-a-host.md).\n'
-            f'- [Limits]({docs}/limits.md): what Convolver does not do.'
+            f'- [Limits]({docs}/limits.md): what Convolver does not do.\n'
+            # DOC-64: the guides as a website, which follows main.
+            f'- Every guide, with search, on the [user-guide website]({site_address(repository)}).'
         ),
         '## What changed',
         f'Since {text["previous"]}:',

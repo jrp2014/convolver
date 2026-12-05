@@ -72,7 +72,7 @@ The screenshot shows the 0.22.87 preview in REAPER.
 
 | I want to… | Read |
 | --- | --- |
-| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
+| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md); every guide is also on the [user-guide website](https://jrp2014.github.io/convolver/), with search |
 | Download the preview (macOS, Windows, Linux) | [0.22.87 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.87), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |

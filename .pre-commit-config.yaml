@@ -73,6 +73,25 @@ repos:
         language: python
         pass_filenames: false
         always_run: true
+      # DOC-64: the user-guide website, staged from docs/use/ and built with
+      # the latest stable MkDocs NG, whose strict build refuses a missing
+      # page or anchor; its staging tests need no MkDocs.
+      - id: user-site-tests
+        name: User-guide website staging (DOC-64)
+        entry: python tests/user_site_tests.py
+        language: python
+        pass_filenames: false
+        files: >-
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|tests/user_site_tests\.py)
+      - id: user-site
+        name: User-guide website builds (DOC-64, latest stable MkDocs NG)
+        entry: python scripts/build_user_site.py --check
+        language: python
+        additional_dependencies:
+          - mkdocs-ng
+        pass_filenames: false
+        files: >-
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|\.pre-commit-config\.yaml)
       - id: repository-rules
         name: Repository rules (TODO IDs, docs index, plans, paths, SPDX, layout)
         entry: python scripts/check_repository.py
