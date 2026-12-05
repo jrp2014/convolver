@@ -30,14 +30,18 @@ def start(module=None):
     time.sleep(5)
     welcome = app.window(title='Please contribute!', class_name='#32770')
     if welcome.exists(timeout=1):
-        welcome.child_window(control_id=1).click()
+        button = welcome.child_window(title='OK', class_name='Button')
+        button.wait('enabled', timeout=25)
+        button.click()
+        if welcome.exists(timeout=1):
+            welcome.post_message(0x10)
     time.sleep(1)
     main = next(w for w in app.windows() if w.window_text().startswith('VSTHost') and w.menu())
     return app, main, proc
 
 
 def command(main, menu):
-    print('MENU', menu)
+    print('MENU', menu, 'enabled', main.menu_item(menu).is_enabled())
     main.post_message(0x111, main.menu_item(menu).item_id())
     time.sleep(0.6)
 
@@ -50,8 +54,19 @@ def choose(app, path):
     box = dialog(app)
     box.wait('visible', timeout=5)
     print('FILE', box.window_text(), path)
-    box.child_window(class_name='Edit', found_index=0).set_edit_text(str(path))
-    box.child_window(control_id=1).click()
+    print(
+        'FILE CONTROLS',
+        [
+            (c.class_name(), c.control_id(), c.window_text())
+            for c in box.descendants()
+            if c.class_name() in ('Edit', 'Button')
+        ],
+    )
+    edits = [c for c in box.descendants(class_name='Edit') if c.is_visible()]
+    if not edits:
+        raise RuntimeError('No filename box')
+    edits[-1].set_edit_text(str(path))
+    box.post_message(0x111, 1)
     time.sleep(1)
 
 
@@ -71,7 +86,7 @@ def configure(app, main):
         rates = [s for s in combo.texts() if s.strip() in {'48000', '48000 Hz'}]
         if rates:
             combo.select(rates[0])
-    box.child_window(control_id=1).click()
+    box.post_message(0x111, 1)
     time.sleep(2)
 
 
