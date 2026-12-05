@@ -27,16 +27,23 @@ def start(module=None):
     args = ['/noload', str(module)] if module else ['/perf=0']
     proc = subprocess.Popen([HOST, '/nolocal', *args], cwd=HOST.parent)
     app = Application(backend='win32').connect(process=proc.pid)
-    time.sleep(5)
+    for _ in range(30):
+        windows = app.windows(visible_only=False)
+        candidates = [w for w in windows if w.class_name().startswith('Afx:') and w.menu()]
+        if candidates:
+            break
+        if proc.poll() is not None:
+            raise RuntimeError(f'VSTHost exited with {proc.returncode}')
+        time.sleep(0.5)
+    print('TOP WINDOWS', [(w.class_name(), w.window_text()) for w in windows])
+    main = candidates[0]
+    time.sleep(4)
     welcome = app.window(title='Please contribute!', class_name='#32770')
     if welcome.exists(timeout=1):
-        button = welcome.child_window(title='OK', class_name='Button')
-        button.wait('enabled', timeout=25)
-        button.click()
-        if welcome.exists(timeout=1):
-            welcome.post_message(0x10)
-    time.sleep(1)
-    main = next(w for w in app.windows() if w.window_text().startswith('VSTHost') and w.menu())
+        print('DISMISSING', welcome.window_text())
+        welcome.child_window(title='OK', class_name='Button').post_message(0xF5)
+        time.sleep(2)
+    print('MAIN', main.handle, main.window_text(), main.is_enabled(), 'exit', proc.poll())
     return app, main, proc
 
 
@@ -47,7 +54,9 @@ def command(main, menu):
 
 
 def dialog(app):
-    return app.window(class_name='#32770', visible_only=True, enabled_only=True)
+    return app.window(
+        class_name='#32770', title_re=r'^(?!Please contribute!).*', visible_only=True, enabled_only=True, found_index=0
+    )
 
 
 def choose(app, path):
@@ -65,7 +74,8 @@ def choose(app, path):
     edits = [c for c in box.descendants(class_name='Edit') if c.is_visible()]
     if not edits:
         raise RuntimeError('No filename box')
-    edits[-1].set_edit_text(str(path))
+    filename = next((e for e in edits if e.control_id() in (1148, 1152, 1001)), edits[-1])
+    filename.set_edit_text(str(path))
     box.post_message(0x111, 1)
     time.sleep(1)
 
