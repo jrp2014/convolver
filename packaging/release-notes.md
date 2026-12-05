@@ -43,15 +43,18 @@ pre-commit runs it whenever the file changes.
   file is refused, the window gives the reason first, then what plays and
   the quickest fix, with the whole explanation under **Failed load
   details**, and a project saved after a failed load says that no filter
-  is playing and to choose one. Rows and buttons are renamed, among them
+  is playing and to choose one. The window has no Silent badge of its own
+  any more: a refusal that leaves nothing playing reads Load failed, as
+  Status does. Rows and buttons are renamed, among them
   **Host audio settings**, **Tail**, **Theoretical peak**, **Recent
   Filters**, **Show Log in Finder** (**in Explorer** on Windows) and
   **Technical details** ([Convolver's window]({docs}/plugin-window.md),
   [status and the Convolver log]({docs}/plugins.md#status-and-the-convolver-log)).
 - Messages give advice that works where you read them. Inside a host they
-  no longer name command-line options or files in the source code: a raw
-  (`.pcm` or `.raw`) filter that cannot be read is suggested to be
-  converted to WAV. The advice for a filter whose estimate cannot be found
+  no longer name command-line options or pages in the source repository:
+  a raw (`.pcm` or `.raw`) filter that cannot be read gets the advice to
+  convert it to WAV. A file that cannot be opened is called a sound file,
+  not an audio input. The advice for a filter whose estimate cannot be found
   now says to choose another Gain mode and then Auto (Estimated), or load
   the filter again; choosing it again did nothing. An IR file name that
   leads to a folder, or a file Convolver may not read, says so rather than
@@ -64,11 +67,12 @@ pre-commit runs it whenever the file changes.
   mode]({docs}/plugins.md#settings)).
 - Screen readers get clearer names in the window on macOS and Windows: the
   filter's facts ("Filter sample rate"), the typed values with their unit
-  ("Gain (dB)") and the status box; on macOS VoiceOver reads each label
-  once and says "Diagnostics copied" when you press Copy Diagnostics.
-- Fixes: the VST3 plug-in saves its settings in hosts that take a
-  project's data a part at a time, as the VST3 rules allow, where the save
-  failed before, and fails a save the host reports as failed. When two
+  ("Gain (dB)") and the status box; on macOS VoiceOver no longer reads
+  some labels twice, and says "Diagnostics copied" when you press Copy Diagnostics.
+- Fixes: the VST3 plug-in saves the filter's name with a project in hosts
+  that take a project's data a part at a time, as the VST3 rules allow,
+  where that part of the save failed before, and a save the host reports
+  as failed now fails. When two
   loads overlap, the Audio Unit's log names the refusal it made. The LV2
   plug-in no longer assumes the host aligned its block length in memory.
   A fault while a chosen filter waits for the host to play it, as in
@@ -180,8 +184,9 @@ pre-commit runs it whenever the file changes.
   only by automated tests.
 - Checks of the changes since 0.22.79 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux, of the window's and Status's
-  new words, the screen-reader names, the messages and a VST3 save through a
-  host stream that takes a few bytes at a time. Nobody has seen the new
+  new words, the unit in the typed values' screen-reader names, the
+  messages and a VST3 save through a host stream that takes a few bytes at
+  a time. Nobody has seen the new
   words in a host or used a screen reader with them yet. On the signed 0.22.79 Apple silicon packages, installed
   over 0.22.68 from the installer, REAPER 7.86 (VST3) rendered the stereo
   repeat and echo examples and the mono repeat example with the expected
