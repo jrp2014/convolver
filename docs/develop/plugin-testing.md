@@ -698,7 +698,9 @@ Five CTest tests run when the adapter is built (label `au`):
   in its own field so that leaving it changes nothing, while the other
   slider leaves it alone, typing again after Return, a box left unchanged
   setting nothing (neither its rounded text nor a value older than a host
-  change), a host change moving the slider), the window following the
+  change), a host change moving the slider while a half-typed Mix stays
+  in the field, and a restored preset updating that field after Return
+  while it still has focus), the window following the
   host window's light and dark appearance, the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, Manual and a host change

@@ -238,7 +238,9 @@ From the top, the window has:
   Clip-safe plays until the filter is estimated, or that the filter has no
   figure (silence).
   Moving or resetting a slider drops a value you had not finished typing
-  in its own box.
+  in its own box. On macOS, a host or preset change preserves a value you
+  are still typing. After you press Return, the box follows host and preset
+  changes even while it has keyboard focus.
   Leaving a box without changing it sets nothing, so the rounded value it
   shows does not replace a more exact one, or one the host has set since.
   Mix is labelled Dry and Wet at its ends. When there is no dry signal
