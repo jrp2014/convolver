@@ -141,8 +141,10 @@ def check_fft_notices(root, cli):
 LIBSNDFILE_NOTICE = 'licenses/Convolver-libsndfile.txt'
 
 
-def check_licences(root):
-    if (root / LIBSNDFILE_NOTICE).is_file():
+def check_licences(root, *, current=False):
+    """current: the package was staged from this source (release.stage), so
+    it cannot be an older candidate and must hold them."""
+    if current or (root / LIBSNDFILE_NOTICE).is_file():
         problems = libsndfile_licence_problems(
             root,
             macos=platform.system() == 'Darwin',
@@ -151,7 +153,7 @@ def check_licences(root):
         assert not problems, f'licence materials: {problems}'
 
 
-def check(root, validator=None, probe=None, version=None):
+def check(root, validator=None, probe=None, version=None, *, current=False):
     root = Path(root).resolve()
     for name in (
         'VST3/Convolver.vst3',
@@ -171,7 +173,7 @@ def check(root, validator=None, probe=None, version=None):
     check_audio_unit(root, version)
     check_lv2(root)
     check_trademarks(root)
-    check_licences(root)
+    check_licences(root, current=current)
     cli, tool, exporter = (
         staged_tool(root, name) for name in ('convolver', 'convolver-preset', 'convolver-equalizer-apo')
     )

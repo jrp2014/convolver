@@ -256,13 +256,12 @@ is compatible with version 3 of the GPL but not version 2:
 | The Audio Unit (macOS) | GPL-3.0-or-later | Built with Apple's AudioUnitSDK, which is under Apache-2.0 |
 | The VST3 plug-in on macOS | GPL-2.0-or-later | Reads sound files with macOS's own AudioToolbox, so it contains neither |
 
-This changes nothing about using Convolver: you may run it, for any purpose,
-under either version. It matters only if you pass the programs on to someone
-else. Then give them the `licenses/` folder with the programs, and offer the
+Neither version limits running Convolver, for any purpose. The difference
+matters only if you pass the programs on to someone else. Then give them the `licenses/` folder with the programs, and offer the
 corresponding source, which the release page links; each release's source
 bundle holds Convolver's code and the exact libraries the packages were built
-from. A copy of Convolver you change and build yourself is GPL-3.0-or-later
-too if you build it with libsndfile, and needs
+from. A copy of Convolver you change and build yourself must be passed on
+under GPL-3.0-or-later too if it is built with libsndfile, and needs
 [its own identities](../develop/plugin-identities.md#if-you-distribute-a-modified-build)
 if you pass on a changed plug-in.
 
