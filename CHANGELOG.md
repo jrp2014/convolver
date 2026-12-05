@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.22.87] - 2026-12-05
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.87) uses plainer words in its window and Status, tells waiting for the host from a mismatch, gives advice that works where it is read, names more of its window for screen readers and saves the filter's name in VST3 hosts that take a project's data a part at a time.
+
 ### Changed
 
 - Messages (DIAG-30): a file that cannot be opened or read reads "cannot
@@ -6961,7 +6965,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.79...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.87...HEAD
+[0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87
 [0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
 [0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68
 [0.22.41]: https://github.com/jrp2014/convolver/compare/v0.22.33...v0.22.41
