@@ -838,6 +838,18 @@ void window() {
                 text(mixField.stringValue) + ", slider " + std::to_string(mix.doubleValue) +
                 ", focused " + std::to_string(host.firstResponder == mixEditor));
 
+    // Aborting an edit bypasses the field's action. The next host change
+    // must refresh the box just as it does after an ordinary commit.
+    [mixEditor selectAll:nil];
+    [mixEditor insertText:@"8" replacementRange:mixEditor.selectedRange];
+    require([mixField abortEditing] && mixField.currentEditor == nil,
+            "the unfinished Mix edit did not abort");
+    check(AudioUnitSetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, 65, 0),
+          "Mix from the host after aborting the edit");
+    [view refresh];
+    require(mix.doubleValue == 65 && [mixField.stringValue isEqualToString:@"65"],
+            "Mix after aborting the edit: " + text(mixField.stringValue));
+
     // A host may close the window and keep the view in it: the twice-a-second
     // read stops, so the unit can be disposed of (the independent review).
     [host close];

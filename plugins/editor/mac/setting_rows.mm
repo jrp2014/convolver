@@ -251,6 +251,8 @@ constexpr CGFloat unit_field = layout::unit_width;
     // Return commits the text but leaves the field editor focused. Protect
     // only an unfinished edit, and leave the selection alone on idle reads.
     NSTextField* field = _values[i];
+    if (typed_ == static_cast<NSInteger>(i) && !field.currentEditor)
+        typed_ = -1; // AppKit can abort the edit without sending the field's action.
     if (typed_ != static_cast<NSInteger>(i) && ![field.stringValue isEqualToString:number])
         field.stringValue = number;
     controls_[i].accessibilityValueDescription =
