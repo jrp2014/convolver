@@ -26,7 +26,9 @@
   [Convolver's window](../docs/use/plugin-window.md).
 - Configurations (DIAG-26): an IR file name that leads to a folder says so,
   and one the system does not let Convolver read says permission was
-  denied, where both said the file was not found (code `unreadable-asset`).
+  denied, where both said the file was not found (code `unreadable-asset`);
+  so does a folder or an unopenable file with a raw filter's name (`.pcm`,
+  `.raw`), which was reported as a damaged raw filter.
   A negative delay is told to be 0 or more, not "Use a smaller delay", and
   a delay over the limit is given the limit in milliseconds at the
   configuration's rate. See
@@ -34,7 +36,8 @@
 
 ## For contributors
 
-- Tests (DIAG-26): `native.cli` checks the folder and delay messages;
+- Tests (DIAG-26): `native.cli` checks the folder (also under a raw
+  filter's name), unopenable raw filter and delay messages;
   `native.host_report` checks the copied report has no ".;" and no run of
   blank lines, and that a long Status line drops the log's pointer before
   the reason.

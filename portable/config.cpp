@@ -728,6 +728,21 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         }
         std::unique_ptr<SoundFile> ir;
         const bool raw = raw_filter(resolved, reader);
+        // DIAG-26: a folder is there, so it is neither "not found" nor, for a
+        // name that says raw, a damaged raw filter.
+        const auto folder = [&] {
+            std::error_code ec;
+            return ConfigurationError(
+                "unreadable-asset", path.ir.location,
+                {"IR file '" + path.ir.spelling + "' is a folder, not a sound file",
+                 "The name on line " + std::to_string(path.ir.location.line) +
+                     " leads to the folder " +
+                     utf8_string(std::filesystem::absolute(resolved, ec)) + ".",
+                 "Name the IR file inside it, relative to the configuration's folder.",
+                 {}});
+        };
+        if (std::error_code ec; raw && std::filesystem::is_directory(resolved, ec))
+            throw folder();
         // Appended to errors about a file whose name says raw but whose content
         // was read as a sound file, so the user knows why.
         const std::string read_as_sound =
@@ -741,10 +756,17 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      : reader.open(resolved);
         } catch (const std::exception& e) {
             std::error_code ec; // On failure absolute() returns an empty path.
+            // DIAG-26: a raw filter that cannot even be opened (permissions,
+            // a sandbox) is unreadable, and the sample-type advice is beside
+            // the point; one that opens but fails to read is damaged.
             if (raw && std::filesystem::is_regular_file(resolved, ec))
-                throw ConfigurationError(
-                    "damaged-asset", path.ir.location,
-                    about_raw_filter(path.ir.spelling, advice_of(e), raw_encoding, who));
+                throw std::ifstream(resolved, std::ios::binary).is_open()
+                    ? ConfigurationError(
+                          "damaged-asset", path.ir.location,
+                          about_raw_filter(path.ir.spelling, advice_of(e), raw_encoding, who))
+                    : ConfigurationError(
+                          "unreadable-asset", path.ir.location,
+                          about_ir_file("raw filter '" + path.ir.spelling + "': ", advice_of(e)));
             // The file is there but the reader cannot read it (damaged, or
             // a codec its build lacks): the path hint below would mislead.
             if (!raw && std::filesystem::is_regular_file(resolved, ec))
@@ -769,13 +791,7 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
             // look at (a sandboxed host), is there: "not found" would mislead.
             const auto where = utf8_string(std::filesystem::absolute(resolved, ec));
             if (std::filesystem::is_directory(resolved, ec))
-                throw ConfigurationError(
-                    "unreadable-asset", path.ir.location,
-                    {"IR file '" + path.ir.spelling + "' is a folder, not a sound file",
-                     "The name on line " + std::to_string(path.ir.location.line) +
-                         " leads to the folder " + where + ".",
-                     "Name the IR file inside it, relative to the configuration's folder.",
-                     {}});
+                throw folder();
             std::error_code status_error;
             static_cast<void>(std::filesystem::status(resolved, status_error));
             // macOS privacy and sandbox refusals give EPERM, Unix modes EACCES.

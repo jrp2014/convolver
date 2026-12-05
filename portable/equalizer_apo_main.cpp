@@ -56,7 +56,10 @@ std::vector<eapo::Source> load(const fs::path& input) {
     // PERF-45: each entry's filter as inspection decoded it, so every IR is
     // read once, and the export holds what was checked.
     std::vector<std::optional<convolver::Configuration>> decoded;
-    const auto report = convolver::detail::inspect_configuration(input, options, {}, &decoded);
+    // DIAG-25: this tool has no --raw-filter-format, so a raw filter's advice
+    // is a tool's (convert it to WAV), not the command line's.
+    const auto report = convolver::detail::inspect_configuration(
+        input, options, {}, &decoded, convolver::detail::Chooser::options);
     if (!report.valid) {
         std::string message = utf8_string(input) + " cannot be exported until these are fixed:";
         for (const auto& d : report.diagnostics)
