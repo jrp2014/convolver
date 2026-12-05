@@ -187,6 +187,7 @@ outside the audio callback.
 ([inspection](../use/command-line.md#inspecting-and-validating-configurations)),
 and the core's `convolver::analyze_configuration` returns latency, tail, FFT
 length, accounted storage and partitions for an in-memory `Configuration`.
+Set `InspectionOptions::latency_frames` to inspect a specific engine latency.
 
 ### Writing files
 

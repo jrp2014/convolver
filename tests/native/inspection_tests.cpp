@@ -89,7 +89,7 @@ void run(const fs::path& dir) {
     for (std::size_t block : {1u, 3u, 17u, 100u, 256u, 1023u}) {
         const auto analysis = analyze_configuration(cfg, block);
         InspectionOptions options;
-        options.block_frames = block;
+        options.latency_frames = block;
         const auto report = inspect_configuration(dir / "room.cfg", options);
         require(report.valid && report.configurations.size() == 1, "valid single report");
         const auto& leaf = report.configurations[0];
@@ -453,7 +453,7 @@ void run(const fs::path& dir) {
     rejects_argument(
         [&] {
             InspectionOptions o;
-            o.block_frames = max_block_frames + 1;
+            o.latency_frames = max_block_frames + 1;
             inspect_configuration(dir / "room.cfg", o);
         },
         "latency above the limit");
