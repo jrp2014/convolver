@@ -210,7 +210,7 @@ void window() {
     [latency selectItemAtIndex:5];
     [latency sendAction:latency.action to:latency.target];
     require(handler.kinds(latency_id) == "bpe" && p.settings().latency == 1024 &&
-                p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
+                p.getLatencySamples() == 1024 && handler.latency_restarts() == 1,
             "Latency choice: " + handler.kinds(latency_id));
     [shown refresh];
     require([shown.settingValues[3].stringValue isEqualToString:@"Adds 21.3 ms"],
@@ -223,16 +223,16 @@ void window() {
     [latency sendAction:latency.action to:latency.target];
     latency_preparation_for_tests = nullptr;
     require(p.settings().latency == 2048 && p.getLatencySamples() == 1024 &&
-                handler.latency_restarts == 1,
-            "failed Latency choice: " + std::to_string(handler.latency_restarts) + " restarts");
+                handler.latency_restarts() == 1,
+            "failed Latency choice: " + std::to_string(handler.latency_restarts()) + " restarts");
     [shown refresh];
     require([shown.settingValues[3].stringValue
                 rangeOfString:@"pending: the previous latency still plays"]
                     .location != NSNotFound,
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
-                p.getLatencySamples() == 2048 && handler.latency_restarts == 2,
-            "restart: " + std::to_string(handler.latency_restarts) + " latency restarts");
+                p.getLatencySamples() == 2048 && handler.latency_restarts() == 2,
+            "restart: " + std::to_string(handler.latency_restarts()) + " latency restarts");
     [shown refresh];
     require([shown.settingValues[3].stringValue isEqualToString:@"Adds 42.7 ms"],
             "Latency note after the restart " + text(shown.settingValues[3].stringValue));

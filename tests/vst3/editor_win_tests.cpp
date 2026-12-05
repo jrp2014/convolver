@@ -573,7 +573,7 @@ void window(const fs::path& picture) {
                  reinterpret_cast<LPARAM>(latency));
     pump();
     require(handler.kinds(latency_id) == "bpe" && p.settings().latency == 1024 &&
-                p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
+                p.getLatencySamples() == 1024 && handler.latency_restarts() == 1,
             "Latency choice: " + handler.kinds(latency_id));
     require(text(setting(shown, 3, win::value)) == L"Adds 21.3 ms",
             "Latency note " + utf8(text(setting(shown, 3, win::value))));
