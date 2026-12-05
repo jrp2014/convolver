@@ -775,16 +775,6 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 throw ConfigurationError("unreadable-asset", path.ir.location,
                                          about_ir_file("IR file '" + path.ir.spelling + "': ",
                                                        advice_of(e), read_as_sound));
-            // ROBUST-14: beneath a folder that may not be searched, whether
-            // the file is there cannot be told, so it is not called missing.
-            if (std::error_code status_error;
-                !std::filesystem::exists(resolved, status_error) && status_error)
-                throw ConfigurationError(
-                    "unreadable-asset", path.ir.location,
-                    {"IR file '" + path.ir.spelling + "': cannot read this file",
-                     open_failure_cause(resolved).value_or(std::string()),
-                     std::string(permissions_fix),
-                     {}});
             // CFG-3: a name that is not UTF-8, which no file has.
             if (!valid_utf8(path.ir.spelling))
                 throw ConfigurationError(
@@ -799,24 +789,22 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Write the IR file's name, relative to the configuration's "
                      "folder.",
                      {}});
-            // DIAG-26: a folder, or a file the system will not let the host
-            // look at (a sandboxed host), is there: "not found" would mislead.
+            // DIAG-26: a folder is there, so "not found" would mislead; so
+            // would it for a path the system will not let the host look at
+            // (a sandboxed host, a folder that may not be searched), where
+            // whether the file is there cannot be told (ROBUST-14).
             const auto where = utf8_string(std::filesystem::absolute(resolved, ec));
             if (std::filesystem::is_directory(resolved, ec))
                 throw folder();
             std::error_code status_error;
             static_cast<void>(std::filesystem::status(resolved, status_error));
-            // macOS privacy and sandbox refusals give EPERM, Unix modes EACCES.
-            if (status_error == std::errc::permission_denied ||
-                status_error == std::errc::operation_not_permitted)
+            if (access_refused(status_error))
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
                     {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
                      "The system did not let this program look at " + where +
-                         " or a folder above it.",
-                     "Give the program access to that folder (on macOS: System Settings, "
-                     "Privacy & Security, Files and Folders), or check the permissions of the "
-                     "folders that hold it.",
+                         " or a folder above it, so it cannot tell whether the file is there.",
+                     std::string(permissions_fix),
                      {}});
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(

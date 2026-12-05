@@ -25,7 +25,8 @@
 - Command line and plug-ins (ROBUST-14): a configuration beneath a folder
   that may not be searched, whether a file of that name is there or not,
   gets Convolver's own "cannot read this file" error, which says it cannot
-  tell whether the file is there and to check the permissions, not a bare
+  tell whether the file is there and to give the program access to the
+  folder (on macOS, in System Settings) or check the permissions, not a bare
   file-system error ("cannot make canonical path") from `--filter` or
   `--validate`; so do an IR file a configuration names, an input, an FFTW
   wisdom file, a preset, a raw filter and a `--tune-fft` target there. An IR

@@ -664,6 +664,7 @@ def unsearchable_folder_tests(d):
             if '--json' in args:
                 report = json.loads(p.stdout)
                 assert not report['valid'], report
+                assert {item['code'] for item in report['diagnostics']} <= {'unreadable', 'unreadable-asset'}, report
                 text += ''.join(item['message'] for item in report['diagnostics'])
             assert p.returncode != 0, where
             assert 'cannot tell whether the file is there' in text, (where, text)
