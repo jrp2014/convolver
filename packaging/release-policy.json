@@ -110,7 +110,7 @@
       "url": "https://github.com/libsndfile/libsndfile/releases/download/{version}/libsndfile-{version}.tar.xz",
       "archive": "libsndfile.tar.xz",
       "directory": "libsndfile",
-      "license": "LGPL-2.1-or-later"
+      "license": "LGPL-2.1-or-later AND Apache-2.0"
     }
   },
   "vcpkg": {
@@ -147,7 +147,7 @@
         "vst3",
         "au"
       ],
-      "baseline_candidate": "macOS 14",
+      "baseline_candidate": "macOS 15",
       "status": "unverified",
       "evidence": [],
       "production": {
@@ -166,12 +166,16 @@
         "vst3",
         "au"
       ],
-      "baseline_candidate": "macOS 14",
+      "baseline_candidate": "macOS 15",
       "status": "unverified",
       "evidence": [],
       "production": {
         "signed": true,
-        "unverified": []
+        "unverified": [],
+        "host_execution": [
+          "native-intel",
+          "rosetta"
+        ]
       },
       "artifact": "Convolver-{version}-macos-x86_64.zip",
       "max_glibc": null

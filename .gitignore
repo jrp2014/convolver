@@ -87,3 +87,6 @@ __pycache__/
 /mono.wav
 /stereo.wav
 /crossover.wav
+
+# The user-guide website built by scripts/build_user_site.py (DOC-64)
+/site/

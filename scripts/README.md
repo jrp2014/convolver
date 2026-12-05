@@ -17,6 +17,7 @@ opening comment, and has a test under [`tests/`](../tests/).
 | [`check_doc_links.py`](check_doc_links.py) | Checks the local links and anchors in the maintained Markdown | `tests/documentation_links_tests.py` |
 | [`check_repository.py`](check_repository.py) | Checks the repository-wide rules in [automated checks](../docs/develop/workflow.md#automated-checks) | `tests/repository_checks_tests.py` |
 | [`trademarks.py`](trademarks.py) | Checks, or writes with `--fix`, the VST trademark wording | `tests/trademarks_tests.py` |
+| [`build_user_site.py`](build_user_site.py) | Builds the [user-guide website](../docs/develop/documentation.md#the-user-guide-website) from `docs/use/` (`--check` keeps nothing); the site workflow publishes what it builds | `tests/user_site_tests.py` |
 | [`fold_changes.py`](fold_changes.py) | Checks the change fragments (`--check`), or folds them into the shared records ([change fragments](../docs/develop/workflow.md#change-fragments)) | `tests/fold_changes_tests.py` |
 
 ## CI

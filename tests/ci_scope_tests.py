@@ -793,6 +793,8 @@ RELEASE_REFERENCES = {
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
+    'scripts/build_user_site.py': "Lint's pre-commit builds the user-guide website for every pull request (DOC-64)",
+    '.github/workflows/site.yml': 'publishes the user-guide website from main; not gated by ci_scope.py',
 }
 
 

@@ -12,8 +12,8 @@ package or from your own build. Afterwards, follow
 - On macOS and Windows, run the installer from the release page and keep its
   choices. On Linux, copy the bundles from the ZIP archive into your plug-in
   folders.
-- On a Mac, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
-  On Windows, take `windows-x86_64` unless your host is a
+- On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
+  On Windows 11, take `windows-x86_64` unless your host is a
   [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
   runtime first if you do not have it.
 - Then open the host and let it rescan its plug-ins.
@@ -136,6 +136,25 @@ installer says at the end that hosts may keep using it. The installer runs as an
 with another account's password to install, it looks in that account's
 folder, not yours.
 
+### From the 2006 Windows Convolver
+
+The Windows Convolver of 2005 and 2006 is a different program with
+different files: a VST 2 plug-in, `convolverVST.dll`, a DirectShow filter,
+`ConvolverFilter.ax`, and a Windows Media Player plug-in, `convolverWMP.dll`.
+This Convolver's plug-in is a VST3 plug-in, `Convolver.vst3`, and its
+installer neither replaces nor removes those files. So after installing:
+
+- Rescan in your host and insert **Convolver** from its VST3 plug-ins. A
+  host that also scans the folder holding `convolverVST.dll` may list the
+  old plug-in too; that one is still the 2006 version.
+- Projects that use the old plug-in keep using it, since the two have
+  different identities ([identities](plugins.md#identities)). To move a
+  project over, insert the new Convolver and choose the same `.cfg` file,
+  or a preset made from it.
+- Remove the old files once nothing uses them. For system-wide filtering,
+  which the DirectShow and Media Player front ends gave, use the
+  [Equalizer APO export](equalizer-apo.md).
+
 ## Linux
 
 Linux has the ZIP archive only ([check the download](#check-the-download)
@@ -230,9 +249,8 @@ on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `
 and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
 examples and presets made from them in `examples/first-use/`, a listening
 clip to play through Convolver in `examples/host-audio/`, these pages in
-`docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
-built with Apple's AudioUnitSDK (Apache-2.0); everything else is
-GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
+`docs/use/` (start with `docs/use/README.md`) and licence notices in
+`licenses/`. [Licences](#licences) says which licence covers each program.
 
 ### Check the download
 
@@ -242,6 +260,49 @@ SHA-256 checksum against the one published with it before installing:
 `Get-FileHash FILE` in PowerShell on Windows. The 64-character checksum it
 prints must equal the published one (case does not matter); if it does not,
 download the package again.
+
+## Licences
+
+Convolver's own source code is free software under the GNU General Public
+License, version 2 or (at your option) any later version (GPL-2.0-or-later).
+Most of the programs in a package are distributed under version 3 or later
+instead, because they are built with code under the Apache License 2.0, which
+is compatible with version 3 of the GPL but not version 2:
+
+| Program | Distributed under | Why |
+| --- | --- | --- |
+| The command-line tools in `bin/`, on every system | GPL-3.0-or-later | Built with libsndfile, which reads and writes their sound files. libsndfile is under the GNU Lesser General Public License 2.1 or later, and includes Apple's ALAC (Apple Lossless) code under Apache-2.0 |
+| The VST3 plug-in on Windows and Linux | GPL-3.0-or-later | Built with libsndfile, as the tools are |
+| The LV2 plug-in (Linux) | GPL-3.0-or-later | Built with libsndfile, as the tools are |
+| The Audio Unit (macOS) | GPL-3.0-or-later | Built with Apple's AudioUnitSDK, which is under Apache-2.0 |
+| The VST3 plug-in on macOS | GPL-2.0-or-later | Reads sound files with macOS's own AudioToolbox, so it contains neither |
+
+Neither version limits running Convolver, for any purpose. The difference
+matters only if you pass the programs on to someone else. Then give them the `licenses/` folder with the programs, and offer the
+corresponding source, which the release page links; each release's source
+bundle holds Convolver's code and the exact libraries the packages were built
+from. A copy of Convolver you change and build yourself must be passed on
+under GPL-3.0-or-later too if it is built with libsndfile, and needs
+[its own identities](../develop/plugin-identities.md#if-you-distribute-a-modified-build)
+if you pass on a changed plug-in.
+
+`licenses/` holds:
+
+- `Convolver.txt`: version 2 of the GPL, which covers Convolver's source code.
+- `GPL-3.0.txt`: version 3 of the GPL.
+- `Convolver-libsndfile.txt`: which programs contain libsndfile, Apple's
+  attribution for the ALAC code, and why those programs are GPL-3.0-or-later.
+- `libsndfile.txt` and `Apache-2.0.txt`: libsndfile's licence and the Apache
+  License 2.0 that covers its ALAC code; `upstream/` holds libsndfile's own
+  author and licence files.
+- `vst3sdk.txt`: the VST 3 SDK's MIT licence. Each plug-in's own credits, in
+  `Convolver.vst3/Contents/Resources/NOTICE.txt`, say which licence covers it.
+- The licences of the other code built in: the FFT code on Windows and Linux
+  (`PFFFT.txt` and `Ooura.txt`), the LV2 headers on Linux (`lv2.txt`), and on
+  macOS the Audio Unit's notice and AudioUnitSDK's licence
+  (`Convolver-AU.txt` and `audiounitsdk.txt`, also inside the component in
+  `Contents/Resources/licenses/`).
+- `DEPENDENCIES.json`: each library's release, source address and licence.
 
 <a id="unsigned-previews"></a>
 
@@ -299,8 +360,7 @@ all-users installation run `sudo sh "/Library/Application Support/Convolver/unin
 The script removes the shipped files in its own Library and leaves your
 own presets and files. If you installed just a plug-in, remove its bundle
 from the matching Library. On Windows, remove Convolver (or **Convolver
-(32-bit)**) in **Settings > Apps > Installed apps** (on Windows 10,
-**Apps & features**).
+(32-bit)**) in **Settings > Apps > Installed apps**.
 
 ## Check it worked
 

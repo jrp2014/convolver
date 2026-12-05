@@ -10,8 +10,8 @@ where to send it.
 **In short:**
 
 - Open an issue on [GitHub](https://github.com/jrp2014/convolver/issues/new/choose):
-  **Problem report** for a crash, wrong sound or refused filter, **Preview
-  feedback** for what worked, what was confusing or what you missed. You
+  **Problem report** for a crash, wrong sound or refused filter, **Feedback**
+  for what worked, what was confusing or what you missed. You
   need a free GitHub account.
 - On macOS and Windows, press **Copy Diagnostics** in Convolver's window
   and paste it into the report. On Linux, where the plug-in has no

@@ -48,10 +48,10 @@ Record each result under HOST-1 (VST3 hosts) or AU-4 (GarageBand) in
 
 ### Apple silicon and macOS 26
 
-A host loads only plug-ins built for the architecture it is running as. On an
-Apple silicon Mac, run every host natively (arm64) with the `macos-arm64`
-Convolver; an Intel Mac uses `macos-x86_64`. The `macos-arm64` preview needs
-macOS 14 or later. Checked on 23 October 2026:
+A host loads only plug-ins built for the architecture it is running as. For the Apple silicon
+package run the host natively (arm64). Use the [Intel host steps](#intel-mac-host-under-rosetta)
+to test the Intel package on Apple silicon. Both packages require macOS 15
+or later. These host versions were checked on 23 October 2026:
 
 - **REAPER:** use the **macOS Universal** download (`reaper782_universal.dmg`
   for version 7.82): one app with arm64 and x86_64 code, which runs natively on
@@ -793,6 +793,28 @@ Nonfinite samples, wrong tails, state corruption or policy-bypass requirements
 block qualification. Log each failure and add a deterministic regression when
 possible. The current automated tests cover allocation guards and finite numerical
 cases; no measured DAW deadline envelope is advertised.
+
+### Intel Mac host under Rosetta
+
+1. On an Apple silicon Mac with Rosetta installed, use a separate test account
+   or machine for the signed `macos-x86_64` candidate. Record the downloaded
+   ZIP or installer name and SHA-256, macOS version and build (`sw_vers`),
+   Apple silicon model and host version. Test the ZIP and installer separately.
+2. Quit the host. In Finder, select a universal host such as REAPER, open
+   **Get Info**, select **Open using Rosetta** and reopen it. In Activity
+   Monitor's CPU view, confirm the host process shows **Intel** in the **Kind**
+   column. Record that observation. If the host bridges effects, confirm the
+   process actually loading the plug-in runs as Intel too.
+3. Rescan, load the candidate and record the installed bundle path and version.
+   Check its executable with `lipo -archs` and record `x86_64`. Run the
+   [production qualification](#production-qualification) for each format
+   (VST3 and Audio Unit), including the three rates, mono and stereo, and
+   save/reopen. Record failures or any untested case in the report.
+4. Attach the [host evidence](releasing.md#production-gates) for each tested
+   file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
+   instead records `native-intel`. Native Intel CI continues to check AVX2
+   kernels; record the kernels actually observed if measuring DSP under Rosetta.
+   Quit the test host and restore its original **Open using Rosetta** setting.
 
 ## The Windows window in a host
 

@@ -80,9 +80,11 @@ How the workflow signs the packages:
 - Signed files are not byte-reproducible (the secure timestamp differs), but
   the corresponding source and the build are unchanged. A person building the
   source gets ad-hoc-signed bundles, which run on their own Mac without any
-  Apple key, so signing does not stop users running modified versions. The
-  production gate's licence review should still confirm this for the Audio
-  Unit's GPL-3.0-or-later terms.
+  Apple key, so signing does not stop users running modified versions, as
+  GPL-3.0-or-later requires of the Audio Unit and the tools
+  ([licences](../use/install.md#licences); the
+  [licence review](../archive/reviews/2026-12-05-licence-review.md) of
+  5 December 2026 relies on this).
 
 ## Account and cost
 

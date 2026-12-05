@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.20)
 # before the first project() (its CMAKE_OSX_DEPLOYMENT_TARGET documentation).
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET AND
    NOT DEFINED ENV{MACOSX_DEPLOYMENT_TARGET})
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "Oldest macOS the binaries run on")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Oldest macOS the binaries run on")
 endif()
 include(cmake/ConvolverVersion.cmake)
 project(Convolver VERSION ${CONVOLVER_VERSION} LANGUAGES CXX)

@@ -64,10 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
-| **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
-| **PLUG-82** | The Mac window's Gain or Mix field shows a preset's value while it keeps focus | jrp's 0.22.87 smoke test |
 
 ### Depends on
 
@@ -76,7 +73,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session on 0.22.87 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
-| **DOC-64** | A website for the user guides, built from `docs/use/` | The run-up to 1.0, and jrp's approval of the site tool |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
@@ -125,7 +121,12 @@ Foundation items are parked by owner decision instead.
   Developer ID signing and notarization on macOS
   ([macOS signing](docs/develop/macos-signing.md)), the
   Windows packages unsigned, verified minimum versions, dependency closure and
-  the final licence review. The pipeline's production path exists and
+  the final licence review (the
+  [review of 0.22.87](docs/archive/reviews/2026-12-05-licence-review.md),
+  5 December 2026, found libsndfile's ALAC code and jrp chose
+  GPL-3.0-or-later for the programs that contain it; jrp signed it off the
+  same day; **remains** confirming that the 1.0 candidate's packages hold
+  the same dependencies, or reviewing any that changed). The pipeline's production path exists and
   refuses while `production_enabled` is false. The published 0.22.27,
   0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
@@ -155,26 +156,6 @@ Foundation items are parked by owner decision instead.
   `latency_frames`, for what it has meant since PERF-2, in a pull request
   labelled `version:minor`. **Done when** that is on `main` before the 1.0
   tag.
-- [ ] **REL-40 — The systems 1.0 claims, with evidence.** jrp chose on 4
-  December 2026 the oldest systems the clean-machine jobs run, and a test
-  under Rosetta for the Intel Mac ([decisions](docs/project/decisions.md#releases)).
-  **Remains** macOS 15 as the deployment target and in the
-  [candidates table](docs/develop/releasing.md#candidates), install guide and
-  release scripts; the Windows Server 2025 and Windows 11 on Arm jobs named
-  as Windows 11's evidence; and the steps, evidence entry and
-  [release policy](packaging/release-policy.json) production rules for
-  `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
-  1.0 candidate can collect that evidence.
-- [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
-  December 2026 to plan one for 1.0
-  ([decisions](docs/project/decisions.md#documentation)): the pages of
-  `docs/use/` published as a site with a sidebar, search and per-system
-  tabs, built from the same files (for example with MkDocs on GitHub
-  Pages) by a workflow, so there is no second copy to keep in step.
-  **Remains** choosing the tool (a new dependency for jrp to approve), the
-  workflow, and links that work both on GitHub and on the site. **Done
-  when** the site publishes from `main` and the README and release notes
-  link it.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.87 files, with REAPER step 11's check that a file
@@ -325,17 +306,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
   §3.2). **Done when** one helper serves all three formats, the log line is
   the same in each, and the adapter tests pass unchanged.
-- [ ] **PERF-66 — Stop waiting for an Estimated search slot at once.**
-  `SearchSlots::take` (`portable/host_estimator.cpp`) asks `give_up` only
-  after each 20 ms wait, so when every slot is taken and the host is already
-  stopping or hurrying, it waits up to 20 ms more (external review,
-  4 December 2026). **Done when** it asks first, with a host test that a
-  search asked to give up while the slots are full returns at once.
-- [ ] **LV2-11 — A safe failure message in the restored-state test.** The
-  `parted` helper in `tests/lv2/adapter_tests.cpp` reads past the second
-  render when it is the shorter one; only a failing run reaches it
-  (external review, 4 December 2026). **Done when** it also checks the
-  second render's end and says when the lengths differ.
 - [ ] **PLUG-72 — `HostFilter`'s state as one value.** Its state is read
   from 14 flags and optionals through eight derived predicates
   (`plays_suiting`, `kept_unsuited`, `waits_for_settings`, `awaiting`,
@@ -363,17 +333,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
-- [ ] **PLUG-82 — A focused value field shows a preset's value.** In jrp's
-  0.22.87 smoke test in REAPER (5 December 2026), after typing `42` in the
-  Mac window's Mix field and pressing Return with focus left there, loading
-  a 100%-wet preset moved the audio, the host's parameter and the slider to
-  100% but the field kept reading `42` until Tab moved focus; reproduced
-  twice ([record](docs/archive/reviews/2026-12-05-smoke-0.22.87.md)). The
-  refresh in `plugins/editor/mac/setting_rows.mm` skips any field with a
-  `currentEditor`, which a field keeps after Return; the Gain field and the
-  Audio Unit share the code. **Done when** a field that is not being typed
-  in shows each new value, a half-typed value still survives refreshes, and
-  `au.editor` checks both.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
@@ -427,9 +386,9 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
   CamillaDSP, each refusing what it cannot represent; after CFG-1.
-- [ ] **COMPAT-1 — Files from released builds.** Thirteen previews' files are
+- [ ] **COMPAT-1 — Files from released builds.** Fourteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79
+  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.

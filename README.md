@@ -57,7 +57,7 @@ or the LV2 plug-in's file chooser instead.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Download | Apple silicon and Intel. The linked preview targets macOS 14. New candidates require macOS 15 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
 | Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
 | Plug-in window | Yes, in both | Yes | No: the host's own controls |
 | Command-line tools | Yes | Yes | Yes |
@@ -72,7 +72,7 @@ The screenshot shows the 0.22.87 preview in REAPER.
 
 | I want to… | Read |
 | --- | --- |
-| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md) |
+| Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md); every guide is also on the [user-guide website](https://jrp2014.github.io/convolver/), with search |
 | Download Convolver (macOS, Windows, Linux) | [0.22.87 release](https://github.com/jrp2014/convolver/releases/tag/v0.22.87), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
@@ -373,9 +373,12 @@ explains where the code came from and
 
 ## Licence
 
-GNU General Public License, version 2 or (at your option) any later version;
-see [COPYING](COPYING). The Audio Unit is distributed under version 3 or later
-([why](docs/use/plugins.md#audio-unit-licence)). If you distribute a modified
+Convolver's source code is under the GNU General Public License, version 2 or
+(at your option) any later version; see [COPYING](COPYING). The command-line
+tools, the Audio Unit, the LV2 plug-in and the VST3 plug-in on Windows and
+Linux are distributed under version 3 or later, because libraries they are
+built with include Apache-2.0 code
+([which, and why](docs/use/install.md#licences)). If you distribute a modified
 plug-in build, first give it its own identities
 ([how](docs/develop/plugin-identities.md#if-you-distribute-a-modified-build)).
 

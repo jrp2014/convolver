@@ -1706,8 +1706,8 @@ were recorded in the repository; this log is their first written record.
 
 - **21 October 2026.** The Audio Unit is built with Apple's AudioUnitSDK and
   distributed under GPL-3.0-or-later with its Apache-2.0 notices; everything
-  else stays GPL-2.0-or-later. See [Audio Unit
-  licence](../use/plugins.md#audio-unit-licence).
+  else stays GPL-2.0-or-later. See
+  [licences](../use/install.md#licences).
 - **22 October 2026.** AudioUnitSDK 1.4.0, so the AU target builds as C++23
   while everything else stays C++20 (the pin is replaced by CI-6, 24 October
   2026; the C++23 choice stands). See [Build from

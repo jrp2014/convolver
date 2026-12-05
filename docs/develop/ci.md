@@ -260,8 +260,10 @@ preview also passes every workflow started by hand on its tag
 ### Documentation-only pull requests
 
 A pull request that changes only documentation runs Lint, which has every
-documentation check: Markdown, links and anchors, the repository rules and the
-plug-in identity check. The workflows that build or package start with a short
+documentation check: Markdown, links and anchors, the repository rules, the
+plug-in identity check and a strict build of the
+[user-guide website](documentation.md#the-user-guide-website),
+which the `User-guide website` workflow publishes from `main`. The workflows that build or package start with a short
 `scope` job on Linux, which runs [`ci_scope.py`](../../scripts/ci_scope.py) on
 the files the pull request changes; their other jobs then show as skipped.
 Manual and scheduled runs always run everything; pushes to `main` run
