@@ -615,17 +615,23 @@ def long_path_tests(d):
 
 
 def unsearchable_folder_tests(d):
-    """ROBUST-14: a filter beneath a folder that may not be searched, there or not, gets Convolver's
-    own unreadable-file error from --filter and --validate --json, which says it cannot tell whether
-    the file is there, never a bare file-system error. Skipped where the permission does not stop
-    the read (Windows, or root)."""
+    """ROBUST-14: a filter, an IR file or an input beneath a folder that may not be searched, there
+    or not, gets Convolver's own error from --filter and --validate --json, which says it cannot tell
+    whether the file is there and to check the permissions, never a bare file-system error or a
+    claim that it is missing. Skipped where the permission does not stop the read (Windows, or
+    root)."""
     if sys.platform == 'win32':
         return
     locked = d / 'locked'
     locked.mkdir()
     (locked / 'filter.cfg').write_text('48000 1 1 0\n0\n0\n')
+    pcm(locked / 'impulse.wav', [16384])
+    pcm(locked / 'in.wav', [1000, -1000])
     src = d / 'locked-in.wav'
     pcm(src, [1000, -1000])
+    # Filters in a readable folder that name IR files beneath the locked one.
+    for name in ('impulse.wav', 'absent.wav'):
+        (d / f'locked-{name}.cfg').write_text(f'48000 1 1 0\n0\n0\nlocked/{name}\n0\n0\n0\n')
     locked.chmod(0)
     try:
         try:
@@ -635,26 +641,35 @@ def unsearchable_folder_tests(d):
         else:
             print('skipped the unsearchable-folder checks: the permission does not apply')
             return
-        for name in ('filter.cfg', 'absent.cfg'):
-            path = locked / name
-            for args, label in (
-                (['--filter', path, '--input', src, '--output', d / 'locked-out.wav'], '--filter'),
-                (['--validate', path, '--json'], '--validate --json'),
-            ):
-                p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
-                text = p.stderr.decode(errors='replace')
-                if label != '--filter':
-                    report = json.loads(p.stdout)
-                    assert not report['valid'], report
-                    text += ''.join(item['message'] for item in report['diagnostics'])
-                where = f'{label} {name}'
-                assert p.returncode != 0, where
-                assert 'cannot read this file' in text and 'cannot tell whether the file is there' in text, (
-                    where,
-                    text,
-                )
-                for wrong in ('filesystem error', 'There is no file', 'The file is there'):
-                    assert wrong not in text, (where, text)
+        out = d / 'locked-out.wav'
+        cases = []
+        for path in (
+            locked / 'filter.cfg',
+            locked / 'absent.cfg',
+            d / 'locked-impulse.wav.cfg',
+            d / 'locked-absent.wav.cfg',
+        ):
+            cases += [
+                (['--filter', path, '--input', src, '--output', out], f'--filter {path.name}'),
+                (['--validate', path, '--json'], f'--validate --json {path.name}'),
+            ]
+        good = d / 'locked-good.cfg'
+        pcm(d / 'locked-good-ir.wav', [16384])
+        good.write_text('48000 1 1 0\n0\n0\nlocked-good-ir.wav\n0\n0\n0\n')
+        for name in ('in.wav', 'absent.wav'):
+            cases.append((['--filter', good, '--input', locked / name, '--output', out], f'--input {name}'))
+        for args, where in cases:
+            p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+            text = p.stderr.decode(errors='replace')
+            if '--json' in args:
+                report = json.loads(p.stdout)
+                assert not report['valid'], report
+                text += ''.join(item['message'] for item in report['diagnostics'])
+            assert p.returncode != 0, where
+            assert 'cannot tell whether the file is there' in text, (where, text)
+            assert 'Check the permissions of the file and of the folders that hold it.' in text, (where, text)
+            for wrong in ('filesystem error', 'There is no file', 'The file is there'):
+                assert wrong not in text, (where, text)
     finally:
         locked.chmod(0o700)
 

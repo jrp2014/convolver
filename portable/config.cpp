@@ -727,6 +727,16 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 throw ConfigurationError("unreadable-asset", path.ir.location,
                                          about_ir_file("IR file '" + path.ir.spelling + "': ",
                                                        advice_of(e), read_as_sound));
+            // ROBUST-14: beneath a folder that may not be searched, whether
+            // the file is there cannot be told, so it is not called missing.
+            if (std::error_code status_error;
+                !std::filesystem::exists(resolved, status_error) && status_error)
+                throw ConfigurationError(
+                    "unreadable-asset", path.ir.location,
+                    {"IR file '" + path.ir.spelling + "': cannot read this file",
+                     open_failure_cause(resolved).value_or(std::string()),
+                     std::string(permissions_fix),
+                     {}});
             // CFG-3: a name that is not UTF-8, which no file has.
             if (!valid_utf8(path.ir.spelling))
                 throw ConfigurationError(

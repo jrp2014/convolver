@@ -171,6 +171,8 @@ class SharedRenders(unittest.TestCase):
         self.assertEqual(calls, 1)
         self.assertTrue(results[0].startswith(f'0.22.68 {self.NAME} cli block 0: exit 1'), results[0])
         self.assertTrue(results[1].startswith(f'0.22.79 {self.NAME} cli block 0: exit 1'), results[1])
+        self.assertNotIn('rendered once', results[0])
+        self.assertIn(f'(rendered once, for 0.22.68 {self.NAME} cli block 0, whose files are the same)', results[1])
 
     def test_another_block_size_renders_again(self):
         results, calls = self.checks([(HERE / '0.22.79', 0), (HERE / '0.22.79', 256)])

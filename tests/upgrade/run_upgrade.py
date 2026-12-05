@@ -150,12 +150,20 @@ class Renders:
             self.digests[path] = whole.hexdigest()
         return self.digests[path]
 
-    def get(self, key, render):
-        """render()'s (exit code, text, audio), made only the first time key is asked for."""
+    def get(self, key, render, label):
+        """render()'s (exit code, text, audio), made only the first time key is asked for.
+
+        A failed render's text may name the files of the check it was made for,
+        so a later check that shares it is told whose they are.
+        """
         self.checks += 1
         if key not in self.results:
-            self.results[key] = render()
-        return self.results[key]
+            self.results[key] = (render(), label)
+            return self.results[key][0]
+        (code, text, audio), first = self.results[key]
+        if code != 0:
+            text += f'\n(rendered once, for {first}, whose files are the same)'
+        return code, text, audio
 
 
 def interleaved_input(path, endian, raw_in):
@@ -236,8 +244,8 @@ def check_cli(folder, record, case, check, cli, exact, work, worst_seen, renders
         renders.digest(input_path),
         check['block_size'],
     )
-    code, text, audio = renders.get(key, render)
     label = f'{folder.name} {case["name"]} cli block {check["block_size"]}'
+    code, text, audio = renders.get(key, render, label)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     actual, rate = audio
@@ -280,7 +288,7 @@ def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen, ren
         case['outputs'],
         len(expected[0]),
     )
-    code, text, actual = renders.get(key, make)
+    code, text, actual = renders.get(key, make, label)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = text.split()
@@ -325,7 +333,7 @@ def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=Non
         case['outputs'],
         len(expected[0]),
     )
-    code, text, actual = renders.get(key, make)
+    code, text, actual = renders.get(key, make, label)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = text.split()
@@ -374,7 +382,7 @@ def check_au(folder, case, render, block, work, worst_seen, renders=None):
         block,
         latency + len(expected[0]),
     )
-    code, text, rendered = renders.get(key, make)
+    code, text, rendered = renders.get(key, make, label)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = [line.split() for line in text.splitlines() if line.startswith('latency ')]
