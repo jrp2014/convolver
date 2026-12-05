@@ -51,7 +51,7 @@ NSColor* status_colour(StatusTone tone) {
     case StatusTone::plain:
         break;
     }
-    return [NSColor labelColor]; // No filter, Waiting, Bypassed
+    return [NSColor labelColor]; // No filter, Waiting for host, Bypassed
 }
 NSString* _Nullable status_symbol(StatusSymbol symbol) {
     switch (symbol) {
@@ -360,7 +360,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
                                                    weight:NSFontWeightRegular],
                   [NSColor labelColor]);
-        value.accessibilityLabel = title;
+        // DIAG-30: spoken as the filter's, not the host's ("Filter sample
+        // rate"), since the heading is not read.
+        value.accessibilityLabel = [@"Filter " stringByAppendingString:title.lowercaseString];
         NSStackView* column =
             stack(@[ heading, value ], NSUserInterfaceLayoutOrientationVertical, 1);
         if ([title isEqualToString:@"Speakers"]) {
@@ -381,7 +383,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
     // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
     // with the filter's name, holding every file action (Choose File…, Reload,
-    // Reload When the File Changes, and recent files). The single-line watch
+    // Auto-Reload While Window Is Open, and recent files). The single-line watch
     // note sits beside it so toggling watching never shifts anything, and the
     // full filename stays available in its tooltip and to assistive technology.
     _chooseButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
@@ -389,7 +391,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_chooseButton addItemWithTitle:@"Choose Filter"]; // A pull-down's first item is its title.
     _chooseButton.menu.delegate = self;
     _chooseButton.menu.autoenablesItems = NO; // refresh and updateFilterMenu enable each item.
-    // A chosen item does not tick itself: only Reload When the File Changes
+    // A chosen item does not tick itself: only Auto-Reload While Window Is Open
     // has a tick, which watchToggled: sets.
     static_cast<NSPopUpButtonCell*>(_chooseButton.cell).altersStateOfSelectedItem = NO;
     _chooseButton.accessibilityLabel = @"Choose Filter";
@@ -407,7 +409,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                          keyEquivalent:@""];
     _reloadItem.target = self;
     _reloadItem.toolTip = @(reload_help);
-    _watchItem = [_chooseButton.menu addItemWithTitle:@"Reload When the File Changes"
+    _watchItem = [_chooseButton.menu addItemWithTitle:@"Auto-Reload While Window Is Open"
                                                action:@selector(watchToggled:)
                                         keyEquivalent:@""];
     _watchItem.target = self;
@@ -477,7 +479,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _explanationView.horizontallyResizable = NO;
     _explanationView.textContainer.containerSize = NSMakeSize(text_width, CGFLOAT_MAX);
     _explanationView.textContainer.widthTracksTextView = YES;
-    _explanationView.accessibilityLabel = @"What Convolver plays, why, and what to do";
+    _explanationView.accessibilityLabel = @"Filter status details"; // DIAG-30
     // A file dropped on the text goes to the window, not into the text.
     [_explanationView unregisterDraggedTypes];
     scroll_.documentView = _explanationView;
@@ -490,6 +492,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     note_label.stringValue = @"Note:";
     note_label.alignment = NSTextAlignmentRight;
     note_label.selectable = NO;
+    note_label.accessibilityElement = NO; // DIAG-30: the note's own label says it.
     fixed_width(note_label, form_label);
     _noteField = wrapping(small_font(), secondary_text(), text_width - form_label - form_gap);
     _noteField.accessibilityLabel = @"Note";
@@ -558,7 +561,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSTextField* heading = label([NSFont systemFontOfSize:[NSFont systemFontSize]
                                                    weight:NSFontWeightSemibold],
                                  [NSColor labelColor]);
-    heading.stringValue = @"Audio";
+    heading.stringValue = @"Host and signal"; // DIAG-28
     heading.selectable = NO;
     [self add:heading after:4];
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
@@ -574,9 +577,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceButton.title = @"";
     _referenceButton.target = self;
     _referenceButton.action = @selector(referenceToggled:);
-    _referenceButton.accessibilityLabel = @"File, software and log";
+    _referenceButton.accessibilityLabel = @"Technical details";
     NSTextField* caption = label(small_font(), secondary_text());
-    caption.stringValue = @"File, software and log";
+    caption.stringValue = @"Technical details";
     caption.selectable = NO;
     // Copy Diagnostics and Show Log on the same row as the section they
     // belong with, Show Log rightmost, rather than in a bar along the bottom.
@@ -584,7 +587,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                             target:self
                                             action:@selector(putDiagnosticsOnPasteboard:)];
     _diagnosticsButton.toolTip = @(diagnostics_help);
-    _logButton = [NSButton buttonWithTitle:@"Show Log" target:self action:@selector(showLog:)];
+    _logButton = [NSButton buttonWithTitle:@"Show Log in Finder"
+                                    target:self
+                                    action:@selector(showLog:)];
     _logButton.toolTip = ns(log_help("the Finder"));
     NSStackView* disclosure = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 4);
     [disclosure addView:_referenceButton inGravity:NSStackViewGravityLeading];
@@ -597,6 +602,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField = wrapping(small_font(), secondary_text(), inner);
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
+    _referenceField.accessibilityLabel = @"Technical details"; // DIAG-28: as its disclosure.
     fixed_width(_referenceField, inner);
     [self add:_referenceField after:0];
 
@@ -750,6 +756,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         name.stringValue = ns(fact.label);
         name.toolTip = help;
         name.selectable = NO;
+        name.accessibilityElement = NO; // DIAG-30: the value carries the label.
         fixed_width(name, fact_label);
         NSTextField* value = wrapping(body_font(), [NSColor labelColor], inner - fact_label - 10);
         value.allowsEditingTextAttributes = YES; // Keeps the note's colour when selected.
@@ -815,7 +822,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
     _statusField.toolTip = c.status_help.empty() ? nil : ns(c.status_help); // PLUG-52.
-    _bypassButton.toolTip = ns(c.bypass_help); // DIAG-17: what bypass plays now.
+    _bypassButton.toolTip = ns(c.bypass_help);               // DIAG-17: what bypass plays now.
+    _bypassButton.accessibilityHelp = _bypassButton.toolTip; // DIAG-30: and for VoiceOver.
     NSString* symbol = status_symbol(c.symbol);
     _statusSymbol.image =
         symbol ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] : nil;
@@ -857,7 +865,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [scroll_ flashScrollers];
 }
 
-// PLUG-76: beside Choose Filter while Reload When the File Changes is on,
+// PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open is on,
 // the single-line watch note ("Reloads when room.cfg changes."), with the
 // full text in its tooltip and accessibility label.
 - (void)showWatchNote {
@@ -867,8 +875,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     _watchNoteField.stringValue = shown;
     _watchNoteField.toolTip = shown.length ? shown : nil;
+    // DIAG-30: VoiceOver reads its whole text once (the value); a label the
+    // same as the value was read twice.
     _watchNoteField.accessibilityElement = shown.length > 0;
-    _watchNoteField.accessibilityLabel = shown.length ? shown : nil;
 }
 
 // PLUG-76: below Choose Filter, a refused file's note ("Could not load “broken.wav”."), hidden when
@@ -1013,11 +1022,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [menu addItemWithTitle:@"No Recent Filters" action:nil keyEquivalent:@""].enabled = NO;
         return;
     }
-    [menu addItemWithTitle:@"Recent" action:nil keyEquivalent:@""].enabled = NO; // A heading.
+    [menu addItemWithTitle:@"Recent Filters" action:nil keyEquivalent:@""].enabled =
+        NO; // A heading.
     for (NSMenuItem* item in recent)
         [menu addItem:item];
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItemWithTitle:@"Clear Recent" action:@selector(clearRecent:) keyEquivalent:@""]
+    [menu addItemWithTitle:@"Clear Recent Filters" action:@selector(clearRecent:) keyEquivalent:@""]
         .target = self;
 }
 
@@ -1154,6 +1164,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // window restarts its timer.
     NSButton* pressed = _diagnosticsButton;
     pressed.title = @"Copied";
+    // DIAG-30: VoiceOver says so too, as the title change alone is silent.
+    NSAccessibilityPostNotificationWithUserInfo(
+        pressed, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : @"Diagnostics copied",
+            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+        });
     const NSUInteger press = ++copies_;
     __weak NSButton* weakPressed = pressed;
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;

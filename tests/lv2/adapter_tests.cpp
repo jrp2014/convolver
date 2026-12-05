@@ -234,7 +234,7 @@ void bundle(host::World& world) {
             {lv2::Status::no_filter, "No filter"},
             {lv2::Status::load_failed, "Load failed"},
             {lv2::Status::loading, "Loading"},
-            {lv2::Status::fault, "Fault"}};
+            {lv2::Status::fault, "Audio fault"}};
         for (const auto& [value, label] : labels) {
             bool found = false;
             LILV_FOREACH(scale_points, i, points) {
@@ -404,6 +404,9 @@ void status_and_log(host::World& world, const Fixture& f) {
           label + "failed first load: status load failed");
     check(p->log.contains(LV2_LOG__Error, "never resamples"),
           label + "failed first load: the explanation reaches log:log");
+    // DIAG-30: the line names the instance, so two instances' lines differ.
+    check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
+          label + "failed first load: the log line names the instance");
     {
         const auto r = p->failure();
         check(r && r->kind == HostFailureKind::sample_rate && r->request.number == 1 && r->silent &&
@@ -1145,7 +1148,7 @@ void worker_loads(host::World& world, const fs::path& work) {
               "a fault while the replacement was prepared shows as Fault against it");
         check(p->log.contains(LV2_LOG__Error, "invalid samples") &&
                   p->log.contains(LV2_LOG__Error, "around a filter change") &&
-                  !p->log.contains(LV2_LOG__Error, "status shows Fault"),
+                  !p->log.contains(LV2_LOG__Error, "status shows Audio fault"),
               "a fault while the replacement was prepared is not explained as around a filter "
               "change");
     }

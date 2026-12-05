@@ -105,9 +105,9 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
                 return "Choose a mono, stereo or true-stereo filter for this stereo track.";
             return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
         }
-        return "The host settings have changed. Try the filter again.";
+        return "The host audio settings have changed. Try the filter again.";
     }
-    return original_fix.empty() ? "See File, software and log for details." : original_fix;
+    return original_fix.empty() ? "Technical details, below, give the whole reason." : original_fix;
 }
 // The retained filter has its own sentence after the refusal. Keep its name
 // verbatim, including the capitalization chosen by the user.
@@ -152,12 +152,12 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
     // plays is what bypass plays, as host_status() says; playing_words() and
     // failure_consequence() say it.
     const auto no_filter_plays = [&] {
-        // PLUG-44: before the host's settings, the heading's "None" and the
+        // PLUG-44: before the host's settings, the heading's "No filter loaded" and the
         // status say there is no filter; what follows says why nothing is
         // known yet.
         if (!host)
             return std::string();
-        // PLUG-52: the heading's "None" and the status already say there is
+        // PLUG-52: the heading's "No filter loaded" and the status already say there is
         // no filter, so the message starts with what plays ("Audio passes
         // unchanged."); the log puts "No filter." before the same words.
         return no_filter_words(filter, *host, facts.settings, facts.bypassed);
@@ -172,7 +172,7 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
     // Which state the report explains, in the order Status gives it
     // (host_status_value()).
     const auto status = host_status_value(filter, host.has_value(), facts.bypassed);
-    // PLUG-44: a filter that waits for settings that suit it shows Waiting,
+    // PLUG-44: a filter that waits for settings that suit it shows Mismatch,
     // and is explained as a filter that does not suit the host.
     if ((status == HostStatus::load_failed || filter.waits_for_settings()) && explained) {
         auto a = shown_failure_message(*explained, filter.played_with(host));
@@ -189,6 +189,16 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
             if (filter.kept_unsuited())
                 m.plays += " The filter is kept and waits for audio settings that suit it: it "
                            "plays when the host next starts the plug-in with them.";
+        }
+        // DIAG-28 (jrp, 4 December 2026): a restored failure says first what
+        // the user hears, in jrp's words; the log keeps the full message.
+        if (explained->kind == HostFailureKind::saved_failure && !kept_after_refusal) {
+            m.problem = "No filter is playing.";
+            m.plays.clear();
+            m.cause = "The project or preset was saved after a filter failed to load.";
+            m.fix = facts.chooses_files ? "Choose a filter to hear audio again."
+                                        : "Load a Convolver preset to hear audio again.";
+            m.note.clear();
         }
         if (chosen_away(explained->kind))
             m.action = choose;
@@ -228,7 +238,8 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
                       ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
                       "filter.";
         }
-    } else if (status == HostStatus::active || status == HostStatus::unchecked) {
+    } else if (status == HostStatus::active || status == HostStatus::unchecked ||
+               status == HostStatus::mismatch) {
         // PLUG-22: while it plays, the window's heading names the filter and
         // the Audio section describes it, so nothing is said here.
         if (!host && filter.awaiting()) // PLUG-27, jrp's words (20 November 2026).
@@ -340,7 +351,7 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
         const auto frames = channel < delays.size() ? delays[channel] : 0;
         if (frames == 0)
             return std::string();
-        // Under 0.05 ms in frames only, as Ring-out, not "(0.0 ms)".
+        // Under 0.05 ms in frames only, as Tail, not "(0.0 ms)".
         const auto time =
             frames * 20000.0 >= c.sample_rate ? duration(frames, c.sample_rate) : std::string();
         return " delayed " + std::to_string(frames) + (frames == 1 ? " frame" : " frames") +
@@ -428,7 +439,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-44: one line, not two with the message's words again.
         // DIAG-26: a value of its own, capitalised as the others are; hosts
         // send their audio settings when they set the plug-in up, not on Play.
-        audio.push_back({"Host",
+        audio.push_back({"Host audio settings",
                          "Not sent by the host yet",
                          {},
                          false,
@@ -443,9 +454,9 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-44: what the host gives matches the facts under the filter's
         // name, so one line says so rather than repeating them (also after
         // a refusal for another reason, an unreadable file say).
-        audio.push_back({"Host",
+        audio.push_back({"Host audio settings",
                          host_rate_text(*host) + ", " + arrow_ports(host->inputs, host->outputs),
-                         "✓ suits the filter", false,
+                         "✓ matches the filter", false,
                          "The sample rate and channels the host runs the plug-in with: the "
                          "filter's own."});
     } else {
@@ -516,22 +527,29 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         } else {
             routes = routing_words(*c);
         }
-        audio.push_back({"Routing", std::move(routes),
-                         idle                      ? "(not playing)"
-                         : each                    ? "(the one-channel filter on each channel)"
-                         : true_stereo_routing(*c) ? "(true stereo)"
-                         : delayed(*c)             ? "(with input or output delays)"
-                                                   : "",
-                         false,
-                         "Which input feeds which output through the filter; ×0.5 is a gain "
-                         "on that route. A filter with one input and one output plays on each "
-                         "channel, and a four-channel IR file on two channels plays as true "
-                         "stereo. File, software and log lists every output's routes."});
+        // DIAG-28: bypass is named here too, as the routes do not play then.
+        const std::string kind = idle                      ? "not playing"
+                                 : each                    ? "mono filter on each channel"
+                                 : true_stereo_routing(*c) ? "true stereo"
+                                 : delayed(*c)             ? "with input or output delays"
+                                                           : "";
+        const std::string bypass = facts.bypassed && !idle ? "bypassed" : "";
+        audio.push_back(
+            {"Routing", std::move(routes),
+             kind.empty() && bypass.empty()
+                 ? std::string()
+                 : "(" + kind + (kind.empty() || bypass.empty() ? "" : ", ") + bypass + ")",
+             false,
+             "Which input feeds which output through the filter; ×0.5 is a linear "
+             "gain on that route (half the level). A filter with one input and one "
+             "output plays on each channel, and a four-channel IR file on two "
+             "channels plays as true stereo. Technical details list every output's "
+             "routes."});
     }
 
     // PLUG-22: the latency is not a fact here; the Latency setting shows the
     // time it adds, and the note says when a choice is not in use yet.
-    // PLUG-44: Ring-out shows only when it says more than the filter's
+    // PLUG-44: Tail shows only when it says more than the filter's
     // Length: a filter of n taps rings out for n - 1 frames at its own rate,
     // so the line shows for delays, a Latency, another rate, or with no
     // filter a tail that is not zero. Compared in frames, as the two round
@@ -549,7 +567,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         c ? facts.tail_frames + 1 != longest_taps(*c) || (tail_rate && tail_rate != c->sample_rate)
           : facts.tail_frames != 0;
     if (says_more)
-        audio.push_back({"Ring-out", ring_out, "", false,
+        audio.push_back({"Tail", ring_out, "", false,
                          "How long the output goes on after the input stops (the filter's tail)."});
 
     if (c && filter.filter_peak() > 0) {
@@ -582,13 +600,15 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         const bool far = noise > 0 && 20 * std::log10(peak / noise) > far_above;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =
-            !far ? std::string()
-            : estimate
-                ? "rarely reached by music: Gain mode Estimated plays " + decibels(*estimate) + "; "
-                : std::string("rarely reached by music: try Gain mode Estimated; ");
+            !far       ? std::string()
+            : estimate ? "rarely reached by music: Gain mode Auto (Estimated) plays " +
+                             decibels(*estimate) + "; "
+                       : std::string("rarely reached by music: try Gain mode Auto (Estimated); ");
         std::string note;
         if (within_full_scale) {
-            note = set ? "won't clip at this Gain and Mix" : "won't clip in this Gain mode and Mix";
+            // DIAG-28: the bound holds for input up to full scale.
+            note = set ? "won't clip input up to full scale at this Gain and Mix"
+                       : "won't clip input up to full scale in this Gain mode and Mix";
         } else if (set && no_clip_db >= min_gain_db) {
             // The user enters this number. Rounding to nearest could suggest
             // a gain above the bound (a twofold peak needs more than -6.0 dB).
@@ -597,11 +617,11 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         } else if (!filter.gains().no_clipping_db) {
             note = "reduce the filter's gain in the source file; Clip-safe plays silence";
         } else if (set) {
-            note = rarely + "Manual Gain cannot go low enough; use Gain mode Clip-safe";
+            note = rarely + "Manual gain cannot go low enough; use Gain mode Clip-safe (Static)";
         } else {
             note = facts.settings.gain_mode == GainMode::estimate && far
-                       ? "rarely reached by music; Gain mode Clip-safe rules it out"
-                       : rarely + "Gain mode Clip-safe rules out clipping";
+                       ? "rarely reached by music; Gain mode Clip-safe (Static) rules out clipping"
+                       : rarely + "Gain mode Clip-safe (Static) rules out clipping";
         }
         audio.push_back(
             // jrp (29 November 2026): the bound rounds up for display, the
@@ -609,13 +629,15 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
             // ("up to +6.1 dB", "set Manual gain to −6.1 dB") and the figure
             // shown is never below the bound; the calculations above keep
             // full precision.
-            {"Worst-case peak", "up to " + decibels(std::ceil(-no_clip_db * 10) / 10),
+            // DIAG-28: not a meter of what plays, so not "peak" alone.
+            {"Theoretical peak", "up to " + decibels(std::ceil(-no_clip_db * 10) / 10),
              "(" + note + ")", false,
              "The loudest output any full-scale input could make through the filter, at most, "
              "rounded up to a tenth of a decibel. "
              "Allow for float rounding. Music is usually quieter. For a long reverb "
-             "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
-             "level found by playing noise through the filter."});
+             "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
+             "plays a "
+             "level found by passing test noise through the filter, out of earshot."});
     }
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's
     // block size is with the reference lines, so its milliseconds are not
@@ -623,15 +645,16 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     return audio;
 }
 
+// DIAG-28: the request's number is the log's ("Request 3: ").
 std::string request_reference(const HostRequest& r) {
     return (r.source == HostFilterSource::file && !r.path.empty()
                 ? r.path
-                : std::string("a saved project or preset")) +
-           (r.number ? ", request " + std::to_string(r.number) : std::string());
+                : std::string("the project or preset")) +
+           (r.number ? " (request " + std::to_string(r.number) + " in the log)" : std::string());
 }
 // PLUG-53: the accepted filter's file, and with a named preset the filter
 // file's name it keeps first, since the heading names the preset
-// ("impulse.wav, from /presets/echo.vstpreset, request 3").
+// ("impulse.wav, from /presets/echo.vstpreset (request 3 in the log)").
 std::string filter_reference(const HostRequest& r) {
     if (!r.preset.empty() && !r.name.empty())
         return r.name + ", from " + request_reference(r);
@@ -707,10 +730,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // full identity ("0.18.5+gb3b45578b60f").
     std::string version = CONVOLVER_VERSION_STRING;
     version = version.substr(0, version.find('+'));
+    // DIAG-28: Apple's hosting service is left to the Software detail.
     r.title = "Convolver " + version + ", " + facts.format +
-              (program.empty() ? ""
-               : service       ? std::string(" in the host's plug-in process")
-                               : " in " + program);
+              (program.empty() || service ? std::string() : " in " + program);
     const auto m = message(filter, facts);
     r.problem = m.problem;
     r.plays = m.plays;
@@ -723,9 +745,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const auto& c = filter.filter();
     const auto& accepted = filter.accepted();
     if (c)
-        r.filter_name = heading_name(accepted, "Restored filter");
+        r.filter_name = heading_name(accepted, "Saved filter (no name)"); // DIAG-28
     else
-        r.filter_name = "None";
+        r.filter_name = "No filter loaded";
     if (c) {
         r.filter_rate = std::to_string(c->sample_rate) + " Hz";
         r.filter_channels = arrow_ports(c->input_channels, c->output_channels);
@@ -792,7 +814,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.latency_next_start = !facts.running && !r.latency_waits;
 
     if (c)
-        r.reference.emplace_back("Filter file", filter_reference(accepted));
+        r.reference.emplace_back("Filter source", filter_reference(accepted));
     // PLUG-33: which list entry a wider input bus chose, and why. Said of
     // the moment of choosing, not the host's present inputs, which may have
     // changed since without the file being read again (independent review
@@ -811,7 +833,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                           dry == HostDrySignal::present);
     }
     if (refused_request)
-        r.reference.emplace_back("Refused file", request_reference(refusal->request));
+        r.reference.emplace_back(
+            refusal->request.source == HostFilterSource::file ? "Refused file" : "Refused preset",
+            request_reference(refusal->request));
     // PLUG-52: what the host sends at a time; not delay Convolver adds.
     if (facts.max_frames)
         r.reference.emplace_back(

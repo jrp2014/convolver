@@ -36,7 +36,7 @@ PREFIXES = """\
 """
 
 # Status port values, as in plugin.hpp's Status.
-STATUS = [(0, 'Active'), (1, 'No filter'), (2, 'Load failed'), (3, 'Loading'), (4, 'Fault')]
+STATUS = [(0, 'Active'), (1, 'No filter'), (2, 'Load failed'), (3, 'Loading'), (4, 'Audio fault')]
 # The filter parameter's suffix and the atom ports' buffer size, as in plugin.hpp.
 FILTER = 'filter'
 ATOM_BUFFER_BYTES = 8192
@@ -45,7 +45,8 @@ ATOM_BUFFER_BYTES = 8192
 GAIN_DB = (-100, 24)
 LATENCIES = [0, 64, 128, 256, 512, 1024, 2048, 4096]
 # PLUG-10's Gain modes, as in convolver/host.hpp's GainMode and gain_mode_name.
-GAIN_MODES = [(0, 'Manual'), (1, 'Estimated'), (2, 'Clip-safe')]
+# DIAG-28: as gain_mode_label() names them.
+GAIN_MODES = [(0, 'Manual'), (1, 'Auto (Estimated)'), (2, 'Clip-safe (Static)')]
 
 
 def lv2_version(major, minor, patch):

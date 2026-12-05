@@ -370,7 +370,7 @@ heads it with its own name and keeps the filter file's name in the file
 line, after reopening and saving again too; a WAV chosen afterwards shows
 its own name and saves no preset name; the same preset from the host's
 menu (`PresetFile::loadPreset`) shows its name, and an older preset its
-file's or "Restored filter";
+file's or "Saved filter (no name)";
 and Bypass set through the controller reading Bypassed, then Active, at
 once.
 
@@ -388,7 +388,7 @@ project marked changed, the Gain mode menu leading the Gain row (the Gain
 slider and box disabled outside Manual, with the note under the row), the
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
-Reload When the File Changes unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
+Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
 lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -686,9 +686,9 @@ Five CTest tests run when the adapter is built (label `au`):
   refresh and none at the one after (PERF-64; the unit runs in the test's
   process, so a host's cross-process transport is not covered), the message (problem, what plays, and
   the Cause and Fix rows), Choose Filter highlighted as the fix's button (no
-  second button in the message), the note's row, the Audio facts, and Copy Diagnostics and
-  Show Log at the right of the disclosure row, in that order, the view
-  ending just under that row, the folded file, software and log lines making it taller
+  second button in the message), the note's row, the Host and signal facts, and Copy Diagnostics and
+  Show Log in Finder at the right of the disclosure row, in that order, the view
+  ending just under that row, the folded technical details making it taller
   when opened and closing back to the same height, the Audio facts (the mono track's Channels line marked
   as a problem in words), the heading (the filter's name and status), the Gain and Mix sliders (ranges,
   a slider setting its parameter, a value typed through the field editor
@@ -740,7 +740,7 @@ Five CTest tests run when the adapter is built (label `au`):
   says Active within 10 s (the restore also wakes the Latency worker, which
   may hold the lock a moment longer). A file chosen in the window is read on
   the main thread, so this does not cover it. Then faults: invalid input rendered, the
-  report says Fault and keeps Render's Fault value, and repeated reads, as an
+  report says Audio fault and keeps Render's fault value, and repeated reads, as an
   open window makes, log the faults once. The AU workflow's `auval -strict`
   step also requires `Cocoa Views Available: 1`.
 - `au.bundle`: the bundle's codes and version against the

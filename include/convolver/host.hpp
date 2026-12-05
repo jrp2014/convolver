@@ -84,6 +84,10 @@ FilterGains filter_gains(const Configuration&, bool estimate = true);
 // silence.
 std::optional<double> applied_gain_db(const HostSettings&, const FilterGains&) noexcept;
 const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-safe".
+// DIAG-28 (jrp, 4 December 2026): the Gain mode parameter's value names, as
+// hosts and the windows list them: "Manual", "Auto (Estimated)", "Clip-safe
+// (Static)". The log and messages keep gain_mode_name().
+const char* gain_mode_label(GainMode) noexcept;
 
 // Versioned self-contained host state. All codec calls are control-thread only.
 struct HostState {
@@ -519,10 +523,10 @@ std::string fault_message(const HostFaults&);
 // some of `faults` were counted before it, so they belong to the filter it
 // replaced and the status does not show them (DIAG-3: they are reported as
 // met around a filter change, not divided between the filters). `held`: the
-// status shows a load failure, or Waiting, which come before Fault
+// status shows a load failure, or Mismatch, which come before Audio fault
 // (HostFilter::failure_shown()), so it shows none of them.
 //
-// `waits` (ROBUST-14): `held`, and the status shows Waiting rather than Load
+// `waits` (ROBUST-14): `held`, and the status shows Mismatch rather than Load
 // failed (HostFilter::waits_for_settings()).
 struct HostFaultReport {
     HostFaults faults;
@@ -719,7 +723,7 @@ class HostFilter {
     }
     // PLUG-44 (jrp, 21 November 2026): kept_unsuited() with no newer request
     // refused, so the instance only waits for audio settings that suit its
-    // filter. The status shows Waiting, not Load failed: nothing failed to
+    // filter. The status shows Mismatch, not Load failed: nothing failed to
     // load, and the filter plays once a start suits it.
     bool waits_for_settings() const noexcept {
         return kept_unsuited() && !load_failure_;
@@ -1018,15 +1022,23 @@ enum class HostStatus {
     // accepted filter could not start, so a refusal or silence needs the
     // user's attention.
     load_failed = 2,
-    // "Waiting": a filter is accepted but not playing yet, either because
-    // the host has sent no audio settings, or (PLUG-44) because they do not
-    // suit it and it is kept until they do (HostFilter::waits_for_settings()).
+    // "Waiting for host": a filter is accepted but the host has sent no
+    // audio settings yet, so it cannot be checked.
     unchecked = 3,
     fault = 4, // HostFilter::faults(): the audio met a problem while playing.
     // PLUG-22: the host or the window bypasses an instance with a filter, and
     // nothing is wrong: the input plays unfiltered, or silence for unequal
     // counts. Without a filter the status stays No filter.
     bypassed = 5,
+    // DIAG-28 (jrp, 4 December 2026): "Mismatch": a filter is kept
+    // although the host's audio settings do not suit it (PLUG-44,
+    // HostFilter::waits_for_settings()), so it does not play until they do:
+    // silence, or Mix's dry share or bypass's input. Not "Mismatch
+    // (silent)", which the audit proposed: Status never names silence that
+    // is not happening (decisions, 20 November 2026). Before DIAG-28 it
+    // shared Waiting's value; it is added last so that the others keep
+    // their numbers.
+    mismatch = 6,
 };
 struct HostStatusLine {
     HostStatus status = HostStatus::no_filter;
@@ -1055,10 +1067,10 @@ inline constexpr std::size_t max_status_text = 127; // VST3's String128, less it
 // is chosen and the filter has no estimate, so Clip-safe's gain plays, or
 // when the filter has no gain figure at all and plays silence.
 // The status alone, in the order host_status() gives it (PLUG-39 step 4): a
-// load failure (Waiting instead for a filter that waits for settings that
+// load failure (Mismatch instead for a filter that waits for settings that
 // suit it, HostFilter::waits_for_settings()), then a fault (unless a failed
 // load left no filter), then Bypassed with a filter, then the filter (Active
-// once the host's configuration is known, Waiting before), then a failed
+// once the host's configuration is known, Waiting for host before), then a failed
 // load, then No filter. `host_known`: the instance plays under a known configuration.
 // Adapters with a status of their own (LV2's port) map this value rather
 // than ordering the record again.

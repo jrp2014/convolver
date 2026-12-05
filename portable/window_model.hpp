@@ -29,7 +29,7 @@ inline constexpr double inner = width - 2 * margin;
 inline constexpr double form_label = 64; // "Latency:" and the other form labels.
 inline constexpr double form_gap = 10;   // Between a form label and its row.
 inline constexpr double form_content = inner - form_label - form_gap; // The rest of a row.
-inline constexpr double fact_label = 120; // "Host sample rate" and the other Audio labels.
+inline constexpr double fact_label = 140; // "Host audio settings", the widest fact label (DIAG-28).
 inline constexpr double padding = 10;     // Inside the box round a problem.
 inline constexpr double most_text = 200;  // A longer message scrolls.
 inline constexpr double value_box = 56;   // A setting's typed value.
@@ -37,7 +37,7 @@ inline constexpr double unit_width = 40;  // Its unit after it.
 } // namespace layout
 
 // PLUG-73: how often each window reads the report while it is on screen,
-// checks the filter's files while Reload When the File Changes is on, and
+// checks the filter's files while Auto-Reload While Window Is Open is on, and
 // how long Copy Diagnostics says "Copied".
 inline constexpr int refresh_ms = 500;
 inline constexpr int files_ms = 1000;
@@ -46,10 +46,11 @@ inline constexpr int copied_ms = 2000;
 // How the status is drawn beside its word, which is always written too, so
 // the colour and symbol are never the only signal.
 enum class StatusTone {
-    plain,    // No filter, Waiting, Bypassed, or no report.
+    plain,    // No filter, Waiting for host, Bypassed, or no report.
     positive, // Active.
     failure,  // Load failed.
-    warning,  // Fault, or Waiting with a problem (PLUG-52: it plays silence).
+    warning,  // Audio fault, Mismatch (PLUG-52: it plays silence), or Waiting for
+              // host with a problem of its own.
 };
 enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty };
 
@@ -128,11 +129,11 @@ struct WindowContent {
 // keeps the Choose action.
 WindowContent window_content(const HostReport* report, bool can_load);
 
-// The time a Latency choice of `frames` adds at the host's rate ("adds 5.3
-// ms"), and "not in use yet" while `waits`, or "selected for the next
-// start" while `next_start` (the host has the plug-in stopped, AU-19);
-// "No added delay" for none (PLUG-52); empty when there is nothing to say
-// (no rate yet and neither).
+// The time a Latency choice of `frames` adds at the host's rate ("Adds 5.3
+// ms"), and "pending: the previous latency still plays" while `waits`, or
+// "applies when the host next starts the plug-in" while `next_start` (the host has the plug-in
+// stopped, AU-19); "No added delay" for none (PLUG-52); empty when there is nothing to say (no rate
+// yet and neither).
 std::string latency_note(double frames, int sample_rate, bool waits, bool next_start);
 
 // PLUG-52: the window's Gain slider has a taper, so most of its travel is
@@ -173,8 +174,8 @@ extern const char* const diagnostics_help;
 std::string log_help(std::string_view file_manager);
 extern const char* const reload_help;
 extern const char* const watch_help;
-// The file dialog's message, without a full stop (Windows shows it as the
-// dialog's title), and the button that loads the chosen file.
+// The file dialog's message on macOS, without a full stop, and the button
+// that loads the chosen file.
 extern const char* const choose_prompt;
 extern const char* const choose_button;
 
@@ -182,7 +183,7 @@ extern const char* const choose_button;
 // again ("Reload room.cfg"), or "Reload" with none.
 std::string reload_title(const std::string& path);
 
-// PLUG-52, PLUG-76: beside Choose Filter while Reload When the File Changes
+// PLUG-52, PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open
 // is on for a file: "Reloads when room.cfg changes."; empty otherwise.
 std::string watch_note(const std::string& path, bool watching);
 
@@ -244,7 +245,7 @@ struct RecentEntry {
 // first), leaving out files that are no longer there.
 std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 
-// Reload When the File Changes: follows the filter that plays, as the report
+// Auto-Reload While Window Is Open: follows the filter that plays, as the report
 // names it, with its files' modification times and sizes when it was
 // loaded. Once a second the window asks due(): the files changed and the
 // change has stayed the same for one check. That debounce makes reading a

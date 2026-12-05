@@ -641,7 +641,7 @@ void default_layouts(const fs::path& dir) {
         facts.host = stereo;
         const auto routing = fact(host_report(filter, facts), "Routing");
         require(routing.value == "In 1 → Out 1, In 2 → Out 2" &&
-                    routing.note == "(the one-channel filter on each channel)",
+                    routing.note == "(mono filter on each channel)",
                 "routing: " + routing.value + " " + routing.note);
         const auto host_channels = fact(host_report(filter, facts), "Host channels");
         require(host_channels.note.empty(), "an input reported ignored: " + host_channels.note);

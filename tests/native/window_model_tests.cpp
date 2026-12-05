@@ -169,8 +169,10 @@ void content_tests() {
     for (const auto& [status, word] :
          {std::pair{HostStatus::active, "Active:"}, std::pair{HostStatus::no_filter, "No filter:"},
           std::pair{HostStatus::load_failed, "Load failed:"},
-          std::pair{HostStatus::unchecked, "Waiting:"}, std::pair{HostStatus::fault, "Fault:"},
-          std::pair{HostStatus::bypassed, "Bypassed:"}}) {
+          std::pair{HostStatus::unchecked, "Waiting for host:"},
+          std::pair{HostStatus::fault, "Audio fault:"},
+          std::pair{HostStatus::bypassed, "Bypassed:"},
+          std::pair{HostStatus::mismatch, "Mismatch:"}}) {
         active.status.status = status;
         const auto help = window_content(&active, true).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
@@ -188,51 +190,60 @@ void content_tests() {
     // menu shows; Latency's says the host is told the delay. Nothing for a
     // slider.
     const auto mode_help = choice_help("Gain mode");
-    for (const char* mode : {"Manual:", "Estimated:", "Clip-safe:"})
+    for (const char* mode : {"Manual:", "Auto (Estimated):", "Clip-safe (Static):"})
         require(mode_help.find(mode) != std::string::npos, "Gain mode help: " + mode_help);
     require(choice_help("Latency").find("The host is told the delay") != std::string::npos &&
                 choice_help("Gain").empty(),
             "choice help: " + choice_help("Latency"));
 
-    // PLUG-52: Waiting with a problem (a kept filter that does not suit the
-    // host plays silence) is drawn in the warning colour, keeping its clock
-    // and its word.
+    // PLUG-52, DIAG-28: a kept filter that does not suit the host is
+    // Mismatch, drawn in the warning colour with the waiting clock; Waiting
+    // for host with no problem stays plain.
     {
         HostReport kept;
-        kept.status.status = HostStatus::unchecked;
-        kept.status_name = "Waiting";
+        kept.status.status = HostStatus::mismatch;
         kept.problem = "The saved filter is for 44100 Hz, and the host runs at 48000 Hz.";
         const auto& warned = kept;
         const auto c5 = window_content(&warned, true);
         require(c5.tone == StatusTone::warning && c5.symbol == StatusSymbol::waiting &&
-                    c5.status_name == "Waiting" && c5.boxed(),
+                    c5.status_name == "Mismatch" && c5.boxed(),
                 "a silent kept filter is a warning");
+        HostReport early;
+        early.status.status = HostStatus::unchecked;
+        const auto c6 = window_content(&early, true);
+        require(c6.tone == StatusTone::plain && c6.status_name == "Waiting for host",
+                "waiting for the host is plain");
     }
 
     // No report: the window says so and how to recover.
     const auto none = window_content(nullptr, true);
-    require(!none.available && none.status == -1 && none.status_name == "Not available" &&
+    require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
                 none.filter_note.empty(),
             "no report");
 }
 
 void latency_tests() {
-    require(latency_note(256, 48000, false, false) == "adds 5.3 ms",
+    require(latency_note(256, 48000, false, false) == "Adds 5.3 ms",
             latency_note(256, 48000, false, false));
-    require(latency_note(256, 48000, true, false) == "adds 5.3 ms, not in use yet", "waiting");
-    require(latency_note(256, 0, true, false) == "Not in use yet", "waiting without a rate");
+    require(latency_note(256, 48000, true, false) ==
+                "Adds 5.3 ms; pending: the previous latency still plays",
+            "waiting");
+    require(latency_note(256, 0, true, false) == "Pending: the previous latency still plays",
+            "waiting without a rate");
     require(latency_note(256, 0, false, false).empty(), "nothing to say");
     // PLUG-52: none is said too, beside the host's block size.
     require(latency_note(0, 48000, false, false) == "No added delay" &&
                 latency_note(0, 0, false, false) == "No added delay" &&
-                latency_note(0, 0, true, false) == "No added delay, not in use yet",
+                latency_note(0, 0, true, false) ==
+                    "No added delay; pending: the previous latency still plays",
             latency_note(0, 0, true, false));
     // AU-19 (jrp's review, 22 November 2026): with the plug-in stopped, the
     // choice is selected for the next start.
-    require(latency_note(256, 48000, false, true) == "adds 5.3 ms, selected for the next start",
+    require(latency_note(256, 48000, false, true) ==
+                "Adds 5.3 ms; applies when the host next starts the plug-in",
             latency_note(256, 48000, false, true));
-    require(latency_note(256, 0, false, true) == "Selected for the next start",
+    require(latency_note(256, 0, false, true) == "Applies when the host next starts the plug-in",
             "stopped without a rate");
 }
 

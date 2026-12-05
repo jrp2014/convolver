@@ -1024,8 +1024,8 @@ void filter_estimates() {
     require(
         failed.problem && !filter.gains().estimate_db &&
             failed.line.find("The filter's estimate could not be found (") != std::string::npos &&
-            failed.line.ends_with("choose another Gain mode and then Estimated, or load the filter "
-                                  "again."),
+            failed.line.ends_with("choose another Gain mode and then Auto (Estimated), or load the "
+                                  "filter again."),
         "a failed estimate is not explained: " + failed.line);
     std::optional<FilterGains> applied;
     require(filter.estimate(true, [&](const FilterGains& g) { applied = g; }) && applied &&

@@ -181,7 +181,9 @@ before they set the sample rate and channel layout (VST3 `setState` before
   window treat the host's configuration as not known and say "Filter
   selected. Waiting for the host's audio settings." (jrp, 20 November 2026;
   `HostFilter::waiting()`, `shown_failure()`); the log still says what each
-  start found. Once played, a mismatch shows as Silent with both rates. A configuration list cannot be read
+  start found. Once played, a mismatch shows as Mismatch (`Silent, waiting
+  for …`) with both rates; the window keeps Waiting for host during a
+  placeholder start even after a later refusal (DIAG-28). A configuration list cannot be read
   without a configuration: it chooses its entry for the one the host last
   started with (`known_layout()`), and before any start it is refused as
   any file is, with jrp's words, "No entry selected. ... Play audio once so
@@ -353,8 +355,8 @@ rules it follows.
 | State | What plays (active, Bypass off) | What is saved | Status |
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
-| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting while the host's configuration is not known, as the filter is not checked yet |
-| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 before audio has played, chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or kept in VST3 or the Audio Unit because no filter that suits the host was playing (PLUG-42) | Silence; Mix's dry share below 100% when the host has as many inputs as outputs and so has the filter (a kept 4-in, 4-out filter on a 2-in, 2-out track has one; a kept 2→6 crossover has none) | The filter, so correcting the host brings it back | Waiting with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Only the dry signal plays, waiting for …" (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
+| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet |
+| **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 before audio has played, chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or kept in VST3 or the Audio Unit because no filter that suits the host was playing (PLUG-42) | Silence; Mix's dry share below 100% when the host has as many inputs as outputs and so has the filter (a kept 4-in, 4-out filter on a 2-in, 2-out track has one; a kept 2→6 crossover has none) | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Only the dry signal plays, waiting for …" (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
 A host start whose processor cannot be built (`fail_activation()`,
@@ -377,7 +379,7 @@ host layer's own tests.
 | Event | From Empty | From Active | From Kept | From Failed | Tests |
 | --- | --- | --- | --- | --- | --- |
 | State or preset that suits the host, or arrives while its configuration is not known | Active | Active (replaced, or kept playing when the same filter and settings arrive) | Active | Active | Lifecycle `state-A`, `state-B`; harness `initial`, `restore-after-activation`, `restore-before-setup`, `live-replacement`, `same-filter-restore`; `native.host` `same_filter_kept`, `request_changes` |
-| State that does not suit, while the configuration is not known | Waiting, then Kept at activation | The same | The same | The same | Lifecycle `state-other-rate` before `setup`; harness `restore-before-setup-mismatch` |
+| State that does not suit, while the configuration is not known | Waiting for host, then Kept at activation | The same | The same | The same | Lifecycle `state-other-rate` before `setup`; harness `restore-before-setup-mismatch` |
 | State that does not suit, VST3, started but not yet played with this configuration | Kept | Kept | Kept | Kept | `vst3.adapter` `restored_while_host_settles`; `native.host` `status_lines` ("kept, unsuited"); lifecycle `state-other-rate` (VST3) |
 | State that does not suit, configuration known | Failed (VST3 and the Audio Unit: Kept, PLUG-42) | Active, previous filter kept: Status "previous filter kept" | Kept: Status still gives why the kept filter is silent; the log gives the refusal (VST3 and the Audio Unit: Kept with the new filter, PLUG-42) | Failed, with the new reason (VST3 and the Audio Unit: Kept, PLUG-42) | Lifecycle `state-other-rate`; `native.host` `kept_unless_one_plays`; harness `failed-replacement`, `failed-replacement-inactive`, `failed-initial-load`; `vst3.adapter` `failed_first_loads`, `failure_records`; `au.adapter` `rejected_presets`; `lv2.adapter` `refused_first_loads`; `native.host` `failure_reasons` |
 | Malformed or newer state (checked at once, in every format) | Failed | Active, previous filter kept | Kept | Failed | Lifecycle `state-malformed`; `vst3.adapter` `failed_first_loads`; `native.host` `failure_reasons` |
@@ -386,7 +388,7 @@ host layer's own tests.
 | Chosen filter file accepted (VST3 and the Audio Unit while the host is not playing: checked at once against a configuration the host is known to have, and again when it starts; PLUG-27) | Active; Kept if it does not suit a configuration the host is known to have | The same | The same | The same | Lifecycle `file-A` then `work` (LV2); `vst3.adapter` `chosen_preset`, `chosen_preset_before_activation`, `chosen_before_host_plays`, `chosen_file_on_wider_bus`; `au.adapter` `chosen_preset`; `lv2.adapter` `worker_loads`, `rechosen_files` |
 | Chosen filter file refused (missing, unreadable, a list before the host has started, or not suiting a host that is playing, in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Failed | Active, previous filter kept | Kept | Failed, with the new reason | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
 | Activation after a rate or bus change | Empty: identity or silence by the new counts | Active if the filter suits, otherwise Kept | Active if the filter now suits, otherwise Kept | Failed | Lifecycle `rate`, `layout`, `start`; harness `restore-before-setup-mismatch`; `native.host` `status_lines` ("kept, then suited"), `processing_faults` |
-| Reopening the project (the saved state restored into a new instance) | Empty | Active | Waiting, then Kept at activation (LV2: Kept at once) | Failed | Lifecycle `reopen` |
+| Reopening the project (the saved state restored into a new instance) | Empty | Active | Waiting for host, then Kept at activation (LV2: Kept at once) | Failed | Lifecycle `reopen` |
 | Bypass | Unchanged. The untouched input where the host's counts are equal, else silence | Unchanged. The input where the filter's counts are equal, else silence | Unchanged. The input where the host has as many inputs as outputs and so has the filter, else silence | Unchanged. Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
 | Mix below 100% | Unchanged. The input at the level Gain and Mix give it, where the counts are equal | Unchanged. The filter with the dry share, where its counts are equal | Unchanged. The dry share, where the host and the filter each have as many inputs as outputs | Unchanged. Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
 | Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | Unchanged; the affected samples or call play silence | Unchanged; the same, and an overflow restarts the filter | Unchanged | Unchanged | `native.host` `processing_faults`; harness `nonfinite-input` |
@@ -407,14 +409,15 @@ first match wins:
    keeps showing why it is silent while a later refusal is logged. With no
    refused request since the last accepted load, that kept filter only
    waits for settings that suit it (`waits_for_settings()`), and the value
-   is Waiting instead, with the same reason (jrp, 21 November 2026,
-   PLUG-44); LV2's port still shows Load failed for it, as its only value
-   for Waiting is running.
+   is Mismatch instead, with the same reason (jrp, 21 November 2026,
+   PLUG-44; its own value since DIAG-28, 4 December 2026, where it shared
+   Waiting before); LV2's port still shows Load failed for it, as its only
+   value for Waiting for host is running.
 2. A fault, unless a failed load left no filter. Faults stay until an
    accepted load or an activation; while a load failure is shown the report
    adds them as a note.
 3. Bypassed, when a filter is loaded.
-4. Active, or Waiting before the host's configuration is known.
+4. Active, or Waiting for host before the host's configuration is known.
 5. Load failed after a failed load.
 6. No filter.
 
@@ -459,7 +462,7 @@ chosen file's; only VST3 applies it). The tail an adapter reports while
 no processor plays is the accepted filter's (`HostFilter::filter_tail()`,
 found when the filter was accepted, PLUG-39 step 6), in the filter's own
 frames at its own rate: the Audio Unit's seconds, VST3's host samples and
-the report's Ring-out convert it at that rate, not the host's (PLUG-46). The Latency in those settings goes through each format's
+the report's Tail convert it at that rate, not the host's (PLUG-46). The Latency in those settings goes through each format's
 own Latency path, which builds a new processor only when it differs. A
 refused request returns nothing and changes none of it; every adapter then
 calls `HostFilter::fail_request()` with the processor that plays, which
@@ -802,8 +805,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   formats carries the filter but not the settings, as
   [how the plug-ins behave](../use/plugins.md#settings) tells users.
 - **Audio Unit (AU-7).** Global parameters Gain (0, decibels), Gain mode
-  (1002, an index of `GainMode` with value names Manual, Estimated and
-  Clip-safe, flagged `kAudioUnitParameterFlag_NonRealTime`), Mix (1003,
+  (1002, an index of `GainMode` with value names Manual, Auto (Estimated)
+  and Clip-safe (Static), from `gain_mode_label()`, flagged `kAudioUnitParameterFlag_NonRealTime`), Mix (1003,
   percent) and Latency (1004, an index into `host_latencies` with value names
   such as "256 frames" and "0 frames", from `latency_value_text()`;
   once initialized, `kAudioUnitProperty_ParameterStringFromValue` adds the
@@ -859,10 +862,11 @@ the plan's Gain modes (12 November 2026); its meters follow later
   has reported the host's rate, `getParamStringByValue` adds the time,
   "256 frames (5.3 ms)", and `getParamValueByString` takes text starting
   with one of the listed frame counts and refuses any other, PLUG-44) and, after Gain, Gain mode
-  (1002, a `StringListParameter` Manual, Estimated, Clip-safe, not
-  automatable), listed before Bypass and Status, with the same IDs as the
-  Audio Unit. Each has a short title for narrow host controls: Gain, Mode,
-  Mix, Lat, Bypass and Status (PLUG-44). A new Gain mode goes from the controller to the processor
+  (1002, a `StringListParameter` Manual, Auto (Estimated), Clip-safe
+  (Static), from `gain_mode_label()`, not automatable), listed before Bypass and Status, with the same IDs as the
+  Audio Unit. Each has a short title for narrow host controls: Gain, GainMode,
+  Mix, Latency, Bypass and Status (PLUG-44; DIAG-28 spelled out the two
+  that read as abbreviations). A new Gain mode goes from the controller to the processor
   as a call (`chosen_gain_mode()`); the processor plays the new mode at
   once, with the Clip-safe figure until its search finds the estimate
   (PLUG-74), which it then gives the playing filter. The
@@ -1291,8 +1295,8 @@ How each adapter meets the contract where its format differs:
   follows the newest request (3, Loading, while it is outstanding), and
   otherwise the record's status in the order Status gives it in the other
   formats: the control side maps `host_status_value()` to the port's values
-  (`port_status()` in `plugin.hpp`; Active, Waiting and Bypassed are all 0,
-  running; PLUG-39 step 4), and `run()` lays its own Fault and a refusal it
+  (`port_status()` in `plugin.hpp`; Active, Waiting for host and Bypassed are
+  all 0, running, and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
   made itself over that, Load failed first; the path
   it reports and saves follows the installed filter. The design, with the full
   lifecycle, is in the archived formats plan's

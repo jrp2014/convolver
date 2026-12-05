@@ -89,11 +89,12 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
         parameters.addParameter(gain);
         // PLUG-10: not automatable, as Latency; Estimated may need time to
         // find the filter's figure (chosen_gain_mode()).
-        auto* mode = new StringListParameter(STR16("Gain mode"), gain_mode_id, nullptr,
-                                             ParameterInfo::kIsList, kRootUnitId, STR16("Mode"));
+        auto* mode =
+            new StringListParameter(STR16("Gain mode"), gain_mode_id, nullptr,
+                                    ParameterInfo::kIsList, kRootUnitId, STR16("GainMode"));
         for (std::size_t i = 0; i < gain_mode_count; ++i) {
             String128 text{};
-            to_string128(gain_mode_name(static_cast<GainMode>(i)), text);
+            to_string128(gain_mode_label(static_cast<GainMode>(i)), text);
             mode->appendString(text);
         }
         parameters.addParameter(mode);
@@ -103,8 +104,9 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
         parameters.addParameter(mix);
         // Not automatable: a new Latency restarts the component.
         // PLUG-44: getParamStringByValue() adds the time at the host's rate.
-        auto* latency = new StringListParameter(STR16("Latency"), latency_id, nullptr,
-                                                ParameterInfo::kIsList, kRootUnitId, STR16("Lat"));
+        auto* latency =
+            new StringListParameter(STR16("Latency"), latency_id, nullptr, ParameterInfo::kIsList,
+                                    kRootUnitId, STR16("Latency"));
         for (const auto frames : host_latencies) {
             String128 text{};
             to_string128(latency_value_text(frames, 0), text);

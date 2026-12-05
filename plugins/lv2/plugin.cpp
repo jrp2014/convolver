@@ -140,7 +140,13 @@ struct Uris {
     LV2_URID patch_set = 0, patch_get = 0, patch_property = 0, patch_value = 0;
 };
 
+// DIAG-30: each instance is numbered in the host's log, as the other
+// formats number theirs in the Convolver log ("VST3 #2", "Audio Unit #2").
+std::atomic<unsigned> lv2_instances{0};
+
 struct Instance {
+    // "LV2 #2", made when the host instantiates the plug-in.
+    std::string name = "LV2 #" + std::to_string(++lv2_instances);
     HostLayout layout;
     std::size_t max_block = default_max_block;
     Uris uris;
@@ -280,15 +286,12 @@ struct Instance {
         host.reset();
     }
     // PLUG-39 step 4: the record's status in the shared order, mapped to the
-    // port's values (port_status()). LV2 always knows its rate and ports,
-    // and its host owns bypass, which the port does not show. A kept filter
-    // waiting for settings that suit it (Waiting elsewhere, PLUG-44) plays
-    // silence, and the port's only value for Waiting is running, so it keeps
-    // showing Load failed there.
+    // port's values (port_status(), which shows Mismatch as Load failed).
+    // LV2 always knows its rate and ports, and its host owns bypass, which
+    // the port does not show.
     void update_status() noexcept {
-        const auto status = filter.waits_for_settings() ? convolver::HostStatus::load_failed
-                                                        : host_status_value(filter, true);
-        shown.store(static_cast<int>(port_status(status)), std::memory_order_relaxed);
+        shown.store(static_cast<int>(port_status(host_status_value(filter, true))),
+                    std::memory_order_relaxed);
     }
     // DIAG-1, control side: explains faults the processor counted that no
     // earlier call explained.
@@ -318,7 +321,7 @@ struct Instance {
     // A change that is not a problem (LV2-7: a new Latency plays).
     void log_note(const std::string& message) noexcept {
         try {
-            lv2_log_note(&logger, "Convolver: %s\n", message.c_str());
+            lv2_log_note(&logger, "Convolver %s: %s\n", name.c_str(), message.c_str());
         } catch (...) {
         }
     }
@@ -338,7 +341,8 @@ struct Instance {
         // also where LV2 hosts send a plug-in's unlogged diagnostics. One
         // line per event (DIAG-2).
         try {
-            lv2_log_error(&logger, "Convolver: %s\n", detail::advice_line(Advice{message}).c_str());
+            lv2_log_error(&logger, "Convolver %s: %s\n", name.c_str(),
+                          detail::advice_line(Advice{message}).c_str());
         } catch (...) {
         }
     }
@@ -888,7 +892,7 @@ void apply_latency(Instance& p) noexcept {
         if (changed)
             p.log_note("Latency changed from " + std::to_string(before) + " to " +
                        std::to_string(frames) +
-                       " frames; the sound paused briefly while the new processor started.");
+                       " frames; the sound paused briefly while the filter engine restarted.");
         else
             p.log_error("Latency " + std::to_string(frames) +
                         " frames could not be applied, so the plug-in keeps " +

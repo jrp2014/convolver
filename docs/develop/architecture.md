@@ -62,7 +62,7 @@ fix's button), the Latency note, typed values, Gain's slider taper
 (`gain_position()`), the settings' tooltips (`slider_help()`, `choice_help()`,
 `value_box_help`), the collapsible message height (`message_height()`, PLUG-76),
 Choose File… requests, the recent files in the Choose Filter menu, and
-following the playing filter's files for Reload When the File Changes
+following the playing filter's files for Auto-Reload While Window Is Open
 (AU-11), with the single-line note beside Choose Filter (`watch_note()`).
 PLUG-73: also what both windows would otherwise write twice: the layout sizes
 (`layout`) and timer periods, the buttons' and menu items' tooltips

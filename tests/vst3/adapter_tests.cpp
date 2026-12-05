@@ -1626,7 +1626,7 @@ void status_and_log() {
     require(c.getParameterCount() == 6 && c.getParameterInfo(5, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
-                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 5,
+                !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 6,
             "Status parameter not read-only list");
     // The text the host shows for the parameter's current value.
     const auto shown = [&] {
@@ -1714,10 +1714,10 @@ void status_and_log() {
     // explained in the log. With nothing playing it is kept rather than
     // refused (PLUG-42), and the log says it waits for settings that suit it.
     require(p.setState(stream(wrong).get()) == kResultOk, "status wrong rate refused");
-    // PLUG-44: Waiting, as nothing failed to load.
+    // DIAG-28: Mismatch, as nothing failed to load.
     require(shown() == "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the "
                        "Convolver log." &&
-                status() == convolver::HostStatus::unchecked,
+                status() == convolver::HostStatus::mismatch,
             "kept first load not shown");
     require(contains(log_text(), "The filter does not suit the host's present audio settings, "
                                  "so Convolver keeps it until they do. Convolver plays silence. "
@@ -1785,13 +1785,14 @@ void status_and_log() {
                 require(std::isfinite(left[i]) && std::isfinite(right[i]), "overflow not silenced");
         }
         // One Fault point, written once however many blocks overflow: Fault
-        // is value 4 of 0 to 5 (Bypassed is last, PLUG-22), so 0.8.
+        // is value 4 of 0 to 6 (Mismatch is last, DIAG-28), so 4/6.
         require(changes.getParameterCount() == 1, "Fault not written to the Status parameter");
         auto* queue = changes.getParameterData(0);
         int32 offset = -1;
         ParamValue value = 0;
         require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
-                    queue->getPoint(0, offset, value) == kResultOk && value == 0.8,
+                    queue->getPoint(0, offset, value) == kResultOk &&
+                    std::abs(value - 4.0 / 6) < 1e-12,
                 "Fault point");
         require(contains(log_text(), "too large") == false, "fault logged on the audio thread");
         // The host hands the value to the controller, which reads it as the
@@ -1801,8 +1802,9 @@ void status_and_log() {
                 "host passes Fault on");
     }
     require(status() == convolver::HostStatus::fault &&
-                shown() == "Fault: output too large, silenced and the filter restarted. Details "
-                           "in the Convolver log.",
+                shown() ==
+                    "Audio fault: output too large, silenced and the filter restarted. Details "
+                    "in the Convolver log.",
             "fault not shown");
     require(contains(log_text(), "the output became too large to represent (") &&
                 contains(log_text(), "Lower the level going into Convolver"),
@@ -1878,12 +1880,13 @@ void status_and_log() {
                 "Fault written over Load failed");
         // Nor does the log say Fault shows (jrp's review of 0.5.2).
         {
-            const auto shows_fault = count(log_text(), "The status shows Fault");
+            const auto shows_fault = count(log_text(), "The status shows Audio fault");
             MemoryStream explained;
-            require(p.getState(&explained) == kResultOk &&
-                        contains(log_text(), "The status shows Load failed instead of Fault") &&
-                        count(log_text(), "The status shows Fault") == shows_fault,
-                    "the log says the status shows Fault over Load failed");
+            require(
+                p.getState(&explained) == kResultOk &&
+                    contains(log_text(), "The status shows Load failed instead of Audio fault") &&
+                    count(log_text(), "The status shows Audio fault") == shows_fault,
+                "the log says the status shows Audio fault over Load failed");
         }
         require(p.setState(stream(good).get()) == kResultOk, "good after refusal");
         ParameterChanges released(4);
@@ -2203,8 +2206,8 @@ void settings_parameters() {
         // PLUG-44: a short title for control surfaces and narrow displays.
         require(info.shortTitle[0] != 0, "a parameter has no short title");
         if (info.id == latency_id)
-            require(info.shortTitle[0] == u'L' && info.shortTitle[1] == u'a' &&
-                        info.shortTitle[2] == u't' && info.shortTitle[3] == 0,
+            require(std::u16string_view(reinterpret_cast<const char16_t*>(info.shortTitle)) ==
+                        u"Latency",
                     "Latency's short title");
         if (info.id == gain_id)
             require(automatable && info.stepCount == 0 &&
@@ -2239,7 +2242,7 @@ void settings_parameters() {
                 text(latency_id, normalized_latency(1024)) == "1024 frames" &&
                 text(latency_id, normalized_latency(0)) == "0 frames" &&
                 text(gain_mode_id, normalized_gain_mode(convolver::GainMode::no_clipping)) ==
-                    "Clip-safe",
+                    "Clip-safe (Static)",
             "settings value text");
     // VST3-34: a value that is not a number is each parameter's default, and
     // the controller refuses to hold one; std::lround of NaN gave Latency's
@@ -3374,7 +3377,7 @@ void report_and_files() {
     auto report = c.report();
     require(shown(report).status_name == "No filter" &&
                 shown(report).title.find("VST3 #") != std::string::npos &&
-                shown(report).filter_name == "None",
+                shown(report).filter_name == "No filter loaded",
             "report of an empty instance");
     require(c.diagnostics().find("Recent Convolver log lines for VST3 #") != std::string::npos,
             "diagnostics text");
@@ -4116,7 +4119,7 @@ void chosen_before_host_plays() {
     // The window's report says the same, not Load failed against 44.1 kHz.
     {
         const auto r = c.report();
-        require(r && r->status_name == "Waiting" && r->status.text == waiting &&
+        require(r && r->status_name == "Waiting for host" && r->status.text == waiting &&
                     r->plays.find(waiting) == 0 &&
                     r->explanation.find("44100") == std::string::npos,
                 ("after Audacity's flush, the window's report: " +
@@ -4190,7 +4193,7 @@ void chosen_before_host_plays() {
     play_block(p, 1, 1, 64);
     const auto silent = [&](const char* when) {
         const auto s = p.status();
-        require(s.status == convolver::HostStatus::unchecked &&
+        require(s.status == convolver::HostStatus::mismatch &&
                     s.text.find("Silent, waiting for ") == 0 &&
                     s.text.find("44100 Hz") != std::string::npos &&
                     s.text.find("48000 Hz") != std::string::npos,
@@ -4201,14 +4204,14 @@ void chosen_before_host_plays() {
     {
         const auto r = c.report();
         const auto summary = r ? r->status.text : std::string();
-        require(r && r->status_name == "Waiting" && summary.find("Silent, waiting for ") == 0 &&
+        require(r && r->status_name == "Mismatch" && summary.find("Silent, waiting for ") == 0 &&
                     summary.find("44100 Hz") != std::string::npos &&
                     summary.find("48000 Hz") != std::string::npos,
                 ("the window's report while playing at 48 kHz: " + summary).c_str());
     }
     // ROBUST-14 (the independent review): that read confirmed the mismatch,
-    // so Status shows Waiting, which comes before Fault; a fault met now is
-    // not written to the Status parameter as Fault.
+    // so Status shows Mismatch, which comes before Audio fault; a fault met
+    // now is not written to the Status parameter as Audio fault.
     {
         std::array<float, 64> in{}, out{};
         in[0] = std::numeric_limits<float>::quiet_NaN();
@@ -4227,7 +4230,7 @@ void chosen_before_host_plays() {
         d.numSamples = 64;
         d.outputParameterChanges = &changes;
         require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
-                "Fault written to Status while it shows Waiting");
+                "Audio fault written to Status while it shows Mismatch");
     }
     silent("a 44.1 kHz file played at 48 kHz");
     require(p.setActive(false) == kResultOk, "before play: playback stops at last");
@@ -4467,7 +4470,7 @@ void saved_filter_name() {
         hall.seek(0, IBStream::kIBSeekSet, nullptr);
         require(reopened.p.setState(&hall) == kResultOk, "other preset");
         report = reopened.c.report();
-        require(shown(report).filter_name == "Restored filter",
+        require(shown(report).filter_name == "Saved filter (no name)",
                 "a saved name shown for another filter");
     }
     // A refused preset (jrp's v0.12.8 REAPER check): the host sends its
@@ -4617,7 +4620,7 @@ void preset_filter_name(const std::filesystem::path& preset_path, const std::str
         throw std::runtime_error("a generated preset shows '" + name + "', not '" + heading + "'");
     if (!expected.empty()) {
         const auto file = std::ranges::find_if(
-            report.reference, [](const auto& line) { return line.first == "Filter file"; });
+            report.reference, [](const auto& line) { return line.first == "Filter source"; });
         require(file != report.reference.end() && file->second.starts_with(expected + ", from "),
                 "a generated preset's filter file is not in the file details");
         MemoryStream component;
@@ -4676,7 +4679,7 @@ void preset_name_heading() {
     };
     const auto file_line = [](const convolver::HostReport& r) {
         for (const auto& [label, value] : r.reference)
-            if (label == "Filter file")
+            if (label == "Filter source")
                 return value;
         return std::string();
     };
@@ -4697,7 +4700,8 @@ void preset_name_heading() {
         expect(chosen.c.load_file(named.string()), "preset name: the chosen preset was refused");
         const auto r = shown(chosen.c.report());
         expect(r.filter_name == "Stereo echo" && r.status_name == "Active" &&
-                   file_line(r) == "impulse.wav, from " + named.string() + ", request 1",
+                   file_line(r) ==
+                       "impulse.wav, from " + named.string() + " (request 1 in the log)",
                "a chosen named preset shows " + r.filter_name + " | " + file_line(r));
         expect(chosen.p.getState(&component) == kResultOk &&
                    chosen.c.getState(&controller) == kResultOk,
@@ -4717,7 +4721,7 @@ void preset_name_heading() {
                "preset name: reopen controller");
         auto r = shown(reopened.c.report());
         expect(r.filter_name == "Stereo echo" &&
-                   file_line(r).starts_with("impulse.wav, from a saved project or preset"),
+                   file_line(r).starts_with("impulse.wav, from the project or preset"),
                "a reopened named preset shows " + r.filter_name + " | " + file_line(r));
         MemoryStream again;
         expect(reopened.p.getState(&again) == kResultOk, "preset name: save again");
@@ -4757,7 +4761,7 @@ void preset_name_heading() {
         {
             NamedInstance fresh; // The same filter keeps the name it shows (PLUG-22).
             const auto bare = from_menu(fresh, bare_path);
-            expect(bare.filter_name == "Restored filter",
+            expect(bare.filter_name == "Saved filter (no name)",
                    "an unnamed preset shows " + bare.filter_name);
         }
         expect(i.c.load_file(older_path.string()), "preset name: the older preset was refused");

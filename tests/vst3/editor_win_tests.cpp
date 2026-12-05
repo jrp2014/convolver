@@ -575,7 +575,7 @@ void window(const fs::path& picture) {
     require(handler.kinds(latency_id) == "bpe" && p.settings().latency == 1024 &&
                 p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
             "Latency choice: " + handler.kinds(latency_id));
-    require(text(setting(shown, 3, win::value)) == L"adds 21.3 ms",
+    require(text(setting(shown, 3, win::value)) == L"Adds 21.3 ms",
             "Latency note " + utf8(text(setting(shown, 3, win::value))));
     // In the open list, the items the arrow keys pass are not choices (each
     // would rebuild the engine), and Escape puts the list back.
@@ -661,7 +661,7 @@ void window(const fs::path& picture) {
 
     // PLUG-50: the Choose Filter menu's Reload reads it again; a change to
     // the file reloads it once the change has settled for one check; with
-    // Reload When the File Changes unticked it does not. The window takes
+    // Auto-Reload While Window Is Open unticked it does not. The window takes
     // the menu's commands as WM_COMMAND, so the menu need not open.
     const auto menu = [&](int command) {
         SendMessageW(shown, WM_COMMAND, MAKEWPARAM(command, 0), 0);
@@ -702,8 +702,8 @@ void window(const fs::path& picture) {
     // Linux session can run this test) does not give the names a window
     // sets through IAccPropServices, so it skips this part there.
     for (const auto& [control, name] :
-         {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain"}, std::pair{latency, L"Latency"},
-          std::pair{item(shown, win::choose), L"Choose Filter"},
+         {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain (dB)"},
+          std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
           std::pair{item(shown, win::bypass), L"Bypass"}}) {
         if (under_wine())
             break;

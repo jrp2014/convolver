@@ -429,6 +429,18 @@ HostEstimateFound detail::search_estimate(const HostEstimateSearch& s,
     return found;
 }
 
+const char* gain_mode_label(GainMode mode) noexcept {
+    switch (mode) {
+    case GainMode::estimate:
+        return "Auto (Estimated)";
+    case GainMode::no_clipping:
+        return "Clip-safe (Static)";
+    case GainMode::set:
+        break;
+    }
+    return "Manual";
+}
+
 const char* gain_mode_name(GainMode mode) noexcept {
     switch (mode) {
     case GainMode::estimate:
@@ -1184,16 +1196,17 @@ std::string fault_lines(const HostFaults& f) {
     return text;
 }
 constexpr const char* fault_clears =
-    "The status shows Fault until a filter is loaded again or the host restarts the plug-in.";
+    "The status shows Audio fault until a filter is loaded again or the host restarts the plug-in.";
 // The current filter's faults while the status shows Load failed, which comes
 // first (the 0.5.2 review: the log said Fault was shown).
 constexpr const char* fault_held =
-    "The status shows Load failed instead of Fault, because a load failure comes first; these "
+    "The status shows Load failed instead of Audio fault, because a load failure comes first; "
+    "these "
     "faults are cleared when a filter is loaded or the host restarts the plug-in.";
-// ROBUST-14: the same while the status shows Waiting for a kept filter that
-// does not suit the host.
+// ROBUST-14: the same while the status shows Mismatch for a kept filter that
+// does not suit the host (DIAG-28: the word the host shows).
 constexpr const char* fault_waits =
-    "The status shows Waiting instead of Fault, because the filter waits for audio settings "
+    "The status shows Mismatch instead of Audio fault, because the filter waits for audio settings "
     "that suit it; these faults are cleared when a filter is loaded or the host restarts the "
     "plug-in.";
 } // namespace
@@ -1407,8 +1420,11 @@ HostStatus accepted_status(const HostFilter& filter, bool host_known, bool bypas
 
 HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
                                    bool bypassed) noexcept {
+    // DIAG-28: a filter kept only because the host's one start was a
+    // placeholder (PLUG-27: Audacity's 44.1 kHz) is not judged yet, as
+    // host_status_value() does not judge it.
     if (filter.kept_unsuited())
-        return HostStatus::unchecked;
+        return filter.waiting() ? HostStatus::unchecked : HostStatus::mismatch;
     if (filter.filter() && !filter.plays_suiting())
         return HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
@@ -1416,7 +1432,7 @@ HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
 
 HostStatus host_status_value(const HostFilter& filter, bool host_known, bool bypassed) noexcept {
     if (filter.shown_failure())
-        return filter.waits_for_settings() ? HostStatus::unchecked : HostStatus::load_failed;
+        return filter.waits_for_settings() ? HostStatus::mismatch : HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
 }
 
@@ -1485,7 +1501,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         }
         break;
     case HostStatus::fault:
-        line.text = "Fault: " + short_fault(filter.faults()) + details;
+        line.text = "Audio fault: " + short_fault(filter.faults()) + details;
         break;
     case HostStatus::bypassed: {
         // As HostProcessor bypasses: the delayed input on each output when
@@ -1498,7 +1514,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         break;
     }
     case HostStatus::active:
-    case HostStatus::unchecked: {
+    case HostStatus::unchecked:
+    case HostStatus::mismatch: {
         const auto& c = filter.filter();
         if (!host && filter.awaiting()) { // PLUG-27, jrp's words (20 November 2026).
             line.text = "Filter selected. Waiting for the host's audio settings.";

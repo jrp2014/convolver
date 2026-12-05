@@ -325,7 +325,7 @@ namespace {
 // DIAG-24: choosing Estimated again while it is chosen is no change, so it
 // would not retry.
 constexpr const char* estimate_retry =
-    "to try again, choose another Gain mode and then Estimated, or load the filter again.";
+    "to try again, choose another Gain mode and then Auto (Estimated), or load the filter again.";
 } // namespace
 
 std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool has_filter,

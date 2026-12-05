@@ -530,7 +530,7 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
         reject(HostFailureKind::state_unreadable,
                {"the saved project or preset is not an Audio Unit preset dictionary",
                 {},
-                "Load the filter again, then save the project.",
+                "Load the filter again, then save the project or preset.",
                 {}});
         return false;
     }

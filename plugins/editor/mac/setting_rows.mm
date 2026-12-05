@@ -91,7 +91,11 @@ constexpr CGFloat unit_field = layout::unit_width;
                 rows[rows.count - 1] = column;
                 content = column;
             } else {
-                value = label(body_font(), secondary_text());
+                // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
+                // host next starts the plug-in") wraps beside the menu
+                // rather than losing its end.
+                value = wrapping(body_font(), secondary_text(),
+                                 layout::form_content - 12 - menu.fittingSize.width);
                 stretches(value);
                 NSStackView* row =
                     stack(@[ menu, value ], NSUserInterfaceLayoutOrientationHorizontal, 12);
@@ -148,7 +152,14 @@ constexpr CGFloat unit_field = layout::unit_width;
             value.cell.sendsActionOnEndEditing = YES;
             value.delegate = self; // For controlTextDidBeginEditing:.
             value.tag = static_cast<NSInteger>(i);
-            value.accessibilityLabel = setting[@"name"];
+            // DIAG-30: not the slider's name alone, and with its unit, which
+            // the field leaves to the label after it ("Gain (dB)").
+            NSString* unit_name = [setting[@"unit"]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            value.accessibilityLabel =
+                unit_name.length
+                    ? [NSString stringWithFormat:@"%@ (%@)", setting[@"name"], unit_name]
+                    : setting[@"name"];
             value.toolTip = @(value_box_help); // PLUG-52.
             fixed_width(value, value_field);
             NSTextField* unit = label(body_font(), secondary_text());
@@ -209,8 +220,8 @@ constexpr CGFloat unit_field = layout::unit_width;
     return @(text.c_str());
 }
 
-// The time a Latency choice adds at the host's rate ("adds 5.3 ms"), and
-// whether it is not in use yet; the item titles begin with the frames ("256
+// The time a Latency choice adds at the host's rate ("Adds 5.3 ms"), and
+// whether it is pending or applies at the next start; the item titles begin with the frames ("256
 // frames"). The Audio section does not repeat it (PLUG-22).
 - (NSString*)latencyNote:(NSPopUpButton*)menu {
     const auto note = convolver::view::latency_note(menu.titleOfSelectedItem.doubleValue,

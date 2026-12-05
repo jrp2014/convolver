@@ -464,7 +464,7 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParamet
                 names.push_back(cf_string(name));
         else if (id == gain_mode_parameter)
             for (std::size_t i = 0; i < gain_mode_count; ++i)
-                names.push_back(cf_string(gain_mode_name(static_cast<GainMode>(i))));
+                names.push_back(cf_string(gain_mode_label(static_cast<GainMode>(i))));
         else
             for (const auto frames : host_latencies)
                 names.push_back(cf_string(latency_name(frames)));
@@ -646,7 +646,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto value =
                 request->inValue ? *request->inValue : Globals()->GetParameter(gain_mode_parameter);
             try {
-                request->outString = cf_string(gain_mode_name(gain_mode_at(value))).release();
+                request->outString = cf_string(gain_mode_label(gain_mode_at(value))).release();
             } catch (...) {
                 return kAudioUnitErr_InvalidPropertyValue;
             }

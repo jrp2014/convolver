@@ -1431,7 +1431,7 @@ void shared_filter_files(const fs::path& dir) {
                                         "three.wav\n1\n0\n0\n"
                                         "three.wav\n3\n0\n1\n");
     const auto range = message(dir / "shared-range.cfg");
-    require(range.find("shared-range.cfg:9:1: filter channel 3 out of range\nCause: The IR file "
+    require(range.find("shared-range.cfg:9:1: IR channel 3 out of range\nCause: The IR file "
                        "has 3 channels") != std::string::npos,
             "shared file: a later out-of-range channel is located at its path");
 #ifndef _WIN32
