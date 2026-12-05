@@ -21,6 +21,55 @@ def version_lines(version, channel):
     return [f'Convolver {version}', 'Release.']
 
 
+# REL-1 (jrp, 5 December 2026): libsndfile's Apple ALAC code is Apache-2.0,
+# which is compatible with GPLv3 but not GPLv2, so the programs built with
+# libsndfile are distributed as GPL-3.0-or-later. Every package holds the
+# command-line tools, so every package holds these licences, each with these
+# words in it.
+LIBSNDFILE_LICENCES = {
+    'licenses/libsndfile.txt': 'GNU LESSER GENERAL PUBLIC LICENSE',
+    'licenses/GPL-3.0.txt': 'Version 3, 29 June 2007',
+    'licenses/Apache-2.0.txt': 'Version 2.0, January 2004',
+    'licenses/Convolver-libsndfile.txt': 'ALAC code: Copyright (c) 2011 Apple Inc.',
+}
+VST3_NOTICE = 'VST3/Convolver.vst3/Contents/Resources/NOTICE.txt'
+
+
+def libsndfile_licence_problems(where, macos, *, dependencies=True):
+    """What a package lacks of the licences above, and whether the plug-ins'
+    own licence statements say GPL-3.0-or-later where they contain
+    libsndfile: the VST3 plug-in outside macOS (macOS reads sound files with
+    AudioToolbox) and the LV2 bundle wherever it is packaged. where is the
+    package's folder, or a mapping from its files' names to where an installer
+    put them. dependencies=False passes over libsndfile.txt, for a test's
+    package staged without the dependency notices (DEPENDENCIES.json) that
+    build_dependencies.py writes for candidates."""
+
+    def text(name):
+        path = where.get(name) if isinstance(where, dict) else Path(where) / name
+        path = Path(path) if path else None
+        return path.read_text(encoding='utf-8', errors='replace') if path and path.is_file() else None
+
+    problems = []
+    for name, words in LIBSNDFILE_LICENCES.items():
+        if name == 'licenses/libsndfile.txt' and not dependencies:
+            continue
+        found = text(name)
+        if found is None:
+            problems.append(f'missing licence: {name}')
+        elif words not in found:
+            problems.append(f'{name} lacks "{words}"')
+    notice = text(VST3_NOTICE)
+    if notice is not None and ('GPL-3.0-or-later' in notice) == macos:
+        problems.append(
+            f'{VST3_NOTICE} should {"not " if macos else ""}say GPL-3.0-or-later {"on" if macos else "outside"} macOS'
+        )
+    turtle = text('LV2/convolver.lv2/convolver.ttl')
+    if turtle is not None and 'spdx.org/licenses/GPL-3.0-or-later>' not in turtle:
+        problems.append('the LV2 bundle does not give GPL-3.0-or-later as its licence')
+    return problems
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with Path(path).open('rb') as stream:

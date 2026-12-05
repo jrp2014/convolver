@@ -422,6 +422,31 @@ file(READ "${PROJECT_SOURCE_DIR}/packaging/trademarks/vst.json" vst_trademarks)
 string(JSON CONVOLVER_VST_SUPPORT GET "${vst_trademarks}" support)
 string(JSON CONVOLVER_VST_NOTICE GET "${vst_trademarks}" notice)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/packaging/trademarks/vst.json")
+# Outside macOS the plug-in contains libsndfile, whose Apple ALAC code is
+# Apache-2.0, so it is distributed as GPL-3.0-or-later (jrp, 5 December 2026;
+# licenses/Convolver-libsndfile.txt in the packages).
+if(APPLE)
+    set(CONVOLVER_VST_LICENCE [=[Convolver is licensed under the GNU General Public License version 2 or (at
+your option) any later version (GPL-2.0-or-later). This plug-in is built with
+Steinberg's VST 3 SDK, which is licensed under the MIT licence. Packages hold
+both licences in licenses/ (Convolver.txt and vst3sdk.txt). The corresponding
+source is at the address above, including the exact VST 3 SDK release this
+plug-in was built with (packaging/release-policy.json).]=])
+else()
+    set(CONVOLVER_VST_LICENCE [=[Convolver's own source code is licensed under the GNU General Public License
+version 2 or (at your option) any later version (GPL-2.0-or-later). This
+plug-in is built with Steinberg's VST 3 SDK, which is licensed under the MIT
+licence, and with libsndfile (LGPL-2.1-or-later), which includes Apple's ALAC
+code (Copyright (c) 2011 Apple Inc.) under the Apache License 2.0. That
+licence is compatible with version 3 of the GPL but not version 2, so this
+plug-in as a whole is distributed under the GNU General Public License
+version 3 or (at your option) any later version (GPL-3.0-or-later). Packages
+hold these licences in licenses/ (GPL-3.0.txt, Convolver.txt, vst3sdk.txt,
+libsndfile.txt, Apache-2.0.txt and Convolver-libsndfile.txt). The
+corresponding source is at the address above, including the exact VST 3 SDK
+and libsndfile releases this plug-in was built with
+(packaging/release-policy.json).]=])
+endif()
 configure_file(NOTICE.txt.in "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt" @ONLY)
 get_target_property(vst3_bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
 if(APPLE)

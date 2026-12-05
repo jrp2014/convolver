@@ -10,7 +10,15 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from contract import load_policy, platform_policy, sha256, used_dependencies, version_lines, with_records
+from contract import (
+    libsndfile_licence_problems,
+    load_policy,
+    platform_policy,
+    sha256,
+    used_dependencies,
+    version_lines,
+    with_records,
+)
 
 # REL-29: what a release must not ask of every processor. Any processor
 # target (-march, -mcpu, clang's -target-cpu, Apple's x86_64h), an
@@ -502,6 +510,12 @@ def main():
         ):
             if not (root / required).is_file():
                 raise ValueError(f'missing release content: {required}')
+        # REL-1: the GPLv3, Apache-2.0 and libsndfile licences, Apple's ALAC
+        # attribution, and GPL-3.0-or-later in the plug-ins built with
+        # libsndfile. Only new candidates: an older one predates the decision.
+        problems = libsndfile_licence_problems(root, macos=args.platform.startswith('macos'))
+        if problems:
+            raise ValueError('licence materials: ' + '; '.join(problems))
         check_version_text(root, policy['version'], policy['channel'])
         dependencies = used_records(policy, args.source_archive, candidate)
         check_pffft_build(root, dependencies, build)

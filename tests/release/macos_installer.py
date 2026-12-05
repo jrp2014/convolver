@@ -34,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
+from contract import libsndfile_licence_problems  # noqa: E402
 from installers import destinations  # noqa: E402
 from macos_signatures import verify_signed_installer  # noqa: E402
 from signed_artifact import check_payload  # noqa: E402
@@ -332,6 +333,11 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         }
         extra = installed - set(owned.values()) - {str(SUPPORT / 'uninstall.sh')}
         assert not extra, f'installed files that the ZIP does not hold: {sorted(extra)}'
+        # REL-1: the installed licence materials (package_smoke.py says why an
+        # older candidate is passed over).
+        if 'licenses/Convolver-libsndfile.txt' in owned:
+            problems = libsndfile_licence_problems(owned, macos=True)
+            assert not problems, f'installed licence materials: {problems}'
         if payload_team_id:
             check_payload(VST3 / 'Convolver.vst3', COMPONENTS / 'Convolver.component', SUPPORT / 'bin', payload_team_id)
         else:
