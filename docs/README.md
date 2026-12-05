@@ -153,6 +153,8 @@ guides and TODO.
   behaviour in shared code), the routes compared, and the chosen order
   (Windows first, Linux later). The Windows window shipped
   in 0.13.12; its host checks and the Linux window remain.
+- [Portable filter lists](project/plans/2026-12-05-edge-1-portable-filter-lists.md)
+  covers host rate and channel changes, project handoff and diagnostics for multiple formats.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
   how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
   the edges it already has, the ranked edges to build after the first
