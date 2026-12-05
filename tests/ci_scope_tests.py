@@ -464,6 +464,7 @@ class Classification(unittest.TestCase):
             ([refused.replace('refused\n```', 'refuses\n```'), refused], True),  # A changed quoted message.
             ([refused.replace('refused-', 'executable-'), refused], True),  # Now expected to work.
             ([image.replace('logo.png', 'mark.png'), image], True),  # Another image file.
+            ([image.replace('(images/logo.png)', '(<images/logo.png>)'), image], True),  # package_docs reads <>.
             ([example + example, example], True),  # One example more.
             (['<!-- executable-example -->\nNo block.\n', '<!-- executable-example -->\n'], False),
             (['<!-- executable-example -->\nNo block.\n', 'No block.\n'], True),  # A marker removed.
@@ -1508,6 +1509,20 @@ class CarryForward(unittest.TestCase):
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'true')
             self.contents[(guide, self.MAIN)] = '# Guide\n'
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'false')
+            # CI-81: the image in every text, with only the prose changed, carries the result.
+            commit(with_image + 'Reworded.\n', 'prose beside the image')
+            self.contents[(guide, self.BASE)] = with_image
+            self.contents[(guide, self.MAIN)] = with_image + 'Other prose.\n'
+            self.assertFalse(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            # Another image file in the main commit alone builds them.
+            self.contents[(guide, self.MAIN)] = with_image.replace('window.png', 'door.png')
+            self.assertTrue(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            commit('# Guide\n\nThe window, reworded.\n', 'prose only again')
+            self.contents[(guide, self.BASE)] = '# Guide\n'
             self.contents[(guide, self.MAIN)] = with_image
             self.assertFalse(ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE])['package'])
 
