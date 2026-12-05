@@ -535,8 +535,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   [`docs/archive/todo/`](../archive/todo/README.md), and no ID is defined
   twice;
 - no TODO ID appears, in words or in a link's anchor, on a page for users:
-  `README.md`, the [documentation index](../README.md) and the pages in
-  [`docs/use/`](../use/README.md)
+  `README.md`, the [documentation index](../README.md), the pages in
+  [`docs/use/`](../use/README.md) and the
+  [first-use examples' page](../../examples/first-use/README.md), which
+  people building from source follow
   ([writing rules](documentation.md#writing-rules), DOC-71);
 - every open TODO item is named in a table under TODO's
   [execution priorities](../../TODO.md#execution-priorities), by its ID, a

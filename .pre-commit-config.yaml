@@ -1,8 +1,9 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Preserve recovered source/documents and archived review evidence.
+# Preserve the historical code and documents, archived evidence and the
+# files kept from published releases.
 exclude: >-
-  ^(archives/|historical/|source/|review/|docs/historical/|docs/archive/|tests/upgrade/[^/]+/)
+  ^(historical/|docs/historical/|docs/archive/|tests/upgrade/[^/]+/)
 
 repos:
   - repo: https://github.com/ryanrhee/shellcheck-py
@@ -156,7 +157,7 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            tests/upgrade/run_upgrade\.py|
+            tests/upgrade/(capture|run_upgrade)\.py|
             tests/upgrade/harness_tests\.py|
             tests/upgrade/0\.14\.0/au\.json|
             tests/plugins/fixtures\.py|

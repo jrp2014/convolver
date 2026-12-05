@@ -42,7 +42,7 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
    track. In Convolver's window choose **Choose Filter** > **Choose File…**
-   and pick `presets/echo-48000-stereo/filter.cfg` from the
+   and pick `examples/echo-48000-stereo/filter.cfg` from the
    [installed examples](docs/use/first-sound-in-a-host.md#where-the-examples-are),
    or `echo-44100-stereo` if the host runs at 44100 Hz, as GarageBand does.
    A Mac file dialog hides the Library folder where the installer puts

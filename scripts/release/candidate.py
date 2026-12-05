@@ -256,6 +256,9 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             'pkgbuild',
             '--root',
             generated / 'tools-payload',
+            # REL-32: removes the examples an earlier version put in presets/.
+            '--scripts',
+            generated / 'tools-scripts',
             '--identifier',
             identities['tools_package_id'],
             '--version',

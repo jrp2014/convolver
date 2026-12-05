@@ -39,7 +39,10 @@ def windows_folders(architecture):
         raise ValueError(f'no Windows installer for architecture {architecture!r}') from None
 
 
-def destinations(files, system, prefix='/', architecture='x86_64'):
+def destinations(files, system, prefix='/', architecture='x86_64', *, older=False):
+    """older: the files of a package built before REL-32, which held its
+    examples in presets/; the package checks pass it for an older candidate
+    in a publishing dry run, and installers are never made with it."""
     # macOS targets are POSIX paths on every host, so a Windows runner's tests
     # see the same paths as the Mac that builds the package.
     root = PurePosixPath(Path(prefix).as_posix())
@@ -53,12 +56,12 @@ def destinations(files, system, prefix='/', architecture='x86_64'):
             or not path.parts
             or path.parts[0]
             not in (
+                *(('presets',) if older else ()),
                 'VST3',
                 'Components',
                 'bin',
                 'docs',
                 'examples',
-                'presets',
                 'licenses',
                 'VERSION.txt',
                 'artifact-manifest.json',
@@ -465,6 +468,11 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
             shutil.copy2(stage / name, target)
         write_uninstaller(mapping, output / 'uninstall.sh')
         shutil.copy2(output / 'uninstall.sh', output / 'tools-payload/uninstall.sh')
+        scripts = output / 'tools-scripts'
+        scripts.mkdir()
+        preinstall = scripts / 'preinstall'
+        shutil.copyfile(Path(__file__).resolve().parents[2] / 'packaging/macos/prune-old-examples.sh', preinstall)
+        preinstall.chmod(0o755)
         # REL-30: the "move older copies" choice moves only the formats this package installs.
         registry = json.loads(IDENTITIES.read_text(encoding='utf-8'))
         receipts = registry['macos_installer']

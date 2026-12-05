@@ -484,13 +484,16 @@ def main():
             'docs/use/first-sound-in-a-host.md',
             'docs/use/presets.md',
             'docs/use/equalizer-apo.md',
-            'presets/examples.json',
+            'examples/examples.json',
             'examples/first-use/stereo/first-use-stereo.vstpreset',
             'examples/first-use/stereo/input.wav',
             'examples/first-use/stereo/expected.wav',
             'examples/first-use/crossover/first-use-crossover.vstpreset',
             'examples/first-use/crossover/input.wav',
             'examples/first-use/crossover/expected.wav',
+            # REL-41: the listening clip at both rates.
+            'examples/host-audio/transients-48000-stereo.wav',
+            'examples/host-audio/transients-44100-stereo.wav',
             'VST3/Convolver.vst3/Contents/Resources/moduleinfo.json',
             # PLUG-5: the plug-in's credits and the guides' VST Compatible logo.
             'VST3/Convolver.vst3/Contents/Resources/NOTICE.txt',

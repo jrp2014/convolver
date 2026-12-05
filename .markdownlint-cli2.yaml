@@ -11,10 +11,7 @@ config:
   MD033:
     allowed_elements: [img, a]
 ignores:
-  - 'archives/**'
   - 'historical/**'
-  - 'source/**'
-  - 'review/**'
   - 'docs/archive/**'
   - 'docs/historical/**'
   # Kept byte for byte from published releases (COMPAT-1).
