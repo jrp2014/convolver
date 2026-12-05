@@ -33,8 +33,8 @@ SDKs and build tree the build used. The Linux images are stock distribution
 images. GitHub's Windows images do include Visual Studio and the Visual C++
 runtime, so a computer without that runtime is not tried here (the installer
 refuses to run without it); its macOS images include Xcode. GitHub has no
-macOS 14 image (the oldest system the macOS packages are for) and no Windows
-11 image for x86-64, so the workflow uses the oldest macOS it has and the
+Windows 11 image for x86-64, so the workflow tests both Mac packages on
+macOS 15, their minimum, and the Windows x86-64 package on the
 Windows 11 on Arm image, where the x86-64 files run under Windows' own x64
 emulation (docs/develop/releasing.md#publishing-an-unsigned-preview). The
 32-bit Windows package (REL-28) runs on Windows Server 2025 with a 32-bit

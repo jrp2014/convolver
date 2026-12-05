@@ -4,6 +4,10 @@
   <title>Convolver @VERSION@</title>
   <options customize="always" require-scripts="true"/>
   <domains enable_localSystem="true" enable_currentUserHome="true" enable_anywhere="false"/>
+  <!-- The distribution schema requires script on volume-check. The child sets the minimum. -->
+  <volume-check script="true">
+    <allowed-os-versions><os-version min="15.0"/></allowed-os-versions>
+  </volume-check>
   <installation-check script="installedCopies()"/>
   <conclusion file="conclusion.txt" mime-type="text/plain"/>
   <choices-outline>

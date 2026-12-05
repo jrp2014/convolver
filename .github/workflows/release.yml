@@ -77,7 +77,7 @@ jobs:
           # the 2026 Microsoft C++ runtime, which jrp chose to keep for now
           # (docs/develop/build.md#compilers-and-ci-machines).
           # The macOS entries are the newest generally available macOS images
-          # and their newest Xcode (CI-43). The package still targets macOS 14
+          # and their newest Xcode (CI-43). The package targets macOS 15
           # (CMAKE_OSX_DEPLOYMENT_TARGET in candidate.py). windows-x86 is the
           # 32-bit package for 32-bit hosts (REL-28), built on the same image
           # for the Visual Studio generator's Win32 platform.
