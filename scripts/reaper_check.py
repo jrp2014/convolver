@@ -205,6 +205,11 @@ local function step(action) steps[#steps + 1] = action end
 
 local function finish(message)
   if message then record("error", message) end
+  if CONFIG.stage_finished then
+    CONFIG.stage_finished()
+    record("done", "yes")
+    return
+  end
   -- A project with unsaved changes would stop the quit at "Save changes?".
   -- Opening the copy just saved, without that prompt, leaves nothing to ask.
   if reaper.IsProjectDirty(project) ~= 0 and exists(CONFIG.project) then
@@ -799,11 +804,15 @@ def run_stage(reaper, name, arguments, folder, results, timeout, *, keep_awake=F
     return outcome
 
 
-def compare(cli, render, expected):
+def compare(cli, render, expected, *, timeout=None):
     if not render.exists():
         return {'match': False, 'output': f'No render: {render.name} was not written.'}
     finished = subprocess.run(
-        [str(cli), '--compare', str(render), str(expected)], capture_output=True, text=True, check=False
+        [str(cli), '--compare', str(render), str(expected)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
     )
     output = (finished.stdout + finished.stderr).strip()
     return {'match': finished.returncode == 0, 'output': output, 'status': finished.returncode}
@@ -1255,10 +1264,12 @@ def soak_schedule(duration, tracks=4, seed=SOAK_SEED):
     return schedule
 
 
-def make_preset(tool, source, preset):
+def make_preset(tool, source, preset, *, timeout=None):
     """Runs bin/convolver-preset; returns None or what went wrong."""
     try:
-        finished = subprocess.run([str(tool), str(source), str(preset)], capture_output=True, text=True, check=False)
+        finished = subprocess.run(
+            [str(tool), str(source), str(preset)], capture_output=True, text=True, check=False, timeout=timeout
+        )
     except OSError as error:
         return f'{tool.name} did not run: {error}'
     if finished.returncode != 0 or not preset.is_file():
