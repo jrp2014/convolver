@@ -549,7 +549,7 @@ def notes(
             + (
                 f'an [issue]({base}/issues/new/choose).'
                 if production
-                else f'a [Preview feedback]({base}/issues/new?template=preview_feedback.yml) issue.'
+                else f'a [Feedback]({base}/issues/new?template=preview_feedback.yml) issue.'
             )
         ),
         '## Loading responsiveness',

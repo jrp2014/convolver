@@ -297,7 +297,7 @@ match them. See [speaker labels](command-line.md#speaker-labels).
 
 An IR file can be any sound file libsndfile reads, such as WAV, RF64, W64,
 AIFF, CAF, FLAC or Ogg Vorbis. Its sample rate must be the configuration's. The
-[preview packages](install.md#what-a-preview-package-contains)' tools and
+[packages](install.md#what-a-package-contains)' tools and
 their Linux and Windows plug-ins read no FLAC or Ogg files (the Mac plug-ins
 read FLAC); [FLAC and Ogg](command-line.md#flac-and-ogg) says how to work
 around that.
