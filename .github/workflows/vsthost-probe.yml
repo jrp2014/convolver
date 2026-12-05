@@ -1,0 +1,61 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: VSTHost x86 host test
+'on':
+  push:
+    branches: [codex/vsthost-x86-host-test-02287]
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install exact preview and inspect host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-CimInstance Win32_OperatingSystem | Select Caption, Version, BuildNumber, OSArchitecture
+          $root = "${env:ProgramFiles(x86)}\Convolver"
+          $bundle = "${env:CommonProgramFiles(x86)}\VST3\Convolver.vst3"
+          if ((Test-Path $root) -or (Test-Path $bundle)) { throw 'Baseline already contains Convolver' }
+          $repo = 'https://github.com/jrp2014/convolver/releases/download/v0.22.87'
+          $setup = 'Convolver-0.22.87-windows-x86-unsigned-setup.exe'
+          curl.exe -fsSL --retry 3 "$repo/$setup" -o setup.exe
+          $digest = 'b262a5b05e0626f38d0ef826e2f8d5156d52404aefae3a955231bb4f11fb2653'
+          if ((Get-FileHash setup.exe).Hash -ne $digest) { throw 'Installer digest' }
+          curl.exe -fsSL --retry 3 https://www.hermannseib.com/programs/vsthostx86.zip -o host.zip
+          $digest = '41e9f570f8f7286114c4429721cb6741da59534ccac1c8dd184ad2213a74bb7e'
+          if ((Get-FileHash host.zip).Hash -ne $digest) { throw 'Host digest' }
+          Expand-Archive host.zip host
+          (Get-Item host/vsthost.exe).VersionInfo | Select FileVersion, ProductVersion
+          $runtimeKey = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86'
+          Get-ItemProperty $runtimeKey | Select Installed, Version
+          $rc = (Start-Process .\setup.exe /S -Wait -PassThru).ExitCode
+          if ($rc -ne 0) { throw "Installer exit $rc" }
+          & "$root\bin\convolver.exe" --version
+          & "$root\bin\convolver-preset.exe" --version
+          python -m pip install --disable-pip-version-check pywinauto
+          if ($LASTEXITCODE) { throw 'UI test dependency installation failed' }
+          python -u scripts/vsthost_probe.py
+      - name: Collect Convolver log and check uninstall
+        if: always()
+        shell: pwsh
+        run: |
+          $log = "$env:LOCALAPPDATA\Convolver\Convolver.log"
+          if (Test-Path $log) { Get-Content $log }
+          Get-Process vsthost -ErrorAction SilentlyContinue | Stop-Process
+          $root = "${env:ProgramFiles(x86)}\Convolver"
+          $bundle = "${env:CommonProgramFiles(x86)}\VST3\Convolver.vst3"
+          $uninstaller = Get-ChildItem "$root\*uninstall*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($uninstaller) {
+            $copy = "$env:RUNNER_TEMP\remove-convolver.exe"
+            Copy-Item $uninstaller.FullName $copy
+            $p = Start-Process $copy -ArgumentList "/S _?=$root" -PassThru -Wait
+            if ($p.ExitCode -ne 0) { throw "Uninstall exit $($p.ExitCode)" }
+            Get-Item $root, $bundle, $log -ErrorAction SilentlyContinue | Select FullName
+            if (Test-Path $bundle) { throw "Bundle survived uninstall" }
+          }
