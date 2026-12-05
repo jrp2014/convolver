@@ -76,7 +76,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session on 0.22.87 |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
-| **DOC-64** | A website for the user guides, built from `docs/use/` | The run-up to 1.0, and jrp's approval of the site tool |
+| **DOC-64** | The user-guide website's first publication | jrp setting the repository's GitHub Pages source to GitHub Actions |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
@@ -180,11 +180,13 @@ Foundation items are parked by owner decision instead.
   ([decisions](docs/project/decisions.md#documentation)): the pages of
   `docs/use/` published as a site with a sidebar, search and per-system
   tabs, built from the same files (for example with MkDocs on GitHub
-  Pages) by a workflow, so there is no second copy to keep in step.
-  **Remains** choosing the tool (a new dependency for jrp to approve), the
-  workflow, and links that work both on GitHub and on the site. **Done
-  when** the site publishes from `main` and the README and release notes
-  link it.
+  Pages) by a workflow, so there is no second copy to keep in step. jrp
+  chose MkDocs NG on 5 December 2026; the build, the tabs, the workflow and
+  the links are in place
+  ([the user-guide website](docs/develop/documentation.md#the-user-guide-website)).
+  **Remains** jrp setting *Settings › Pages › Source* to GitHub Actions, and
+  the first publication. **Done when** the site publishes from `main` and
+  the README and release notes link it.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.87 files, with REAPER step 11's check that a file

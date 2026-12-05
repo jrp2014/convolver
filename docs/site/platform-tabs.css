@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Per-system tabs on the user-guide website (DOC-64); platform-tabs.js
+   adds the bar. */
+.platform-tabs {
+  margin: 1.5em 0;
+  border-top: 1px solid #e1e4e5;
+}
+.platform-tab-bar {
+  display: flex;
+  gap: 0.25em;
+  margin-bottom: 1em;
+  border-bottom: 2px solid #e1e4e5;
+}
+.platform-tab-bar button {
+  padding: 0.5em 1.2em;
+  border: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  background: none;
+  font: inherit;
+  font-weight: bold;
+  color: #404040;
+  cursor: pointer;
+}
+.platform-tab-bar button[aria-selected="true"] {
+  border-bottom-color: #2980b9;
+  color: #2980b9;
+}
+.platform-tab-bar button:focus-visible {
+  outline: 2px solid #2980b9;
+  outline-offset: 2px;
+}
+.platform-tab[hidden] {
+  display: none;
+}

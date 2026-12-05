@@ -374,6 +374,8 @@ class PrepareReleaseTests(Fixture):
             text,
         )
         self.assertIn('Nobody has used them in a host yet', text)
+        # DOC-64: the user-guide website, at the repository's Pages address.
+        self.assertIn('[user-guide website](https://owner.github.io/convolver/)', text)
         # REL-11: where the clean-machine checks ran, and the gap to the minimum systems.
         self.assertIn('ran under the x64 emulation built into Windows', text)
         self.assertIn('nothing has run on macOS 14 itself', text)
