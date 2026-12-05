@@ -130,8 +130,8 @@ Foundation items are parked by owner decision instead.
   0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
   candidate and its evidence file. The 1.0 wording (no developer-preview
-  notices in the README and guides, the lost C++ interfaces in the release
-  notes, stable diagnostic codes) is ready to merge with the candidate; the
+  notices in the README and guides; no compatibility promise yet for saved
+  state, presets or diagnostic codes) is ready to merge with the candidate; the
   generated release text already follows the release (REL-21).
   **Done when** one candidate run gives signed, notarized macOS packages and
   the Windows and Linux packages, each gate recorded as passed in its

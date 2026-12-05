@@ -117,7 +117,7 @@ chosen Mac Library, or the folder you chose on Windows).
 ## 3. Open the issue
 
 1. Go to [new issue](https://github.com/jrp2014/convolver/issues/new/choose)
-   and choose **Problem report** or **Preview feedback**.
+   and choose **Problem report** or **Feedback**.
 2. Fill in the form with what you noted in step 1.
 3. Paste Convolver's messages into **Messages**, or drag the log file onto
    the form to attach it.

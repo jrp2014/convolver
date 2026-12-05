@@ -34,18 +34,6 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
-- The C++ library: the installed package now holds only
-  `Convolver::core` (`engine.hpp`) and `Convolver::io` (`io.hpp`,
-  `inspection.hpp`). Preview users of the library lose what the previews up
-  to 0.19 also installed: the plug-ins' host layer, `convolver/host.hpp`
-  with the `Convolver::host` target (`find_package(Convolver COMPONENTS
-  host)` now fails and says why), and `convolver/advice.hpp` with
-  `convolver::Advice`. The [changelog]({base}/blob/{tag}/CHANGELOG.md)
-  lists every name they declared and how to move off them; the [package
-  guide]({base}/blob/{tag}/docs/develop/library.md#installed-package) gives
-  the replacements. From 1.0, `find_package(Convolver 1.x)` accepts any
-  later 1.x version, and diagnostic codes from `inspection.hpp` keep their
-  meaning.
 - Convolver's window and its Status parameter use plainer words. Status
   tells two kinds of waiting apart: **Waiting for host** until the host
   sends its audio settings, and **Mismatch** once it has and the filter

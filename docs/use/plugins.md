@@ -951,8 +951,8 @@ plays ([system-wide filtering with PipeWire](pipewire.md)).
 
 ## Projects from earlier versions
 
-Before 1.0, nothing promises that a project or preset saved by one preview
-opens in another ([old and new versions](presets.md#old-and-new-versions)).
+Nothing yet promises that a project or preset saved by one version opens
+in another ([old and new versions](presets.md#old-and-new-versions)).
 So far every published preview's projects open in this one, with the
 differences and the one exception below:
 
