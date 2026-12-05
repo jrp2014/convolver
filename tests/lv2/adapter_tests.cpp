@@ -404,6 +404,9 @@ void status_and_log(host::World& world, const Fixture& f) {
           label + "failed first load: status load failed");
     check(p->log.contains(LV2_LOG__Error, "never resamples"),
           label + "failed first load: the explanation reaches log:log");
+    // DIAG-30: the line names the instance, so two instances' lines differ.
+    check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
+          label + "failed first load: the log line names the instance");
     {
         const auto r = p->failure();
         check(r && r->kind == HostFailureKind::sample_rate && r->request.number == 1 && r->silent &&

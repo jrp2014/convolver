@@ -84,7 +84,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
 
-// oleacc.h declares these three but the Windows SDK's import libraries do not
+// oleacc.h declares these four but the Windows SDK's import libraries do not
 // define them (MinGW's do), so the window carries its own copies.
 constexpr CLSID access_services = {
     0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
@@ -95,6 +95,11 @@ constexpr MSAAPROPID accessible_value = {// PROPID_ACC_VALUE
                                          0x211a,
                                          0x4615,
                                          {0x95, 0x27, 0xc4, 0x5a, 0x7e, 0x93, 0x71, 0x7a}};
+constexpr MSAAPROPID accessible_description = {// PROPID_ACC_DESCRIPTION
+                                               0x4d48dfe4,
+                                               0xbd3f,
+                                               0x491f,
+                                               {0xa6, 0x48, 0x49, 0x2d, 0x6f, 0x20, 0xc5, 0x88}};
 // IAccPropServices takes the object and child IDs as DWORD, while winuser.h
 // defines OBJID_CLIENT as a (negative) LONG: the same 32 bits, as the DWORD
 // the interface expects.
@@ -262,6 +267,17 @@ std::wstring reference_text(const std::vector<ReferenceLine>& lines) {
 }
 constexpr std::array<const wchar_t*, 4> fact_names{L"Sample rate", L"Channels", L"Length",
                                                    L"Speakers"};
+// DIAG-30: what screen readers call each fact's value, with its value after
+// it: the Host and signal rows have a sample rate and channels too.
+constexpr std::array<const wchar_t*, 4> fact_spoken{L"Filter sample rate", L"Filter channels",
+                                                    L"Filter length", L"Filter speakers"};
+// A unit without the space that leads it (" dB" reads as "dB").
+std::wstring trimmed(const std::wstring& text) {
+    const auto first = text.find_first_not_of(L' ');
+    if (first == std::wstring::npos)
+        return {};
+    return text.substr(first, text.find_last_not_of(L' ') - first + 1);
+}
 
 // One of the settings (Gain, Gain mode, Mix, Latency) as a row of the form.
 struct Setting {
@@ -321,6 +337,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
               DWORD extended = 0);
     void name_for_screen_readers(HWND control, const std::wstring& name);
+    void describe_for_screen_readers(HWND control, const std::wstring& description);
+    void tell_screen_readers(HWND control, const MSAAPROPID& property, const std::wstring& text);
     void value_for_screen_readers(Setting& s, const std::string& text);
     void scale_to(double scale);
     void make_fonts();
@@ -389,6 +407,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::array<HWND, 4> fact_headings_{}, fact_values_{};
     HWND choose_ = nullptr; // PLUG-50: Choose Filter, a split button with the file actions.
     HWND watch_note_ = nullptr;
+    std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
     HWND filter_note_ = nullptr, message_ = nullptr, note_label_ = nullptr, note_ = nullptr;
     HWND mix_note_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
@@ -596,7 +615,8 @@ void Editor::forget_controls() {
         if (SUCCEEDED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
                                        IID_IAccPropServices,
                                        reinterpret_cast<void**>(&services)))) {
-            std::array<MSAAPROPID, 2> props{accessible_name, accessible_value};
+            std::array<MSAAPROPID, 3> props{accessible_name, accessible_value,
+                                            accessible_description};
             for (HWND control : named_)
                 services->ClearHwndProps(control, client_object, self_child, props.data(),
                                          static_cast<int>(props.size()));
@@ -606,6 +626,7 @@ void Editor::forget_controls() {
     }
     for (auto& s : settings_)
         s.spoken.clear(); // The next window's trackbars have no value yet.
+    shown_bypass_help_.clear();
     audio_.clear();
     colours_.clear();
     separators_.clear();
@@ -851,6 +872,17 @@ HWND Editor::make(const wchar_t* type, const std::wstring& text, DWORD style, in
 // The name Narrator and NVDA read for a control whose own text is not its
 // name (a trackbar, a box, a list), through UI Automation's MSAA bridge.
 void Editor::name_for_screen_readers(HWND control, const std::wstring& name) {
+    tell_screen_readers(control, accessible_name, name);
+}
+
+// DIAG-30: what a control does, read after its name, where a tooltip alone
+// says it (Bypass, whose help changes with what bypass plays).
+void Editor::describe_for_screen_readers(HWND control, const std::wstring& description) {
+    tell_screen_readers(control, accessible_description, description);
+}
+
+void Editor::tell_screen_readers(HWND control, const MSAAPROPID& property,
+                                 const std::wstring& text) {
     if (!control)
         return;
     Com com;
@@ -858,8 +890,11 @@ void Editor::name_for_screen_readers(HWND control, const std::wstring& name) {
     if (FAILED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_IAccPropServices, reinterpret_cast<void**>(&services))))
         return;
-    if (SUCCEEDED(services->SetHwndPropStr(control, client_object, self_child, accessible_name,
-                                           name.c_str())))
+    // Some of these change while the window is open (the filter facts, the
+    // bypass help), so a control is recorded once, to be cleared with the rest.
+    if (SUCCEEDED(
+            services->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
+        std::find(named_.begin(), named_.end(), control) == named_.end())
         named_.push_back(control);
     services->Release();
 }
@@ -913,7 +948,7 @@ void Editor::create_controls() {
         fact_values_[i] = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY,
                                win::fact_values + static_cast<int>(i));
         colours_[fact_headings_[i]] = grey_;
-        name_for_screen_readers(fact_values_[i], fact_names[i]);
+        name_for_screen_readers(fact_values_[i], fact_spoken[i]);
     }
     // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
     // with the filter's name, holding every file action; the single-line watch
@@ -928,7 +963,7 @@ void Editor::create_controls() {
     // box tinted with the status colour when it states a problem; hidden when empty.
     message_ =
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
-    name_for_screen_readers(message_, L"What Convolver plays, why, and what to do");
+    name_for_screen_readers(message_, L"Filter status details");
     note_label_ = make(L"STATIC", L"Note:", SS_RIGHT | SS_NOPREFIX, win::note_label);
     note_ = make(L"STATIC", L"", label, win::note);
     colours_[note_label_] = colours_[note_] = grey_;
@@ -966,7 +1001,10 @@ void Editor::create_controls() {
             SendMessageW(s.control, TBM_SETPAGESIZE, 0, 100);
             s.value = make(L"EDIT", L"", shown | WS_TABSTOP | WS_BORDER | ES_RIGHT | ES_AUTOHSCROLL,
                            id + win::value);
-            name_for_screen_readers(s.value, s.name);
+            // DIAG-30: not the trackbar's name alone, and with the unit
+            // the box leaves to the label after it ("Gain (dB)").
+            name_for_screen_readers(
+                s.value, s.unit.empty() ? s.name : s.name + L" (" + trimmed(s.unit) + L")");
             s.unit_label = make(L"STATIC", s.unit, shown | label, id + win::unit);
             colours_[s.unit_label] = grey_;
             if (!s.low.empty()) {
@@ -1509,6 +1547,10 @@ void Editor::show(const WindowContent& c) {
     set_text(status_, wide(c.status_name));
     set_tip(status_, wide(c.status_help)); // PLUG-52: what the status word means.
     set_tip(bypass_, wide(c.bypass_help)); // DIAG-17: what bypass plays now.
+    if (c.bypass_help != shown_bypass_help_) {
+        describe_for_screen_readers(bypass_, wide(c.bypass_help)); // DIAG-30: and read aloud.
+        shown_bypass_help_ = c.bypass_help;
+    }
     // PLUG-73: the colour is the dot's and the box's; the word stays in the
     // window's text colour, which reads at any tone, as macOS has it since
     // jrp's look at its window on 26 November 2026.
@@ -1525,8 +1567,14 @@ void Editor::show(const WindowContent& c) {
     set_tip(filter_note_, refused);
     const std::array<std::string, 4> facts{c.filter_rate, c.filter_channels, c.filter_length,
                                            c.filter_speakers};
-    for (std::size_t i = 0; i < facts.size(); ++i)
-        set_text(fact_values_[i], wide(facts[i]));
+    for (std::size_t i = 0; i < facts.size(); ++i) {
+        const std::wstring value = wide(facts[i]);
+        if (window_text(fact_values_[i]) != value)
+            name_for_screen_readers(fact_values_[i],
+                                    value.empty() ? std::wstring(fact_spoken[i])
+                                                  : fact_spoken[i] + std::wstring(L": ") + value);
+        set_text(fact_values_[i], value);
+    }
     // PLUG-73: the length's tip gives the taps, and the speakers' all of a
     // long list, as on macOS.
     set_tip(fact_values_[2], wide(c.filter_taps));
@@ -1929,7 +1977,10 @@ void Editor::choose_filter() {
     FILEOPENDIALOGOPTIONS options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    dialog->SetTitle(wide(choose_prompt).c_str());
+    // DIAG-30: the title bar cut the whole prompt short, so it holds a short
+    // title, and the file name box says which files will do.
+    dialog->SetTitle(L"Choose Filter");
+    dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
     dialog->SetOkButtonLabel(wide(choose_button).c_str());
     dialog_ = dialog;
     addRef();

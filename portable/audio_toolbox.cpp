@@ -152,7 +152,7 @@ class ToolboxFile final : public SoundFile {
     // once for that and once by AudioToolbox.
     ToolboxFile(const std::filesystem::path& path, const HeaderInspection& header)
         : path_(path), ambisonic_(header.ambisonic) {
-        const auto opening = "cannot open audio input " + detail::utf8_string(path) + ": ";
+        const auto opening = "cannot open sound file " + detail::utf8_string(path) + ": ";
         require_file(path, opening);
         // Held by file_ from here on, so every refusal below disposes of it
         // (jrp's review: a file refused after opening was left open).
@@ -198,7 +198,7 @@ class ToolboxFile final : public SoundFile {
             throw std::runtime_error(opening + explain(status));
         const double rate = format.mSampleRate;
         if (!(rate >= 1 && rate <= max_sample_rate) || rate != std::floor(rate))
-            throw std::runtime_error("unsupported audio input " + detail::utf8_string(path) +
+            throw std::runtime_error("unsupported sound file " + detail::utf8_string(path) +
                                      ": the rate, " + std::to_string(rate) +
                                      " Hz, is not a whole number of hertz from 1 to " +
                                      std::to_string(max_sample_rate));
@@ -301,7 +301,7 @@ class ToolboxFile final : public SoundFile {
 std::unique_ptr<SoundFile> open_raw_file(const std::filesystem::path& path, RawSpec spec,
                                          RawEncoding encoding) {
     validate_audio_info(spec);
-    const auto opening = "cannot open audio input " + detail::utf8_string(path) + ": ";
+    const auto opening = "cannot open sound file " + detail::utf8_string(path) + ": ";
     require_file(path, opening);
     // Opened first, so a file the sandbox hides is reported as that.
     if (!std::ifstream(path, std::ios::binary))
@@ -335,7 +335,7 @@ const SoundFiles& audio_toolbox_files() {
             // (the fourth review); libsndfile refuses such a file.
             const auto header = inspect_header(path);
             if (raw_filter_name(path) && header.marker != HeaderMarker::container)
-                throw std::runtime_error("cannot open audio input " + detail::utf8_string(path) +
+                throw std::runtime_error("cannot open sound file " + detail::utf8_string(path) +
                                          ": a headerless .pcm or .raw filter is read only when "
                                          "a .cfg names it, with its rate and channels");
             // A damaged WAV is refused as the libsndfile reader refuses it.

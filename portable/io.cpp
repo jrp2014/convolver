@@ -555,7 +555,7 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
     }
 #endif
     try {
-        r.handle.file = open_or_throw(path, SFM_READ, sf, "cannot open audio input");
+        r.handle.file = open_or_throw(path, SFM_READ, sf, "cannot open sound file");
     } catch (const std::runtime_error& e) {
         // A libsndfile without its codec libraries only says the format is
         // unimplemented; say which codec is missing and what to do instead.

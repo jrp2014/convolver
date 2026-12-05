@@ -359,7 +359,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
                                                    weight:NSFontWeightRegular],
                   [NSColor labelColor]);
-        value.accessibilityLabel = title;
+        // DIAG-30: spoken as the filter's, not the host's ("Filter sample
+        // rate"), since the heading is not read.
+        value.accessibilityLabel = [@"Filter " stringByAppendingString:title.lowercaseString];
         NSStackView* column =
             stack(@[ heading, value ], NSUserInterfaceLayoutOrientationVertical, 1);
         if ([title isEqualToString:@"Speakers"]) {
@@ -476,7 +478,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _explanationView.horizontallyResizable = NO;
     _explanationView.textContainer.containerSize = NSMakeSize(text_width, CGFLOAT_MAX);
     _explanationView.textContainer.widthTracksTextView = YES;
-    _explanationView.accessibilityLabel = @"What Convolver plays, why, and what to do";
+    _explanationView.accessibilityLabel = @"Filter status details"; // DIAG-30
     // A file dropped on the text goes to the window, not into the text.
     [_explanationView unregisterDraggedTypes];
     scroll_.documentView = _explanationView;
@@ -489,6 +491,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     note_label.stringValue = @"Note:";
     note_label.alignment = NSTextAlignmentRight;
     note_label.selectable = NO;
+    note_label.accessibilityElement = NO; // DIAG-30: the note's own label says it.
     fixed_width(note_label, form_label);
     _noteField = wrapping(small_font(), secondary_text(), text_width - form_label - form_gap);
     _noteField.accessibilityLabel = @"Note";
@@ -752,6 +755,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         name.stringValue = ns(fact.label);
         name.toolTip = help;
         name.selectable = NO;
+        name.accessibilityElement = NO; // DIAG-30: the value carries the label.
         fixed_width(name, fact_label);
         NSTextField* value = wrapping(body_font(), [NSColor labelColor], inner - fact_label - 10);
         value.allowsEditingTextAttributes = YES; // Keeps the note's colour when selected.
@@ -817,7 +821,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
     _statusField.toolTip = c.status_help.empty() ? nil : ns(c.status_help); // PLUG-52.
-    _bypassButton.toolTip = ns(c.bypass_help); // DIAG-17: what bypass plays now.
+    _bypassButton.toolTip = ns(c.bypass_help);               // DIAG-17: what bypass plays now.
+    _bypassButton.accessibilityHelp = _bypassButton.toolTip; // DIAG-30: and for VoiceOver.
     NSString* symbol = status_symbol(c.symbol);
     _statusSymbol.image =
         symbol ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] : nil;
@@ -869,8 +874,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     _watchNoteField.stringValue = shown;
     _watchNoteField.toolTip = shown.length ? shown : nil;
+    // DIAG-30: VoiceOver reads its whole text once (the value); a label the
+    // same as the value was read twice.
     _watchNoteField.accessibilityElement = shown.length > 0;
-    _watchNoteField.accessibilityLabel = shown.length ? shown : nil;
 }
 
 // PLUG-76: below Choose Filter, a refused file's note ("Could not load “broken.wav”."), hidden when
@@ -1155,6 +1161,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // The button says so for two seconds (copied_ms, PLUG-73).
     NSButton* pressed = _diagnosticsButton;
     pressed.title = @"Copied";
+    // DIAG-30: VoiceOver says so too, as the title change alone is silent.
+    NSAccessibilityPostNotificationWithUserInfo(
+        pressed, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : @"Diagnostics copied",
+            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
+        });
     __weak NSButton* weakPressed = pressed;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(copied_ms) *
                                                         static_cast<int64_t>(NSEC_PER_MSEC)),

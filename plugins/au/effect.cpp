@@ -452,8 +452,8 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             try { // Best effort: out of memory for the message changes nothing else.
                 message = changed ? "Latency changed from " + std::to_string(before) + " to " +
                                         std::to_string(chosen) +
-                                        " frames; the sound paused briefly while the new "
-                                        "processor started."
+                                        " frames; the sound paused briefly while the filter "
+                                        "engine restarted."
                                   : "Latency " + std::to_string(chosen) +
                                         " frames could not be applied, so the plug-in keeps " +
                                         std::to_string(before) + " frames" +

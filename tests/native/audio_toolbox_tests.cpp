@@ -451,7 +451,7 @@ void run(const fs::path& dir) {
         if (i == 0)
             std::cout << "unsized-unknown.wav: " << message << '\n';
         // The message a status from AudioToolbox gets, not one of the reader's own checks.
-        require(message.find("cannot open audio input") != std::string::npos,
+        require(message.find("cannot open sound file") != std::string::npos,
                 "unsized-unknown.wav is refused by AudioToolbox: '" + message + "'");
         require(load(dir / "unsized.wav", reader).paths.size() == 1, "unsized.wav loads again");
     }

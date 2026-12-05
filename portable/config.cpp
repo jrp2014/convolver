@@ -22,7 +22,7 @@ void check_ir_channel(std::size_t selected, std::size_t channels, const SourceLo
     if (selected >= channels)
         throw ConfigurationError(
             "ir-channel", where,
-            {"filter channel " + std::to_string(selected) + " out of range",
+            {"IR channel " + std::to_string(selected) + " out of range",
              "The IR file has " + std::to_string(channels) +
                  (channels == 1 ? " channel" : " channels") + ", numbered from 0.",
              "Use " +
@@ -900,7 +900,7 @@ Configuration decode_audio_filter(SoundFile& audio, std::size_t& budget,
 
 ConfigurationError refused_sound_file(const std::filesystem::path& path, Advice reason) {
     // The reader writes "cannot read sound file PATH: why" or "cannot open
-    // audio input PATH" on the problem line.
+    // sound file PATH" on the problem line.
     const auto name = " " + utf8_string(path);
     auto& problem = reason.problem;
     const auto end = std::min(problem.find('\n'), problem.size());

@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "bytes.hpp"
 #include "chosen_file.hpp"
+#include "convolver/io.hpp"
 #include "convolver_sdk.hpp"
 #include "editor.hpp"
 #include "host_log.hpp"
@@ -323,8 +324,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
             why = "the sample rate must be from 1 to " + std::to_string(max_sample_rate) + " Hz.";
         else if (setup.maxSamplesPerBlock < 1 ||
                  static_cast<std::size_t>(setup.maxSamplesPerBlock) > max_block_frames)
-            why =
-                "the largest block must be 1 to " + std::to_string(max_block_frames) + " samples.";
+            why = "the largest block must be 1 to " + std::to_string(max_block_frames) + " frames.";
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
         if (!why.empty()) {
@@ -495,7 +495,7 @@ HostReportFacts Processor::report_facts() const {
 #ifdef __APPLE__
     facts.file_reader = "macOS AudioToolbox";
 #else
-    facts.file_reader = "libsndfile";
+    facts.file_reader = sndfile_version(); // DIAG-30: with its version, as the Audio Unit's.
 #endif
     return facts;
 }
@@ -701,7 +701,7 @@ void Processor::choose_latency(std::size_t frames) noexcept {
     try { // Best effort: out of memory for the line changes nothing else.
         log(changed ? "Latency changed from " + std::to_string(before) + " to " +
                           std::to_string(frames) +
-                          " frames; the sound paused briefly while the new processor started."
+                          " frames; the sound paused briefly while the filter engine restarted."
                     : "Latency " + std::to_string(frames) +
                           " frames could not be applied, so the plug-in keeps " +
                           std::to_string(before) + " frames" +
