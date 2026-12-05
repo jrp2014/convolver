@@ -67,7 +67,6 @@ Check the open pull requests for an ID before starting anything.
 | **LV2-11** | The restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
-| **PLUG-82** | The Mac window's Gain or Mix field shows a preset's value while it keeps focus | jrp's 0.22.87 smoke test |
 
 ### Depends on
 
@@ -356,17 +355,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
-- [ ] **PLUG-82 — A focused value field shows a preset's value.** In jrp's
-  0.22.87 smoke test in REAPER (5 December 2026), after typing `42` in the
-  Mac window's Mix field and pressing Return with focus left there, loading
-  a 100%-wet preset moved the audio, the host's parameter and the slider to
-  100% but the field kept reading `42` until Tab moved focus; reproduced
-  twice ([record](docs/archive/reviews/2026-12-05-smoke-0.22.87.md)). The
-  refresh in `plugins/editor/mac/setting_rows.mm` skips any field with a
-  `currentEditor`, which a field keeps after Return; the Gain field and the
-  Audio Unit share the code. **Done when** a field that is not being typed
-  in shows each new value, a half-typed value still survives refreshes, and
-  `au.editor` checks both.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
