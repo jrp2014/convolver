@@ -24,6 +24,152 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Documentation (DOC-64): the user guides as a website, at
+  <https://jrp2014.github.io/convolver/>, with a sidebar, search and tabs
+  for macOS, Windows and Linux, built from the same pages in `docs/use/`.
+  The README and the release notes link it.
+- Packages (REL-41): the listening clip for checks by ear in a host,
+  `examples/host-audio/transients-48000-stereo.wav`, with a 44.1 kHz copy,
+  `transients-44100-stereo.wav`, for projects at that rate such as
+  GarageBand's. Until now it was only in the source archive. See
+  [what a preview package contains](docs/use/install.md#what-a-preview-package-contains).
+
+### Changed
+
+- Documentation (DOC-74): the installation guide tells Windows users of the
+  2006 Convolver that this one is a different plug-in, `Convolver.vst3`
+  rather than `convolverVST.dll`: insert it from the host's VST3 plug-ins,
+  and move projects over by choosing the same `.cfg`
+  ([from the 2006 Windows Convolver](docs/use/install.md#from-the-2006-windows-convolver)).
+  Troubleshooting points there when a host lists the old plug-in.
+- The Mac packages now require macOS 15 on Apple silicon and Intel. For
+  Windows 11 the clean-machine checks run on Windows Server 2025 and, for
+  the x64 package, Windows 11 on Arm. For a full release the Intel Mac
+  host evidence identifies native Intel or Rosetta on Apple silicon for
+  each plug-in format and download (REL-40).
+- Documentation (DOC-73): the configuration guide says what a
+  configuration list is for: one filter file covering audio at several
+  sample rates and channel counts, with the command line choosing the entry
+  for each file and a plug-in choosing it when the list is chosen ([paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists)).
+  The guide's summary, its IR file formats section and the glossary in
+  [concepts](docs/use/concepts.md) mention it too.
+- Licences (REL-1): the command-line tools on every system, the VST3 plug-in
+  on Windows and Linux and the LV2 plug-in are now distributed under
+  GPL-3.0-or-later, because libsndfile, which they are built with, includes
+  Apple's ALAC code under the Apache License 2.0. Convolver's source code
+  stays GPL-2.0-or-later, and so does the macOS VST3 plug-in. Every package
+  now holds `licenses/GPL-3.0.txt`, `licenses/Apache-2.0.txt` and
+  `licenses/Convolver-libsndfile.txt`, with Apple's attribution; the VST3
+  plug-in's credits and the LV2 description say which licence covers them.
+  See [licences](docs/use/install.md#licences).
+- Messages (DIAG-29): errors about a saved project or preset, a
+  `.vstpreset`, and a sound file that would not open now say what happened
+  in plain words, with a Cause and a Fix. A project cut short says "it ends
+  before all of its data" and that it was cut short; a damaged preset says
+  which part is damaged, not which chunk; a sound file the macOS reader
+  refuses names the Core Audio code only in its Cause; a sound file whose
+  header gives an impossible sample rate or channel count says what range
+  Convolver reads; a path that cannot be followed says why (a link to
+  itself, a path too long, or the system's reason); a sound file, standard
+  input or the output that fails part way names it, with the system's words
+  in the Cause; an Audio Unit preset that Convolver refuses says why; and a
+  `.vstpreset` from a newer Convolver still tells `convolver-preset` users to
+  update. See [troubleshooting](docs/use/troubleshooting.md).
+- Messages (DIAG-22): an Audio Unit preset (`.aupreset`) given as a filter,
+  to `convolver --inspect`, `convolver-preset` or a plug-in window, is now
+  named as one, with the advice to choose the IR file, `.cfg` or
+  configuration list it was made from, and that `convolver-preset` converts
+  only a `.vstpreset`. It used to be read as a list whose first entry was its
+  XML declaration. A `.vstpreset` named where a filter is read, such as by
+  `convolver --inspect`, is named as one too. Convolver goes by what the
+  file holds, not its name, so a configuration list named like a preset
+  still loads. See [presets](docs/use/presets.md#messages).
+- Packages (REL-32): the 18 example filters and their presets are in
+  `examples/`, beside `examples/first-use/`, rather than in `presets/`, since
+  each example is an IR file and a `.cfg` as well as a preset. An upgrade
+  with the Mac installer removes an example from `presets/` only when its
+  contents match the previous installation's manifest. An example folder
+  with a local edit or an added filter stays whole, including its IR. If the
+  manifest is missing or unreadable, the examples stay. The Windows installer already
+  removes the earlier version first. With no filter loaded,
+  Convolver's window now says that the examples folder has filters to try.
+  See [where the examples are](docs/use/first-sound-in-a-host.md#where-the-examples-are).
+- Guides (DOC-67): [check a stereo filter in a host](docs/use/check-a-stereo-filter.md)
+  and [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)
+  start from the Mac or Windows installer, say where it put the tools and
+  examples, and have you copy them into a working folder for the commands,
+  which write files. The ZIP archive is the alternative, for Linux or by
+  choice, with a warning that a plug-in copied into your own folder hides
+  an installed one.
+- Guides (DOC-72): screenshots of the 0.22.87 preview on macOS. Convolver's
+  window in REAPER playing `echo-48000-stereo` replaces the older source-build
+  picture in the README and in
+  [your first sound in a host](docs/use/first-sound-in-a-host.md), which
+  also shows where GarageBand's Plug-ins area opens the window.
+  [Convolver's window](docs/use/plugin-window.md) opens with the same
+  picture and shows a refused choice and GarageBand's generic controls;
+  [troubleshooting](docs/use/troubleshooting.md#a-plug-in-plays-silence)
+  shows a saved filter waiting at the wrong rate; and
+  [install](docs/use/install.md#macos) shows the Mac installer's
+  Destination Select step.
+
+### Fixed
+
+- On macOS, the Gain and Mix boxes now show a preset or host change after
+  you press Return, even while the box keeps keyboard focus. A change while
+  you are still typing preserves your unfinished text (PLUG-82).
+- PERF-66: An Estimated gain search that already has a stop or hurry request skips the first 20 ms slot wait.
+
+### For contributors
+
+- Host tests (EDGE-5): [compare Convolver with bundled ReaVerb](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)
+  on the same filters in a private REAPER session, including a monitored
+  signal, a six-output revision and project recall.
+- LV2-11: The LV2 restored-state test reports both lengths when two renders differ in length.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  0.22.87: its example presets, the audio its own command-line tool and
+  VST3 plug-in rendered, its LV2 state and its macOS arm64 Audio Unit state.
+  Every one matches 0.22.79's byte for byte. See
+  [upgrade tests](tests/upgrade/README.md).
+- Documentation (DOC-64): `scripts/build_user_site.py` stages `docs/use/`
+  and builds it with the latest stable MkDocs NG; lint's pre-commit builds
+  it strictly when the guides change, and the `User-guide website` workflow
+  publishes it from `main`. See
+  [the user-guide website](docs/develop/documentation.md#the-user-guide-website).
+- Release (REL-1): `verify_artifact.py` refuses a new package without those
+  licences or whose VST3 credits or LV2 description give the wrong licence,
+  and the package, macOS installer and Windows installer checks hold
+  packages and installed copies to the same rule
+  (`libsndfile_licence_problems()` in `scripts/release/contract.py`); a
+  candidate built before this change passes without them. The final
+  dependency and licence review of 0.22.87 is a
+  [dated record](docs/archive/reviews/2026-12-05-licence-review.md).
+- Host checks (HOST-1, AU-4, COMPAT-1): the
+  [checks left](docs/project/status.md#checks-left-before-publication)
+  use the signed 0.22.87 package as their baseline instead of 0.22.33,
+  COMPAT-1's REAPER project is to be saved with 0.22.87, and check 2 says
+  which part of REAPER's step 9 0.22.87's smoke test did not cover.
+- Messages (DIAG-29): `detail::open_refusal()`, `read_failure()` and
+  `unsupported_rate()` in `portable/sound_files.cpp` give both sound-file
+  readers one wording, and `portable/io.cpp` uses `read_failure()` for the
+  CLI's input. `portable/audio_toolbox.cpp` uses them too; `native.io`
+  checks the wording on every platform, and `native.audio_toolbox` checks
+  the macOS reader's codes, on macOS only.
+- Release (REL-41): the build makes the 44.1 kHz clip with
+  `examples/host-audio/generate.py --rate 44100`, the package checks require
+  both clips, and the [smoke test](docs/develop/host-testing.md#smoke-test-for-a-preview)
+  takes them from the package.
+- Repository rules (DOC-71, from jrp's review): the
+  [first-use examples' page](examples/first-use/README.md), which people
+  building from source follow, is checked like the user guides for TODO IDs
+  ([automated checks](docs/develop/workflow.md#automated-checks)).
+- Lint (CI-79, first part): `.pre-commit-config.yaml`,
+  `.markdownlint-cli2.yaml` and `.clang-format-ignore` no longer exclude
+  `archives/`, `source/` and `review/`, folders that no longer exist. The
+  rest of CI-79 waits until after 1.0.
+
 ## [0.22.87] - 2026-12-05
 
 The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.87) uses plainer words in its window and Status, tells waiting for the host from a mismatch, gives advice that works where it is read, names more of its window for screen readers and saves the filter's name in VST3 hosts that take a project's data a part at a time.
