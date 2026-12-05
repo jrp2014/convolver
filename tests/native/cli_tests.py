@@ -1135,6 +1135,55 @@ def audit_message_tests(d):
     assert 'The audio written to standard output is incomplete' in text, text
 
 
+def diagnostics_audit_tests(d):
+    """DIAG-25, DIAG-26: messages from the audit of 0.22.79."""
+    # A file of no bytes, whatever its name, is said to be empty, without a
+    # path into the repository's documentation.
+    empty = d / 'diag-empty.wav'
+    empty.write_bytes(b'')
+    text = stderr_text(call(['--validate', empty], ok=False).stderr)
+    assert 'the file is empty' in text and 'docs/' not in text and 'configuration is empty' not in text, text
+    # A folder named as an IR file is there, so it is not "not found".
+    (d / 'diag-folder.wav').mkdir()
+    cfg = d / 'diag-folder.cfg'
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.wav\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert 'is a folder, not a sound file' in text and 'not found' not in text, text
+    # A negative delay is not told to be smaller; a large one is given the
+    # limit in milliseconds at the configuration's rate.
+    cfg = d / 'diag-delay.cfg'
+    cfg.write_text('48000 1 1 0\n-5\n0\nx.wav\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert 'Use 0 or a positive delay on line 2.' in text and 'smaller' not in text, text
+    cfg.write_text('48000 1 1 0\n400000\n0\nx.wav\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert 'Use a delay of at most 349525 ms at 48000 Hz (16777216 frames) on line 2.' in text, text
+    # A raw filter is mono: its advice names the sample type, not a channel
+    # count, nor --raw-format, which is for --input.
+    (d / 'diag-short.pcm').write_bytes(b'abc')
+    cfg = d / 'diag-raw.cfg'
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-short.pcm\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert '--raw-filter-format' in text and 'channel count' not in text and '--raw-format ' not in text, text
+    # A folder or an unopenable file with a raw filter's name is unreadable,
+    # not a damaged raw filter, and gets no sample-type advice.
+    (d / 'diag-folder.pcm').mkdir()
+    cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.pcm\n0\n0\n0\n')
+    text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+    assert 'is a folder, not a sound file' in text and '[unreadable-asset]' in text, text
+    assert '--raw-filter-format' not in text, text
+    if os.name == 'posix' and os.geteuid() != 0:  # root reads any file
+        locked = d / 'diag-locked.pcm'
+        locked.write_bytes(bytes(8))
+        locked.chmod(0)
+        try:
+            cfg.write_text('48000 1 1 0\n0\n0\ndiag-locked.pcm\n0\n0\n0\n')
+            text = stderr_text(call(['--validate', cfg], ok=False).stderr)
+            assert '[unreadable-asset]' in text and '--raw-filter-format' not in text, text
+        finally:
+            locked.chmod(0o644)
+
+
 def named_output_tests(d):
     """IO-24: without --output-format the output's extension picks the type."""
     ir = d / 'named-ir.wav'
@@ -1664,6 +1713,7 @@ def main():
         other_writers_tests(d)
         failure_message_tests(d)
         audit_message_tests(d)
+        diagnostics_audit_tests(d)
         named_output_tests(d)
         long_path_tests(d)
         unsearchable_folder_tests(d)

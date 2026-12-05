@@ -94,6 +94,35 @@ Advice about_ir_file(const std::string& prefix, Advice a, const std::string& not
         a.note += (a.note.empty() ? "" : " ") + note;
     return a;
 }
+// DIAG-25: a raw filter is always mono, so a reader's advice about the
+// channel count or the command line's --raw-format does not apply to it.
+// Only `convolver` (who: audio) has --raw-filter-format: plug-ins (host)
+// and convolver-preset (options) always read 32-bit float.
+Advice about_raw_filter(const std::string& spelling, Advice a, RawEncoding encoding, Chooser who) {
+    const bool option = who == Chooser::audio;
+    const auto name = raw_encoding_name(encoding);
+    const auto type = option || name != "f32le" ? name : std::string("32-bit float");
+    const bool cut = a.fix.find("channel count") != std::string::npos; // raw_incomplete_frame()
+    const bool invalid =
+        !cut && a.fix.find("--raw") != std::string::npos; // invalid_sample_message()
+    if (cut)
+        a.fix = option ? "If its samples are another type, give it with --raw-filter-format; "
+                         "otherwise check whether it was cut short."
+                       : "Convert it to WAV, for example with SoX, or check whether it was cut "
+                         "short.";
+    else if (invalid)
+        a.fix = option ? "If its samples are another type, give it with --raw-filter-format."
+                       : "If its samples are another type, convert it to WAV, for example with "
+                         "SoX.";
+    const std::string reads = who == Chooser::host      ? "Plug-ins read raw filters as mono "
+                              : who == Chooser::options ? "This tool reads raw filters as mono "
+                                                        : "Raw filters are read as mono ";
+    return about_ir_file("raw filter '" + spelling + "': ", std::move(a),
+                         reads + type +
+                             (option && !cut && !invalid
+                                  ? "; --raw-filter-format chooses another sample type."
+                                  : "."));
+}
 #ifndef _WIN32
 bool drive_letter(const std::string& name) {
     return name.size() >= 2 && name[1] == ':' &&
@@ -667,7 +696,7 @@ struct DecodedFile {
 
 std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration& cfg,
                                        std::size_t& budget, const SoundFiles& reader,
-                                       RawEncoding raw_encoding) {
+                                       RawEncoding raw_encoding, Chooser who) {
     std::vector<DecodedIr> result;
     const auto& parsed = doc.configuration;
     // The paths naming each file. A reference that cannot be resolved names
@@ -701,6 +730,21 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         }
         std::unique_ptr<SoundFile> ir;
         const bool raw = raw_filter(resolved, reader);
+        // DIAG-26: a folder is there, so it is neither "not found" nor, for a
+        // name that says raw, a damaged raw filter.
+        const auto folder = [&] {
+            std::error_code ec;
+            return ConfigurationError(
+                "unreadable-asset", path.ir.location,
+                {"IR file '" + path.ir.spelling + "' is a folder, not a sound file",
+                 "The name on line " + std::to_string(path.ir.location.line) +
+                     " leads to the folder " +
+                     utf8_string(std::filesystem::absolute(resolved, ec)) + ".",
+                 "Name the IR file inside it, relative to the configuration's folder.",
+                 {}});
+        };
+        if (std::error_code ec; raw && std::filesystem::is_directory(resolved, ec))
+            throw folder();
         // Appended to errors about a file whose name says raw but whose content
         // was read as a sound file, so the user knows why.
         const std::string read_as_sound =
@@ -714,13 +758,17 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      : reader.open(resolved);
         } catch (const std::exception& e) {
             std::error_code ec; // On failure absolute() returns an empty path.
+            // DIAG-26: a raw filter that cannot even be opened (permissions,
+            // a sandbox) is unreadable, and the sample-type advice is beside
+            // the point; one that opens but fails to read is damaged.
             if (raw && std::filesystem::is_regular_file(resolved, ec))
-                throw ConfigurationError(
-                    "damaged-asset", path.ir.location,
-                    about_ir_file("raw filter '" + path.ir.spelling + "': ", advice_of(e),
-                                  "Raw filters are read as mono " +
-                                      raw_encoding_name(raw_encoding) +
-                                      "; --raw-filter-format chooses another sample type."));
+                throw std::ifstream(resolved, std::ios::binary).is_open()
+                    ? ConfigurationError(
+                          "damaged-asset", path.ir.location,
+                          about_raw_filter(path.ir.spelling, advice_of(e), raw_encoding, who))
+                    : ConfigurationError(
+                          "unreadable-asset", path.ir.location,
+                          about_ir_file("raw filter '" + path.ir.spelling + "': ", advice_of(e)));
             // The file is there but the reader cannot read it (damaged, or
             // a codec its build lacks): the path hint below would mislead.
             if (!raw && std::filesystem::is_regular_file(resolved, ec))
@@ -750,6 +798,25 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "A configuration names each IR by its file name.",
                      "Write the IR file's name, relative to the configuration's "
                      "folder.",
+                     {}});
+            // DIAG-26: a folder, or a file the system will not let the host
+            // look at (a sandboxed host), is there: "not found" would mislead.
+            const auto where = utf8_string(std::filesystem::absolute(resolved, ec));
+            if (std::filesystem::is_directory(resolved, ec))
+                throw folder();
+            std::error_code status_error;
+            static_cast<void>(std::filesystem::status(resolved, status_error));
+            // macOS privacy and sandbox refusals give EPERM, Unix modes EACCES.
+            if (status_error == std::errc::permission_denied ||
+                status_error == std::errc::operation_not_permitted)
+                throw ConfigurationError(
+                    "unreadable-asset", path.ir.location,
+                    {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
+                     "The system did not let this program look at " + where +
+                         " or a folder above it.",
+                     "Give the program access to that folder (on macOS: System Settings, "
+                     "Privacy & Security, Files and Folders), or check the permissions of the "
+                     "folders that hold it.",
                      {}});
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
@@ -798,7 +865,8 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
         } catch (const std::runtime_error& e) {
             throw ConfigurationError(
                 "damaged-asset", path.ir.location,
-                about_ir_file("IR file '" + path.ir.spelling + "': ", advice_of(e)));
+                raw ? about_raw_filter(path.ir.spelling, advice_of(e), raw_encoding, who)
+                    : about_ir_file("IR file '" + path.ir.spelling + "': ", advice_of(e)));
         }
         result.push_back({resolved, info, file.frames,
                           raw ? std::optional<RawEncoding>(raw_encoding) : std::nullopt});
@@ -1190,7 +1258,10 @@ Configuration load_configuration(const std::filesystem::path& path,
             (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
-                                                     selection.raw_filter_encoding);
+                                                     selection.raw_filter_encoding,
+                                                     plugin    ? Chooser::host
+                                                     : options ? Chooser::options
+                                                               : Chooser::audio);
         if (raw_filters) {
             for (const auto& ir : decoded)
                 if (ir.raw && std::find(raw_filters->begin(), raw_filters->end(), ir.resolved) ==

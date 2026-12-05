@@ -738,8 +738,7 @@ void Processor::search_estimate() noexcept {
     const auto why = convolver::search_estimate(estimator_, filter_, [this] { return host(); });
     if (!why.empty())
         try {
-            log("The filter's estimate could not be found (" + why +
-                "), so Estimated plays the Clip-safe figure; choose Estimated again to retry.");
+            log(estimate_not_found_line(why));
         } catch (...) { // Out of memory for the line: the mode stands.
         }
 }

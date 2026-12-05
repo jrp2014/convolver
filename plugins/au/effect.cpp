@@ -9,6 +9,7 @@
 #include "host_log.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <dispatch/dispatch.h>
 #include <exception>
@@ -17,6 +18,8 @@
 #include <new>
 #include <pthread.h>
 #include <span>
+#include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -46,8 +49,13 @@ const std::vector<AUChannelInfo>& channel_infos() {
     return infos;
 }
 
+// DIAG-26: a fractional rate keeps its fraction, so two rates that differ
+// only there are not logged as the same number.
 std::string hz(double rate) {
-    return std::to_string(static_cast<long long>(rate));
+    std::array<char, 32> text{};
+    const auto written = std::to_chars(text.data(), text.data() + text.size(), rate);
+    return written.ec == std::errc() ? std::string(text.data(), written.ptr)
+                                     : std::to_string(static_cast<long long>(rate));
 }
 } // namespace
 
@@ -525,8 +533,7 @@ std::string Effect::search_estimate() noexcept {
     if (why.empty())
         return {};
     try {
-        return "The filter's estimate could not be found (" + why +
-               "), so Estimated plays the Clip-safe figure; choose Estimated again to retry.";
+        return estimate_not_found_line(why);
     } catch (...) { // Out of memory for the line: the mode stands.
         return {};
     }

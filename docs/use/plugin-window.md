@@ -185,7 +185,7 @@ From the top, the window has:
 
   After a refused choice, the note names the attempted file or preset when
   known. Read the next line for the quickest fix. For example, on a stereo
-  track it may say “Choose a mono, stereo or true-stereo IR file for this
+  track it may say “Choose a mono, stereo or true-stereo filter for this
   stereo track.” The following sentence says what the retained filter does. Open
   **File, software and log** for the full reason and routing alternatives, or
   use **Copy Diagnostics**. Accepting another filter clears the refusal in
@@ -250,7 +250,7 @@ From the top, the window has:
 
   | Line | What it says |
   | --- | --- |
-  | Host | When the host's rate and channels suit the filter, one line: `48000 Hz, 2 in → 2 out ✓ suits the filter`. Before the host has sent its audio settings: `not known yet` |
+  | Host | When the host's rate and channels suit the filter, one line: `48000 Hz, 2 in → 2 out ✓ suits the filter`. Before the host has sent its audio settings: `Not sent by the host yet` |
   | Host sample rate, Host channels | Otherwise a line each: the rate the host runs the plug-in at, and the inputs and outputs it gives it (`1 in → 1 out`) |
   | Routing | With a filter: which input feeds which output (`In 1 → Out 1`), with route gains such as `×0.5`; the first four paths, then how many more (File, software and log, below, lists every output). `(the one-channel filter on each channel)` or `(true stereo)` follows when Convolver chose that routing |
   | Ring-out | How long the output goes on after the input stops (the tail), at the host's rate; only when it says more than the filter's Length: delays in the filter, a Latency, or another rate |

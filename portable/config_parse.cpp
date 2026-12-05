@@ -8,6 +8,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <locale>
 #include <sstream>
 
@@ -133,13 +134,23 @@ struct Parser {
         for (const auto& field : line.tokens) {
             const float ms = number(line, field);
             const double frames = static_cast<float>(rate) * ms / 1000.0;
-            if (ms < 0 || frames > static_cast<double>(max_delay_frames))
+            if (ms < 0 || frames > static_cast<double>(max_delay_frames)) {
+                // DIAG-26: the limit in milliseconds at this rate, and a Fix
+                // that suits the side the delay is out on.
+                const auto most =
+                    rate > 0 ? std::to_string(static_cast<std::uint64_t>(
+                                   static_cast<double>(max_delay_frames) * 1000.0 / rate)) +
+                                   " ms at " + std::to_string(rate) + " Hz (" +
+                                   std::to_string(max_delay_frames) + " frames)"
+                             : std::to_string(max_delay_frames) + " frames at the sample rate";
+                const auto at = " on line " + std::to_string(line.number) + ".";
                 fail(line.number, field.column,
                      Advice{"the delay " + field.text + " ms is out of range",
-                            "A delay must be 0 or more milliseconds and at most " +
-                                std::to_string(max_delay_frames) + " frames at the sample rate.",
-                            "Use a smaller delay on line " + std::to_string(line.number) + ".",
+                            "A delay must be 0 or more milliseconds and at most " + most + ".",
+                            ms < 0 ? "Use 0 or a positive delay" + at
+                                   : "Use a delay of at most " + most + at,
                             {}});
+            }
             const auto truncated = static_cast<std::size_t>(frames);
             if (truncated > max_decoded_samples - total)
                 fail(line.number, field.column,
@@ -210,6 +221,15 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
                           "\"Unicode\"). If it is a sound file, export it again from the "
                           "program that made it.",
                           {}});
+    // DIAG-25: a file of no bytes at all, which any name (a .wav too)
+    // reaches, is not called an empty configuration.
+    if (text.empty())
+        p.fail(0, 0,
+               Advice{"the file is empty",
+                      "It holds no bytes at all, so it is neither a configuration nor a sound "
+                      "file: it was not saved completely, or was cut short when it was copied.",
+                      "Export or save it again from the program that made it, or copy it again.",
+                      {}});
     if (text.starts_with("\xef\xbb\xbf"))
         text.remove_prefix(3);
     std::vector<Line> result;
@@ -236,8 +256,8 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
                Advice{"the configuration is empty",
                       "It holds no lines other than comments.",
                       "Write the header line (sample rate, input channels, output channels, "
-                      "channel mask), the two delay lines and the filter paths; see "
-                      "docs/use/configuration.md.",
+                      "channel mask), the two delay lines and the filter paths, as Convolver's "
+                      "configuration guide describes.",
                       {}});
     return result;
 }

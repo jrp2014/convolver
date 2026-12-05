@@ -65,6 +65,7 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
+| **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
 | **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
@@ -278,6 +279,15 @@ Foundation items are parked by owner decision instead.
   and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
   **Done when** both say that an `.aupreset` is not a filter they read (and
   that `convolver-preset` converts only a `.vstpreset`), with a test.
+- [ ] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
+  Most errors from `portable/audio_toolbox.cpp`, the saved-state and preset
+  readers, and bare `std::filesystem` or libsndfile failures reach users
+  without a Cause or Fix and in internal terms (Core Audio codes, "missing
+  state length", `atom:Chunk`), where `portable/io.cpp` advises (outside
+  audit of 0.22.79, Tier 3; jrp kept it as an item, 4 December 2026).
+  **Done when** each says what happened in the user's words with a Cause
+  and Fix, checked by `native.audio_toolbox` and the state and adapter
+  tests.
 - [ ] **DOC-67 — Start the checking guides from the installers.**
   [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
   [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)

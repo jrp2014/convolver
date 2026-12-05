@@ -364,7 +364,7 @@ void finish_estimate(HostEstimator& estimator, HostFilter& filter, PlayingLookup
             throw;
         }
         filter.find_estimates_later(true);
-    } catch (...) { // The Clip-safe figure plays; choosing Estimated again retries.
+    } catch (...) { // The Clip-safe figure plays; another Gain mode, then Estimated, retries.
     }
 }
 
@@ -392,9 +392,7 @@ GainModeChange estimate_ready(HostFilter& filter, const HostSettings& chosen,
                 "The filter's estimate is ready: " + gain_words(chosen, &filter.gains()) + ".";
             change.problem = !applied_gain_db(chosen, filter.gains());
         } else if (filter.estimate_wanted()) {
-            change.line = "The filter's estimate could not be found (" + why +
-                          "), so Estimated plays the Clip-safe figure; choose Estimated again to "
-                          "retry.";
+            change.line = estimate_not_found_line(why);
             change.problem = true;
         }
     } catch (...) { // Out of memory for the line, or for the estimate's figures.

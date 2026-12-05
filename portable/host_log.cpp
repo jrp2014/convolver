@@ -194,9 +194,7 @@ std::string wider_entry_sentence(const std::string& entry, const HostLayout& hos
 std::string loaded_line(const HostFilter& filter, bool host_known) {
     const auto request = request_words(filter.accepted());
     if (const auto& f = filter.failure(); f && f->kind == HostFailureKind::saved_failure)
-        return request +
-               "Loaded a saved project or preset that records a failed load, so "
-               "Convolver plays silence: " +
+        return request + "Loaded a saved project or preset. Convolver plays silence: " +
                detail::advice_line(f->message);
     if (const auto& c = filter.filter())
         return request + "Loaded " + filter_words(*c) +
@@ -236,8 +234,8 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
     // What plays meanwhile, as the Status says: silence, Mix's dry share, or
     // what bypass plays (PLUG-39 step 4).
     if (kept && f && f->silent && filter.filter())
-        line += " It does not suit the host's present audio settings, so it is kept until it "
-                "does. " +
+        line += " The filter does not suit the host's present audio settings, so Convolver keeps "
+                "it until they do. " +
                 failure_consequence(*f, &*known, settings, dry_signal(filter, *known), bypassed) +
                 " " + detail::as_sentence(detail::advice_line(f->message));
     if (kept && check == HostLoadCheck::keep_unless_one_plays)
@@ -323,6 +321,13 @@ std::string gain_words(const HostSettings& s, const FilterGains* gains) {
     return "gain " + figure_text(*played) + " (" + mode + ")";
 }
 
+namespace {
+// DIAG-24: choosing Estimated again while it is chosen is no change, so it
+// would not retry.
+constexpr const char* estimate_retry =
+    "to try again, choose another Gain mode and then Estimated, or load the filter again.";
+} // namespace
+
 std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool has_filter,
                            const std::string& why) {
     auto line = std::string("Gain mode set to ") + gain_mode_name(s.gain_mode);
@@ -333,9 +338,13 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
     else
         line += ": " + gain_words(s, &gains) + ".";
     if (!why.empty())
-        line += " The filter's estimate could not be found (" + why +
-                "); choose Estimated again to retry.";
+        line += " The filter's estimate could not be found (" + why + "); " + estimate_retry;
     return line;
+}
+
+std::string estimate_not_found_line(const std::string& why) {
+    return "The filter's estimate could not be found (" + why +
+           "), so Estimated plays the Clip-safe figure; " + estimate_retry;
 }
 
 GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,

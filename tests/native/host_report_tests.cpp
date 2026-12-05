@@ -488,7 +488,12 @@ void cases() {
         require(contains(r.title, "Convolver ") && contains(r.title, "Test #7"), name + ": title");
         const auto text = report_text(r);
         require(contains(text, r.title) && contains(text, r.explanation) &&
-                    contains(text, "Status: " + r.status_name + ". " + r.status.text) &&
+                    contains(text, "Status: " +
+                                       (r.status.text.starts_with(r.status_name)
+                                            ? r.status.text
+                                            : r.status_name + ". " + r.status.text) +
+                                       "\n") &&
+                    !contains(text, "\n\n\n") && !contains(text, ".;") &&
                     contains(text, "Software: Convolver "),
                 name + ": report text");
         // PLUG-39 step 5: every field survives the transport's encoding.
@@ -509,7 +514,7 @@ void cases() {
         require(!dry_content.message_shown() && dry_report.plays.empty() &&
                     dry_report.status.text == "Bypassed: the input plays unfiltered." &&
                     contains(diagnostics_text(dry_report, ""),
-                             "Status: Bypassed. Bypassed: the input plays unfiltered."),
+                             "Status: Bypassed: the input plays unfiltered.\n"),
                 "ordinary dry bypass: " + dry_report.plays + " | " + dry_report.status.text);
 
         const HostLayout two_to_four{44100, 2, 4, 0, 0};
@@ -624,8 +629,9 @@ void cases() {
         require(w.filter_rate == "48000 Hz" && w.filter_channels == "2 in → 2 out" &&
                     w.filter_speakers == "Front left, front right" &&
                     // PLUG-44: one line for the host.
-                    fact(w, "Host").value == "not known yet" && fact(w, "Host").note.empty() &&
-                    !has_fact(w, "Host sample rate") && !has_fact(w, "Host channels"),
+                    fact(w, "Host").value == "Not sent by the host yet" &&
+                    fact(w, "Host").note.empty() && !has_fact(w, "Host sample rate") &&
+                    !has_fact(w, "Host channels"),
                 "filter facts before the host starts: " + w.filter_rate + " | " +
                     w.filter_speakers);
         // PLUG-22: the identity a saved name is matched against: 16 hex
@@ -843,8 +849,8 @@ void cases() {
     const auto unstarted = host_report(HostFilter(8), facts(std::nullopt));
     // PLUG-44: no Routing without a filter, and the heading's "None" is not
     // said again in the message.
-    require(fact(unstarted, "Host").value == "not known yet" && !has_fact(unstarted, "Routing") &&
-                !has_fact(unstarted, "Worst-case peak") &&
+    require(fact(unstarted, "Host").value == "Not sent by the host yet" &&
+                !has_fact(unstarted, "Routing") && !has_fact(unstarted, "Worst-case peak") &&
                 !has_reference(unstarted, "Host block size") &&
                 !contains(report_text(unstarted), "Filter values:"),
             "facts before start");
@@ -1604,12 +1610,27 @@ void unsettled_list() {
             "played_with() for another configuration");
     s = host_status(f, known, true, {});
     r = host_report(f, facts(known));
-    require(contains(s.text, "now known: 48000 Hz, 2 in, 2 out; choose the list again.") &&
-                r.fix == now_known && !contains(r.cause, "not known yet") &&
-                !contains(r.explanation, "Play audio once"),
-            "once they are known: " + s.text + " | " + r.explanation);
+    require(
+        contains(s.text, "settings now known (48000 Hz, 2 in, 2 out); choose the list again.") &&
+            r.fix == now_known && !contains(r.cause, "not known yet") &&
+            !contains(r.explanation, "Play audio once"),
+        "once they are known: " + s.text + " | " + r.explanation);
+    // DIAG-26: with a filter kept the line is too long for the log's
+    // pointer, which goes first; the reason stays whole, never cut mid-word.
+    {
+        HostFilter kept(8);
+        kept.load(HostState{filter(48000, 2)}, known);
+        kept.reject(HostFailureKind::settings_unknown, {"no entry selected"}, list);
+        kept.confirm(known);
+        const auto k = host_status(kept, known, true, {});
+        require(k.text.size() <= max_status_text &&
+                    k.text.ends_with(
+                        "settings now known (48000 Hz, 2 in, 2 out); choose the list again."),
+                "a kept filter's settings-known line: " + k.text);
+    }
     require(r.filter_note == "Could not load “rates.txt”." &&
-                view::window_content(&r, true).filter_note == "Could not load “rates.txt”.",
+                view::window_content(&r, true).filter_note == "Could not load “rates.txt”." &&
+                contains(report_text(r), "\nFilter note: Could not load “rates.txt”.\n"),
             "a drop hint beside the refusal: " + view::window_content(&r, true).filter_note);
     require(f.take_unsettled_list() == "/filters/rates.txt" && f.take_unsettled_list().empty(),
             "the refused list is not given once to read again");

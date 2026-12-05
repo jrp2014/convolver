@@ -211,7 +211,9 @@ struct SelectionCandidate {
 // `who` chose `wanted`, which decides the advice: the audio to be filtered
 // (the CLI: convert the audio), a plug-in host (the host's settings and
 // loading the file in Convolver, not command-line options), or options alone
-// (convolver-preset: choose other values).
+// (convolver-preset: choose other values; also a tool such as
+// convolver-equalizer-apo with no --raw-filter-format, for a raw filter's
+// advice).
 enum class Chooser { audio, host, options };
 Advice explain_no_match(const std::filesystem::path& filter, bool list,
                         const std::vector<SelectionCandidate>& candidates,
@@ -246,10 +248,12 @@ bool raw_filter(const std::filesystem::path& resolved, const SoundFiles&);
 // Decode every path's selected IR channel into cfg (from configuration_graph).
 // Each file is opened and decoded once, however many paths name it (PERF-6).
 // budget counts decoded samples across one resolution operation, charging
-// every path as if its file were decoded for it alone.
+// every path as if its file were decoded for it alone. `who`: whose words a
+// raw filter's message uses; only Chooser::audio (`convolver`) names
+// --raw-filter-format (DIAG-25).
 std::vector<DecodedIr> decode_impulses(const ParsedDocument&, Configuration& cfg,
                                        std::size_t& budget, const SoundFiles&,
-                                       RawEncoding raw_encoding = {});
+                                       RawEncoding raw_encoding = {}, Chooser who = Chooser::audio);
 // A sound file used directly: diagonal routing, decoded coefficients.
 Configuration decode_audio_filter(SoundFile&, std::size_t& budget, const SourceLocation&);
 
@@ -347,8 +351,10 @@ struct InspectionLimits {
 // filter as it was verified (the layout applied), or nothing where it was
 // not, so a caller need not decode the IRs again. A report that is not valid
 // keeps none, so a list that will be refused never holds every entry's
-// filters at once.
-InspectionReport
-inspect_configuration(const std::filesystem::path&, const InspectionOptions&, InspectionLimits,
-                      std::vector<std::optional<Configuration>>* decoded = nullptr);
+// filters at once. `who`: whose words a raw filter's advice uses, as for
+// decode_impulses() (DIAG-25: the exporter has no --raw-filter-format).
+InspectionReport inspect_configuration(const std::filesystem::path&, const InspectionOptions&,
+                                       InspectionLimits,
+                                       std::vector<std::optional<Configuration>>* decoded = nullptr,
+                                       Chooser who = Chooser::audio);
 } // namespace convolver::detail
