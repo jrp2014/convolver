@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # CI
 
+<!-- CI-11 timing trial against a fixed base. Do not merge this fixture. -->
+
 [Documentation index](../README.md) · [Tests](testing.md) · [Workflow](workflow.md#full-ci-runs)
 
 For contributors whose CI run failed or ran something unexpected: what to
