@@ -55,8 +55,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   and each case: the preset, the filter the CLI is given, the input, rate and
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
-  (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68
-  and 0.22.79 so far):
+  (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
+  0.22.79 and 0.22.87 so far):
   one folder per case, each a session the release's own LV2 plug-in saved
   through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
   save one), with a copy of the case's filter files, which
@@ -72,7 +72,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
 - `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27,
-  0.22.33, 0.22.41, 0.22.68 and 0.22.79 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
+  0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
   parameters, as a host saves a project (`NAME.plist`, an XML property list
@@ -105,7 +105,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   ca977d06, #506); its unit fell at most 1.34e-7 from the expected audio, and its
   state matches 0.22.41's byte for byte. 0.22.79's too (run 47429736385,
   commit aed67550, #515), with the same largest difference and state
-  matching 0.22.68's byte for byte.
+  matching 0.22.68's byte for byte, and 0.22.87's (run 47553061810, commit
+  89aa2016, #539) likewise, matching 0.22.79's.
 
 ## The checks
 
@@ -177,8 +178,8 @@ trims a filter's trailing silent partitions (PERF-52), and 0.22.41's renders
 match 0.22.33's byte for byte. Every file of 0.22.68's, renders and LV2 and
 Audio Unit state, matches 0.22.41's byte for byte, apart from the records
 of the release and its build (0.22.68's `au.json` also lists the packaged
-targets and compile options), and so does every file of 0.22.79's, its
-records apart. A GCC 13.3 Release build of `main` with Ooura
+targets and compile options), and so does every file of 0.22.79's and
+0.22.87's, their records apart. A GCC 13.3 Release build of `main` with Ooura
 reproduced them within 1.8% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is
@@ -207,7 +208,7 @@ release's; the message says so.
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
-  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's and 0.22.79's were
+  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's and 0.22.87's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   Their docstrings give the commands; each refuses to write files it would
   replace.
@@ -220,4 +221,4 @@ release's; the message says so.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,
-  0.22.41, 0.22.68 and 0.22.79 are kept.
+  0.22.41, 0.22.68, 0.22.79 and 0.22.87 are kept.
