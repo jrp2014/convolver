@@ -79,7 +79,7 @@ choices are in the FFT guide; read this page when you need the evidence or
 are about to measure again.
 
 Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
-[PERF-2 backend and wisdom comparison](#perf-2-backend-and-wisdom-comparison) ·
+[backend and wisdom comparison](#backend-and-wisdom-comparison) ·
 [Ooura with the new engine](#ooura-with-the-nonuniform-engine) ·
 [PFFFT experiment](#pffft-ordered-transform-experiment) ·
 [PFFFT, Ooura and FFTW on Linux](#pffft-ooura-and-fftw-on-linux) ·
@@ -106,7 +106,7 @@ Separate a change of FFT library from a change of convolution engine:
 | --- | --- | --- |
 | [18 October backend comparison](../archive/reviews/2026-10-18-uniform-engine-measurements.md#processing-benchmark) | Accelerate versus FFTW 3.3.11 with NEON, using the same uniform engine | Processing and preparation costs for those builds and workloads; not a prediction for the nonuniform engine |
 | [8 November PERF-2 Mac results](https://github.com/jrp2014/convolver/pull/139#issuecomment-6727945108) | v0.12.12 (`7451d76`) versus candidate `6cf7260`, both using Accelerate | The engine improvement at latency 256, and the candidate's extra CPU cost at latency 0; not an Accelerate-versus-FFTW comparison |
-| [8 November backend and wisdom comparison](#perf-2-backend-and-wisdom-comparison) | Accelerate, FFTW estimation and FFTW with saved patient wisdom, all at PERF-2 candidate `c607fe9` | Backend and planning differences within the new engine, with corrected timing after warm-up |
+| [8 November backend and wisdom comparison](#backend-and-wisdom-comparison) | Accelerate, FFTW estimation and FFTW with saved patient wisdom, all at PERF-2 candidate `c607fe9` | Backend and planning differences within the new engine, with corrected timing after warm-up |
 
 The PERF-2 run used an M5 Max and five rounds per case. At latency 256,
 the candidate was about 15–17 times faster for 30-second filters. That gain
@@ -138,7 +138,9 @@ those integration costs disappear. FFTW remains an optional build for
 measured gains or CLI tuning
 ([backend selection](fft-backends.md#accelerate-by-default-on-macos)).
 
-## PERF-2 backend and wisdom comparison
+<a id="perf-2-backend-and-wisdom-comparison"></a>
+
+## Backend and wisdom comparison
 
 Measured on 8 November 2026 using the nonuniform-engine candidate `c607fe9`
 (0.13.0), before its merge. All three cases used the same source, Release

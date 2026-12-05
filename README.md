@@ -165,8 +165,8 @@ tried.
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the audio buffers in between, so no buffer has to carry a
   large block's work at once
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)). On jrp's
-  Apple M5 Max a stereo room correction took 0.35% of one processor core
+  ([latency and tail](docs/use/plugins.md#latency-and-tail)). On the
+  maintainer's Apple M5 Max a stereo room correction took 0.35% of one processor core
   and a 30-second stereo reverb 0.9%, and on every machine measured the
   slowest buffers stayed far inside their time
   ([measured load](#measured-load)). A Latency of 256 frames
@@ -182,7 +182,7 @@ tried.
   the audio thread: on the M5 Max about 17 ms for a stereo room correction
   and 0.4 s for a 30-second reverb
   ([settings](docs/use/plugins.md#settings)).
-  In jrp's November 2026 measurements on an Apple silicon Mac, each at a
+  In the maintainer's November 2026 measurements on an Apple silicon Mac, each at a
   Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
   processor time for 30-second filters than the first preview's
   ([measurements](docs/develop/fft-measurements.md#on-apple-silicon)); and
@@ -194,7 +194,7 @@ tried.
   loading before and after the host starts, restoring saved projects,
   replacing and refusing filters, bypass, reset, variable buffer sizes and
   input that is not a finite number
-  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2)).
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons)).
   A first filter that cannot be loaded plays silence, not your unfiltered
   audio, and a replacement that does not fit leaves the playing filter in
   place. For filters with different input and output counts, such as a
@@ -249,7 +249,7 @@ collections to download, what their files hold and how to play each.
 
 One plug-in instance's processing, measured on 29 November 2026 (0.22.17)
 at 48 kHz with no added delay (Latency 0) in 64-sample audio buffers, a
-demanding setting. **Apple M5 Max** is jrp's Mac, with Accelerate, the FFT
+demanding setting. **Apple M5 Max** is the maintainer's Mac, with Accelerate, the FFT
 the Mac plug-ins use. **Test machines** are GitHub's shared servers: Linux
 and Windows with 4 virtual processors on AMD EPYC servers, with PFFFT, and
 macOS on an Apple M1 virtual machine with 3; each of their figures is the

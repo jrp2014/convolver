@@ -11,6 +11,7 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/vstpresetkeys.h"
 #include "recent_files.hpp"
+#include "text.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -772,19 +773,17 @@ tresult PLUGIN_API Processor::setState(IBStream* stream) {
     return result;
 }
 namespace {
-// What the host says the state is (VST 3.6 IStreamAttributes, optional):
-// "Project", "Default" or another of PresetAttributes::kStateType's values,
-// or empty when it does not say.
-std::string state_type(IBStream* stream) {
+// Whether the host says the state is a project's (VST 3.6
+// IStreamAttributes, optional): PresetAttributes::kStateType is exactly
+// "Project". VST3-35: the one question asked of that text, so its UTF-16
+// units are compared with the token's, not converted.
+bool project_state(IBStream* stream) {
     FUnknownPtr<IStreamAttributes> attributes(stream);
     IAttributeList* list = attributes ? attributes->getAttributes() : nullptr;
     String128 text{};
     if (!list || list->getString(PresetAttributes::kStateType, text, sizeof text) != kResultTrue)
-        return {};
-    std::string type;
-    for (std::size_t i = 0; i < std::size(text) - 1 && text[i]; ++i)
-        type += text[i] > 0 && text[i] < 128 ? static_cast<char>(text[i]) : '?';
-    return type;
+        return false;
+    return is_token(text, StateType::kProject);
 }
 } // namespace
 tresult Processor::load_state(IBStream* stream) {
@@ -810,8 +809,7 @@ tresult Processor::load_state(IBStream* stream) {
         if (!next.settings)
             next.settings.emplace();
         HostRequest request;
-        request.kind = state_type(stream) == StateType::kProject ? HostRequestKind::session
-                                                                 : HostRequestKind::restore;
+        request.kind = project_state(stream) ? HostRequestKind::session : HostRequestKind::restore;
         // PLUG-49, PLUG-40 in Audacity 4.0.2 (jrp's live session, 22
         // November 2026): at every playback start Audacity restores the
         // state it last read

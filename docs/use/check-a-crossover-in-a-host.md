@@ -24,7 +24,7 @@ outputs than inputs differs most between hosts, so the routing steps below
 are the most likely to differ from what you see. In REAPER 7.85 on macOS
 the VST3 plug-in gets 6 inputs and 6 outputs on a six-channel track; it
 plays the crossover from inputs 1 and 2 and ignores the rest. On 7 November
-2026 the crossover played there with a preview candidate, its render matched
+2026 the crossover played there with a test build of a preview, its render matched
 the expected output, and it survived saving, quitting and reopening, and FX
 Offline then Online
 ([record](../archive/reviews/2026-11-07-reaper-crossover-retest.md)). The

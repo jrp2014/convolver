@@ -687,7 +687,7 @@ On macOS, `vst3.signature` checks the bundle's ad-hoc seal. These cover preactiv
 queries, a tail that ends exactly at the reported length (latency included),
 input flagged silent that is still read, the Bypass parameter's text
 conversions, automation offsets and failed state restore rollback.
-`vst3.harness` runs the [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons-plug-2).
+`vst3.harness` runs the [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons).
 Given `-DCONVOLVER_PLUGINVAL=/path/to/pluginval`, two more load the bundle in
 [pluginval](plugin-testing.md#pluginval), a host that does not share
 the SDK's hosting code. None of these establishes compatibility in a particular
@@ -1053,7 +1053,7 @@ jrp's manual run from `main` creates a draft
 These sections moved to their own pages on 30 November 2026;
 the anchors below keep older links working.
 
-- <a id="plug-in-comparisons-plug-2"></a>[Plug-in comparisons (PLUG-2)](plugin-testing.md#plug-in-comparisons-plug-2), in plug-in tests
+- <a id="plug-in-comparisons-plug-2"></a>[Plug-in comparisons (PLUG-2)](plugin-testing.md#plug-in-comparisons), in plug-in tests
 - <a id="lifecycle-sequences-plug-7"></a>[Lifecycle sequences (PLUG-7)](plugin-testing.md#lifecycle-sequences-plug-7), in plug-in tests
 - <a id="load-timing-perf-9"></a>[Load timing (PERF-9)](plugin-testing.md#load-timing-perf-9), in plug-in tests
 - <a id="plug-in-format-tests"></a>[Plug-in format tests](plugin-testing.md#plug-in-format-tests), in plug-in tests

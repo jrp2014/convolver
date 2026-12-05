@@ -781,7 +781,7 @@ filter using the same transform sizes and execution settings can reuse it.
 Saving wisdom avoids repeating the measured search; it does not make a
 given measured plan execute faster than that same plan without saving it.
 Compare the gain with the one-off tuning time and preparation cost in the
-[backend measurements](../develop/fft-measurements.md#perf-2-backend-and-wisdom-comparison).
+[backend measurements](../develop/fft-measurements.md#backend-and-wisdom-comparison).
 For example, in one measurement on an M5 Max, tuning took 1.72 seconds;
 saved patient wisdom reduced processing time by a median 3.7% over
 FFTW estimation across the tested cases, with little or no gain in some.

@@ -2,7 +2,7 @@
 # Plug-in adapter contract
 
 [Documentation index](../README.md) · [Implementation map](architecture.md) ·
-[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons-plug-2)
+[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons)
 
 For anyone writing, changing or reviewing a plug-in adapter (VST3, Audio Unit,
 LV2), and for host integrators. This page is the reference for what every
@@ -47,7 +47,7 @@ and are maintained here.
   holding the filter already playing keeps it.
 
 These rules hold for VST3, LV2 and AU alike. Each adapter's tests check them
-through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons-plug-2), and a
+through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons), and a
 review of plug-in work checks them ([independent review](workflow.md#independent-review)).
 Changing a rule is an owner's decision and goes in its own pull request.
 Compatibility and numerical correctness take priority over CPU-specific
@@ -1150,7 +1150,14 @@ How each adapter meets the contract where its format differs:
   a tail that is still sounding is never flagged, while the latency, an output
   no path feeds and drained output are. `getTailSamples()` is the filter's
   tail plus the latency (`getLatencySamples()`), measured at the output as Steinberg's tail
-  test does. 32- and 64-bit host buffers both use the float engine.
+  test does. 32- and 64-bit host buffers both use the float engine. The text it
+  formats itself (the Latency value, the list entries and the Status line)
+  is the UTF-8 text converted to UTF-16 by the SDK's `StringConvert`, cut after
+  the last whole character that fits a `String128`'s 127 units (VST3-35,
+  `vst3.adapter` `string128_text`); the SDK formats Gain, Mix and Bypass.
+  It converts only on the UI thread (`initialize`, `getParamStringByValue`),
+  because the SDK's converter is one object for the whole module. The
+  Status wording itself stays ASCII.
 - **Audio Unit:** latency and tail are reported in seconds, with a property
   change notification when either changes, except while the host
   uninitializes the unit, which reads them again when it next asks; the
