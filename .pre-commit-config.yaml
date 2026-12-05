@@ -157,11 +157,9 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            tests/upgrade/run_upgrade\.py|
+            tests/upgrade/(capture|run_upgrade)\.py|
             tests/upgrade/harness_tests\.py|
             tests/upgrade/0\.14\.0/au\.json|
-            tests/upgrade/[^/]+/package/presets/.*|
-            packaging/macos-old-examples\.json|
             tests/plugins/fixtures\.py|
             plugins/identities\.json
           )$

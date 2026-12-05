@@ -4,7 +4,6 @@
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -517,128 +516,78 @@ class InstallerTests(unittest.TestCase):
             if shutil.which('shellcheck'):
                 subprocess.run(['shellcheck', '-s', 'sh', output / 'tidy-scripts/postinstall'], check=True)
 
-    def test_old_examples_list_is_every_published_example(self):
-        # REL-32: what packaging/macos-old-examples.json holds (checked
-        # against the captured packages by the upgrade check's harness tests),
-        # and that the postinstall carries all of it.
-        files = self.installers.old_examples()
-        self.assertEqual(len(files), 56)
-        self.assertIn('README.md', files)
-        self.assertIn('examples.json', files)
-        self.assertIn('echo-48000-stereo/echo-48000-stereo.vstpreset', files)
-        # No published tools package installed the name before PLUG-28.
-        self.assertNotIn('echo-48000-stereo/filter.vstpreset', files)
-        with tempfile.TemporaryDirectory() as temporary:
-            script = Path(temporary) / 'postinstall'
-            self.installers.write_old_examples_script(script, '1.2.3')
-            text = script.read_text(encoding='utf-8')
-        for path, digests in files.items():
-            for digest in digests:
-                self.assertRegex(digest, '^[0-9a-f]{64}$')
-                self.assertRegex(text, rf"(?m)^(owned=')?{re.escape(path)} {digest}'?$")
-
-    @unittest.skipUnless(
-        shutil.which('sh') and (shutil.which('shasum') or shutil.which('sha256sum')),
-        'needs sh and shasum or sha256sum',
-    )
+    @unittest.skipUnless(Path('/usr/bin/perl').exists() and shutil.which('sh'), 'uses the macOS system Perl and sh')
     def test_old_examples_go_on_upgrade(self):
-        # REL-32: macOS Installer leaves an earlier tools package's presets/
-        # behind, so the tools package's postinstall removes its examples. A
-        # file counts as the package's only when its path and contents are a
-        # published package's, and an example's folder goes only when all of
-        # it is the package's, so the account's own files, whatever their
-        # names, and the IR files beside them stay (jrp's review of #525).
-        # Here the published files are stand-ins.
-        def contents(path, version):
-            return f'{path} as version {version} shipped it\n'.encode()
-
-        examples = ['echo-48000-stereo', 'identity-48000-stereo', 'repeat-48000-stereo', 'echo-44100-mono']
-        shipped = ['README.md', 'examples.json']
-        shipped += [
-            f'{name}/{file}' for name in examples for file in ('impulse.wav', 'filter.cfg', f'{name}.vstpreset')
-        ]
-        files = {
-            path: sorted(hashlib.sha256(contents(path, version)).hexdigest() for version in (1, 2)) for path in shipped
-        }
         with tempfile.TemporaryDirectory() as temporary:
-            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
+            root = Path(temporary)
+            stage, output = root / 'stage', root / 'installer'
             (stage / 'bin').mkdir(parents=True)
             (stage / 'bin/convolver').write_bytes(b'owned')
             self.installers.prepare(stage, output, 'Darwin', {'version': '1.2.3'})
-            script = output / 'tools-scripts/postinstall'
-            if shutil.which('shellcheck'):
-                subprocess.run(['shellcheck', '-s', 'sh', script], check=True)
-            # The same script for the stand-ins.
-            with patch.object(self.installers, 'old_examples', return_value=files):
-                self.installers.write_old_examples_script(script, '1.2.3')
-            outside = Path(temporary) / 'my filters'
-            for version, keep in ((1, False), (2, True)):
-                support = Path(temporary) / f'home {keep}/Library/Application Support/Convolver'
-                old = support / 'presets'
-                for path in shipped:
-                    (old / path).parent.mkdir(parents=True, exist_ok=True)
-                    (old / path).write_bytes(contents(path, version))
-                (old / 'repeat-48000-stereo/.DS_Store').write_bytes(b'Finder')
-                if keep:
-                    # A name an earlier generator gave the examples' presets,
-                    # a copy of a shipped .cfg, a shipped file the account
-                    # edited, and a new file.
-                    (old / 'echo-48000-stereo/filter.vstpreset').write_bytes(b'user preset')
-                    (old / 'echo-48000-stereo/copy.cfg').write_bytes(contents('echo-48000-stereo/filter.cfg', 2))
-                    with (old / 'identity-48000-stereo/filter.cfg').open('ab') as edited:
-                        edited.write(b'# Edited\n')
-                    (old / 'mine.vstpreset').write_bytes(b'user preset')
-                    # An example's folder that is a link to the account's
-                    # own folder, holding unchanged copies.
-                    shutil.move(str(old / 'echo-44100-mono'), str(outside))
-                    try:
-                        (old / 'echo-44100-mono').symlink_to(outside, target_is_directory=True)
-                    except OSError:
-                        self.skipTest('needs symbolic links (the postinstall runs only on macOS)')
-                (support / 'examples').mkdir()
-                result = subprocess.run(
-                    ['sh', script, 'package.pkg', support.as_posix(), '/'], capture_output=True, text=True, check=True
-                )
-                self.assertEqual(result.stderr, '')
-                left = sorted(p.relative_to(support).as_posix() for p in support.rglob('*'))
-                if keep:
-                    kept = ['impulse.wav', 'filter.cfg']
-                    self.assertEqual(
-                        left,
-                        sorted(
-                            [
-                                'examples',
-                                'presets',
-                                'presets/echo-44100-mono',
-                                'presets/mine.vstpreset',
-                                'presets/echo-48000-stereo',
-                                'presets/echo-48000-stereo/copy.cfg',
-                                'presets/echo-48000-stereo/filter.vstpreset',
-                                'presets/echo-48000-stereo/echo-48000-stereo.vstpreset',
-                                'presets/identity-48000-stereo',
-                                'presets/identity-48000-stereo/identity-48000-stereo.vstpreset',
-                                *(f'presets/{name}/{file}' for name in examples[:2] for file in kept),
-                            ]
-                        ),
-                    )
-                    self.assertEqual((old / 'echo-48000-stereo/filter.vstpreset').read_bytes(), b'user preset')
-                    self.assertEqual(len(list(outside.iterdir())), 3, 'a linked folder was followed')
-                    self.assertIn('removed 5 example files', result.stdout)
-                    self.assertIn('kept your own files there', result.stdout)
-                else:
-                    self.assertEqual(left, ['examples'])
-                    self.assertIn(f'removed 14 example files of an earlier version and {old.as_posix()}', result.stdout)
-            # Anywhere but a Convolver tools folder, nothing happens.
-            elsewhere = Path(temporary) / 'elsewhere'
-            (elsewhere / 'presets').mkdir(parents=True)
-            (elsewhere / 'presets/README.md').write_bytes(contents('README.md', 1))
-            subprocess.run(['sh', script, 'package.pkg', elsewhere.as_posix(), '/'], check=True)
-            self.assertTrue((elsewhere / 'presets/README.md').exists())
-            # A list with a path the script would have to quote is refused.
-            with patch.object(self.installers, 'OLD_EXAMPLE_FILES', Path(temporary) / 'unsafe.json'):
-                (Path(temporary) / 'unsafe.json').write_text(json.dumps({'files': {"it's/x": ['0' * 64]}}))
-                with self.assertRaisesRegex(ValueError, 'unsafe path'):
-                    self.installers.old_examples()
+            script = output / 'tools-scripts/preinstall'
+            support = root / 'home folder/Library/Application Support/Convolver'
+            old = support / 'presets'
+            echo = old / 'echo-48000-stereo'
+            echo.mkdir(parents=True)
+            owned = echo / 'impulse.wav'
+            owned.write_bytes(b'old impulse')
+            edited = echo / 'filter.cfg'
+            edited.write_bytes(b'edited config')
+            manifest = support / 'artifact-manifest.json'
+
+            def upgrade():
+                subprocess.run(['sh', script, 'package.pkg', support, '/'], check=True)
+
+            for record in (None, '{', '[]', '{"files": []}', '{"files": {}}'):
+                with self.subTest(record=record):
+                    if record is not None:
+                        manifest.write_text(record)
+                    upgrade()
+                    self.assertEqual(owned.read_bytes(), b'old impulse')
+
+            def digest(data):
+                return hashlib.sha256(data).hexdigest()
+
+            files = {
+                'presets/echo-48000-stereo/impulse.wav': digest(owned.read_bytes()),
+                'presets/echo-48000-stereo/filter.cfg': digest(b'shipped config'),
+                'presets/identity-44100-mono/filter.cfg': digest(b'unchanged'),
+                'presets/my-room.cfg': digest(b'own file'),
+            }
+            other = old / 'identity-44100-mono'
+            other.mkdir()
+            (other / 'filter.cfg').write_bytes(b'unchanged')
+            (old / 'my-room.cfg').write_bytes(b'own file')
+            linked = old / 'repeat-48000-mono'
+            library = old / 'user-library'
+            library.mkdir()
+            library_ir = library / 'impulse.wav'
+            library_ir.write_bytes(b'my library')
+            linked.symlink_to(library, target_is_directory=True)
+            files['presets/repeat-48000-mono/impulse.wav'] = digest(library_ir.read_bytes())
+            independent = old / 'echo-44100-stereo'
+            independent.mkdir()
+            (independent / 'impulse.wav').write_bytes(b'unchanged')
+            (independent / '.DS_Store').write_bytes(b'Finder metadata')
+            files['presets/echo-44100-stereo/impulse.wav'] = digest(b'unchanged')
+            custom = old / 'identity-44100-stereo'
+            custom.mkdir()
+            (custom / 'impulse.wav').write_bytes(b'unchanged')
+            own = custom / 'filter.vstpreset'
+            own.write_bytes(b'own preset')
+            files['presets/identity-44100-stereo/impulse.wav'] = digest(b'unchanged')
+            manifest.write_text(json.dumps({'files': files}))
+            upgrade()
+            upgrade()  # A retry preserves the same files.
+            self.assertEqual(owned.read_bytes(), b'old impulse')
+            self.assertTrue(linked.is_symlink())
+            self.assertEqual(library_ir.read_bytes(), b'my library')
+            self.assertEqual((custom / 'impulse.wav').read_bytes(), b'unchanged')
+            self.assertEqual(list(independent.iterdir()), [independent / '.DS_Store'])
+            self.assertFalse(other.exists())
+            self.assertEqual(edited.read_bytes(), b'edited config')
+            self.assertEqual(own.read_bytes(), b'own preset')
+            self.assertEqual((old / 'my-room.cfg').read_bytes(), b'own file')
 
     def test_windows_installer_replaces_a_copied_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -3,7 +3,6 @@
 
 import argparse
 import json
-import re
 import shlex
 import shutil
 from pathlib import Path, PurePosixPath
@@ -365,102 +364,6 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     output.chmod(0o755)
 
 
-# REL-32: the examples' folder before REL-32, and every file the published
-# tools packages installed in it with the SHA-256 of each version of it.
-# macOS Installer leaves files an upgraded package no longer holds.
-OLD_EXAMPLES = 'presets'
-OLD_EXAMPLE_FILES = Path(__file__).resolve().parents[2] / 'packaging/macos-old-examples.json'
-
-
-def old_examples():
-    """{path in presets/: [SHA-256, ...]} from OLD_EXAMPLE_FILES. Each path is
-    a file at the top or in one folder, in characters the postinstall writes
-    unquoted."""
-    files = json.loads(OLD_EXAMPLE_FILES.read_text(encoding='utf-8'))['files']
-    for path, digests in files.items():
-        if not re.fullmatch(r'[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?', path) or '..' in path.split('/'):
-            raise ValueError(f'{OLD_EXAMPLE_FILES.name}: unsafe path {path!r}')
-        if not digests or not all(re.fullmatch(r'[0-9a-f]{64}', digest) for digest in digests):
-            raise ValueError(f'{OLD_EXAMPLE_FILES.name}: {path} needs SHA-256 digests')
-    return files
-
-
-def write_old_examples_script(output, version):
-    """REL-32: the macOS tools package's postinstall. Installer gives the
-    tools' folder as $2; in its presets/ folder, remove what an earlier tools
-    package installed there, which is in examples/ now. A file counts as the
-    package's only when both its path and its contents are one an earlier
-    package installed (jrp's review of #525: a preset of the account's own
-    can have a shipped file's name). An example's folder goes only when
-    everything in it is the package's (Finder's .DS_Store aside), so a
-    filter of the account's own there never loses the IR file beside it;
-    otherwise the whole folder stays. Nothing is followed through a link, a
-    file whose contents cannot be read stays, and it never fails the
-    installation."""
-    files = old_examples()
-    owned = [f'{path} {digest}' for path, digests in sorted(files.items()) for digest in digests]
-    top = ' '.join(sorted(path for path in files if '/' not in path))
-    folders = ' '.join(sorted({path.split('/')[0] for path in files if '/' in path}))
-    lines = [
-        '#!/bin/sh',
-        '# SPDX-License-Identifier: GPL-2.0-or-later',
-        '# REL-32: written by scripts/release/installers.py from packaging/macos-old-examples.json.',
-        'set -u',
-        f'say() {{ echo "Convolver {version}: $*"; }}',
-        'support=${2:-}',
-        'case "$support" in',
-        '    */Library/Application\\ Support/Convolver) ;;',
-        '    *) exit 0 ;;',
-        'esac',
-        f'old="$support/{OLD_EXAMPLES}"',
-        'if [ ! -d "$old" ] || [ -L "$old" ]; then exit 0; fi',
-        'cd -- "$old" || exit 0',
-        '# Each file an earlier tools package installed here, with the SHA-256 of its contents.',
-        "owned='" + '\n'.join(owned) + "'",
-        'removed=0',
-        'digest() {',
-        '    shasum -a 256 -- "$1" 2>/dev/null || sha256sum -- "$1" 2>/dev/null',
-        '}',
-        '# Whether $1 is a file, not a link, whose path and contents an earlier package installed.',
-        'ours() {',
-        '    if [ ! -f "$1" ] || [ -L "$1" ]; then return 1; fi',
-        '    sum=$(digest "$1") || return 1',
-        '    printf \'%s\\n\' "$owned" | grep -qxF -- "$1 ${sum%% *}"',
-        '}',
-        "# Whether everything in the folder $1 is ours, or Finder's .DS_Store.",
-        'all_ours() {',
-        '    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do',
-        '        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi',
-        '        if [ "$entry" = "$1/.DS_Store" ] && [ -f "$entry" ] && [ ! -L "$entry" ]; then continue; fi',
-        '        ours "$entry" || return 1',
-        '    done',
-        '}',
-        f'for file in {top}; do',
-        '    if ours "$file" && rm -f -- "$file"; then removed=$((removed + 1)); fi',
-        'done',
-        f'for folder in {folders}; do',
-        '    if [ ! -d "$folder" ] || [ -L "$folder" ] || ! all_ours "$folder"; then continue; fi',
-        '    for entry in "$folder"/*; do',
-        '        if [ -f "$entry" ] && rm -f -- "$entry"; then removed=$((removed + 1)); fi',
-        '    done',
-        '    rm -f -- "$folder/.DS_Store"',
-        '    rmdir -- "$folder" 2>/dev/null || :',
-        'done',
-        'if all_ours .; then rm -f -- .DS_Store; fi',
-        'cd .. || exit 0',
-        f'if rmdir -- {OLD_EXAMPLES} 2>/dev/null; then',
-        '    say "removed $removed example files of an earlier version and $old"',
-        'else',
-        '    say "removed $removed example files of an earlier version from $old and kept your own files there"',
-        'fi',
-        'exit 0',
-    ]
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open('w', encoding='utf-8', newline='\n') as stream:
-        stream.write('\n'.join(lines) + '\n')
-    output.chmod(0o755)
-
-
 def moduleinfo_reader(build_dir):
     """REL-31: the Windows installer's moduleinfo.json reader in a build folder
     (convolver_vst3_moduleinfo_reader, plugins/vst3/CMakeLists.txt)."""
@@ -565,7 +468,11 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
             shutil.copy2(stage / name, target)
         write_uninstaller(mapping, output / 'uninstall.sh')
         shutil.copy2(output / 'uninstall.sh', output / 'tools-payload/uninstall.sh')
-        write_old_examples_script(output / 'tools-scripts/postinstall', policy['version'])
+        scripts = output / 'tools-scripts'
+        scripts.mkdir()
+        preinstall = scripts / 'preinstall'
+        shutil.copyfile(Path(__file__).resolve().parents[2] / 'packaging/macos/prune-old-examples.sh', preinstall)
+        preinstall.chmod(0o755)
         # REL-30: the "move older copies" choice moves only the formats this package installs.
         registry = json.loads(IDENTITIES.read_text(encoding='utf-8'))
         receipts = registry['macos_installer']
