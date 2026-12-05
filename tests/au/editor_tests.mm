@@ -541,7 +541,7 @@ void window() {
     require([view.settingValues[0].stringValue isEqualToString:@"0"] &&
                 [view.settingValues[2].stringValue isEqualToString:@"100"] &&
                 view.settingValues[0].editable && view.settingValues[2].editable &&
-                [view.settingValues[0].accessibilityLabel isEqualToString:@"Gain"],
+                [view.settingValues[0].accessibilityLabel isEqualToString:@"Gain (dB)"],
             "setting values " + text(view.settingValues[0].stringValue) + ", " +
                 text(view.settingValues[2].stringValue));
     require([gain.accessibilityLabel isEqualToString:@"Gain"], "Gain slider label");
@@ -962,7 +962,7 @@ void files() {
                 std::abs(NSMidY(watch_frame) - NSMidY(chooser_then)) <= 4 &&
                 [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
                 [view.watchNoteField.toolTip isEqualToString:expected_watch] &&
-                [view.watchNoteField.accessibilityLabel isEqualToString:expected_watch] &&
+                view.watchNoteField.accessibilityLabel.length == 0 &&
                 view.filterNoteField.superview.hidden &&
                 view.explanationView.enclosingScrollView.superview.superview.superview.hidden,
             "active layout with long-named watch note: chooser " +

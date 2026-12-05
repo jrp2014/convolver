@@ -702,8 +702,8 @@ void window(const fs::path& picture) {
     // Linux session can run this test) does not give the names a window
     // sets through IAccPropServices, so it skips this part there.
     for (const auto& [control, name] :
-         {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain"}, std::pair{latency, L"Latency"},
-          std::pair{item(shown, win::choose), L"Choose Filter"},
+         {std::pair{gain, L"Gain"}, std::pair{gain_box, L"Gain (dB)"},
+          std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
           std::pair{item(shown, win::bypass), L"Bypass"}}) {
         if (under_wine())
             break;

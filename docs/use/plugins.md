@@ -494,7 +494,10 @@ started. Setting the environment variable `CONVOLVER_LOG` to a file path
 sends the log there instead; on macOS and Linux, setting it empty turns the file off (the Status text
 still points to the log; on macOS the lines are in the system log). LV2 has
 no file of its own: it writes to the host's log, including why it refused to
-start at the host's sample rate and when a save failed.
+start at the host's sample rate and when a save failed. Each line names the
+instance it comes from, as `Convolver LV2 #2:`, numbered as the instances
+start, so the lines of two instances can be told apart; a refusal to start
+says only `Convolver:`, as no instance started.
 
 ### Convolver's window
 

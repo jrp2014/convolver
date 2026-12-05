@@ -105,7 +105,7 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
                 return "Choose a mono, stereo or true-stereo filter for this stereo track.";
             return "Choose a filter for " + ports(host->inputs, host->outputs) + ".";
         }
-        return "The host settings have changed. Try the filter again.";
+        return "The host audio settings have changed. Try the filter again.";
     }
     return original_fix.empty() ? "Technical details, below, give the whole reason." : original_fix;
 }

@@ -478,7 +478,7 @@ void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
         validate_audio_info(info);
     } catch (const std::invalid_argument& e) {
         // The file's own metadata is out of range: a data error, not a caller error.
-        throw std::runtime_error("unsupported audio input " + detail::utf8_string(path) + ": " +
+        throw std::runtime_error("unsupported sound file " + detail::utf8_string(path) + ": " +
                                  e.what());
     }
 }
@@ -497,7 +497,7 @@ class StoredSampleFile final : public SoundFile {
             file_.seekg(static_cast<std::streamoff>(samples.offset));
         if (!file_)
             throw std::runtime_error(
-                "cannot open audio input " + detail::utf8_string(path) + ": it cannot be opened" +
+                "cannot open sound file " + detail::utf8_string(path) + ": it cannot be opened" +
                 (hint.empty() ? std::string() : " (" + std::string(hint) + ")"));
     }
     AudioInfo info() const noexcept override {

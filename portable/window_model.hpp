@@ -174,8 +174,8 @@ extern const char* const diagnostics_help;
 std::string log_help(std::string_view file_manager);
 extern const char* const reload_help;
 extern const char* const watch_help;
-// The file dialog's message, without a full stop (Windows shows it as the
-// dialog's title), and the button that loads the chosen file.
+// The file dialog's message on macOS, without a full stop, and the button
+// that loads the chosen file.
 extern const char* const choose_prompt;
 extern const char* const choose_button;
 

@@ -152,7 +152,14 @@ constexpr CGFloat unit_field = layout::unit_width;
             value.cell.sendsActionOnEndEditing = YES;
             value.delegate = self; // For controlTextDidBeginEditing:.
             value.tag = static_cast<NSInteger>(i);
-            value.accessibilityLabel = setting[@"name"];
+            // DIAG-30: not the slider's name alone, and with its unit, which
+            // the field leaves to the label after it ("Gain (dB)").
+            NSString* unit_name = [setting[@"unit"]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            value.accessibilityLabel =
+                unit_name.length
+                    ? [NSString stringWithFormat:@"%@ (%@)", setting[@"name"], unit_name]
+                    : setting[@"name"];
             value.toolTip = @(value_box_help); // PLUG-52.
             fixed_width(value, value_field);
             NSTextField* unit = label(body_font(), secondary_text());
