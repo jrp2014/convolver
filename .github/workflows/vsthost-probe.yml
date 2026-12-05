@@ -31,7 +31,7 @@ jobs:
           $digest = '41e9f570f8f7286114c4429721cb6741da59534ccac1c8dd184ad2213a74bb7e'
           if ((Get-FileHash host.zip).Hash -ne $digest) { throw 'Host digest' }
           Expand-Archive host.zip host
-          (Get-Item host/vsthost.exe).VersionInfo | Select FileVersion, ProductVersion
+          (Get-Item host/vsthost.exe).VersionInfo | Format-List FileVersion, ProductVersion
           $runtimeKey = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x86'
           Get-ItemProperty $runtimeKey | Select Installed, Version
           $rc = (Start-Process .\setup.exe /S -Wait -PassThru).ExitCode
@@ -46,7 +46,11 @@ jobs:
         shell: pwsh
         run: |
           $log = "$env:LOCALAPPDATA\Convolver\Convolver.log"
-          if (Test-Path $log) { Get-Content $log }
+          if (Test-Path $log) {
+            New-Item vsthost-evidence -ItemType Directory -Force | Out-Null
+            Copy-Item $log vsthost-evidence
+            Get-Content $log
+          }
           Get-Process vsthost -ErrorAction SilentlyContinue | Stop-Process
           $root = "${env:ProgramFiles(x86)}\Convolver"
           $bundle = "${env:CommonProgramFiles(x86)}\VST3\Convolver.vst3"
@@ -59,3 +63,8 @@ jobs:
             Get-Item $root, $bundle, $log -ErrorAction SilentlyContinue | Select FullName
             if (Test-Path $bundle) { throw "Bundle survived uninstall" }
           }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: vsthost-evidence
+          path: vsthost-evidence/

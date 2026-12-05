@@ -2,51 +2,149 @@
 """Exercise the released x86 host on a disposable Windows runner."""
 
 import ctypes
+import logging
 import os
 import subprocess
 import time
 from pathlib import Path
 
-from pywinauto import Application
+from pywinauto import Application, clipboard
+
+ROOT = Path(os.environ['PROGRAMFILES(X86)']) / 'Convolver'
+HOST = Path('host/vsthost.exe').resolve()
+LOG = Path(os.environ['LOCALAPPDATA']) / 'Convolver/Convolver.log'
+EVIDENCE = Path('vsthost-evidence').resolve()
 
 
-def print_windows(app):
-    for window in app.windows():
-        print('WINDOW', window.class_name(), window.window_text())
-        controls = [(ctrl.class_name(), ctrl.window_text()) for ctrl in window.descendants() if ctrl.window_text()]
-        print('CONTROLS', controls[:90])
+def snapshot(app, label):
+    print('OBSERVATION', label)
+    for window in app.windows(visible_only=True):
+        controls = [(c.class_name(), c.window_text()) for c in window.descendants() if c.window_text()]
+        print(window.window_text(), controls[:110])
+
+
+def start(module=None):
+    args = ['/noload', str(module)] if module else ['/perf=0']
+    proc = subprocess.Popen([HOST, '/nolocal', *args], cwd=HOST.parent)
+    app = Application(backend='win32').connect(process=proc.pid)
+    time.sleep(5)
+    welcome = app.window(title='Please contribute!', class_name='#32770')
+    if welcome.exists(timeout=1):
+        welcome.child_window(control_id=1).click()
+    time.sleep(1)
+    main = next(w for w in app.windows() if w.window_text().startswith('VSTHost') and w.menu())
+    return app, main, proc
+
+
+def command(main, menu):
+    print('MENU', menu)
+    main.post_message(0x111, main.menu_item(menu).item_id())
+    time.sleep(0.6)
+
+
+def dialog(app):
+    return app.window(class_name='#32770', visible_only=True, enabled_only=True)
+
+
+def choose(app, path):
+    box = dialog(app)
+    box.wait('visible', timeout=5)
+    print('FILE', box.window_text(), path)
+    box.child_window(class_name='Edit', found_index=0).set_edit_text(str(path))
+    box.child_window(control_id=1).click()
+    time.sleep(1)
+
+
+def attempt(name, operation):
+    try:
+        operation()
+    except Exception:
+        logging.getLogger(__name__).exception('INCOMPLETE %s', name)
+
+
+def configure(app, main):
+    command(main, 'Devices->Wave')
+    box = dialog(app)
+    combos = box.descendants(class_name='ComboBox')
+    for combo in combos:
+        print('WAVE OPTIONS', combo.texts())
+        rates = [s for s in combo.texts() if s.strip() in {'48000', '48000 Hz'}]
+        if rates:
+            combo.select(rates[0])
+    box.child_window(control_id=1).click()
+    time.sleep(2)
+
+
+def audio(app, main):
+    rec = 'Engine->Wave Recorder->'
+    command(main, rec + 'Player File')
+    choose(app, Path('examples/host-audio/transients-48000-stereo.wav').resolve())
+    command(main, rec + 'Add to Input')
+    command(main, rec + 'Record')
+    command(main, rec + 'Play')
+    time.sleep(7)
+    command(main, rec + 'Stop')
+    snapshot(app, 'recorder stop')
+    if dialog(app).exists(timeout=2):
+        choose(app, EVIDENCE / 'echo.wav')
+    for f in HOST.parent.rglob('*.wav'):
+        print('RECORDER WAV', f, f.stat().st_size)
+
+
+def editor_checks(app, window, rate):
+    editor = next(c for c in window.descendants() if c.class_name() == 'ConvolverVST3Window')
+    controls = {c.control_id(): c for c in editor.children()}
+    controls[101].click()
+    time.sleep(1)
+    print('Bypass status', controls[103].window_text())
+    controls[101].click()
+    controls[120].post_message(0xF5)
+    other = 44100 if rate == 48000 else 48000
+    basename = f'identity-{other}-stereo'
+    choose(app, ROOT / 'presets' / basename / (basename + '.vstpreset'))
+    time.sleep(1)
+    print('Refusal', [(i, controls[i].window_text()) for i in (102, 103, 122, 123)])
+    for control_id, value in ((202, '-12'), (222, '50')):
+        ctrl = controls[control_id]
+        ctrl.set_focus()
+        ctrl.set_edit_text(value)
+        ctrl.send_message(0x100, 13, 0)
+        print('Committed', control_id, ctrl.window_text())
+    controls[401].click()
+    time.sleep(0.5)
+    print('COPY DIAGNOSTICS', clipboard.GetData())
 
 
 def main():
-    root = Path(os.environ['PROGRAMFILES(X86)']) / 'Convolver'
-    bundle = Path(os.environ['COMMONPROGRAMFILES(X86)']) / 'VST3' / 'Convolver.vst3'
-    module = bundle / 'Contents/x86-win/Convolver.vst3'
-    if not module.is_file():
-        raise FileNotFoundError(module)
-    print('Wave devices in/out', ctypes.windll.winmm.waveInGetNumDevs(), ctypes.windll.winmm.waveOutGetNumDevs())
-    host = Path('host/vsthost.exe').resolve()
-    process = subprocess.Popen([host, '/noload', '/nolocal', str(module)], cwd=host.parent)
-    app = Application(backend='win32').connect(process=process.pid)
-    time.sleep(5)
-    print_windows(app)
-    main_window = next(w for w in app.windows() if w.menu() and 'VSTHost' in w.window_text())
-    print('MENUS', main_window.menu().get_properties())
-    print('LOADED MODULES')
-    subprocess.run(['tasklist', '/fi', f'PID eq {process.pid}', '/m', 'Convolver.vst3'], check=True)
-    preset = root / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset'
-    if not preset.is_file():
-        raise FileNotFoundError(preset)
-    item = main_window.menu_item('PlugIn->Load Program')
-    item.select()
-    dialog = app.window(class_name='#32770')
-    dialog.wait('visible', 8)
-    dialog.child_window(class_name='Edit', found_index=0).set_edit_text(str(preset))
-    dialog.child_window(control_id=1).click()
-    time.sleep(3)
-    print_windows(app)
-    main_window.menu_item('PlugIn->Window->Edit').select()
-    time.sleep(2)
-    print_windows(app)
+    EVIDENCE.mkdir(exist_ok=True)
+    module = Path(os.environ['COMMONPROGRAMFILES(X86)']) / 'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3'
+    print('Wave device counts', ctypes.windll.winmm.waveInGetNumDevs(), ctypes.windll.winmm.waveOutGetNumDevs())
+    app, window, proc = start(module)
+    snapshot(app, 'plug-in loaded')
+    attempt('configure wave', lambda: configure(app, window))
+    print(LOG.read_text(errors='replace')[-1500:])
+    rate = 48000 if '48000 Hz' in LOG.read_text(errors='replace').split('Started at')[-1] else 44100
+    name = f'echo-{rate}-stereo'
+    command(window, 'PlugIn->Load Program')
+    choose(app, ROOT / 'presets' / name / (name + '.vstpreset'))
+    command(window, 'PlugIn->Window->Edit')
+    snapshot(app, 'after preset import and editor open')
+    attempt('wave recording', lambda: audio(app, window))
+    attempt('editor checks', lambda: editor_checks(app, window, rate))
+    command(window, 'Performance->Export')
+    choose(app, EVIDENCE / 'echo.vsthostperf')
+    command(window, 'Performance->Save')
+    snapshot(app, 'saved performance')
+    window.post_message(0x10)
+    proc.wait(timeout=15)
+    app, window, proc = start()
+    snapshot(app, 'reopened performance 0')
+    if 'Convolver' not in str([c.window_text() for c in window.descendants()]):
+        command(window, 'Performance->Import')
+        choose(app, EVIDENCE / 'echo.vsthostperf')
+    attempt('reopen editor', lambda: command(window, 'PlugIn->Window->Edit'))
+    snapshot(app, 'reopened editor')
+    print(LOG.read_text(errors='replace')[-6000:])
 
 
 if __name__ == '__main__':
