@@ -24,4 +24,4 @@
 ## Done
 
 - [x] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
-  5 December 2026, PR #531 ([troubleshooting](../docs/use/troubleshooting.md)).
+  5 December 2026, PR #538 ([troubleshooting](../docs/use/troubleshooting.md)).

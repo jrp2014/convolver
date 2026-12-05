@@ -15,4 +15,4 @@
 ## Done
 
 - [x] **DIAG-22 — Recognise an `.aupreset` given as a filter.** 5 December
-  2026, PR #531 ([checking files with the command line](../docs/use/check-files-with-the-command-line.md)).
+  2026, PR #538 ([checking files with the command line](../docs/use/check-files-with-the-command-line.md)).
