@@ -99,7 +99,7 @@ void cases() {
              return host_report(f, facts(std::nullopt));
          },
          HostStatus::no_filter,
-         // PLUG-44: the heading's "None" and the status say there is no
+         // PLUG-44: the heading's "No filter loaded" and the status say there is no
          // filter, so the message does not repeat it.
          // PLUG-52: the part for what plays says nothing plays yet.
          {"Nothing plays until the host starts the plug-in.", "Fix: Load a Convolver preset"},
@@ -294,7 +294,7 @@ void cases() {
              return host_report(HostFilter(8), bypassed);
          },
          HostStatus::no_filter,
-         // PLUG-52: the heading's "None" and the status say there is no filter.
+         // PLUG-52: the heading's "No filter loaded" and the status say there is no filter.
          {"Bypass is on: audio passes unchanged."},
          {"No filter", "turn bypass off"}},
         // PLUG-36: bypass plays the untouched input where there is a dry
@@ -589,7 +589,7 @@ void cases() {
     // section does not repeat it.
     require(!has_fact(r, "Added delay"), "the latency repeated as a fact");
     // PLUG-44: 3 taps ring out for 2 frames, which Length already says.
-    require(!has_fact(r, "Tail"), "Ring-out repeats the filter's length");
+    require(!has_fact(r, "Tail"), "Tail repeats the filter's length");
     // jrp's review, 21 November 2026: while no processor plays, the tail is
     // the filter's own, in its frames, so a 1 s tail of a 22050 Hz filter
     // reads 1 s, not the 0.5 s those frames last at the host's 44100 Hz.
@@ -607,7 +607,7 @@ void cases() {
     // paths shows the whole tail at its own rate: 24000 frames of delay and
     // its 3-tap paths' 2 frames last 500.0 ms at 48 kHz (250.0 ms if counted
     // at the host's 96 kHz). The same filter without the delay rings out
-    // for what its Length says, at its own rate, so no Ring-out line shows
+    // for what its Length says, at its own rate, so no Tail line shows
     // (PLUG-44 and PLUG-46 together).
     {
         const auto stopped_after_96k = [](const HostFilter& d) {
@@ -628,7 +628,7 @@ void cases() {
         plain.load(HostState{filter(48000, 2)}, HostLayout{48000, 2, 2},
                    [](const HostPlayback&) {});
         require(!has_fact(stopped_after_96k(plain), "Tail"),
-                "a stopped 48 kHz filter's Ring-out repeats its length after 96 kHz");
+                "a stopped 48 kHz filter's Tail repeats its length after 96 kHz");
     }
     // The identity paths have peak 1.75 (1 + .5 + .25): +4.9 dB. Gain
     // scales only the filtered path, which Mix then adds to the dry input:
@@ -836,7 +836,7 @@ void cases() {
                 "the gain the mode plays in Status: " + line(GainMode::estimate) + " | " +
                     line(GainMode::no_clipping));
     }
-    // PLUG-44: Ring-out shows only when it says more than the filter's
+    // PLUG-44: Tail shows only when it says more than the filter's
     // Length: 3 taps ring out for 2 frames, but a Latency of 256 frames
     // adds to that; the title gives the release version, without the
     // build's suffix.
@@ -845,11 +845,11 @@ void cases() {
         same.tail_frames = 2;
         const auto rs = host_report(f, same);
         require(!has_fact(rs, "Tail") && rs.filter_length == "0.1 ms",
-                "Ring-out repeats the filter's length");
+                "Tail repeats the filter's length");
         auto later = facts(stereo);
         later.tail_frames = 258;
         require(has_fact(host_report(f, later), "Tail"),
-                "Ring-out hidden although the Latency lengthens it");
+                "Tail hidden although the Latency lengthens it");
         require(!contains(r.title, "+") && contains(reference(r, "Software"), "Convolver"),
                 "title: " + r.title);
     }
@@ -881,7 +881,7 @@ void cases() {
 
     // Before the host starts: what is known.
     const auto unstarted = host_report(HostFilter(8), facts(std::nullopt));
-    // PLUG-44: no Routing without a filter, and the heading's "None" is not
+    // PLUG-44: no Routing without a filter, and the heading's "No filter loaded" is not
     // said again in the message.
     require(fact(unstarted, "Host audio settings").value == "Not sent by the host yet" &&
                 !has_fact(unstarted, "Routing") && !has_fact(unstarted, "Theoretical peak") &&
@@ -941,6 +941,18 @@ void cases() {
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg (request 2 in the log)",
             "refused file: " + rr.filter_note);
+    // DIAG-28: state the host restored or chose (its preset menu) is a
+    // refused preset, not a file, in the file lines.
+    {
+        HostFilter host_preset(8);
+        host_preset.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
+        host_preset.reject(HostFailureKind::state_unreadable, {"Unreadable preset."},
+                           HostRequest{HostFilterSource::state, "", 3});
+        const auto rs = host_report(host_preset, facts(stereo));
+        require(reference(rs, "Refused preset") == "the project or preset (request 3 in the log)" &&
+                    !has_reference(rs, "Refused file"),
+                "refused preset: " + reference(rs, "Refused preset"));
+    }
     require(
         contains(report_text(rr), "Host sample rate: 44100 Hz; the refused file is for 48000 Hz\n"),
         "refused report text:\n" + report_text(rr));
@@ -1219,7 +1231,7 @@ void actions() {
                                          "shows Fault until"),
             "processing failure: " + faulted.explanation);
     // Faults are counted with no filter too: the window then says what
-    // plays (PLUG-52: the heading's "None" says there is no filter) and still
+    // plays (PLUG-52: the heading's "No filter loaded" says there is no filter) and still
     // offers to choose one.
     HostFilter unfiltered(8);
     static_cast<void>(test::started(unfiltered, stereo));
@@ -1270,7 +1282,7 @@ void log_agrees() {
     const auto hint = std::string("put Convolver on a stereo track");
     const auto& explained = host_report(f, facts(mono)).explanation;
     require(explained.find(hint) == explained.rfind(hint), "hint given twice: " + explained);
-    // DIAG-12: with no filter, the window says what plays under its "None"
+    // DIAG-12: with no filter, the window says what plays under its "No filter loaded"
     // heading, and the log's start line says "No filter." and then the same.
     struct Unfiltered {
         const char* name;
@@ -1575,6 +1587,23 @@ void awaiting_validation() {
             "a file refused while a kept filter waits: " + r.filter_note + " | " + s.text);
     const auto partial = host_report(restored, facts(placeholder, {0, .5}));
     require(contains(partial.plays, "only the dry signal plays"), partial.plays);
+    // DIAG-28 (the independent review): a file refused while a chosen filter
+    // waits out a placeholder start (PLUG-27) leaves the badge at Waiting
+    // for host, plain, not Mismatch: that start judges nothing.
+    {
+        HostFilter g(8);
+        g.load(HostState{filter(48000, 2)}, std::nullopt, {}, chosen, nullptr,
+               HostLoadCheck::keep_until_suited);
+        static_cast<void>(test::started(g, placeholder));
+        g.reject(HostFailureKind::filter_file, {"The file could not be read."},
+                 HostRequest{HostFilterSource::file, "/filters/broken.wav"});
+        const auto gr = host_report(g, facts(placeholder));
+        const auto window = view::window_content(&gr, true);
+        require(g.waiting() && window.status_name == "Waiting for host" &&
+                    window.tone == view::StatusTone::plain &&
+                    window.message_tone() == view::StatusTone::failure,
+                "a file refused during a placeholder start: " + window.status_name);
+    }
     // jrp's review of 735b0af: the chosen room.cfg (48 kHz) waits in a 44.1
     // kHz host, then broken.wav is refused. The message explains broken.wav,
     // the latest action, and says the filter is still selected and what it
@@ -1665,7 +1694,7 @@ void unsettled_list() {
 // whole refused.
 void encoding() {
     HostReport r;
-    r.status = {HostStatus::fault, "Fault: invalid samples."};
+    r.status = {HostStatus::fault, "Audio fault: invalid samples."};
     r.status_name = "Audio fault";
     r.title = "Convolver 0.17.0, Test #7 in a host";
     r.problem = std::string("tab\tline\nzero") + '\0' + "end";

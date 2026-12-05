@@ -1801,8 +1801,9 @@ void status_and_log() {
                 "host passes Fault on");
     }
     require(status() == convolver::HostStatus::fault &&
-                shown() == "Fault: output too large, silenced and the filter restarted. Details "
-                           "in the Convolver log.",
+                shown() ==
+                    "Audio fault: output too large, silenced and the filter restarted. Details "
+                    "in the Convolver log.",
             "fault not shown");
     require(contains(log_text(), "the output became too large to represent (") &&
                 contains(log_text(), "Lower the level going into Convolver"),

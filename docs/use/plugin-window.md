@@ -75,7 +75,8 @@ From the top, the window has:
   nothing left to play shows **Load failed**, as the Status parameter does.
   The symbol is coloured for Active (green), Load failed (red), and Audio
   fault and Mismatch (orange); the word is in the ordinary text colour, so it
-  reads at any tone. Waiting for host is plain. Hold the pointer over the
+  reads at any tone. Waiting for host is plain, unless its message reports
+  a problem of its own. Hold the pointer over the
   word for what it means and when it clears.
 - **Choose Filter**, directly under the filter facts and aligned with the
   filter's name: one menu with every file action,
@@ -261,8 +262,11 @@ From the top, the window has:
   a warning sign and says what differs, in red: `44100 Hz ⚠ the filter is
   for 48000 Hz`.
 - **Technical details**, folded away under a disclosure triangle:
-  - **Files:** the filter file's path and request number, a refused
-    file's, and the list entry chosen for a wider input bus
+  - **Files:** the filter's source (**Filter source**: its file's path,
+    or the project or preset, with the request number the log gives it), a
+    refused file's or preset's (**Refused file**, **Refused preset**), the
+    whole explanation of a refused load (**Failed load details**), and the
+    list entry chosen for a wider input bus
     ([channels](plugins.md#channels)).
   - **Output routing:** a line for each output with what reaches it through
     the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48

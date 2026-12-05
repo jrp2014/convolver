@@ -1411,8 +1411,11 @@ HostStatus accepted_status(const HostFilter& filter, bool host_known, bool bypas
 
 HostStatus detail::playback_status(const HostFilter& filter, bool host_known,
                                    bool bypassed) noexcept {
+    // DIAG-28: a filter kept only because the host's one start was a
+    // placeholder (PLUG-27: Audacity's 44.1 kHz) is not judged yet, as
+    // host_status_value() does not judge it.
     if (filter.kept_unsuited())
-        return HostStatus::mismatch;
+        return filter.waiting() ? HostStatus::unchecked : HostStatus::mismatch;
     if (filter.filter() && !filter.plays_suiting())
         return HostStatus::load_failed;
     return accepted_status(filter, host_known && !filter.waiting(), bypassed);
@@ -1489,7 +1492,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         }
         break;
     case HostStatus::fault:
-        line.text = "Fault: " + short_fault(filter.faults()) + details;
+        line.text = "Audio fault: " + short_fault(filter.faults()) + details;
         break;
     case HostStatus::bypassed: {
         // As HostProcessor bypasses: the delayed input on each output when

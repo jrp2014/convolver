@@ -172,7 +172,7 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
     // Which state the report explains, in the order Status gives it
     // (host_status_value()).
     const auto status = host_status_value(filter, host.has_value(), facts.bypassed);
-    // PLUG-44: a filter that waits for settings that suit it shows Waiting,
+    // PLUG-44: a filter that waits for settings that suit it shows Mismatch,
     // and is explained as a filter that does not suit the host.
     if ((status == HostStatus::load_failed || filter.waits_for_settings()) && explained) {
         auto a = shown_failure_message(*explained, filter.played_with(host));
@@ -351,7 +351,7 @@ void add_output_routes(std::vector<std::pair<std::string, std::string>>& lines,
         const auto frames = channel < delays.size() ? delays[channel] : 0;
         if (frames == 0)
             return std::string();
-        // Under 0.05 ms in frames only, as Ring-out, not "(0.0 ms)".
+        // Under 0.05 ms in frames only, as Tail, not "(0.0 ms)".
         const auto time =
             frames * 20000.0 >= c.sample_rate ? duration(frames, c.sample_rate) : std::string();
         return " delayed " + std::to_string(frames) + (frames == 1 ? " frame" : " frames") +
@@ -549,7 +549,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
 
     // PLUG-22: the latency is not a fact here; the Latency setting shows the
     // time it adds, and the note says when a choice is not in use yet.
-    // PLUG-44: Ring-out shows only when it says more than the filter's
+    // PLUG-44: Tail shows only when it says more than the filter's
     // Length: a filter of n taps rings out for n - 1 frames at its own rate,
     // so the line shows for delays, a Latency, another rate, or with no
     // filter a tail that is not zero. Compared in frames, as the two round
@@ -653,7 +653,7 @@ std::string request_reference(const HostRequest& r) {
 }
 // PLUG-53: the accepted filter's file, and with a named preset the filter
 // file's name it keeps first, since the heading names the preset
-// ("impulse.wav, from /presets/echo.vstpreset, request 3").
+// ("impulse.wav, from /presets/echo.vstpreset (request 3 in the log)").
 std::string filter_reference(const HostRequest& r) {
     if (!r.preset.empty() && !r.name.empty())
         return r.name + ", from " + request_reference(r);

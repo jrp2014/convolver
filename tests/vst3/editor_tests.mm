@@ -234,7 +234,7 @@ void window() {
                 p.getLatencySamples() == 2048 && handler.latency_restarts == 2,
             "restart: " + std::to_string(handler.latency_restarts) + " latency restarts");
     [shown refresh];
-    require([shown.settingValues[3].stringValue isEqualToString:@"adds 42.7 ms"],
+    require([shown.settingValues[3].stringValue isEqualToString:@"Adds 42.7 ms"],
             "Latency note after the restart " + text(shown.settingValues[3].stringValue));
 
     // Bypass: a click is one edit of the bypass parameter, and the host's

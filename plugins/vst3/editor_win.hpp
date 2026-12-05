@@ -53,7 +53,7 @@ enum MenuCommand : int {
 };
 
 // Timers: the report twice a second while the window is on screen, and the
-// filter's files once a second while it is open (Reload When the File
-// Changes); Copy Diagnostics' "Copied" for two seconds.
+// filter's files once a second while it is open (Auto-Reload While Window
+// Is Open); Copy Diagnostics' "Copied" for two seconds.
 enum Timer : unsigned { refresh_timer = 1, files_timer, copied_timer };
 } // namespace convolver::vst3::win

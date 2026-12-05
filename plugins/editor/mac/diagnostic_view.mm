@@ -51,7 +51,7 @@ NSColor* status_colour(StatusTone tone) {
     case StatusTone::plain:
         break;
     }
-    return [NSColor labelColor]; // No filter, Waiting, Bypassed
+    return [NSColor labelColor]; // No filter, Waiting for host, Bypassed
 }
 NSString* _Nullable status_symbol(StatusSymbol symbol) {
     switch (symbol) {
@@ -598,6 +598,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField = wrapping(small_font(), secondary_text(), inner);
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
+    _referenceField.accessibilityLabel = @"Technical details"; // DIAG-28: as its disclosure.
     fixed_width(_referenceField, inner);
     [self add:_referenceField after:0];
 

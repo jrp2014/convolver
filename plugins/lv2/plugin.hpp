@@ -55,13 +55,13 @@ constexpr std::uint32_t port_count(std::size_t inputs, std::size_t outputs) {
 inline constexpr std::uint32_t atom_buffer_bytes = 8192;
 
 // What the status port shows. Loading: a filter file is being loaded.
-// Fault (DIAG-1): the audio met a problem while playing (HostFaults), until
-// a filter is loaded again or the host activates the plug-in again; the log
-// explains.
+// Audio fault (DIAG-1, named so by DIAG-28): the audio met a problem while playing (HostFaults),
+// until a filter is loaded again or the host activates the plug-in again; the log explains.
 enum class Status : int { running = 0, no_filter = 1, load_failed = 2, loading = 3, fault = 4 };
 
 // The port's value for a shared status (host_status_value()): Active,
-// Waiting and Bypassed are all "running", as the port has no others.
+// Waiting for host and Bypassed are all "running", and Mismatch is "Load
+// failed", as the port has no others.
 // Loading is the port's own, set while a chosen file is outstanding.
 constexpr Status port_status(convolver::HostStatus s) noexcept {
     switch (s) {

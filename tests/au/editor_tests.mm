@@ -986,27 +986,30 @@ void files() {
     const NSRect refusal_frame = in_view(view.filterNoteField);
     const NSRect message_frame = in_view(view.explanationView.enclosingScrollView);
     const NSRect name_now = in_view(view.filterNameField);
-    require(
-        report(unit).status_name == "Load failed" &&
-            [view.statusField.stringValue isEqualToString:@"Active"] &&
-            [view.explanationView.string
-                hasPrefix:@"Choose a mono, stereo or true-stereo filter for this stereo track"] &&
-            refused_height > active_height + 20 &&
-            std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
-            std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
-            NSEqualRects(in_view(view.chooseButton), chooser_then) &&
-            [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
-            [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
-            !view.filterNoteField.superview.hidden &&
-            NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
-            NSMinY(message_frame) > NSMaxY(refusal_frame),
-        "refusal layout: height " + std::to_string(refused_height) + " vs " +
-            std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) + " vs " +
-            text(NSStringFromRect(name_then)) + ", chooser " +
-            text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
-            text(NSStringFromRect(chooser_then)) + ", refusal " +
-            text(NSStringFromRect(refusal_frame)) + ", message " +
-            text(NSStringFromRect(message_frame)));
+    require(report(unit).status_name == "Load failed" &&
+                [view.statusField.stringValue isEqualToString:@"Active"] &&
+                // DIAG-28: the reason first, in bold, and the quickest fix in its row.
+                !report(unit).problem.empty() &&
+                [view.explanationView.string hasPrefix:@(report(unit).problem.c_str())] &&
+                contains(
+                    view.explanationView.string,
+                    "\tFix:\tChoose a mono, stereo or true-stereo filter for this stereo track.") &&
+                refused_height > active_height + 20 &&
+                std::abs(NSMinX(name_now) - NSMinX(name_then)) <= 1 &&
+                std::abs(NSMinY(name_now) - NSMinY(name_then)) <= 1 &&
+                NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+                [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
+                [view.filterNoteField.stringValue isEqualToString:@"Could not load “three.wav”."] &&
+                !view.filterNoteField.superview.hidden &&
+                NSMinY(refusal_frame) > NSMaxY(chooser_then) &&
+                NSMinY(message_frame) > NSMaxY(refusal_frame),
+            "refusal layout: height " + std::to_string(refused_height) + " vs " +
+                std::to_string(active_height) + ", name " + text(NSStringFromRect(name_now)) +
+                " vs " + text(NSStringFromRect(name_then)) + ", chooser " +
+                text(NSStringFromRect(in_view(view.chooseButton))) + " vs " +
+                text(NSStringFromRect(chooser_then)) + ", refusal " +
+                text(NSStringFromRect(refusal_frame)) + ", message " +
+                text(NSStringFromRect(message_frame)));
     // Recover: the refusal and warning disappear, the window shrinks back to
     // its active height, and Choose Filter and the filter name stay put.
     require([view loadFile:@(long_named.c_str())], "recovery load refused");

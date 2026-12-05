@@ -416,7 +416,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The status's colour, for its dot and the message's box; the word
     // itself is in the window's text colour (PLUG-73, as on macOS).
     COLORREF status_colour_ = 0;
-    bool status_coloured_ = false; // False: No filter, Waiting, Bypassed.
+    bool status_coloured_ = false; // False: No filter, Waiting for host, Bypassed.
 
     int gesture_ = -1; // The setting whose edit is open (beginEdit called), or -1.
     ChooseRequests choose_requests_;
@@ -738,8 +738,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             DeleteObject(border);
         }
         // The status's dot, filled in its colour where macOS draws a filled
-        // symbol (Active, Load failed, Fault) and a ring where it draws an
-        // outline (Waiting, Bypassed, No filter); the status word beside it
+        // symbol (Active, Load failed, Audio fault) and a ring where it draws
+        // an outline (Waiting for host, Mismatch, Bypassed, No filter); the
+        // status word beside it
         // says the same. The plain statuses' ring is grey, as macOS draws
         // their symbol in the secondary colour.
         if (!IsRectEmpty(&dot_)) {
@@ -997,7 +998,7 @@ void Editor::create_controls() {
         make(L"BUTTON", L"Copy Diagnostics", shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
     log_ = make(L"BUTTON", L"Show Log in Explorer", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
     reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
-    name_for_screen_readers(reference_, L"Show technical details");
+    name_for_screen_readers(reference_, L"Technical details");
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -1358,9 +1359,13 @@ int Editor::arrange(bool place_controls) {
             // A drop-down list's height includes its open list.
             put(s.control, content_left, y, menu,
                 button + line * static_cast<int>(s.choices.size() + 1));
-            put(s.value, content_left + menu + px(12), y + (button - line) / 2,
-                content_wide - menu - px(12), line);
-            y += button + px(12);
+            // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
+            // host next starts the plug-in") wraps rather than being cut.
+            const int note_wide = content_wide - menu - px(12);
+            const int note_h =
+                std::max(line, wrapped_height(body_, window_text(s.value), note_wide));
+            put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide, note_h);
+            y += std::max(button, (button - line) / 2 + note_h) + px(12);
             continue;
         }
         // PLUG-50: Gain mode's list leads the Gain row.
@@ -1959,7 +1964,7 @@ void Editor::stop_choosing() {
 
 // PLUG-50: the Choose Filter menu, under its button: Choose File…, Reload
 // (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open,
-// then the recent files ("room.cfg — Filters") and Clear Recent.
+// then the recent files ("room.cfg — Filters") and Clear Recent Filters.
 void Editor::filter_menu() {
     HMENU menu = CreatePopupMenu();
     if (!menu)

@@ -159,9 +159,9 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.problem = r.problem;
         // PLUG-52: a kept filter that does not suit the host is Mismatch
         // (DIAG-28), drawn in the warning colour by tone_of(); Waiting for
-        // host with a problem is too.
-        if (c.status == status_number(HostStatus::unchecked) &&
-            (refused ? r.sample_rate > 0 : !c.problem.empty()))
+        // host is too when its message reports a problem of its own (a
+        // notice), but not for a refusal, which has its own red box.
+        if (!refused && c.status == status_number(HostStatus::unchecked) && !c.problem.empty())
             c.tone = StatusTone::warning;
         c.plays = r.plays;
         if (refused) {

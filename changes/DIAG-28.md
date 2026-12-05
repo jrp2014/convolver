@@ -6,8 +6,10 @@
 - Plug-ins (DIAG-28): the Status parameter splits Waiting in two. **Waiting
   for host** means the host has not sent its audio settings yet; the new
   **Mismatch** means it has, and the kept filter does not suit them, so it
-  plays silence (or Mix's dry share) until they change. **Fault** is now
-  **Audio fault**, in LV2's `status` port too, and the window no longer has
+  plays silence (or Mix's dry share) until they change. A filter chosen
+  while the host's only start was a placeholder (Audacity's 44.1 kHz) stays
+  Waiting for host. **Fault** is now **Audio fault**, in LV2's `status` port
+  and at the start of the Status text too, and the window no longer has
   a Silent badge of its own: a refusal that leaves nothing playing reads
   Load failed, as Status does. The Gain mode menu reads Manual, Auto
   (Estimated) and Clip-safe (Static) in every format and host, and the VST3
@@ -25,9 +27,12 @@
   source**), Reload When the File Changes to **Auto-Reload While Window Is
   Open**, Recent to **Recent Filters**, Show Log to **Show Log in Finder**
   (**in Explorer** on Windows), None and Restored filter to **No filter
-  loaded** and **Saved filter (no name)**. Routing names bypass when it is
-  on, and the Latency row says a choice is "pending" or "applies when the
-  host next starts the plug-in". See
+  loaded** and **Saved filter (no name)**. A refused preset the host chose
+  is listed as **Refused preset**. Routing names bypass when it is on, and
+  the Latency row says a choice is "pending" or "applies when the host next
+  starts the plug-in", wrapping rather than cut short. The fact labels are
+  wider, to fit "Host audio settings", and screen readers call the details
+  "Technical details". See
   [Convolver's window](../docs/use/plugin-window.md).
 
 ## For contributors
@@ -36,8 +41,11 @@
   VST3 Status parameter has seven steps and the Audio Unit's runs to 6;
   `gain_mode_label()` gives the menus' words, while the log keeps
   `gain_mode_name()`. LV2's port maps Mismatch to Load failed. Tests:
-  `native.host_report`, `native.window_model`, `vst3.adapter` and the
-  Mac-only `au.editor`, `au.adapter` and `vst3.editor` check the new words.
+  `native.host_report`, `native.window_model`, `vst3.adapter`, and the
+  Mac and Windows editor and adapter tests (`au.editor`, `au.adapter`,
+  `vst3.editor`, the Windows window's test) expect the new words;
+  `native.host_report` also checks a refusal during a placeholder start,
+  a restored failure and a refused preset.
 
 ## Done
 

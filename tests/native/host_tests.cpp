@@ -2409,8 +2409,9 @@ void processing_faults() {
             "observe");
     auto line = host_status(f, layout);
     require(line.status == HostStatus::fault &&
-                line.text == "Fault: output too large, silenced and the filter restarted. Details "
-                             "in the Convolver log.",
+                line.text ==
+                    "Audio fault: output too large, silenced and the filter restarted. Details "
+                    "in the Convolver log.",
             "overflow status line");
     require(host_status(f, layout, false).text.find("could not be written") != std::string::npos,
             "unwritable log not mentioned");

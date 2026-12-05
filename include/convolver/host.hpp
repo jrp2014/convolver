@@ -720,7 +720,7 @@ class HostFilter {
     }
     // PLUG-44 (jrp, 21 November 2026): kept_unsuited() with no newer request
     // refused, so the instance only waits for audio settings that suit its
-    // filter. The status shows Waiting, not Load failed: nothing failed to
+    // filter. The status shows Mismatch, not Load failed: nothing failed to
     // load, and the filter plays once a start suits it.
     bool waits_for_settings() const noexcept {
         return kept_unsuited() && !load_failure_;
@@ -1028,9 +1028,9 @@ enum class HostStatus {
     // HostFilter::waits_for_settings()), so it does not play until they do:
     // silence, or Mix's dry share or bypass's input. Not "Mismatch
     // (silent)", which the audit proposed: Status never names silence that
-    // is not happening (decisions, 20 November 2026). Before DIAG-28 it shared Waiting's value; it
-    // is
-    // added last so that the others keep their numbers.
+    // is not happening (decisions, 20 November 2026). Before DIAG-28 it
+    // shared Waiting's value; it is added last so that the others keep
+    // their numbers.
     mismatch = 6,
 };
 struct HostStatusLine {

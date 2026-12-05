@@ -2211,15 +2211,16 @@ void status_parameter() {
     }
     require(value() == HostStatus::fault, "Render did not set Status to Fault");
     require(!contains(log_text(), "too large to represent"), "fault logged while rendering");
-    require(shown() == "Fault: output too large, silenced and the filter restarted. Details in "
-                       "the Convolver log.",
+    require(shown() ==
+                "Audio fault: output too large, silenced and the filter restarted. Details in "
+                "the Convolver log.",
             "fault not shown: " + shown());
     require(contains(log_text(), "the output became too large to represent (") &&
                 contains(log_text(), "Lower the level going into Convolver"),
             "fault not logged");
     check(unit.load(state_of(stereo(48000))), "load after a fault");
     require(value() == HostStatus::active && contains(shown(), "Filter loaded"),
-            "a load does not clear Fault: " + shown());
+            "a load does not clear Audio fault: " + shown());
     // ROBUST-8: a Latency whose processor cannot be built leaves the status
     // as it was. The processor that counted the fault keeps playing, and the
     // load just made cleared it, so Fault does not come back. The load woke
