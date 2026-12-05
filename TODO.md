@@ -841,9 +841,7 @@ and the owner's decision its row names, and keeps its
   GitHub API, step-output, hashing and version-parsing helpers;
   `reaper_check.py` holds its REAPER Lua as Python strings, out of any
   linter's reach; links into `testing.md`'s moved-sections anchors could
-  point at the new pages, so the anchors can go; `.pre-commit-config.yaml`
-  and `.markdownlint-cli2.yaml` still exclude `archives/`, `source/` and
-  `review/`, which no longer exist. After 1.0. **Done when** each step has
+  point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
   one home and lint and CI run as before.
 - [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
   `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
