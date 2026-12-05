@@ -45,8 +45,9 @@ folder:
 | On a Mac, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
 | On Windows | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
 
-The commands below write files, and that folder is not yours to write in, so
-work in a copy. Make a new folder, open Terminal there and copy the tools and
+The commands below write files, and that folder belongs to the installer
+(after an installation for all users you cannot write in it), so work in a
+copy. Make a new folder, open Terminal there and copy the tools and
 examples into it. After a Mac installation for all users:
 
 ```sh
@@ -59,7 +60,9 @@ After one for you only:
 cp -R "$HOME/Library/Application Support/Convolver/bin" "$HOME/Library/Application Support/Convolver/examples" .
 ```
 
-On Windows, in PowerShell:
+On Windows, in PowerShell, with the folder you chose in place of
+`C:\Program Files\Convolver` if you changed it or installed the 32-bit
+package:
 
 ```powershell
 Copy-Item -Recurse "C:\Program Files\Convolver\bin", "C:\Program Files\Convolver\examples" .

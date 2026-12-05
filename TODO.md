@@ -66,7 +66,7 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
-| **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
+| **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 

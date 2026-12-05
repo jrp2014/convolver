@@ -42,8 +42,9 @@ Terminal from your working folder (step 1); on Windows, use PowerShell and
 Follow step 1 of
 [check a stereo filter in a host](check-a-stereo-filter.md#1-install-convolver):
 install Convolver with the installer and copy its tools and examples into a
-working folder, or on Linux extract the ZIP archive and copy `Convolver.vst3`
-into your plug-in folder; then rescan the host's plug-ins.
+working folder, or (on Linux, or instead of the installer) extract the ZIP
+archive and copy `Convolver.vst3` into your plug-in folder; then rescan the
+host's plug-ins.
 
 ## 2. See the expected result with the command-line tool
 
