@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import shlex
 import shutil
 from pathlib import Path, PurePosixPath
@@ -372,23 +373,34 @@ OLD_EXAMPLE_FILES = Path(__file__).resolve().parents[2] / 'packaging/macos-old-e
 
 
 def old_examples():
-    """{path in presets/: [SHA-256, ...]} from OLD_EXAMPLE_FILES."""
-    return json.loads(OLD_EXAMPLE_FILES.read_text(encoding='utf-8'))['files']
+    """{path in presets/: [SHA-256, ...]} from OLD_EXAMPLE_FILES. Each path is
+    a file at the top or in one folder, in characters the postinstall writes
+    unquoted."""
+    files = json.loads(OLD_EXAMPLE_FILES.read_text(encoding='utf-8'))['files']
+    for path, digests in files.items():
+        if not re.fullmatch(r'[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?', path) or '..' in path.split('/'):
+            raise ValueError(f'{OLD_EXAMPLE_FILES.name}: unsafe path {path!r}')
+        if not digests or not all(re.fullmatch(r'[0-9a-f]{64}', digest) for digest in digests):
+            raise ValueError(f'{OLD_EXAMPLE_FILES.name}: {path} needs SHA-256 digests')
+    return files
 
 
 def write_old_examples_script(output, version):
     """REL-32: the macOS tools package's postinstall. Installer gives the
-    tools' folder as $2; in its presets/ folder, remove each file an earlier
-    tools package installed there, which are in examples/ now, and the
-    folders they leave empty. A file is removed only when both its path and
-    its contents are one an earlier package installed (jrp's review of #525:
-    a preset of the account's own can have a shipped file's name), so every
-    other file stays. Nothing is followed through a link, a file whose
-    contents cannot be read stays, and it never fails the installation."""
+    tools' folder as $2; in its presets/ folder, remove what an earlier tools
+    package installed there, which is in examples/ now. A file counts as the
+    package's only when both its path and its contents are one an earlier
+    package installed (jrp's review of #525: a preset of the account's own
+    can have a shipped file's name). An example's folder goes only when
+    everything in it is the package's (Finder's .DS_Store aside), so a
+    filter of the account's own there never loses the IR file beside it;
+    otherwise the whole folder stays. Nothing is followed through a link, a
+    file whose contents cannot be read stays, and it never fails the
+    installation."""
     files = old_examples()
     owned = [f'{path} {digest}' for path, digests in sorted(files.items()) for digest in digests]
-    paths = ' \\\n    '.join(shlex.quote(path) for path in sorted(files))
-    folders = ' '.join(shlex.quote(folder) for folder in sorted({str(PurePosixPath(p).parent) for p in files} - {'.'}))
+    top = ' '.join(sorted(path for path in files if '/' not in path))
+    folders = ' '.join(sorted({path.split('/')[0] for path in files if '/' in path}))
     lines = [
         '#!/bin/sh',
         '# SPDX-License-Identifier: GPL-2.0-or-later',
@@ -409,19 +421,32 @@ def write_old_examples_script(output, version):
         'digest() {',
         '    shasum -a 256 -- "$1" 2>/dev/null || sha256sum -- "$1" 2>/dev/null',
         '}',
-        'gone() {',
-        '    if [ ! -f "$1" ] || [ -L "$1" ]; then return 0; fi',
-        '    sum=$(digest "$1") || return 0',
-        '    if printf \'%s\\n\' "$owned" | grep -qxF -- "$1 ${sum%% *}" && rm -f -- "$1"; then',
-        '        removed=$((removed + 1))',
-        '    fi',
+        '# Whether $1 is a file, not a link, whose path and contents an earlier package installed.',
+        'ours() {',
+        '    if [ ! -f "$1" ] || [ -L "$1" ]; then return 1; fi',
+        '    sum=$(digest "$1") || return 1',
+        '    printf \'%s\\n\' "$owned" | grep -qxF -- "$1 ${sum%% *}"',
         '}',
-        f'for file in {paths}; do',
-        '    gone "$file"',
+        "# Whether everything in the folder $1 is ours, or Finder's .DS_Store.",
+        'all_ours() {',
+        '    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do',
+        '        if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then continue; fi',
+        '        if [ "$entry" = "$1/.DS_Store" ] && [ -f "$entry" ] && [ ! -L "$entry" ]; then continue; fi',
+        '        ours "$entry" || return 1',
+        '    done',
+        '}',
+        f'for file in {top}; do',
+        '    if ours "$file" && rm -f -- "$file"; then removed=$((removed + 1)); fi',
         'done',
         f'for folder in {folders}; do',
-        '    if [ -d "$folder" ] && [ ! -L "$folder" ]; then rmdir -- "$folder" 2>/dev/null || :; fi',
+        '    if [ ! -d "$folder" ] || [ -L "$folder" ] || ! all_ours "$folder"; then continue; fi',
+        '    for entry in "$folder"/*; do',
+        '        if [ -f "$entry" ] && rm -f -- "$entry"; then removed=$((removed + 1)); fi',
+        '    done',
+        '    rm -f -- "$folder/.DS_Store"',
+        '    rmdir -- "$folder" 2>/dev/null || :',
         'done',
+        'if all_ours .; then rm -f -- .DS_Store; fi',
         'cd .. || exit 0',
         f'if rmdir -- {OLD_EXAMPLES} 2>/dev/null; then',
         '    say "removed $removed example files of an earlier version and $old"',

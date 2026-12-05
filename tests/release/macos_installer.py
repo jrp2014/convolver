@@ -69,6 +69,13 @@ def published_examples(expected):
     files = old_examples()
     found = sorted(name for name, digests in files.items() if expected.get(f'examples/{name}') in digests)
     print(f'{len(found)} of the earlier examples are byte for byte in this candidate')
+    # Enough to test removal: an example's folder whole besides the one the
+    # checks put a file of the account's own in. If the examples change,
+    # plant the published bytes some other way rather than test nothing.
+    folders = {name.split('/')[0] for name in found if '/' in name} - {'echo-48000-stereo'}
+    assert any(all(name in found for name in files if name.startswith(f'{folder}/')) for folder in folders), (
+        'no example in this candidate is byte for byte a published one, so removal would go untested'
+    )
     return found
 
 
@@ -155,13 +162,14 @@ def home_update(installer, expected, identities, version):
         assert plistlib.loads(receipt.read_bytes())['PackageIdentifier'] == package
     assert preset.read_bytes() == b'user preset', 'update changed a user preset'
     if renamed:
-        left = [str(path) for path in old_examples if path.exists()]
-        assert not left, f"the update left an earlier version's examples: {left}"
+        # The folder holding the account's file stays whole (its filters may
+        # name the IR file beside it); the others go.
+        left = [str(path) for path in old_examples if path.exists() != (path.parent == own_example.parent)]
+        assert not left, f'the update removed or left the wrong examples: {left}'
         emptied = {path.parent for path in old_examples} - {own_example.parent, preset.parent}
         assert not [str(p) for p in emptied if p.exists()], 'the update left an empty example folder'
         assert own_example.read_bytes() == b'user preset', "the update changed the account's own preset"
-        own_example.unlink()
-        own_example.parent.rmdir()
+        shutil.rmtree(own_example.parent)
     run(['sh', support / 'uninstall.sh'])
     assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
     assert not (support / 'uninstall.sh').exists()
@@ -195,8 +203,9 @@ def system_update(installer, expected):
         run(['sudo', 'mkdir', '-p', path.parent])
         run(['sudo', 'sh', '-c', 'printf "user preset" > "$1"', 'sh', path])
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
-    left = [str(path) for path in old if path.exists()]
-    assert not left, f"the all-users update left an earlier version's examples: {left}"
+    # The folder holding the account's file stays whole; the others go.
+    left = [str(path) for path in old if path.exists() != (path.parent == own[0].parent)]
+    assert not left, f'the all-users update removed or left the wrong examples: {left}'
     emptied = {path.parent for path in old} - {path.parent for path in own}
     assert not [str(p) for p in emptied if p.exists()], 'the all-users update left an empty example folder'
     for path in own:
