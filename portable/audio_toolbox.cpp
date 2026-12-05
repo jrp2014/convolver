@@ -69,10 +69,9 @@ Advice refusal(const std::filesystem::path& path, OSStatus status) {
     case kAudioFilePermissionsError:
     case permission_error:
     case access_denied:
-        return open_refusal(path, OpenRefusal::access, status_code(status), sandbox_hint);
+    // require_file() has found a regular file, so one not found now is
+    // most often hidden by a sandbox.
     case file_not_found:
-        // require_file() has found a regular file, so it was there a moment
-        // ago: moved or removed since, or hidden by a sandbox.
         return open_refusal(path, OpenRefusal::access, status_code(status), sandbox_hint);
     default:
         return open_refusal(path, OpenRefusal::other, status_code(status));

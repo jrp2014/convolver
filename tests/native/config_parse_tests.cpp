@@ -190,9 +190,20 @@ int main() {
         require(preset(std::string_view("bplist00\x01\0", 10), "room.aupreset")
                     .problem.starts_with("room.aupreset: an Audio Unit preset"),
                 "a binary property list");
-        require(preset(std::string_view("VST3\x01\0\0\0", 8), "room.bin")
-                    .problem.starts_with("room.bin: a VST3 preset"),
+        const auto renamed = preset(std::string_view("VST3\x01\0\0\0", 8), "room.bin");
+        require(renamed.problem.starts_with("room.bin: a VST3 preset") &&
+                    renamed.fix.find("give it a name ending in .vstpreset") != std::string::npos,
                 "a renamed .vstpreset");
+        // Already named .vstpreset: not told to rename it.
+        const auto named = preset(std::string_view("VST3\x01\0\0\0", 8), "room.vstpreset");
+        require(named.problem.starts_with("room.vstpreset: a VST3 preset") &&
+                    named.fix.find("name ending") == std::string::npos &&
+                    named.fix.find("plug-in window") != std::string::npos,
+                "a .vstpreset is not told to take its own name");
+        // A cut-short .aupreset, without </plist>, is still named as one.
+        require(preset(plist.substr(0, plist.find("<dict/>")), "room.aupreset")
+                    .problem.starts_with("room.aupreset: an Audio Unit preset"),
+                "a cut-short .aupreset");
         // Known by content alone (Codex's review of #538): a list or
         // configuration keeps reading whatever its name, and so does a list
         // whose first entry starts like a preset.

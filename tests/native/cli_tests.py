@@ -270,11 +270,26 @@ def failure_message_tests(d):
         assert p.returncode != 0, message
         for text in (
             'cannot write the audio to standard output: writing stopped part way',
-            'No space left on device)',
-            'Fix: Check that the next program',
+            '(No space left on device).',
+            'Fix: Check that the disk or device',
             'is incomplete',
         ):
             assert text in message, (text, message)
+        assert 'System error' not in message, message
+    # A pipe whose reader has gone: the next program is to blame. The read end
+    # closes before any input arrives, so the first write fails.
+    if os.name == 'posix':
+        p = subprocess.Popen(
+            [EXE, '--filter', str(ir), *[str(a) for a in raw_args]],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        p.stdout.close()
+        _, errors = p.communicate(struct.pack('<2f', 0.5, 0.25) * 8192, timeout=60)
+        message = errors.decode()
+        assert p.returncode != 0, message
+        assert 'Fix: Check that the next program' in message, message
     # The CLI replaces an existing output, as command-line tools usually do.
     out.write_bytes(b'not audio')
     call(['--filter', ir, '--input', good, '--output', out])

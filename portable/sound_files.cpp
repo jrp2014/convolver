@@ -558,6 +558,9 @@ Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::str
     return a;
 }
 std::string system_words(std::string_view reason) {
+    // libsndfile's prefix for the system's own words.
+    if (reason.starts_with("System error : "))
+        reason.remove_prefix(15);
     while (!reason.empty() &&
            (reason.back() == '.' || reason.back() == ' ' || reason.back() == '\n'))
         reason.remove_suffix(1);

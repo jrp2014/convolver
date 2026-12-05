@@ -212,7 +212,8 @@ bool binary_byte(unsigned char c) noexcept {
 // any name, and a list whose first entry looks like the start of one, still
 // reads (Codex's review of #538): an Apple property list, XML (with both
 // <plist and </plist>) or binary, as an .aupreset is; or a binary file that
-// starts "VST3", as a .vstpreset does. The name only chooses the words.
+// starts "VST3", as a .vstpreset does. The name chooses the words, and lets
+// a cut-short .aupreset (no </plist>) be named as one.
 std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
     auto extension = utf8_string(source.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
@@ -222,10 +223,15 @@ std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem
         start.remove_prefix(3);
     start.remove_prefix(std::min(start.find_first_not_of(" \t\r\n"), start.size()));
     const bool binary = not_configuration_text(text);
-    const bool xml_list = (start.starts_with("<?xml") || start.starts_with("<!DOCTYPE plist") ||
-                           start.starts_with("<plist")) &&
-                          text.find("<plist") != std::string_view::npos &&
-                          text.find("</plist>") != std::string_view::npos;
+    const bool xml_start = start.starts_with("<?xml") || start.starts_with("<!DOCTYPE plist") ||
+                           start.starts_with("<plist");
+    // Named .aupreset, a cut-short one (no </plist>) is a preset too, by the
+    // header every Apple property list has.
+    const bool xml_list =
+        xml_start && text.find("<plist") != std::string_view::npos &&
+        (text.find("</plist>") != std::string_view::npos ||
+         (extension == ".aupreset" && (text.find("<!DOCTYPE plist") != std::string_view::npos ||
+                                       text.find("<plist version=") != std::string_view::npos)));
     constexpr auto made_from =
         "Choose the IR file, .cfg or configuration list the preset was made from.";
     if (xml_list || (binary && start.starts_with("bplist00")))
@@ -247,8 +253,11 @@ std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem
                       ".vstpreset, and convolver-preset converts one; everywhere else a filter "
                       "is an IR file, a .cfg or a configuration list.",
                       std::string(made_from) +
-                          " To load the preset in a plug-in window, give it a name ending in "
-                          ".vstpreset.",
+                          (extension == ".vstpreset"
+                               ? " To use the preset, load it in Convolver's plug-in window or "
+                                 "the host's preset menu."
+                               : " To load the preset in a plug-in window, give it a name ending "
+                                 "in .vstpreset."),
                       {}};
     return std::nullopt;
 }

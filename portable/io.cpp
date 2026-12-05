@@ -43,9 +43,28 @@ detail::AdvisedError<std::runtime_error> read_error(const std::filesystem::path&
                                                     std::string_view reason, bool closing = false) {
     return detail::AdvisedError<std::runtime_error>(detail::read_failure(path, reason, closing));
 }
+// Standard output goes to another program (a pipe or socket), not a file
+// or device.
+bool stdout_is_pipe() noexcept {
+#ifdef _WIN32
+    struct _stat64 status{};
+    return _fstat64(1, &status) == 0 && (status.st_mode & _S_IFMT) == _S_IFIFO;
+#else
+    struct stat status{};
+    return fstat(1, &status) == 0 && (S_ISFIFO(status.st_mode) || S_ISSOCK(status.st_mode));
+#endif
+}
 detail::AdvisedError<std::runtime_error>
 write_error(const std::filesystem::path& path, std::string_view reason, bool closing = false) {
     const auto system = detail::system_words(reason);
+    if (path == "-" && !stdout_is_pipe())
+        return detail::AdvisedError<std::runtime_error>(
+            {closing ? "cannot finish writing the audio to standard output"
+                     : "cannot write the audio to standard output: writing stopped part way",
+             "The system reported a fault while writing it" + system + ".",
+             "Check that the disk or device that standard output is sent to has room and still "
+             "accepts data, then run the command again.",
+             {}});
     if (path == "-")
         return detail::AdvisedError<std::runtime_error>(
             {closing ? "cannot finish writing the audio to standard output"
