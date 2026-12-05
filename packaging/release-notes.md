@@ -52,8 +52,8 @@ pre-commit runs it whenever the file changes.
   no longer name command-line options or files in the source code: a raw
   (`.pcm` or `.raw`) filter that cannot be read is suggested to be
   converted to WAV. The advice for a filter whose estimate cannot be found
-  now says to choose another Gain mode and then Estimated, or load the
-  filter again; choosing Estimated again did nothing. An IR file name that
+  now says to choose another Gain mode and then Auto (Estimated), or load
+  the filter again; choosing it again did nothing. An IR file name that
   leads to a folder, or a file Convolver may not read, says so rather than
   "not found", and a file beneath a folder Convolver may not search says
   that it cannot tell whether the file is there and to give it access (on
