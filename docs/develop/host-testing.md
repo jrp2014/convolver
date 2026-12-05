@@ -233,8 +233,10 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    choose the output you will listen on, and record what was asked.
 4. Scan, insert Convolver, and load one example preset at 48 kHz in mono and
    stereo, where the host offers both ([first hosts](#first-hosts)), on the
-   [listening clip](../../examples/host-audio/README.md) (in the repository
-   and the source archive, not the binary package). Use the echo and repeat
+   [listening clip](../../examples/host-audio/README.md), from the package's
+   `examples/host-audio/` folder: `transients-48000-stereo.wav`, or
+   `transients-44100-stereo.wav` in a 44.1 kHz project such as GarageBand's.
+   Use the echo and repeat
    examples, which are clearly audible and show on a level meter, and check
    that they sound and meter as the clip's page describes.
 5. Save the project, close and reopen it, and check that the filter is restored.
@@ -319,9 +321,10 @@ Do this once. Run the commands in the extracted preview package folder.
    ([record](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md)). Only
    step 10's preset route needs this folder.
 4. Have a stereo test file at 44.1 kHz and one at 48 kHz, with clear
-   transients (a click track or spoken word). For the 48 kHz checks, the
-   repository includes a [quiet stereo listening clip](../../examples/host-audio/README.md)
-   with clicks and sustained tones.
+   transients (a click track or spoken word). The package's
+   `examples/host-audio/` folder holds a
+   [quiet stereo listening clip](../../examples/host-audio/README.md) at
+   each rate, with clicks and sustained tones.
 5. Start each host's test with an empty
    [Convolver log](../use/plugins.md#status-and-the-convolver-log), and copy it
    into the report afterwards:

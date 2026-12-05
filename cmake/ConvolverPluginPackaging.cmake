@@ -121,6 +121,17 @@ install(DIRECTORY "${first_use_source}/" DESTINATION examples/first-use COMPONEN
     PATTERN README.md EXCLUDE)
 install(DIRECTORY "${first_use_presets}/" DESTINATION examples/first-use COMPONENT PluginDistribution
     PATTERN stamp EXCLUDE)
+# REL-41: the smoke test's listening clip, and a 44100 Hz copy for hosts
+# such as GarageBand, which the build generates rather than Git keeping it.
+set(host_audio "${CMAKE_CURRENT_BINARY_DIR}/host-audio")
+add_custom_command(OUTPUT "${host_audio}/transients-44100-stereo.wav"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/examples/host-audio/generate.py"
+        --rate 44100 --output "${host_audio}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/examples/host-audio/generate.py"
+    VERBATIM)
+add_custom_target(convolver_host_audio ALL DEPENDS "${host_audio}/transients-44100-stereo.wav")
+install(FILES "${PROJECT_SOURCE_DIR}/examples/host-audio/transients-48000-stereo.wav"
+    "${host_audio}/transients-44100-stereo.wav" DESTINATION examples/host-audio COMPONENT PluginDistribution)
 # Every user page (docs/use/), with links to other pages pointing at the source
 # repository's copy at the packaged commit.
 file(GLOB guide_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/use/*.md")
@@ -183,10 +194,11 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(release.stage PROPERTIES LABELS "packaging;vst3;real-libraries" TIMEOUT 180)
     # Its probe starts the staged plug-in, which logs (DIAG-1, CI-76).
     convolver_test_logs(release.stage)
-    add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_vst3_package_probe)
+    add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
+        convolver_vst3_package_probe)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples
-        convolver_first_use_presets convolver_packaged_guides ${convolver_packaged_plugins}
+        convolver_first_use_presets convolver_host_audio convolver_packaged_guides ${convolver_packaged_plugins}
         ${convolver_packaged_tools})
 endif()
 set(CPACK_PACKAGE_NAME Convolver)

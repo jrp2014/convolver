@@ -69,7 +69,6 @@ Check the open pull requests for an ID before starting anything.
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
-| **REL-41** | Ship the listening clip in the binary packages | jrp's 0.22.68 and 0.22.79 smoke tests |
 
 ### Depends on
 
@@ -173,16 +172,6 @@ Foundation items are parked by owner decision instead.
   [release policy](packaging/release-policy.json) production rules for
   `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
   1.0 candidate can collect that evidence.
-- [ ] **REL-41 — Ship the listening clip in the binary packages.** The
-  smoke test's [listening clip](examples/host-audio/README.md),
-  `examples/host-audio/transients-48000-stereo.wav`, is in the repository
-  and the source archive but not in the binary ZIPs or installers, so jrp
-  took it from the source archive for the 0.22.68 and 0.22.79 smoke tests,
-  resampling it for GarageBand at 44.1 kHz in the second. **Done when** each package
-  carries it (and a 44.1 kHz copy, if the examples gain one), the package
-  checks look for it, and the [smoke
-  test](docs/develop/host-testing.md#smoke-test-for-a-preview) takes it from
-  the package.
 - [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
   December 2026 to plan one for 1.0
   ([decisions](docs/project/decisions.md#documentation)): the pages of

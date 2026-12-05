@@ -226,7 +226,8 @@ name of a 32-bit program.
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
 and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
-examples and presets made from them in `examples/first-use/`, these pages in
+examples and presets made from them in `examples/first-use/`, a listening
+clip to play through Convolver in `examples/host-audio/`, these pages in
 `docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
 built with Apple's AudioUnitSDK (Apache-2.0); everything else is
 GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).

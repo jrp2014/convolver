@@ -139,7 +139,8 @@ def main():
         sys.exit('the package is not the named version and commit')
 
     out.mkdir(parents=True)
-    shutil.copytree(package / 'examples', out / 'package/examples')
+    # Not the listening clip (REL-41): no upgrade test plays it.
+    shutil.copytree(package / 'examples', out / 'package/examples', ignore=shutil.ignore_patterns('host-audio'))
     found = cases(package)
     write_inputs(out, found)
     (out / 'expected').mkdir()

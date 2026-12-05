@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,6 +161,10 @@ def check(root, validator=None, probe=None, version=None):
     check_documentation(root)
     examples = json.loads((root / 'examples/examples.json').read_text())
     assert len(examples) == 18, 'expected mono/stereo x three rates x identity/echo/repeat'
+    # REL-41: the smoke test's listening clip, 20 s of stereo at each rate.
+    for rate in (48000, 44100):
+        with wave.open(str(root / f'examples/host-audio/transients-{rate}-stereo.wav'), 'rb') as clip:
+            assert (clip.getframerate(), clip.getnchannels(), clip.getnframes()) == (rate, 2, 20 * rate), rate
     with temporary_directory(prefix='convolver-relocation-') as temporary:
         relocated = Path(temporary) / 'Convolver ü with spaces'
         shutil.copytree(root, relocated)

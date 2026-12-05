@@ -116,7 +116,8 @@ the plug-in formats its package holds (the policy's `formats`).
 
 Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
 `bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
-example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`,
+example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`
+and the smoke test's listening clip at 48 and 44.1 kHz in `examples/host-audio/`,
 every user guide in `docs/use/` with its images in `docs/use/images/`, licence
 notices in `licenses/` and `VERSION.txt`. That file's first line is
 `Convolver X.Y.Z`, and its second says whether the package is a preview, from
