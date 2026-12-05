@@ -13,6 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <string>
+#include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 using namespace convolver;
@@ -55,6 +58,37 @@ void silent_u8_wave(const fs::path& path, std::size_t frames) {
     }
     text_file(path, std::string(reinterpret_cast<const char*>(header), sizeof header));
     fs::resize_file(path, sizeof header + frames);
+}
+
+// DIAG-29: the Cause follows the system's reason, so a long path is not
+// blamed on links.
+void canonical_causes(const fs::path& dir) {
+    using namespace detail;
+    text_file(dir / "cause-list.txt", "bad.cfg\n");
+    const std::pair<std::errc, const char*> cases[] = {
+        {std::errc::too_many_symbolic_link_levels, "points back to itself"},
+        {std::errc::filename_too_long, "longer than the system accepts"},
+        {std::errc::io_error, "could not work out where the path leads"},
+    };
+    for (const auto& [code, cause] : cases) {
+        auto files = Resolver::from(libsndfile_files());
+        files.canonical = [&](const fs::path& p) {
+            if (p.filename() == "bad.cfg")
+                throw fs::filesystem_error("canonical", p, std::make_error_code(code));
+            return p;
+        };
+        std::string text;
+        Resolver resolver([](const Resolver::Leaf&) { return false; },
+                          [&](const ConfigurationError& e) {
+                              text = e.what();
+                              return true;
+                          },
+                          {}, files);
+        resolver.run(dir / "cause-list.txt");
+        require(contains(text, "cannot follow the path") && contains(text, cause) &&
+                    (code != std::errc::filename_too_long || !contains(text, "link")),
+                std::string("canonical failure must give its own cause: ") + text);
+    }
 }
 
 // Canonicalization failures must use the same located error path on every OS,
@@ -195,6 +229,7 @@ void unsearchable_folder(const fs::path& dir) {
 void run(const fs::path& dir) {
     using namespace detail;
     canonical_errors(dir);
+    canonical_causes(dir);
     unsearchable_folder(dir);
     {
         AudioWriter w(dir / "ir.wav", {48000, 1},

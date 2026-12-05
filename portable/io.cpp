@@ -37,8 +37,34 @@
 
 namespace convolver {
 namespace {
-std::runtime_error error(const std::string& action, SNDFILE* file) {
-    return std::runtime_error(action + ": " + sf_strerror(file));
+// DIAG-29: a sound file that failed after it opened, with libsndfile's or
+// the system's words in the cause.
+detail::AdvisedError<std::runtime_error> read_error(const std::filesystem::path& path,
+                                                    std::string_view reason, bool closing = false) {
+    return detail::AdvisedError<std::runtime_error>(detail::read_failure(path, reason, closing));
+}
+detail::AdvisedError<std::runtime_error>
+write_error(const std::filesystem::path& path, std::string_view reason, bool closing = false) {
+    const auto system = detail::system_words(reason);
+    if (path == "-")
+        return detail::AdvisedError<std::runtime_error>(
+            {closing ? "cannot finish writing the audio to standard output"
+                     : "cannot write the audio to standard output: writing stopped part way",
+             "The system reported a fault while writing it" + system +
+                 ", most often because the program reading it stopped.",
+             "Check that the next program in the command is still running and reads all of the "
+             "audio, then run the command again.",
+             {}});
+    const auto name = detail::utf8_string(path);
+    return detail::AdvisedError<std::runtime_error>(
+        {closing ? "cannot finish writing audio output " + name
+                 : "cannot write audio output " + name + ": writing stopped part way",
+         (closing ? "The system reported a fault as the file was finished"
+                  : "The system reported a fault while writing it") +
+             system + ".",
+         "Check that the disk has room and the folder is still writable and connected, then run "
+         "the command again.",
+         {}});
 }
 // WAVE speaker bit -> libsndfile channel-map value. The enumerations differ in
 // order (front left is SF_CHANNEL_MAP_LEFT, not SF_CHANNEL_MAP_FRONT_LEFT).
@@ -187,7 +213,7 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
             a.cause = "Its folder " + detail::utf8_string(folder) + " does not exist.";
             a.fix = "Create the folder, or choose an output in an existing folder.";
         } else if (mode == SFM_WRITE) {
-            a.cause = "The system refused to create it (" + library + ").";
+            a.cause = "The system refused to create it" + detail::system_words(library) + ".";
             a.fix = "Check that the folder is writable and that the file is not open in "
                     "another program, or choose another place.";
         } else if (const auto cause = detail::open_failure_cause(path);
@@ -223,16 +249,16 @@ struct Handle {
         if (file)
             sf_close(file);
     }
-    void close() {
+    // `path` and `writing` say what the message names.
+    void close(const std::filesystem::path& path, bool writing) {
         if (auto* f = std::exchange(file, nullptr)) {
             const int prior = sf_error(f);
             const std::string prior_message = prior ? sf_strerror(f) : "";
             const int code = sf_close(f);
-            if (prior)
-                throw std::runtime_error("audio finalization failed: " + prior_message);
-            if (code)
-                throw std::runtime_error(std::string("audio close failed: ") +
-                                         sf_error_number(code));
+            if (prior || code) {
+                const std::string reason = prior ? prior_message : sf_error_number(code);
+                throw writing ? write_error(path, reason, true) : read_error(path, reason, true);
+            }
         }
     }
 };
@@ -652,8 +678,8 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
                 if (n < 0) {
                     if (errno == EINTR)
                         continue;
-                    throw std::system_error(errno, std::generic_category(),
-                                            "RAW stdin read failed");
+                    throw read_error("-",
+                                     std::error_code(errno, std::generic_category()).message());
                 }
                 if (n == 0)
                     break;
@@ -664,7 +690,7 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
         {
             bytes = sf_read_raw(file, buffer, wanted);
             if (bytes < 0 || sf_error(file))
-                throw error("RAW audio read failed", file);
+                throw read_error(r.path, sf_strerror(file));
         }
         const auto frame_bytes = static_cast<sf_count_t>(width * r.info.channels);
         if (bytes % frame_bytes)
@@ -676,7 +702,7 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
         got = sf_readf_float(file, data.data(), count);
     }
     if (got < 0 || (file && sf_error(file)))
-        throw error("audio read failed", file);
+        throw read_error(r.path, sf_strerror(file));
     const auto channels = r.info.channels;
     for (std::size_t i = 0; i < static_cast<std::size_t>(got) * channels; ++i)
         if (!detail::finite_sample(data[i]))
@@ -690,7 +716,7 @@ void close_reading(Reading& r) {
     if (r.stored)
         r.stored->close();
     r.raw_stdin = false;
-    r.handle.close();
+    r.handle.close(r.path, false);
 }
 } // namespace
 struct AudioReader::Impl : Reading {};
@@ -878,7 +904,7 @@ void AudioWriter::write(std::span<const float> data) {
     } else
         written = sf_writef_float(file, data.data(), count);
     if (written != count || sf_error(file))
-        throw error("audio write failed or was short", file);
+        throw write_error(impl_->path, sf_strerror(file));
     if (impl_->limited)
         impl_->wav_remaining -= static_cast<std::uint64_t>(count) * impl_->frame_bytes;
 }
@@ -895,7 +921,7 @@ void AudioWriter::close() {
     if (impl_->handle.file && !impl_->raw)
         sf_command(impl_->handle.file, SFC_UPDATE_HEADER_NOW, nullptr, 0);
     const bool finishing = impl_->handle.file != nullptr;
-    impl_->handle.close();
+    impl_->handle.close(impl_->path, true);
     if (!finishing)
         return;
     const bool reduced = impl_->container_bits && impl_->valid_bits != impl_->container_bits;

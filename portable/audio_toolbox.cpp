@@ -71,7 +71,9 @@ Advice refusal(const std::filesystem::path& path, OSStatus status) {
     case access_denied:
         return open_refusal(path, OpenRefusal::access, status_code(status), sandbox_hint);
     case file_not_found:
-        return open_refusal(path, OpenRefusal::missing, {}, sandbox_hint);
+        // require_file() has found a regular file, so it was there a moment
+        // ago: moved or removed since, or hidden by a sandbox.
+        return open_refusal(path, OpenRefusal::access, status_code(status), sandbox_hint);
     default:
         return open_refusal(path, OpenRefusal::other, status_code(status));
     }
@@ -243,7 +245,7 @@ class ToolboxFile final : public SoundFile {
         const OSStatus status = ref ? ExtAudioFileDispose(ref) : noErr;
         file_.close_audio_file();
         if (status != noErr)
-            throw AdvisedError<std::runtime_error>(read_failure(path_, status_code(status)));
+            throw AdvisedError<std::runtime_error>(read_failure(path_, status_code(status), true));
     }
 
   private:

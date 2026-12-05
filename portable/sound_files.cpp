@@ -512,11 +512,7 @@ void validate_file_info(const std::filesystem::path& path, AudioInfo info) {
 }
 Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::string_view reason,
                     std::string_view hint) {
-    const auto with_detail = [&](std::string cause) {
-        if (!reason.empty())
-            cause += " (" + std::string(reason) + ")";
-        return cause + ".";
-    };
+    const auto with_detail = [&](std::string cause) { return cause + system_words(reason) + "."; };
     Advice a{"cannot open sound file " + detail::utf8_string(path), {}, {}, {}};
     std::error_code ec;
     switch (why) {
@@ -561,10 +557,26 @@ Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::str
     }
     return a;
 }
-Advice read_failure(const std::filesystem::path& path, std::string_view reason) {
-    return {"cannot read sound file " + detail::utf8_string(path) + ": reading stopped part way",
-            "The system reported a fault while reading it" +
-                (reason.empty() ? std::string() : " (" + std::string(reason) + ")") + ".",
+std::string system_words(std::string_view reason) {
+    while (!reason.empty() &&
+           (reason.back() == '.' || reason.back() == ' ' || reason.back() == '\n'))
+        reason.remove_suffix(1);
+    return reason.empty() ? std::string() : " (" + std::string(reason) + ")";
+}
+Advice read_failure(const std::filesystem::path& path, std::string_view reason, bool closing) {
+    const auto system = system_words(reason);
+    if (path == "-")
+        return {closing ? "cannot finish reading standard input"
+                        : "cannot read standard input: reading stopped part way",
+                "The system reported a fault while reading it" + system + ".",
+                "Check the command that sends the audio to standard input, then run it again.",
+                {}};
+    const auto name = detail::utf8_string(path);
+    return {closing ? "cannot finish reading sound file " + name
+                    : "cannot read sound file " + name + ": reading stopped part way",
+            (closing ? "The system reported a fault as the file was closed"
+                     : "The system reported a fault while reading it") +
+                system + ".",
             "Check that the file is still there and its drive still connected, then load it "
             "again.",
             {}};

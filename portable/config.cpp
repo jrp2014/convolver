@@ -976,14 +976,28 @@ std::filesystem::path Resolver::canonical(const std::filesystem::path& path,
         return resolved;
     } catch (const std::filesystem::filesystem_error& e) {
         // DIAG-29: in the user's words, with the system's own in the cause.
+        const auto code = e.code();
+        const auto system = " (" + code.message() + ").";
+        std::string cause;
+        std::string fix;
+        if (code == std::errc::too_many_symbolic_link_levels) {
+            cause =
+                "A link on the way to it points back to itself, or the links go too deep" + system;
+            fix = "Check the links and folders on the way to the file, or name the file by its "
+                  "own path.";
+        } else if (code == std::errc::filename_too_long) {
+            cause = "The path is longer than the system accepts" + system;
+            fix = "Move the file to a folder with a shorter path, or give it a shorter name.";
+        } else {
+            cause = "The system could not work out where the path leads" + system;
+            fix = "Check the folders and any links on the way to the file, or name the file by "
+                  "its own path.";
+        }
         throw ConfigurationError(
             "unreadable", where,
             {"cannot follow the path " + utf8_string(e.path1().empty() ? path : e.path1()),
-             "The path leads nowhere: a link on the way may point to itself or to something "
-             "that has gone (" +
-                 e.code().message() + ").",
-             "Check the links and folders on the way to the file, or name the file by its own "
-             "path.",
+             cause,
+             fix,
              {}});
     }
 }

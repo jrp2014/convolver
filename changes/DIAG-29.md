@@ -10,16 +10,21 @@
   which part is damaged, not which chunk; a sound file the macOS reader
   refuses names the Core Audio code only in its Cause; a sound file whose
   header gives an impossible sample rate or channel count says what range
-  Convolver reads; and a path that leads nowhere (a link to itself) says so.
-  See [troubleshooting](../docs/use/troubleshooting.md).
+  Convolver reads; a path that cannot be followed says why (a link to
+  itself, a path too long, or the system's reason); a sound file, standard
+  input or the output that fails part way names it, with the system's words
+  in the Cause; an Audio Unit preset that Convolver refuses says why; and a
+  `.vstpreset` from a newer Convolver still tells `convolver-preset` users to
+  update. See [troubleshooting](../docs/use/troubleshooting.md).
 
 ## For contributors
 
 - Messages (DIAG-29): `detail::open_refusal()`, `read_failure()` and
   `unsupported_rate()` in `portable/sound_files.cpp` give both sound-file
-  readers one wording; `portable/audio_toolbox.cpp` uses them, and
-  `native.io` tests them on every platform, as `native.audio_toolbox` does
-  through the macOS reader.
+  readers one wording, and `portable/io.cpp` uses `read_failure()` for the
+  CLI's input. `portable/audio_toolbox.cpp` uses them too; `native.io`
+  checks the wording on every platform, and `native.audio_toolbox` checks
+  the macOS reader's codes, on macOS only.
 
 ## Done
 

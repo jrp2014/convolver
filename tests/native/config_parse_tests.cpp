@@ -187,15 +187,23 @@ int main() {
                 "an .aupreset is named as a preset");
         require(preset(plist, "room.txt").problem.starts_with("room.txt: an Apple property list"),
                 "a renamed property list");
-        require(preset("anything", "room.vstpreset")
-                    .problem.starts_with("room.vstpreset: a VST3 preset"),
-                "a .vstpreset by its name");
+        require(preset(std::string_view("bplist00\x01\0", 10), "room.aupreset")
+                    .problem.starts_with("room.aupreset: an Audio Unit preset"),
+                "a binary property list");
         require(preset(std::string_view("VST3\x01\0\0\0", 8), "room.bin")
                     .problem.starts_with("room.bin: a VST3 preset"),
                 "a renamed .vstpreset");
-        require(parse_configuration_text("<?xml.wav\n", "list.txt").kind ==
-                    ParsedDocument::Kind::list,
-                "XML-looking text without a property list is still a list");
+        // Known by content alone (Codex's review of #538): a list or
+        // configuration keeps reading whatever its name, and so does a list
+        // whose first entry starts like a preset.
+        for (const auto* list : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
+                                 "<?xml.wav\n<plist.wav\n"})
+            for (const auto* name : {"list.txt", "list.aupreset", "list.vstpreset"})
+                require(parse_configuration_text(list, name).kind == ParsedDocument::Kind::list,
+                        "a list that starts like a preset is still a list");
+        require(parse_configuration_text("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n", "room.aupreset")
+                        .kind == ParsedDocument::Kind::configuration,
+                "a configuration named .aupreset is still a configuration");
         std::cout << "configuration parser tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

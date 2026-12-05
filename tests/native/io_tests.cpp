@@ -1255,6 +1255,14 @@ void reader_advice_tests(const fs::path& dir) {
                         ": reading stopped part way",
                     "(code)."),
             "a read that failed part way");
+    require(advised(detail::read_failure(dir / "absent.wav", "code.", true),
+                    "cannot finish reading sound file " + detail::utf8_string(dir / "absent.wav"),
+                    "closed (code)."),
+            "a close that failed, without the system's own full stop");
+    const auto piped = detail::read_failure("-", "code");
+    require(advised(piped, "cannot read standard input: reading stopped part way", "(code).") &&
+                piped.fix.find("sends the audio to standard input") != std::string::npos,
+            "standard input that failed part way");
     const auto fraction = detail::unsupported_rate(dir / "absent.wav", 44100.5);
     require(
         fraction.problem.ends_with("its sample rate, 44100.5 Hz, is not a whole number of hertz"),

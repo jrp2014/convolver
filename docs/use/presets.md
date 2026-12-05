@@ -258,6 +258,9 @@ The problems, with what lies behind them:
 | `the filter is too large to save …` | Projects and presets hold at most 64 MiB of Convolver's data, just under 16,776,192 samples counting every impulse response together ([size limit](plugins.md#when-a-filter-does-not-fit)); a preset or project an earlier version (up to 0.19) saved within 960 samples of its own limit is refused too, and only then does the message say so. Shorten the impulse responses, or render with the CLI |
 | `… presets support 1 to 8 input and output channels` | The plug-ins have at most 8 channels on each side; use the CLI for wider filters |
 | `this VST3 preset belongs to another plug-in` | Only Convolver's own presets can be converted |
+| `NAME: … saved by a newer version of Convolver` | The `.vstpreset` came from a later Convolver than this tool. Update Convolver, then convert it again |
+| `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |
+| `NAME: a VST3 preset, not a filter …`, `… an Audio Unit preset (.aupreset), not a filter …` | `convolver` and the plug-in windows take an IR file, `.cfg` or configuration list as the filter. Load a `.vstpreset` through the host's preset menu (or Convolver's window, for one whose name ends in `.vstpreset`), and an `.aupreset` through the host's Audio Unit preset menu |
 | `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` already holds one filter: leave out those options |
 | `the preset name given with --name is N bytes long; a preset keeps at most 200` | Every preset stores its name with the filter, for Convolver's window. Give a shorter one with `--name` |
 | `the preset name given with --name contains control characters`, `… cannot be stored` | Give a plain name, without tabs or line breaks, with `--name` |

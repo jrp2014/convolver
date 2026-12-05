@@ -183,8 +183,12 @@ enum class OpenRefusal {
 // for (missing and access).
 Advice open_refusal(const std::filesystem::path&, OpenRefusal, std::string_view reason = {},
                     std::string_view hint = {});
-// DIAG-29: a file that failed while it was being read, after it opened.
-Advice read_failure(const std::filesystem::path&, std::string_view reason);
+// DIAG-29: a file ("-": standard input) that failed while it was being
+// read, after it opened, or (`closing`) as it was closed; `reason` is the
+// system's or the library's words.
+Advice read_failure(const std::filesystem::path&, std::string_view reason, bool closing = false);
+// " (reason)" without its closing full stop, for a Cause; empty for none.
+std::string system_words(std::string_view reason);
 // Reads `samples` from `path` itself, needing no sound-file library: the
 // headerless files of the AudioToolbox reader, and the stored samples
 // inspect_header() finds, on both readers. `headerless` says the samples were read as the type

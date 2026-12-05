@@ -56,7 +56,8 @@ inline constexpr std::string_view permissions_fix =
 // what was being read).
 inline Advice state_cut_short() {
     return {"it ends before all of its data",
-            "The project or preset was cut short, perhaps while it was saved or copied.",
+            "The project or preset was cut short, perhaps while it was saved or copied, or it is "
+            "damaged.",
             "Load the filter again, then save the project.",
             {}};
 }

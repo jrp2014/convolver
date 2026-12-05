@@ -254,6 +254,27 @@ def failure_message_tests(d):
         assert '\n  Fix: ' in message, message
         shown = 'standard output' if args[args.index('--output') + 1] == '-' else str(out)
         assert ('is incomplete' in message and shown in message) == incomplete, (args, message)
+    # DIAG-29: a write that fails part way names standard output and the
+    # system's words, with a fix about the reader. /dev/full refuses every write.
+    full_device = Path('/dev/full')
+    if full_device.exists():
+        with full_device.open('wb') as full:
+            p = subprocess.run(
+                [EXE, '--filter', str(ir), *[str(a) for a in raw_args]],
+                input=struct.pack('<2f', 0.5, 0.25) * 8192,
+                stdout=full,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        message = p.stderr.decode()
+        assert p.returncode != 0, message
+        for text in (
+            'cannot write the audio to standard output: writing stopped part way',
+            'No space left on device)',
+            'Fix: Check that the next program',
+            'is incomplete',
+        ):
+            assert text in message, (text, message)
     # The CLI replaces an existing output, as command-line tools usually do.
     out.write_bytes(b'not audio')
     call(['--filter', ir, '--input', good, '--output', out])

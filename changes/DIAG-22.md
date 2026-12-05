@@ -9,10 +9,11 @@
   configuration list it was made from, and that `convolver-preset` converts
   only a `.vstpreset`. It used to be read as a list whose first entry was its
   XML declaration. A `.vstpreset` named where a filter is read, such as by
-  `convolver --inspect`, is named as one too. See
-  [checking files with the command line](../docs/use/check-files-with-the-command-line.md).
+  `convolver --inspect`, is named as one too. Convolver goes by what the
+  file holds, not its name, so a configuration list named like a preset
+  still loads. See [presets](../docs/use/presets.md#messages).
 
 ## Done
 
 - [x] **DIAG-22 — Recognise an `.aupreset` given as a filter.** 5 December
-  2026, PR #538 ([checking files with the command line](../docs/use/check-files-with-the-command-line.md)).
+  2026, PR #538 ([presets](../docs/use/presets.md#messages)).

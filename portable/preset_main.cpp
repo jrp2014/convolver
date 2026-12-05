@@ -159,14 +159,20 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                 auto read = convolver::presets::read_vst3_preset_file(input);
                 state = std::move(read.state);
                 filter_file_name = std::move(read.filter_name);
+            } catch (const convolver::NewerHostState& e) {
+                // Its own advice, to update Convolver (Codex's review of #538).
+                auto read = advice_of(e);
+                read.problem = utf8_string(input) + ": " + read.problem;
+                throw convolver::detail::AdvisedError<convolver::NewerHostState>(std::move(read));
             } catch (const std::invalid_argument& e) {
                 // The reader's own cause where it knows one (DIAG-29: cut short).
                 auto read = advice_of(e);
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
                     {utf8_string(input) + ": " + read.problem,
-                     read.cause.empty()
-                         ? "Only a .vstpreset that holds a Convolver filter can be converted."
-                         : std::move(read.cause),
+                     read.cause.empty() ? "The preset is damaged, or was not saved from Convolver: "
+                                          "only a .vstpreset that holds a Convolver filter can be "
+                                          "converted."
+                                        : std::move(read.cause),
                      "Convert a .vstpreset that a VST3 host saved from Convolver, or make the "
                      "preset from the filter itself (an IR, .cfg or configuration list).",
                      {}});

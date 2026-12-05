@@ -57,8 +57,8 @@ read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
         failure.kind = HostFailureKind::state_unreadable;
         failure.message = {path + ": " + read.problem,
                            read.cause.empty()
-                               ? "Only a .vstpreset that holds a Convolver filter can be loaded "
-                                 "here."
+                               ? "The preset is damaged, or was not saved from Convolver: only a "
+                                 ".vstpreset that holds a Convolver filter can be loaded here."
                                : std::move(read.cause),
                            use_instead,
                            {}};

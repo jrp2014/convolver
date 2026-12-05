@@ -4,6 +4,7 @@
 #include "config_parse.hpp"
 #include "advice.hpp"
 #include "convolver/engine.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -207,24 +208,27 @@ bool binary_byte(unsigned char c) noexcept {
 }
 // DIAG-22: a plug-in preset given where a filter is read, which would
 // otherwise be read as a list of names (an .aupreset is XML text) or as an
-// unknown binary file. Known by its name, or, renamed, by how it starts: an
-// .aupreset is an Apple property list, a .vstpreset starts "VST3".
+// unknown binary file. Known by its content, so a list or configuration with
+// any name, and a list whose first entry looks like the start of one, still
+// reads (Codex's review of #538): an Apple property list, XML (with both
+// <plist and </plist>) or binary, as an .aupreset is; or a binary file that
+// starts "VST3", as a .vstpreset does. The name only chooses the words.
 std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
-    auto extension = source.extension().string();
+    auto extension = utf8_string(source.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     auto start = text;
     if (start.starts_with("\xef\xbb\xbf"))
         start.remove_prefix(3);
     start.remove_prefix(std::min(start.find_first_not_of(" \t\r\n"), start.size()));
-    const bool property_list =
-        start.starts_with("bplist00") ||
-        ((start.starts_with("<?xml") || start.starts_with("<!DOCTYPE plist") ||
-          start.starts_with("<plist")) &&
-         text.find("<plist") != std::string_view::npos);
+    const bool binary = not_configuration_text(text);
+    const bool xml_list = (start.starts_with("<?xml") || start.starts_with("<!DOCTYPE plist") ||
+                           start.starts_with("<plist")) &&
+                          text.find("<plist") != std::string_view::npos &&
+                          text.find("</plist>") != std::string_view::npos;
     constexpr auto made_from =
         "Choose the IR file, .cfg or configuration list the preset was made from.";
-    if (extension == ".aupreset" || property_list)
+    if (xml_list || (binary && start.starts_with("bplist00")))
         return Advice{extension == ".aupreset"
                           ? "an Audio Unit preset (.aupreset), not a filter Convolver reads"
                           : "an Apple property list, as an Audio Unit preset (.aupreset) is, not a "
@@ -237,12 +241,14 @@ std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem
                           "convolver-preset converts only a .vstpreset into the other preset "
                           "formats.",
                       {}};
-    if (extension == ".vstpreset" || (text.starts_with("VST3") && not_configuration_text(text)))
-        return Advice{"a VST3 preset (.vstpreset), not a filter read here",
-                      "Here Convolver reads a filter from an IR file, a .cfg or a configuration "
-                      "list. A .vstpreset is chosen in the plug-in's window, or converted with "
-                      "convolver-preset.",
-                      made_from,
+    if (binary && text.starts_with("VST3"))
+        return Advice{"a VST3 preset, not a filter (an IR file, .cfg or configuration list)",
+                      "Convolver's plug-in windows load a .vstpreset whose name ends in "
+                      ".vstpreset, and convolver-preset converts one; everywhere else a filter "
+                      "is an IR file, a .cfg or a configuration list.",
+                      std::string(made_from) +
+                          " To load the preset in a plug-in window, give it a name ending in "
+                          ".vstpreset.",
                       {}};
     return std::nullopt;
 }
