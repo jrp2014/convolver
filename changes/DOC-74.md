@@ -13,5 +13,5 @@
 ## Done
 
 - [x] **DOC-74 — Tell users of the 2006 Windows Convolver which plug-in to
-  load.** 5 December 2026, at jrp's request
+  load.** 5 December 2026, PR #550, at jrp's request
   ([from the 2006 Windows Convolver](../docs/use/install.md#from-the-2006-windows-convolver)).
