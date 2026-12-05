@@ -95,7 +95,7 @@ whole.
 | A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
 | Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
-| Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |
+| Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md). For unattended REAPER comparisons, reuse the [private profile and batched jobs](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb) |
 | Candidates and preview packages | [Releasing](docs/develop/releasing.md#candidates) |
 | Change documentation | [One home for each topic](docs/develop/documentation.md#one-home-for-each-topic), [writing rules](docs/develop/documentation.md#writing-rules) |
 | What jrp has decided | [Decisions](docs/project/decisions.md), and any **Decisions:** section in `changes/` not yet folded in |
