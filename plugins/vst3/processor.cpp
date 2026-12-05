@@ -514,10 +514,7 @@ void Processor::signal_change() noexcept {
         bridge_->changed();
     if (!getPeer())
         return;
-    if (auto message = owned(allocateMessage())) {
-        message->setMessageID(changed_message);
-        sendMessage(message);
-    }
+    sendMessageID(changed_message);
 }
 void Processor::send_key(std::uint64_t connection) noexcept {
     if (!getPeer() || !bridge_ || connection == 0)
@@ -547,10 +544,7 @@ tresult PLUGIN_API Processor::connect(IConnectionPoint* other) {
 void Processor::ask_for_request() noexcept {
     if (!getPeer())
         return;
-    if (auto message = owned(allocateMessage())) {
-        message->setMessageID(pair_ask_message);
-        sendMessage(message);
-    }
+    sendMessageID(pair_ask_message);
 }
 tresult PLUGIN_API Processor::notify(IMessage* message) {
     if (!message || !message->getMessageID() ||

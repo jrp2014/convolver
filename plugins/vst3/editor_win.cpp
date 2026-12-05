@@ -397,7 +397,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     double scale_ = 1;
     std::optional<double> host_scale_; // From setContentScaleFactor, until attached.
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
-    HBRUSH background_ = nullptr, tint_ = nullptr;
+    HBRUSH tint_ = nullptr;
     COLORREF tint_colour_ = 0;
     COLORREF grey_ =
         0; // Secondary text: the system's grey text colour when the controls were made.
@@ -729,7 +729,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const bool boxed = !contrast_ && content_.boxed() && tint_ &&
                            (control == message_ || control == note_label_ || control == note_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
-        return reinterpret_cast<LRESULT>(boxed ? tint_ : background_);
+        return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
     case WM_ERASEBKGND: {
         RECT all;
@@ -1116,9 +1116,6 @@ void Editor::delete_fonts() {
             DeleteObject(*font);
         *font = nullptr;
     }
-    if (background_)
-        DeleteObject(background_);
-    background_ = nullptr;
 }
 
 // The system's message font at the window's DPI: the body text, a smaller
@@ -1145,7 +1142,6 @@ void Editor::make_fonts() {
     font = base;
     font.lfWeight = FW_SEMIBOLD;
     strong_ = CreateFontIndirectW(&font);
-    background_ = CreateSolidBrush(GetSysColor(COLOR_WINDOW));
 }
 
 void Editor::scale_to(double scale) {
@@ -1153,7 +1149,7 @@ void Editor::scale_to(double scale) {
     if (!hwnd_ && host_scale_)
         scale_ = *host_scale_;
     // The old fonts stay until no control uses them.
-    const std::array<HGDIOBJ, 5> old{body_, small_, heading_, strong_, background_};
+    const std::array<HFONT, 4> old{body_, small_, heading_, strong_};
     make_fonts();
     // PLUG-67: tips wrap at the same width in points at every DPI; set
     // after scale_ changed, as px() reads it.
