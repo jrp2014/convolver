@@ -5,7 +5,8 @@ Run once per published preview, on Linux x86-64, with the release's own Linux
 package unpacked. Every expected file is rendered by that package's binaries:
 its `convolver` command-line tool and its VST3 plug-in, which
 `convolver_vst3_render` loads from the package as a host does. The package's
-example presets and their filters are copied byte for byte.
+examples (`examples/`) are copied byte for byte; the folders captured
+before REL-32 hold them in `presets/` and `examples/first-use/`.
 
     python3 tests/upgrade/capture.py --package DIR --render build/convolver_vst3_render \
         --version 0.13.2 --source-commit SHA --run-id ID --zip Convolver-0.13.2-...zip ...
@@ -61,13 +62,13 @@ def run(args):
 def cases(package):
     """Every preset the package ships, with the filter a user would pick for the CLI."""
     found = []
-    for entry in json.loads((package / 'presets/examples.json').read_text()):
+    for entry in json.loads((package / 'examples/examples.json').read_text()):
         name = entry['name']
         found.append(
             {
                 'name': name,
-                'preset': f'package/presets/{name}/{name}.vstpreset',
-                'filter': f'package/presets/{name}/filter.cfg',
+                'preset': f'package/examples/{name}/{name}.vstpreset',
+                'filter': f'package/examples/{name}/filter.cfg',
                 'rate': entry['rate'],
                 'inputs': entry['channels'],
                 'outputs': entry['channels'],
@@ -138,8 +139,7 @@ def main():
         sys.exit('the package is not the named version and commit')
 
     out.mkdir(parents=True)
-    for folder in ('presets', 'examples/first-use'):
-        shutil.copytree(package / folder, out / 'package' / folder)
+    shutil.copytree(package / 'examples', out / 'package/examples')
     found = cases(package)
     write_inputs(out, found)
     (out / 'expected').mkdir()

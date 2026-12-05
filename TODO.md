@@ -66,7 +66,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
-| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
 | **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
@@ -157,18 +156,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-32 — Name the package's example folder for what it holds.** The
-  package's `presets/` folder holds each example as `impulse.wav` and
-  `filter.cfg` as well as a preset, and the first-use guides have you
-  choose its `filter.cfg`, while the guides say a `.cfg` is never a preset.
-  jrp decided on 3 December 2026 to rename it `examples/`, beside
-  `examples/first-use/` ([decisions](docs/project/decisions.md#releases)).
-  **Remains** the rename in the packaging, installers, package and upgrade
-  tests (the published previews' manifests keep their `presets/` paths)
-  and guides, and the empty window naming the folder after "Choose an IR
-  file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
-  `examples/` with the 18 examples beside `examples/first-use/`, and no
-  guide or message names `presets/`.
 - [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
   chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
   `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).

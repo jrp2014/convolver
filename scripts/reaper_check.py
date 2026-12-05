@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """One command for the REAPER checks (HOST-11), run on jrp's Mac.
 
-Run it from an unzipped preview package's folder, the one that holds bin/,
-examples/ and presets/. Quit REAPER first, and install that package's
+Run it from an unzipped preview package's folder, the one that holds bin/
+and examples/. Quit REAPER first, and install that package's
 Convolver.vst3:
 
     python3 /path/to/convolver/scripts/reaper_check.py

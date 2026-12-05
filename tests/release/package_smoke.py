@@ -133,7 +133,7 @@ def check(root, validator=None, probe=None, version=None):
     root = Path(root).resolve()
     for name in (
         'VST3/Convolver.vst3',
-        'presets/examples.json',
+        'examples/examples.json',
         'examples/first-use/stereo/first-use-stereo.vstpreset',
         'docs/use/README.md',
         'docs/use/first-sound-in-a-host.md',
@@ -158,7 +158,7 @@ def check(root, validator=None, probe=None, version=None):
     from documentation_examples import check as check_documentation
 
     check_documentation(root)
-    examples = json.loads((root / 'presets/examples.json').read_text())
+    examples = json.loads((root / 'examples/examples.json').read_text())
     assert len(examples) == 18, 'expected mono/stereo x three rates x identity/echo/repeat'
     with temporary_directory(prefix='convolver-relocation-') as temporary:
         relocated = Path(temporary) / 'Convolver ü with spaces'
@@ -201,7 +201,7 @@ def check(root, validator=None, probe=None, version=None):
             assert converted.read_bytes() == shipped.read_bytes(), f'{name} preset differs'
             assert not (folder / 'filter.vstpreset').exists(), f'{name} preset still has the old name'
         for example in examples:
-            folder = relocated / 'presets' / example['name']
+            folder = relocated / 'examples' / example['name']
             output = folder / 'converted ü.vstpreset'
             named = ['--name', example['name']]  # As shipped (PLUG-53).
             subprocess.run([str(tool), *named, str(folder / 'impulse.wav'), str(output)], check=True)

@@ -50,7 +50,7 @@ has the filter you chose (for example with `convolver --compare`, as in
 
    ```sh
    sudo mkdir -p /Library/Audio/Presets/Convolver/Convolver
-   sudo cp presets/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
+   sudo cp examples/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
    ```
 
 4. Play, export a few seconds and listen to the export; save the project,

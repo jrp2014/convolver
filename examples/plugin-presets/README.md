@@ -21,3 +21,6 @@ self-contained preset named after the directory, such as
 `repeat-48000-stereo.vstpreset`, so hosts that list presets by file name
 show what each one is. Presets made from the WAV and from the `.cfg` are
 identical, and keep the filter after the WAV and `.cfg` are removed.
+
+In a package, this file is `examples/README.md` and each example is a folder
+beside it, with the first-use examples in `examples/first-use/`.

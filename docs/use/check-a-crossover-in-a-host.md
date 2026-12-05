@@ -135,7 +135,7 @@ Load each of these in turn, the way you loaded the crossover (choose the
    previous filter kept: the filter has 2 in, 2 out, the host 2 in, 6 out.
    Details in the Convolver log.` (the host's own counts, such as `6 in,
    6 out`, where it gives more inputs).
-2. `presets/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The crossover
+2. `examples/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The crossover
    keeps playing, and Status reads `Load failed, previous filter kept: the
    filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.`

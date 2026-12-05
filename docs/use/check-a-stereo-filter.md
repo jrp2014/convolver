@@ -141,7 +141,7 @@ loaded.
 Choose each of these in turn (without the window, load the `.vstpreset`
 named after its folder instead):
 
-1. `presets/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The stereo
+1. `examples/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The stereo
    filter keeps playing, and Status reads `Load failed, previous filter
    kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.` Some hosts also report the failure themselves.

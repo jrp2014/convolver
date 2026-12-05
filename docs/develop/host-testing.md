@@ -286,7 +286,7 @@ Do this once. Run the commands in the extracted preview package folder.
      for layout in mono stereo; do
        out=~/Library/Audio/Presets/Convolver/Convolver/$kind-44100-$layout.aupreset
        rm -f "$out"
-       ./bin/convolver-preset "presets/$kind-44100-$layout/$kind-44100-$layout.vstpreset" "$out"
+       ./bin/convolver-preset "examples/$kind-44100-$layout/$kind-44100-$layout.vstpreset" "$out"
      done
    done
    ```
@@ -296,7 +296,7 @@ Do this once. Run the commands in the extracted preview package folder.
 
    ```sh
    sudo mkdir -p /Library/Audio/Presets/Convolver/Convolver
-   sudo cp presets/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
+   sudo cp examples/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
    ```
 
    Audacity reads this folder once per session, so restart it if it was
@@ -304,7 +304,7 @@ Do this once. Run the commands in the extracted preview package folder.
    hold other presets):
 
    ```sh
-   for d in presets/*-stereo; do
+   for d in examples/*-stereo; do
      sudo rm -f "/Library/Audio/Presets/Convolver/Convolver/$(basename "$d").vstpreset"
    done
    sudo rmdir /Library/Audio/Presets/Convolver/Convolver /Library/Audio/Presets/Convolver 2>/dev/null || true
@@ -362,13 +362,13 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    unchanged. Choose a filter or load a Convolver preset.` (on Linux, with
    no window, `… Load a Convolver preset.`). Record what REAPER shows.
 4. From the **+** button beside the FX window's preset menu, import
-   `presets/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
+   `examples/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
    preset files). Play: the sound is unchanged. Import
-   `presets/echo-48000-stereo/echo-48000-stereo.vstpreset`: each sound comes
+   `examples/echo-48000-stereo/echo-48000-stereo.vstpreset`: each sound comes
    back three times, 0.3 s apart and fading, and the meters show each
    repeat. Status reads
    `Filter loaded: 48000 Hz, 2 in, 2 out.` Import
-   `presets/repeat-48000-stereo/repeat-48000-stereo.vstpreset`: each sound comes again,
+   `examples/repeat-48000-stereo/repeat-48000-stereo.vstpreset`: each sound comes again,
    quieter, a quarter of a second later. Import the echo preset again for the
    next steps.
 5. Toggle the plug-in's bypass (the checkbox beside its name) while playing.
@@ -378,7 +378,7 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    rather than that many samples late).
 7. Save the project, quit REAPER, reopen the project and play: the echo is
    still there.
-8. While the echo plays, import `presets/identity-44100-stereo/identity-44100-stereo.vstpreset`.
+8. While the echo plays, import `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`.
    The echo keeps playing. Status reads `Load failed, previous filter kept:
    the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.`, and the log has a line `Request N: Not loaded; the
@@ -441,8 +441,7 @@ render, and one save and reopen. Install the package's `Convolver.vst3` as in
 [prepare the Mac](#prepare-the-mac), set the audio device to 48 kHz (the
 script sets the project's rate but not the device's, and at another device
 rate Status reports the mismatch while REAPER plays), quit REAPER, and run
-from the unzipped package folder (the one with `bin/`, `examples/` and
-`presets/`):
+from the unzipped package folder (the one with `bin/` and `examples/`):
 
 ```sh
 python3 /path/to/convolver/scripts/reaper_check.py
@@ -678,7 +677,7 @@ preparation and steps 2, 3 and 9 below include what it found.
     against the 44.1 kHz Audacity sets up before it first plays (PLUG-27,
     [record](../archive/reviews/2026-11-20-vst3-17-audacity.md)). Then
     check a configuration list: in a new project, choose a list (a text
-    file in the package folder naming `presets/echo-44100-stereo/filter.cfg`
+    file in the package folder naming `examples/echo-44100-stereo/filter.cfg`
     and then `examples/first-use/stereo/filter.cfg`) before playing; it must
     be refused with "Play audio once…". With the window still open, turn
     on looping and play for at least two seconds, then stop. The example
@@ -721,7 +720,7 @@ preparation and steps 2, 3 and 9 below include what it found.
    ```sh
    out=~/Library/Audio/Presets/Convolver/Convolver/echo-48000-stereo.aupreset
    rm -f "$out"
-   ./bin/convolver-preset presets/echo-48000-stereo/echo-48000-stereo.vstpreset "$out"
+   ./bin/convolver-preset examples/echo-48000-stereo/echo-48000-stereo.vstpreset "$out"
    ```
 
    Choose it while the 44.1 kHz echo plays. The echo keeps playing. Record
@@ -810,7 +809,7 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    stereo file on a track and add Convolver to it. Its window shows **No
    filter** in black beside a grey ring.
 2. Click **Choose Filter** (the main part, not the arrow) and load
-   `presets/echo-48000-stereo/echo-48000-stereo.vstpreset`. Play: each sound
+   `examples/echo-48000-stereo/echo-48000-stereo.vstpreset`. Play: each sound
    comes back three times, 0.3 s apart and fading. The status reads
    **Active**, the word in black beside a filled green dot.
 3. Hold the pointer still for a second over each of these, and record any
@@ -834,7 +833,7 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    again as one entry.
 7. Tick **Bypass**: the echo stops, and the status reads **Bypassed** beside
    a grey ring. Untick it.
-8. Load `presets/identity-44100-stereo/identity-44100-stereo.vstpreset`
+8. Load `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`
    with Choose Filter: the echo keeps playing, the status reads **Load
    failed** in black beside a filled red dot, and the message sits in a
    faintly red box.

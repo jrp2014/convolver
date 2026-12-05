@@ -84,7 +84,7 @@ if(TARGET convolver_lv2)
         COMPONENT PluginDistribution USE_SOURCE_PERMISSIONS)
 endif()
 install(TARGETS ${convolver_packaged_tools} RUNTIME DESTINATION bin COMPONENT PluginDistribution)
-set(examples_dir "${CMAKE_CURRENT_BINARY_DIR}/plugin-presets/$<CONFIG>")
+set(examples_dir "${CMAKE_CURRENT_BINARY_DIR}/plugin-examples/$<CONFIG>")
 add_custom_command(OUTPUT "${examples_dir}/examples.json"
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/release/generate_examples.py"
         --output "${examples_dir}" --converter "$<TARGET_FILE:convolver_preset_tool>"
@@ -92,8 +92,10 @@ add_custom_command(OUTPUT "${examples_dir}/examples.json"
         "${PROJECT_SOURCE_DIR}/tests/plugins/fixtures.py"
     VERBATIM)
 add_custom_target(convolver_plugin_examples ALL DEPENDS "${examples_dir}/examples.json")
-install(DIRECTORY "${examples_dir}/" DESTINATION presets COMPONENT PluginDistribution)
-install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION presets COMPONENT PluginDistribution)
+# REL-32: examples/, beside examples/first-use/, since each example is an IR
+# file and a .cfg as well as a preset.
+install(DIRECTORY "${examples_dir}/" DESTINATION examples COMPONENT PluginDistribution)
+install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION examples COMPONENT PluginDistribution)
 # The first-use examples (DOC-1) for the user journeys (REL-2): each folder's
 # filter, input.wav and expected.wav, plus a preset made from its filter and
 # named after the example, such as first-use-stereo.vstpreset. Their

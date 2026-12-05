@@ -34,7 +34,7 @@ class InstallerTests(unittest.TestCase):
         owned = self.installers.destinations(
             [
                 'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3',
-                'presets/identity-48000-stereo/identity-48000-stereo.vstpreset',
+                'examples/identity-48000-stereo/identity-48000-stereo.vstpreset',
                 'bin/convolver-preset.exe',
             ],
             'Windows',
@@ -44,8 +44,11 @@ class InstallerTests(unittest.TestCase):
             owned['VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3'],
             '$COMMONFILES64\\VST3\\Convolver.vst3\\Contents\\x86_64-win\\Convolver.vst3',
         )
-        user_files = {'$INSTDIR\\presets\\my-own.vstpreset', '$COMMONFILES64\\VST3\\Other.vst3'}
+        user_files = {'$INSTDIR\\examples\\my-own.vstpreset', '$COMMONFILES64\\VST3\\Other.vst3'}
         self.assertTrue(user_files.isdisjoint(owned.values()))
+        # REL-32: packages hold examples/, so presets/ is no longer theirs.
+        with self.assertRaisesRegex(ValueError, 'outside installer ownership'):
+            self.installers.destinations(['presets/identity.vstpreset'], 'Windows')
 
     def test_windows_32_bit_installer(self):
         # REL-28: the 32-bit installer owns the same files in the 32-bit
@@ -176,7 +179,7 @@ class InstallerTests(unittest.TestCase):
             paths = [
                 'VST3/Convolver.vst3/Contents/MacOS/Convolver',
                 'Components/Convolver.component/Contents/MacOS/Convolver',
-                'presets/identity.vstpreset',
+                'examples/identity.vstpreset',
             ]
             mapping = self.installers.destinations(paths, 'Darwin')
             for root in roots:
@@ -187,7 +190,7 @@ class InstallerTests(unittest.TestCase):
                 support = root / 'Library/Application Support/Convolver'
                 self.installers.write_uninstaller(mapping, support / 'uninstall.sh')
             user_support = roots[1] / 'Library/Application Support/Convolver'
-            preset = user_support / 'presets/custom.vstpreset'
+            preset = user_support / 'examples/custom.vstpreset'
             preset.write_bytes(b'user preset')
             subprocess.run(['sh', user_support / 'uninstall.sh'], check=True)
             self.assertEqual(preset.read_bytes(), b'user preset')
@@ -508,6 +511,58 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(script.rstrip().endswith('exit 0'))
             if shutil.which('shellcheck'):
                 subprocess.run(['shellcheck', '-s', 'sh', output / 'tidy-scripts/postinstall'], check=True)
+
+    def test_old_examples_go_on_upgrade(self):
+        # REL-32: macOS Installer leaves an earlier tools package's presets/
+        # behind, so the tools package's postinstall removes its examples.
+        with tempfile.TemporaryDirectory() as temporary:
+            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
+            (stage / 'bin').mkdir(parents=True)
+            (stage / 'bin/convolver').write_bytes(b'owned')
+            self.installers.prepare(stage, output, 'Darwin', {'version': '1.2.3'})
+            script = output / 'tools-scripts/postinstall'
+            if shutil.which('shellcheck'):
+                subprocess.run(['shellcheck', '-s', 'sh', script], check=True)
+            for keep in (False, True):
+                support = Path(temporary) / f'home {keep}/Library/Application Support/Convolver'
+                old = support / 'presets'
+                shipped = ['README.md', 'examples.json']
+                for name in self.installers.OLD_EXAMPLE_NAMES:
+                    shipped += [f'{name}/impulse.wav', f'{name}/filter.cfg', f'{name}/{name}.vstpreset']
+                shipped.append('echo-48000-stereo/filter.vstpreset')  # Before PLUG-28.
+                self.assertEqual(len(shipped), 57)
+                for name in shipped:
+                    (old / name).parent.mkdir(parents=True, exist_ok=True)
+                    (old / name).write_bytes(b'old example')
+                if keep:
+                    (old / 'echo-48000-stereo/mine.vstpreset').write_bytes(b'user preset')
+                (support / 'examples').mkdir()
+                result = subprocess.run(
+                    ['sh', script, 'package.pkg', support.as_posix(), '/'], capture_output=True, text=True, check=True
+                )
+                self.assertEqual(result.stderr, '')
+                left = sorted(p.relative_to(support).as_posix() for p in support.rglob('*'))
+                if keep:
+                    self.assertEqual(
+                        left,
+                        [
+                            'examples',
+                            'presets',
+                            'presets/echo-48000-stereo',
+                            'presets/echo-48000-stereo/mine.vstpreset',
+                        ],
+                    )
+                    self.assertIn('removed 57 example files', result.stdout)
+                    self.assertIn('kept your own files there', result.stdout)
+                else:
+                    self.assertEqual(left, ['examples'])
+                    self.assertIn(f'removed 57 example files of an earlier version and {old.as_posix()}', result.stdout)
+            # Anywhere but a Convolver tools folder, nothing happens.
+            elsewhere = Path(temporary) / 'elsewhere'
+            (elsewhere / 'presets').mkdir(parents=True)
+            (elsewhere / 'presets/README.md').write_bytes(b'not ours')
+            subprocess.run(['sh', script, 'package.pkg', elsewhere.as_posix(), '/'], check=True)
+            self.assertTrue((elsewhere / 'presets/README.md').exists())
 
     def test_windows_installer_replaces_a_copied_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:

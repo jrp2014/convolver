@@ -484,7 +484,7 @@ def main():
             'docs/use/first-sound-in-a-host.md',
             'docs/use/presets.md',
             'docs/use/equalizer-apo.md',
-            'presets/examples.json',
+            'examples/examples.json',
             'examples/first-use/stereo/first-use-stereo.vstpreset',
             'examples/first-use/stereo/input.wav',
             'examples/first-use/stereo/expected.wav',

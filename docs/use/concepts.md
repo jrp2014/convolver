@@ -72,7 +72,7 @@ use these words for the files you give Convolver and for what a host saves.
 | --- | --- |
 | Room-correction or crossover filter | A filter-design program such as DRC, REW or Audiolense makes it from measurements of your speakers in your room. Export it as IR files at the sample rate you play at, one set for each rate. For programs that write one mono IR file per channel, use a `.cfg` that names each file ([one IR file per channel](configuration.md#one-ir-file-per-channel)); some write the `.cfg` too ([other programs](other-programs.md)) |
 | Reverb | An IR recorded in a real space, such as those listed in [free impulse responses](free-impulse-responses.md) |
-| Filters to try | The download's `presets/` and `examples/first-use/` folders hold small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
+| Filters to try | The download's `examples/` folder holds small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
 | `.cfg` | Written by a filter-design program, or by hand in a text editor ([configuration files](configuration.md)); `convolver --validate` checks it |
 | Configuration list | Written by hand, one configuration or IR file per line ([paths and configuration lists](configuration.md#paths-and-configuration-lists)) |
 | Preset | Saved from the host's preset menu, or made from an IR file, `.cfg` or configuration list with `convolver-preset` ([plug-in presets](presets.md)) |

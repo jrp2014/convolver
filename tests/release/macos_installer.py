@@ -117,6 +117,17 @@ def home_update(installer, expected, identities, version):
     preset = support / 'presets/my-room.vstpreset'
     preset.parent.mkdir(parents=True)
     preset.write_bytes(b'user preset')
+    # REL-32: an earlier version's examples in presets/, which the tools
+    # package's postinstall removes once the package holds examples/.
+    renamed = 'examples/examples.json' in expected
+    old_examples = [
+        support / 'presets' / name
+        for name in ('README.md', 'examples.json', 'echo-48000-stereo/impulse.wav', 'echo-48000-stereo/filter.cfg')
+    ]
+    old_examples.append(support / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset')
+    for path in old_examples:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'old example')
     notice = check_choices(installer, 'CurrentUserHomeDirectory', version)
     versions[SUPPORT] = version
     for path, existing in versions.items():
@@ -129,6 +140,14 @@ def home_update(installer, expected, identities, version):
         receipt = home / 'Library/Receipts' / (package + '.plist')
         assert plistlib.loads(receipt.read_bytes())['PackageIdentifier'] == package
     assert preset.read_bytes() == b'user preset', 'update changed a user preset'
+    if renamed:
+        left = [str(path) for path in old_examples if path.exists()]
+        assert not left, f"the update left an earlier version's examples: {left}"
+        assert not (support / 'presets/echo-48000-stereo').exists(), 'the update left an empty example folder'
+    else:
+        for path in old_examples:
+            path.unlink()
+        (support / 'presets/echo-48000-stereo').rmdir()
     run(['sh', support / 'uninstall.sh'])
     assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
     assert not (support / 'uninstall.sh').exists()

@@ -58,7 +58,6 @@ def destinations(files, system, prefix='/', architecture='x86_64'):
                 'bin',
                 'docs',
                 'examples',
-                'presets',
                 'licenses',
                 'VERSION.txt',
                 'artifact-manifest.json',
@@ -361,6 +360,69 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     output.chmod(0o755)
 
 
+# REL-32: the examples' folder before REL-32 and what earlier tools packages
+# put in it, as generate_examples.py names them (filter.vstpreset before
+# PLUG-28). macOS Installer leaves files an upgraded package no longer holds.
+OLD_EXAMPLES = 'presets'
+OLD_EXAMPLE_NAMES = [
+    f'{kind}-{rate}-{layout}'
+    for rate in (44100, 48000, 96000)
+    for layout in ('mono', 'stereo')
+    for kind in ('identity', 'echo', 'repeat')
+]
+
+
+def write_old_examples_script(output, version):
+    """REL-32: the macOS tools package's postinstall. Installer gives the
+    tools' folder as $2; in its presets/ folder, remove the example files
+    an earlier tools package installed there, which are in examples/ now,
+    and the folders they leave empty. Files the account added stay, and
+    nothing is followed through a link. It never fails the installation."""
+    names = ' '.join(OLD_EXAMPLE_NAMES)
+    lines = [
+        '#!/bin/sh',
+        '# SPDX-License-Identifier: GPL-2.0-or-later',
+        '# REL-32: written by scripts/release/installers.py.',
+        'set -u',
+        f'say() {{ echo "Convolver {version}: $*"; }}',
+        'support=${2:-}',
+        'case "$support" in',
+        '    */Library/Application\\ Support/Convolver) ;;',
+        '    *) exit 0 ;;',
+        'esac',
+        f'old="$support/{OLD_EXAMPLES}"',
+        '[ -d "$old" ] && [ ! -L "$old" ] || exit 0',
+        'cd -- "$old" || exit 0',
+        'removed=0',
+        'gone() {',
+        '    if [ -f "$1" ] && [ ! -L "$1" ] && rm -f -- "$1"; then',
+        '        removed=$((removed + 1))',
+        '    fi',
+        '}',
+        'for file in README.md examples.json; do',
+        '    gone "$file"',
+        'done',
+        f'for name in {names}; do',
+        '    [ -d "$name" ] && [ ! -L "$name" ] || continue',
+        '    for file in impulse.wav filter.cfg "$name.vstpreset" filter.vstpreset; do',
+        '        gone "$name/$file"',
+        '    done',
+        '    rmdir -- "$name" 2>/dev/null || :',
+        'done',
+        'cd .. || exit 0',
+        f'if rmdir -- {OLD_EXAMPLES} 2>/dev/null; then',
+        '    say "removed $removed example files of an earlier version and $old"',
+        'else',
+        '    say "removed $removed example files of an earlier version from $old and kept your own files there"',
+        'fi',
+        'exit 0',
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open('w', encoding='utf-8', newline='\n') as stream:
+        stream.write('\n'.join(lines) + '\n')
+    output.chmod(0o755)
+
+
 def moduleinfo_reader(build_dir):
     """REL-31: the Windows installer's moduleinfo.json reader in a build folder
     (convolver_vst3_moduleinfo_reader, plugins/vst3/CMakeLists.txt)."""
@@ -465,6 +527,7 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
             shutil.copy2(stage / name, target)
         write_uninstaller(mapping, output / 'uninstall.sh')
         shutil.copy2(output / 'uninstall.sh', output / 'tools-payload/uninstall.sh')
+        write_old_examples_script(output / 'tools-scripts/postinstall', policy['version'])
         # REL-30: the "move older copies" choice moves only the formats this package installs.
         registry = json.loads(IDENTITIES.read_text(encoding='utf-8'))
         receipts = registry['macos_installer']
