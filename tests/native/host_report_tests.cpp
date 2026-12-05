@@ -1552,6 +1552,15 @@ void awaiting_validation() {
     require(!f.failure_shown() && !observed.held &&
                 host_status(f, placeholder, true, {}).status == HostStatus::fault,
             "a fault while a chosen file awaits validation was held");
+    // DIAG-28: the window, the Status parameter and the log name the same
+    // status for an actual fault.
+    {
+        const auto fault_report = host_report(f, facts(placeholder));
+        const auto logged = fault_message(observed);
+        require(fault_report.status_name == "Audio fault" &&
+                    contains(logged, "The status shows Audio fault until"),
+                "window and log disagree on a fault: " + fault_report.status_name + " | " + logged);
+    }
     f.confirm();
     s = host_status(f, placeholder, true, {});
     require(!f.waiting() && s.status == HostStatus::mismatch &&
@@ -1567,6 +1576,7 @@ void awaiting_validation() {
     const std::string shown_word =
         host_status_names[static_cast<std::size_t>(host_status(f, placeholder, true, {}).status)];
     require(f.failure_shown() && observed.held && observed.waits && shown_word == "Mismatch" &&
+                host_report(f, facts(placeholder)).status_name == shown_word &&
                 contains(held, "The status shows " + shown_word + " instead of Audio fault") &&
                 !contains(held, "Load failed"),
             "a fault while the filter waits for settings: " + held);
