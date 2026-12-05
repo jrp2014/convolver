@@ -24,6 +24,263 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Messages (DIAG-30): a file that cannot be opened or read reads "cannot
+  open sound file" and "unsupported sound file" rather than "audio input",
+  in the plug-ins and on the command line, and a channel a `.cfg` names
+  past the end of its IR file reads "IR channel N out of range". A Latency
+  change logs that "the filter engine restarted", the VST3 block-size
+  refusal counts frames, and a refusal after the host's settings changed
+  says "The host audio settings have changed." The Audio Unit's unreadable
+  saved state asks to save "the project or preset".
+- Plug-ins (DIAG-30): LV2's lines in the host's log name the instance
+  (`Convolver LV2 #2:`), so two instances can be told apart; the VST3
+  plug-in's Technical details give libsndfile's version, as the Audio
+  Unit's give the reader's. On Windows the file dialog is titled Choose
+  Filter, and its file name box is labelled "IR file, .cfg, list or
+  .vstpreset:". See [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+- Plug-in window (DIAG-30): screen readers call the filter's facts "Filter
+  sample rate" and so on, apart from the host's; the typed Gain and Mix
+  values carry their unit ("Gain (dB)"); the status box is "Filter status
+  details"; Bypass reads what bypass plays now. On macOS the Host and signal rows'
+  labels, the note's label and the watch note are read once, and VoiceOver says
+  "Diagnostics copied" when Copy Diagnostics is pressed.
+- Plug-ins (DIAG-28): the Status parameter splits Waiting in two. **Waiting
+  for host** means the host has not sent its audio settings yet; the new
+  **Mismatch** means it has, and the kept filter does not suit them, so it
+  plays silence (or Mix's dry share) until they change. A filter chosen
+  while the host's only start was a placeholder (Audacity's 44.1 kHz) stays
+  Waiting for host. **Fault** is now **Audio fault**, in LV2's `status` port
+  and at the start of the Status text too, and the window no longer has
+  a Silent badge of its own: a refusal that leaves nothing playing reads
+  Load failed, as Status does. The Gain mode menu reads Manual, Auto
+  (Estimated) and Clip-safe (Static) in every format and host; the
+  window's and the log's advice to choose a Gain mode uses the same words
+  (log lines that say which mode plays keep Estimated and Clip-safe); the VST3
+  short titles are GainMode and Latency. See
+  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+- Plug-in window (DIAG-28): a refused file's box gives the reason in bold,
+  then what plays and the quickest fix, with the whole explanation under
+  **Failed load details**. A project or preset saved after a failed load
+  reads "No filter is playing. The project or preset was saved after a
+  filter failed to load. Choose a filter to hear audio again." Renamed:
+  Audio to **Host and signal**, Host to **Host audio settings** ("✓ matches
+  the filter"), Ring-out to **Tail**, Worst-case peak to **Theoretical
+  peak** ("won't clip input up to full scale at this Gain and Mix"), File,
+  software and log to **Technical details** (Filter file to **Filter
+  source**), Reload When the File Changes to **Auto-Reload While Window Is
+  Open**, Recent to **Recent Filters**, Show Log to **Show Log in Finder**
+  (**in Explorer** on Windows), None and Restored filter to **No filter
+  loaded** and **Saved filter (no name)**. A refused preset the host chose
+  is listed as **Refused preset**. Routing names bypass when it is on, and
+  the Latency row says a choice is "pending" or "applies when the host next
+  starts the plug-in", wrapping rather than cut short. The fact labels are
+  wider, to fit "Host audio settings", and screen readers call the details
+  "Technical details". See
+  [Convolver's window](docs/use/plugin-window.md).
+- Guides (DOC-71): the README, the documentation index, the user guides
+  and the release notes no longer name the project's internal work items,
+  in their words or in their links. They say "GitHub's test machines"
+  rather than "CI machines", "a test build" rather than "a candidate",
+  "the maintainer's Mac" rather than a name, and describe where the VST3
+  plug-in keeps a filter's name without the format's internal term
+  ([Convolver's window](docs/use/plugin-window.md#in-vst3)).
+- Guides (DOC-69): the diagrams in [concepts](docs/use/concepts.md) and
+  [configuration files](docs/use/configuration.md#a-crossover-example)
+  read at a normal size on GitHub. The concepts diagram groups the IR file,
+  `.cfg` and configuration list as the three things you give Convolver,
+  says that a list picks the entry for the audio's rate and channels in
+  the command line as in a plug-in, and adds `convolver-preset` and
+  reopening a saved project or preset. The crossover example draws its six
+  outputs side by side and names routes `2.5` and `5.5`; the true-stereo
+  diagram draws each IR channel as a box, so no labels cross.
+- Guides (DOC-69): [how the plug-ins behave](docs/use/plugins.md#settings)
+  draws the order in which the filter, Gain, Mix and Bypass act on the
+  sound, and says when there is no dry signal.
+
+### Fixed
+
+- Plug-ins (ROBUST-14): a fault met while a chosen filter waits for the
+  host to play it (Audacity's window before playback) is now signalled and
+  shown as Fault, as Status already showed it; the log said "Load failed"
+  instead. While a kept filter waits for audio settings that suit it, the
+  log now says the status shows Waiting, not Load failed, instead of Fault.
+  See [the plug-in log](docs/develop/plugin-diagnostics.md).
+- Plug-ins (ROBUST-14): a Gain or Mix value that is not a number, which an
+  LV2 host or an Audio Unit host can send, is logged as what plays (0 dB,
+  100% wet) rather than as "nan".
+- Plug-ins (ROBUST-14): the VST3 plug-in saves its controller state through
+  a host stream that takes fewer bytes per call than asked, as the SDK
+  allows; it failed the save before. A save through a write that reports an
+  error now fails, even when the write counts every byte; it passed before.
+- Plug-ins (ROBUST-14): when two loads overlap on different host threads,
+  the Audio Unit logs the refusal it made, not whatever the other load left.
+- Plug-ins (ROBUST-14): the LV2 plug-in reads the host's maximum block
+  length without assuming the host aligned it.
+- Plug-ins (ROBUST-14): on macOS, pressing Copy Diagnostics twice keeps
+  "Copied" for two seconds after the second press, as on Windows.
+- Command line and plug-ins (ROBUST-14): a configuration beneath a folder
+  that may not be searched, whether a file of that name is there or not,
+  gets Convolver's own "cannot read this file" error, which says it cannot
+  tell whether the file is there and to give the program access to the
+  folder (on macOS, in System Settings) or check the permissions, not a bare
+  file-system error ("cannot make canonical path") from `--filter` or
+  `--validate`; so do an IR file a configuration names, an input, an FFTW
+  wisdom file, a preset, a raw filter and a `--tune-fft` target there. An IR
+  file or an input there was called missing.
+- Plug-ins (DIAG-26): a project or preset saved after a failed load now
+  says "no filter is stored in this project or preset, because a filter
+  had failed to load when it was saved", with a cause in plain words, where
+  it said "It records the failure, not a filter." The window's Host row reads "Not
+  sent by the host yet" before the host's audio settings arrive, and its
+  tooltip says hosts send them when they set the plug-in up. The Status
+  parameter's text is cut at a word with "..." when it is longer than a
+  host shows, not in the middle of a word; a list waiting for settings
+  reads "Silent: settings now known (48000 Hz, 2 in, 2 out); choose the list
+  again.", and where that is too long the log's pointer is dropped first. The log says "The filter does not suit the host's present audio
+  settings, so Convolver keeps it until they do" where it said "It does
+  not suit ..., so it is kept until it does." A file chosen now is called
+  "the filter", not "the saved filter". The stereo refusal advice says
+  "filter", which takes in a .cfg and a list, not "IR file". The window's
+  Software line has no ".;", and Copy Diagnostics gives the status word
+  once, leaves out the blank lines of an empty explanation and puts the
+  filter's note on a line of its own. The Choose Filter tooltip says a
+  preset also brings its Gain mode. LV2's Mix port says it has no effect in
+  the layouts whose input and output counts differ. The Audio Unit logs a
+  fractional sample rate with its fraction. See
+  [Convolver's window](docs/use/plugin-window.md).
+- Configurations (DIAG-26): an IR file name that leads to a folder says so,
+  and one the system does not let Convolver read says permission was
+  denied, where both said the file was not found (code `unreadable-asset`);
+  so does a folder or an unopenable file with a raw filter's name (`.pcm`,
+  `.raw`), which was reported as a damaged raw filter.
+  A negative delay is told to be 0 or more, not "Use a smaller delay", and
+  a delay over the limit is given the limit in milliseconds at the
+  configuration's rate. See
+  [inspecting and validating configurations](docs/use/command-line.md#inspecting-and-validating-configurations).
+- Plug-ins (DIAG-25): messages inside a host no longer name command-line
+  options, files in the source repository or a libsndfile version. A raw
+  (`.pcm` or `.raw`) filter that cannot be read says that plug-ins read raw
+  filters as mono 32-bit float and suggests converting it to WAV, in place
+  of `--raw-filter-format`; `convolver-preset` and
+  `convolver-equalizer-apo`, which have no such option either, say the same
+  of themselves. The command line's advice for a raw
+  filter no longer mentions a channel count (raw filters are always mono)
+  or `--raw-format`, which is for `--input`, and a sample that is not a
+  number is no longer put down to a file cut short. The Gain mode tooltip explains
+  Estimated and Clip-safe without `convolver --gain-db`. A file of no bytes,
+  a `.wav` included, is called empty, not "the configuration is empty ...
+  see docs/use/configuration.md". A Wave64 file with A-law or µ-law samples
+  is refused without naming libsndfile 1.2.2, which the Mac plug-ins do not
+  use, and a FLAC or Ogg file in a package without those codecs no longer
+  suggests rebuilding Convolver. See
+  [IR file formats](docs/use/configuration.md#ir-file-formats).
+- Plug-ins (DIAG-24): when the filter's estimate cannot be found, the log
+  and the window no longer say "choose Estimated again to retry". Choosing
+  Estimated while it is already chosen changes nothing in any format, so
+  the advice did nothing. They now say "to try again, choose another Gain
+  mode and then Auto (Estimated), or load the filter again." See
+  [settings](docs/use/plugins.md#settings).
+- Windows (DIAG-27): when the Convolver log cannot be written, the lines
+  that go to the debugger output instead reach current debuggers with
+  non-ASCII text intact, such as a file name with accents, rather than
+  read in the ANSI code page.
+
+### For contributors
+
+- Plug-ins (DIAG-30): `lv2.adapter` checks that a log line names the
+  instance; `au.editor` expects the unit in the value field's label and no
+  label on the watch note. The Windows window's names and descriptions use
+  `IAccPropServices` (`describe_for_screen_readers()` adds the description
+  property); they are not compiled on Linux.
+- Plug-ins (DIAG-28): `HostStatus::mismatch` is appended as value 6, so the
+  VST3 Status parameter has seven steps and the Audio Unit's runs to 6;
+  `gain_mode_label()` gives the menus' words, while the log keeps
+  `gain_mode_name()`. LV2's port maps Mismatch to Load failed. Tests:
+  `native.host_report`, `native.window_model`, `vst3.adapter`, and the
+  Mac and Windows editor and adapter tests (`au.editor`, `au.adapter`,
+  `vst3.editor`, the Windows window's test) expect the new words;
+  `native.host_report` also checks a refusal during a placeholder start,
+  a restored failure and a refused preset. The log's note on faults held
+  behind a kept filter (ROBUST-14) now reads "The status shows Mismatch
+  instead of Audio fault", and `native.host_report` checks that the word is
+  the Status parameter's own.
+- Code (ROBUST-14): the confirmed bugs of an external engineering audit of
+  0.22.80, each checked against `main` first; the claims that did not hold
+  are listed in the pull request. `HostFilter::failure_shown()` makes the
+  same test as `host_status_value()`; `HostFaultReport` gains `waits`; the
+  VST3 stream loop `transfer()` is shared by the processor and the
+  controller; the Audio Unit's unused `Effect::error()` and
+  `Effect::rejection_line()` are removed. The LV2 test host passes its
+  maximum block length unaligned, so UBSan checks every LV2 test for it.
+- Tests (CI-78): the upgrade checks render each distinct filter, preset or
+  state with each input once in a run and compare that render with every
+  release folder that expects it, each under its own release's name,
+  latency and exactness: 312 command-line checks now take 54 renders, 273
+  VST3 checks 48, 207 LV2 checks 29 and 207 Audio Unit checks 52. Every
+  release folder stays. `vst3.preset` runs only the adapter test program's
+  preset cases, as `vst3.adapter` runs the rest, and
+  `packaging.consumer.source-no-ctest` ends once configuration has checked
+  that Convolver left testing to a parent without CTest, since its build
+  repeated `source-core`'s. In a Linux ASan and UBSan build `upgrade.cli`
+  took 4.9 s instead of 19.9 s, `lv2.upgrade` 3.8 s instead of 23.4 s and
+  `vst3.preset` 0.2 s instead of 9.8 s, with the same comparisons and
+  largest differences. `vst3.validator.extensive` stays: it adds speaker
+  arrangements and automation patterns to the default run, which takes
+  about a second. See [the upgrade checks](tests/upgrade/README.md).
+- Tests (DIAG-26): `native.cli` checks the folder (also under a raw
+  filter's name), unopenable raw filter and delay messages;
+  `native.host_report` checks the copied report has no ".;" and no run of
+  blank lines, and that a long Status line drops the log's pointer before
+  the reason.
+- Tests (DIAG-25): `native.cli` checks the empty file and the raw filter's
+  advice; `native.filter_file` checks a short and a NaN raw filter's
+  message from a plug-in, `convolver-preset` and the command line;
+  `export.equalizer_apo` runs the exporter on a short and a NaN raw filter.
+- Checks (DOC-71): the
+  [repository checks](docs/develop/workflow.md#automated-checks) reject
+  a TODO ID on a page for users (`README.md`, `docs/README.md` and
+  `docs/use/`), including in lower case in a link's anchor. Four headings in contributors' pages that user
+  guides link to drop their IDs, and keep their old anchors for older
+  links: [backend and wisdom comparison](docs/develop/fft-measurements.md#backend-and-wisdom-comparison),
+  [32-bit Windows](docs/develop/load-timing.md#32-bit-windows),
+  [a host's playback start](docs/develop/load-timing.md#a-hosts-playback-start)
+  and [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons).
+- VST3 (VST3-35): text the plug-in gives the host reaches it as proper
+  UTF-16 instead of one unit for each UTF-8 byte, which turned `é` into
+  `Ã©`, and a line too long for the host's 127-unit field is cut after a
+  whole character, never through one. Today's Status wording and list
+  entries are ASCII, so nothing a user sees now changes. See
+  [format notes](docs/develop/plugin-contract.md#format-notes).
+- Tests (VST3-35): `vst3.adapter` `string128_text` checks accented letters,
+  a character outside the Basic Multilingual Plane, the 127-unit cut with a
+  surrogate pair just fitting and one unit short, and bytes that are not
+  UTF-8, and that only exactly `Project` marks a project's state. The
+  processor compares the host's state type with `Project` unit for unit
+  (`is_token`) instead of converting it first; the
+  Windows window's list copy was already exact and is unchanged.
+- Documentation (DOC-70): a writing rule for typography. What someone types
+  or a script reads stays ASCII (`-6`, straight quotes, `--option`, a
+  decimal point); what someone sees is written as they see it (`−6 dB`,
+  `2 in → 2 out`, **Choose File…**); the Status line stays ASCII; user file
+  names are quoted exactly. See
+  [writing rules](docs/develop/documentation.md#writing-rules).
+- Configurations (CFG-3): closed without reading Windows-1252. A `.cfg` or
+  list stays UTF-8 text, and Convolver does not guess Windows-1252. When a
+  required file name is not valid UTF-8 and no file has exactly those bytes
+  (Linux can hold such a name), the error names its line and the byte that
+  is wrong; an IR of a list entry that is not chosen need not resolve. See
+  [configuration](docs/use/configuration.md).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  0.22.79: its example presets, the audio its own command-line tool and
+  VST3 plug-in rendered, its LV2 state and its macOS arm64 Audio Unit state.
+  Every one matches 0.22.68's byte for byte. See
+  [upgrade tests](tests/upgrade/README.md).
+- Documentation (DOC-69): the
+  [implementation map](docs/develop/architecture.md#build-targets) draws
+  which library each build target links.
+
 ## [0.22.79] - 2026-12-04
 
 The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.79) moves older copies in your own account out of the hosts' way when you install for all users, checks a bundle in the all-users VST3 folder before replacing it, uses the guides' words in its messages and comes with guides rewritten for newcomers.
