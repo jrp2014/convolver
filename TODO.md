@@ -850,6 +850,10 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-39 — Name the C++ inspection option for its engine latency.** 5 December 2026, PR #536 ([library guide](docs/develop/library.md#inspecting-configurations)).
+- [x] **CI-81 — Build the candidates only when a guide's checked content
+  changes.** 5 December 2026, PR #551, at jrp's request
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
 - [x] **DOC-74 — Tell users of the 2006 Windows Convolver which plug-in to
   load.** 5 December 2026, PR #550, at jrp's request
   ([from the 2006 Windows Convolver](docs/use/install.md#from-the-2006-windows-convolver)).

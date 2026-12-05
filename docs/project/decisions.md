@@ -311,6 +311,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   freeze before 1.0, measured on the same runners before and after with the
   same checks made (jrp, from the engineering audit of 0.22.80). See
   [CI triggers](../develop/ci.md#ci-triggers).
+- **5 December 2026.** jrp, asking "why do we need full ci for a
+  documentation change??" after one-sentence edits to `plugins.md` and
+  `install.md` built every candidate package, chose to narrow the
+  8 November rule now: a guide builds the candidates only when its marked
+  commands or images change. See
+  [when pull requests build the candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
 
 ## Releases
 

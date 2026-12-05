@@ -38,6 +38,7 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- REL-39: C++ callers set the engine latency for inspection with `InspectionOptions::latency_frames` (formerly `block_frames`). The command-line option and inspection JSON keep their existing names.
 - Documentation (DOC-74): the installation guide tells Windows users of the
   2006 Convolver that this one is a different plug-in, `Convolver.vst3`
   rather than `convolverVST.dll`: insert it from the host's VST3 plug-ins,
@@ -124,6 +125,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- CI (CI-81): an edit to a guide in `docs/use/` builds the plug-in
+  distribution candidates only when it changes what they check in that
+  guide: a marked command (with a refused example's quoted message), a
+  marker, or which image files the page shows. Before, any edit to a guide
+  that had such a command or image built all five packages. A new, removed
+  or unreadable guide still builds them when it has either
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
 - Host tests (EDGE-5): [compare Convolver with bundled ReaVerb](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)
   on the same filters in a private REAPER session, including a monitored
   signal, a six-output revision and project recall.
