@@ -644,7 +644,7 @@ The error codes are:
 
 | Code | The problem |
 | --- | --- |
-| `syntax` | The text is not a valid configuration or list, or a file is neither text nor a sound file |
+| `syntax` | The text is not a valid configuration or list, a file is neither text nor a sound file, or a plug-in preset (`.vstpreset` or `.aupreset`) was given as the filter |
 | `syntax-only-scope` | `--syntax-only` was given an IR file or a list, which it does not check |
 | `unreadable` | The filter given, or a list entry, is not there or cannot be read (permissions, a read error) |
 | `missing-asset` | An IR file named by a configuration is not there, or is `-` |

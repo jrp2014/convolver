@@ -64,8 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
-| **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
 | **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
@@ -250,21 +248,6 @@ Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-22 — Recognise an `.aupreset` given as a filter.** An
-  `.aupreset` is XML text, so `convolver-preset room.aupreset x.vstpreset`
-  and `convolver --inspect room.aupreset` read it as a configuration list
-  and report `There is no file at <?xml version="1.0" encoding="UTF-8"?>`.
-  **Done when** both say that an `.aupreset` is not a filter they read (and
-  that `convolver-preset` converts only a `.vstpreset`), with a test.
-- [ ] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
-  Most errors from `portable/audio_toolbox.cpp`, the saved-state and preset
-  readers, and bare `std::filesystem` or libsndfile failures reach users
-  without a Cause or Fix and in internal terms (Core Audio codes, "missing
-  state length", `atom:Chunk`), where `portable/io.cpp` advises (outside
-  audit of 0.22.79, Tier 3; jrp kept it as an item, 4 December 2026).
-  **Done when** each says what happened in the user's words with a Cause
-  and Fix, checked by `native.audio_toolbox` and the state and adapter
-  tests.
 
 ## Plug-ins: VST3, LV2 and AU
 

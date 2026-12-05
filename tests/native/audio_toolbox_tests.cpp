@@ -3,6 +3,7 @@
 // with libsndfile. Every filter both can read must give the same configuration,
 // sample for sample, and the files either refuses must be refused by both,
 // with the same diagnostic code. macOS only, as the reader is.
+#include "advice.hpp"
 #include "b_format.hpp"
 #include "config_parse.hpp"
 #include "convolver/io.hpp"
@@ -437,21 +438,29 @@ void run(const fs::path& dir) {
             } catch (const std::exception& e) {
                 message = e.what();
             }
-            // The rate is checked after the file is opened, the path that leaked.
-            const bool after_opening = message.find("800000") != std::string::npos;
+            // The rate is checked after the file is opened, the path that
+            // leaked; DIAG-29: with a Cause and Fix.
+            const bool after_opening = message.find("800000") != std::string::npos &&
+                                       message.find("\nCause: ") != std::string::npos &&
+                                       message.find("\nFix: ") != std::string::npos;
             require(after_opening,
                     name + " is refused for its rate, after it was opened: '" + message + "'");
         }
         std::string message;
+        Advice advice;
         try {
             reader.open(dir / "unsized-unknown.wav");
         } catch (const std::exception& e) {
             message = e.what();
+            advice = detail::advice_of(e);
         }
         if (i == 0)
             std::cout << "unsized-unknown.wav: " << message << '\n';
-        // The message a status from AudioToolbox gets, not one of the reader's own checks.
-        require(message.find("cannot open sound file") != std::string::npos,
+        // The message a status from AudioToolbox gets, not one of the reader's
+        // own checks; DIAG-29: with a Cause that keeps the code, and a Fix.
+        require(message.find("cannot open sound file") != std::string::npos &&
+                    advice.cause.find("Core Audio error") != std::string::npos &&
+                    !advice.fix.empty(),
                 "unsized-unknown.wav is refused by AudioToolbox: '" + message + "'");
         require(load(dir / "unsized.wav", reader).paths.size() == 1, "unsized.wav loads again");
     }
@@ -467,6 +476,25 @@ void run(const fs::path& dir) {
     } catch (const std::exception& e) {
         require(std::string(e.what()).find("not-there.wav") != std::string::npos,
                 std::string("the missing filter is named: ") + e.what());
+    }
+    // DIAG-29: the reader's own refusals say what happened with a Cause and
+    // Fix, as the libsndfile reader's do: a missing file, a folder, and a
+    // file macOS does not recognise as sound.
+    text_file(dir / "notes.wav", "These are not samples.\n");
+    for (const auto& [name, cause] :
+         {std::pair{"not-there.wav", "There is no file at that path."}, std::pair{"", "not a file"},
+          std::pair{"notes.wav", "Core Audio error"}}) {
+        Advice advice;
+        try {
+            reader.open(dir / name);
+        } catch (const std::exception& e) {
+            advice = detail::advice_of(e);
+        }
+        std::cout << (*name ? name : "the folder") << ": " << detail::advice_line(advice) << '\n';
+        require(advice.problem.starts_with("cannot open sound file ") &&
+                    advice.cause.find(cause) != std::string::npos && !advice.fix.empty(),
+                std::string(*name ? name : "the folder") +
+                    ": refused with a Cause and Fix: " + detail::advice_line(advice));
     }
 }
 } // namespace

@@ -51,6 +51,17 @@ inline constexpr std::string_view permissions_fix =
     "Give the program access to that folder (on macOS: System Settings, Privacy & Security, "
     "Files and Folders), or check the permissions of the file and of the folders that hold it.";
 
+// DIAG-29: a saved project or preset that ends before all of its data, as
+// every reader of the saved state reports it (state_read_message() names
+// what was being read).
+inline Advice state_cut_short() {
+    return {"it ends before all of its data",
+            "The project or preset was cut short, perhaps while it was saved or copied, or it is "
+            "damaged.",
+            "Load the filter again, then save the project.",
+            {}};
+}
+
 // The parts as one text, leaving out empty ones. The problem is a phrase
 // that follows "file:line: " or "error: ", so it starts in lower case
 // (unless it starts with a name) and has no full stop; the other parts are
