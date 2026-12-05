@@ -126,8 +126,9 @@ Foundation items are parked by owner decision instead.
   the final licence review (the
   [review of 0.22.87](docs/archive/reviews/2026-12-05-licence-review.md),
   5 December 2026, found libsndfile's ALAC code and jrp chose
-  GPL-3.0-or-later for the programs that contain it; **remains** jrp's
-  sign-off of the review on the 1.0 candidate's packages). The pipeline's production path exists and
+  GPL-3.0-or-later for the programs that contain it; jrp signed it off the
+  same day; **remains** confirming that the 1.0 candidate's packages hold
+  the same dependencies, or reviewing any that changed). The pipeline's production path exists and
   refuses while `production_enabled` is false. The published 0.22.27,
   0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
