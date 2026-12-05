@@ -136,6 +136,16 @@ FIRST_USE = re.compile(r'<!-- first-use-example -->\s*```sh\n(.*?)\n```', re.DOT
 GUIDES = 'docs/use/'
 EXAMPLE = re.compile(r'<!-- (?:executable|refused)-example -->')
 IMAGE = re.compile(r'!\[|<img\s')
+# What the candidates' documentation check runs from a guide: each marked
+# example's kind, its command and, for a refused one, the message it quotes
+# (tests/release/documentation_examples.py reads them the same way); and
+# each image's file, which the package must hold (CI-81).
+EXAMPLE_BLOCK = re.compile(
+    r'<!-- (executable|refused)-example -->\s*```sh\n(.*?)\n[ \t]*```'
+    r'(?:(?:(?!<!--|```).)*?```text\n(.*?)\n[ \t]*```)?',
+    re.DOTALL,
+)
+IMAGE_FILE = re.compile(r'!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img\s[^>]*?src\s*=\s*["\']([^"\']+)')
 
 # Files that only one plug-in format builds or tests (CI-13). Nothing outside
 # these folders and the format's workflow may refer to them; the shared
@@ -464,13 +474,32 @@ def carried_versions(path, commits):
     return texts or None
 
 
+def shown(text):
+    """What the candidates check in a guide: its marked examples and images
+    (CI-81). Markers count on their own too, so a marker the check cannot
+    read still counts as a change."""
+    examples = [
+        (kind, command, ' '.join((message or '').split())) for kind, command, message in EXAMPLE_BLOCK.findall(text)
+    ]
+    return len(EXAMPLE.findall(text)), examples, len(IMAGE.findall(text)), IMAGE_FILE.findall(text)
+
+
 def guide_needs_candidates(path, commits=None):
-    """Whether a guide has a command the candidates run, or shows an image,
-    before or after the change: before is the base commit (HEAD^1), or,
-    for a result carried forward, each of COMMITS (CI-69). A page that
-    cannot be read counts as one."""
+    """Whether a change to a guide alters what the candidates check in it:
+    a command they run or an image they package (CI-81). The other side of
+    the change is the base commit (HEAD^1), or, for a result carried
+    forward, each of COMMITS (CI-69). A page that is new, removed, missing
+    from one of those commits, or that cannot be read counts as changed
+    when any version has an example or an image; edits elsewhere on the
+    page change nothing the candidates check."""
     texts = versions(path) if commits is None else carried_versions(path, commits)
-    return texts is None or any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
+    if texts is None:
+        return True
+    expected = 2 if commits is None else 1 + len(commits)
+    if len(texts) != expected:
+        return any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
+    first = shown(texts[0])
+    return any(shown(text) != first for text in texts[1:])
 
 
 def carried_kind(path):
