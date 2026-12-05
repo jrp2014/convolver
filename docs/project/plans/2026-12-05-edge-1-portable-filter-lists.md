@@ -31,7 +31,7 @@ load is silent. Choosing an individual filter remains available.
 
 The [recorded decisions](../../../changes/EDGE-1.md) cover this behaviour,
 the existing versioned project state and its size limit. They add no
-settings or modes. The proposals needing jrp's decision are below.
+settings or modes. The exact saved representation still needs review.
 
 ## How a filter is chosen
 
@@ -71,13 +71,25 @@ rate and channels together.
 | --- | --- |
 | Matching crossover | “Playing crossover.cfg at 48 kHz. It reads inputs 1 and 2 and feeds six outputs.” |
 | Host running at 96 kHz with two inputs and six outputs, fully wet | “Silent. No entry fits 96 kHz with two inputs and six outputs. Switch to 48 kHz to use the crossover.” |
+| Bypass on, 44.1 kHz stereo, list includes the crossover | “Silent. No entry fits 44.1 kHz stereo. This list includes a crossover, so bypass is muted to keep unfiltered audio off the crossover outputs. Set the track to 48 kHz stereo. Turn bypass off to hear the stereo filter.” |
 | Only dry audio is audible | “Only the dry signal plays. No filter in this list fits the current format.” Follow with a format this host can use. |
 | Replacement list missing an IR | “Could not load room96.wav for stereo96.cfg. The previous filter is still playing. Restore the missing file and reload the list.” |
 | List too large | “This list is too large to save with the project. Choose a smaller list or an individual filter.” |
 
+For the crossover example, the short Status can say “Silent. No match.
+Crossover bypass muted.” Show the reason and a matching rate and channel
+setup in the window itself and in the textual log available without it.
+Take the suggested format from the accepted list and the adapter.
+
 If the host format is still unknown, say that Convolver is waiting for it.
 On a refused replacement, report what actually remained active. Distinguish
 the chosen list's name from the entry now playing after a switch or reopen.
+
+When no entry matches, silence includes bypass and Mix’s dry share if any
+retained filter has unequal input and output counts. The existing rule for
+unequal host counts also mutes dry audio. Once an entry matches, that entry’s
+usual bypass and Mix rules apply. An all-equal-count list on an equal-count
+host keeps the existing mismatch behaviour.
 
 ## Work needed
 
@@ -137,21 +149,13 @@ the chosen list's name from the entry now playing after a switch or reopen.
    separately from the playing entry. Restore and format switches read the
    embedded entries even when the original paths are gone.
 
-## Decisions still needed from jrp
+## Saved representation still to review with jrp
 
-- **Bypass when nothing matches a mixed list.** Proposed rule: if the host
-  counts differ or any retained filter has unequal counts, silence includes
-  Mix's dry share and the plug-in's bypass. On a 44.1 kHz stereo track the
-  example list would therefore be silent even with bypass on, because it also
-  contains a crossover. Say so explicitly. At 96 kHz on stereo the matched
-  stereo filter has normal bypass. For a list containing only equal-count
-  filters on an equal-count host, keep today's dry/bypass behaviour. Confirm
-  the mixed-list rule before coding.
-- **Permanent saved representation.** Review the exact CNVS layout before
-  coding it (version 6 if still available). Specify flags, field order, lengths,
-  padding, optional settings, unnamed lists and validation. Keep the settings
-  prefix bounded and entry metadata in the list body. Update the version
-  list in [identities.json](../../../plugins/identities.json) with the codec.
+Review the exact CNVS layout before coding it (version 6 if still available).
+Specify flags, field order, lengths, padding, optional settings, unnamed lists
+and validation. Keep the settings prefix bounded and entry metadata in the
+list body. Update the version list in [identities.json](../../../plugins/identities.json)
+with the codec.
 
 The proposed scope keeps today's count-based speaker selection, existing
 chooser availability and clean restart at a host rate change. Selecting by
@@ -177,6 +181,12 @@ crossfading across different sample rates would be separate product choices.
   and on recovery. Check the gain with cold and warm caches at activation
   and on the adapter's supported live and offline paths. Exercise a reset,
   a live crossfade, stale preparation and preparation failure.
+- With the example list on a 44.1 kHz stereo track, feed a nonzero signal.
+  Check silence on every output with plug-in bypass on and again with
+  bypass off and Mix fully dry. Check that the message names the crossover
+  and offers a valid format. Apply that change with the same list loaded:
+  at 48 kHz stereo verify normal stereo bypass, then the filtered audio
+  with bypass off and Mix fully wet.
 - In REAPER use one VST3 instance, choose a real list and close the window.
   Check the actual processing format during play and render. The REAPER
   7.86 baseline on macOS arm64 with Convolver 0.22.87 switched rates to

@@ -737,8 +737,9 @@ and the owner's decision its row names, and keeps its
   and Copy Diagnostics name what plays. When nothing fits, keep the list
   and say what is audible and which format would work. A refused import
   leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
-  records the current journey test and the mixed-list bypass and wire-format
-  decisions still needed. Effort M.
+  covers the current journey test and the saved format still to review.
+  With no match and a crossover in the list, even plug-in bypass stays
+  silent. Explain why and give a matching rate and channel setup. Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.
