@@ -14,4 +14,4 @@
 ## Done
 
 - [x] **DOC-67 — Start the checking guides from the installers.** 5 December
-  2026 ([check a stereo filter in a host](../docs/use/check-a-stereo-filter.md#1-install-convolver)).
+  2026, PR #525 ([check a stereo filter in a host](../docs/use/check-a-stereo-filter.md#1-install-convolver)).

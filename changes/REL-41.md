@@ -19,4 +19,4 @@
 ## Done
 
 - [x] **REL-41 — Ship the listening clip in the binary packages.** 5 December
-  2026 ([smoke test](../docs/develop/host-testing.md#smoke-test-for-a-preview)).
+  2026, PR #525 ([smoke test](../docs/develop/host-testing.md#smoke-test-for-a-preview)).

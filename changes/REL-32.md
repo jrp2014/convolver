@@ -15,4 +15,4 @@
 ## Done
 
 - [x] **REL-32 — Name the package's example folder for what it holds.**
-  5 December 2026 ([where the examples are](../docs/use/first-sound-in-a-host.md#where-the-examples-are)).
+  5 December 2026, PR #525 ([where the examples are](../docs/use/first-sound-in-a-host.md#where-the-examples-are)).
