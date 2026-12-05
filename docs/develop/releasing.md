@@ -127,8 +127,8 @@ incomplete." for `developer-preview`, "Release." for any other (REL-26:
 the staged file against it, and a sealed package's channel against the
 policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
-inside it and in `licenses/` (`Convolver-AU.txt`, `GPL-3.0.txt`,
-`audiounitsdk.txt`). The Linux package also holds the LV2 bundle,
+inside it and in `licenses/` (`Convolver-AU.txt` and `audiounitsdk.txt`;
+every package holds `GPL-3.0.txt`). The Linux package also holds the LV2 bundle,
 `LV2/convolver.lv2` (LV2-5: the library and its two Turtle files), built
 against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
@@ -697,9 +697,19 @@ not yet met, with the production notes.
 
 ## Licences and corresponding source
 
-Convolver, and FFTW when a build selects it, are GPL-2.0-or-later; the Audio
-Unit is distributed under GPL-3.0-or-later because of AudioUnitSDK's Apache-2.0
-licence ([Audio Unit licence](../use/plugins.md#audio-unit-licence));
+Convolver's source, and FFTW when a build selects it, are GPL-2.0-or-later.
+The programs built with Apache-2.0 code are distributed under
+GPL-3.0-or-later: the Audio Unit because of AudioUnitSDK, and the tools, the
+LV2 plug-in and the VST3 plug-in outside macOS because libsndfile includes
+Apple's ALAC code ([licences](../use/install.md#licences) lists them and says
+why). Every package therefore holds `licenses/GPL-3.0.txt`,
+`licenses/Apache-2.0.txt` and `licenses/Convolver-libsndfile.txt` (Apple's
+attribution) beside `licenses/libsndfile.txt`, from `packaging/licenses/` and
+`plugins/au/`. `verify_artifact.py` refuses a new package without them, or
+whose VST3 credits or LV2 description give the wrong licence, and the
+installer checks hold the installed copies to the same rule
+(`libsndfile_licence_problems()` in `contract.py`). A candidate built before
+them, such as a publishing dry run's, passes those checks without them.
 libsndfile is LGPL-2.1-or-later; the VST3 SDK is MIT; AudioUnitSDK is
 Apache-2.0 (`licenses/audiounitsdk.txt` in macOS packages); the built-in
 PFFFT, in the Linux and Windows packages, carries FFTPACK's NCAR licence and

@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import trademarks  # noqa: E402
 
+sys.path.insert(0, str(ROOT / 'scripts/release'))
+from contract import libsndfile_licence_problems  # noqa: E402
+
 sys.path.insert(0, str(ROOT / 'tests/release'))
 from scratch import temporary_directory  # noqa: E402
 
@@ -130,6 +133,24 @@ def check_fft_notices(root, cli):
         assert (root / name).is_file(), f'{found.group(1)} build without its notice: {name}'
 
 
+# REL-1: the licence materials libsndfile's Apple ALAC code needs. A pull
+# request's publishing dry run checks a candidate built before them with these
+# scripts, so a package without this file passes here; verify_artifact.py
+# holds every new candidate to them, and the installer checks hold the
+# installed copies to them too.
+LIBSNDFILE_NOTICE = 'licenses/Convolver-libsndfile.txt'
+
+
+def check_licences(root):
+    if (root / LIBSNDFILE_NOTICE).is_file():
+        problems = libsndfile_licence_problems(
+            root,
+            macos=platform.system() == 'Darwin',
+            dependencies=(root / 'licenses/DEPENDENCIES.json').is_file(),
+        )
+        assert not problems, f'licence materials: {problems}'
+
+
 def check(root, validator=None, probe=None, version=None):
     root = Path(root).resolve()
     for name in (
@@ -150,6 +171,7 @@ def check(root, validator=None, probe=None, version=None):
     check_audio_unit(root, version)
     check_lv2(root)
     check_trademarks(root)
+    check_licences(root)
     cli, tool, exporter = (
         staged_tool(root, name) for name in ('convolver', 'convolver-preset', 'convolver-equalizer-apo')
     )

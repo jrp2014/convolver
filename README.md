@@ -371,9 +371,12 @@ explains where the code came from and
 
 ## Licence
 
-GNU General Public License, version 2 or (at your option) any later version;
-see [COPYING](COPYING). The Audio Unit is distributed under version 3 or later
-([why](docs/use/plugins.md#audio-unit-licence)). If you distribute a modified
+Convolver's source code is under the GNU General Public License, version 2 or
+(at your option) any later version; see [COPYING](COPYING). The command-line
+tools, the Audio Unit, the LV2 plug-in and the VST3 plug-in on Windows and
+Linux are distributed under version 3 or later, because libraries they are
+built with include Apache-2.0 code
+([which, and why](docs/use/install.md#licences)). If you distribute a modified
 plug-in build, first give it its own identities
 ([how](docs/develop/plugin-identities.md#if-you-distribute-a-modified-build)).
 
