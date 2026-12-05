@@ -1,5 +1,6 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
+# CI-11 unsplit timing run, with the shared compiler action in PR scope.
 name: Newest compiler
 description: >-
   Puts the newest formal release of a compiler first on PATH, so the job's
