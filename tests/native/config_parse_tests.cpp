@@ -166,6 +166,36 @@ int main() {
                         .starts_with("t.cfg:6:1: route channel out of range: 2; included from "
                                      "inner.txt:2; included from outer.txt:4\nCause: "),
                 "include chain is reported innermost first, on the problem line");
+        // DIAG-22: a plug-in preset given as a filter is named as one, not
+        // read as a list whose first entry is its XML declaration.
+        const auto preset = [](std::string_view text, const char* name) {
+            try {
+                parse_configuration_text(text, name);
+            } catch (const ConfigurationError& e) {
+                return advice_of(e);
+            }
+            throw std::runtime_error(std::string("a preset was parsed: ") + name);
+        };
+        const std::string plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist "
+                                  "PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"\">\n<plist "
+                                  "version=\"1.0\">\n<dict/>\n</plist>\n";
+        const auto au = preset(plist, "Room.AUPRESET");
+        require(au.problem ==
+                        "Room.AUPRESET: an Audio Unit preset (.aupreset), not a filter Convolver "
+                        "reads" &&
+                    au.fix.find("convolver-preset converts only a .vstpreset") != std::string::npos,
+                "an .aupreset is named as a preset");
+        require(preset(plist, "room.txt").problem.starts_with("room.txt: an Apple property list"),
+                "a renamed property list");
+        require(preset("anything", "room.vstpreset")
+                    .problem.starts_with("room.vstpreset: a VST3 preset"),
+                "a .vstpreset by its name");
+        require(preset(std::string_view("VST3\x01\0\0\0", 8), "room.bin")
+                    .problem.starts_with("room.bin: a VST3 preset"),
+                "a renamed .vstpreset");
+        require(parse_configuration_text("<?xml.wav\n", "list.txt").kind ==
+                    ParsedDocument::Kind::list,
+                "XML-looking text without a property list is still a list");
         std::cout << "configuration parser tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <locale>
+#include <optional>
 #include <sstream>
 
 namespace convolver::detail {
@@ -204,7 +205,50 @@ struct Parser {
 bool binary_byte(unsigned char c) noexcept {
     return c == 0 || (c < 32 && c != '\n' && c != '\r' && c != '\t');
 }
+// DIAG-22: a plug-in preset given where a filter is read, which would
+// otherwise be read as a list of names (an .aupreset is XML text) or as an
+// unknown binary file. Known by its name, or, renamed, by how it starts: an
+// .aupreset is an Apple property list, a .vstpreset starts "VST3".
+std::optional<Advice> plugin_preset(std::string_view text, const std::filesystem::path& source) {
+    auto extension = source.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    auto start = text;
+    if (start.starts_with("\xef\xbb\xbf"))
+        start.remove_prefix(3);
+    start.remove_prefix(std::min(start.find_first_not_of(" \t\r\n"), start.size()));
+    const bool property_list =
+        start.starts_with("bplist00") ||
+        ((start.starts_with("<?xml") || start.starts_with("<!DOCTYPE plist") ||
+          start.starts_with("<plist")) &&
+         text.find("<plist") != std::string_view::npos);
+    constexpr auto made_from =
+        "Choose the IR file, .cfg or configuration list the preset was made from.";
+    if (extension == ".aupreset" || property_list)
+        return Advice{extension == ".aupreset"
+                          ? "an Audio Unit preset (.aupreset), not a filter Convolver reads"
+                          : "an Apple property list, as an Audio Unit preset (.aupreset) is, not a "
+                            "filter Convolver reads",
+                      "Convolver reads a filter from an IR file, a .cfg or a configuration "
+                      "list. An .aupreset holds the settings a host saved for an Audio Unit, "
+                      "and only a host opens it.",
+                      std::string(made_from) +
+                          " To use the preset, choose it in the host's preset menu; "
+                          "convolver-preset converts only a .vstpreset into the other preset "
+                          "formats.",
+                      {}};
+    if (extension == ".vstpreset" || (text.starts_with("VST3") && not_configuration_text(text)))
+        return Advice{"a VST3 preset (.vstpreset), not a filter read here",
+                      "Here Convolver reads a filter from an IR file, a .cfg or a configuration "
+                      "list. A .vstpreset is chosen in the plug-in's window, or converted with "
+                      "convolver-preset.",
+                      made_from,
+                      {}};
+    return std::nullopt;
+}
 std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
+    if (auto preset = plugin_preset(text, p.source))
+        p.fail(0, 0, std::move(*preset));
     if (text.size() > max_text_bytes)
         p.fail(0, 0,
                Advice{"the file is too large for a configuration",
