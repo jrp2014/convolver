@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published sixteen developer previews. The latest,
-[0.22.79](https://github.com/jrp2014/convolver/releases/tag/v0.22.79)
-(4 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
+**In short:** jrp has published seventeen developer previews. The latest,
+[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87)
+(5 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -69,6 +69,7 @@ Check the open pull requests for an ID before starting anything.
 | **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
+| **PLUG-82** | The Mac window's Gain or Mix field shows a preset's value while it keeps focus | jrp's 0.22.87 smoke test |
 
 ### Depends on
 
@@ -128,7 +129,7 @@ Foundation items are parked by owner decision instead.
   Windows packages unsigned, verified minimum versions, dependency closure and
   the final licence review. The pipeline's production path exists and
   refuses while `production_enabled` is false. The published 0.22.27,
-  0.22.33, 0.22.41, 0.22.68 and 0.22.79 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
+  0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
   candidate and its evidence file. The 1.0 release notes repeat,
   under What changed, the C++ interfaces preview users of the library lose
@@ -385,6 +386,17 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
+- [ ] **PLUG-82 — A focused value field shows a preset's value.** In jrp's
+  0.22.87 smoke test in REAPER (5 December 2026), after typing `42` in the
+  Mac window's Mix field and pressing Return with focus left there, loading
+  a 100%-wet preset moved the audio, the host's parameter and the slider to
+  100% but the field kept reading `42` until Tab moved focus; reproduced
+  twice ([record](docs/archive/reviews/2026-12-05-smoke-0.22.87.md)). The
+  refresh in `plugins/editor/mac/setting_rows.mm` skips any field with a
+  `currentEditor`, which a field keeps after Return; the Gain field and the
+  Audio Unit share the code. **Done when** a field that is not being typed
+  in shows each new value, a half-typed value still survives refreshes, and
+  `au.editor` checks both.
 - [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
   processor handover (`host`, `retiring`, `handover`, `playing` in
   `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
