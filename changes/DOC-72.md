@@ -18,4 +18,5 @@
 ## Done
 
 - [x] **DOC-72 — Mac screenshots in the user guides.** 5 December 2026,
-  from jrp's offer of screenshots and his 0.22.87 smoke-test captures.
+  PR #524 ([Convolver's window](../docs/use/plugin-window.md)), from jrp's
+  offer of screenshots and his 0.22.87 smoke-test captures.

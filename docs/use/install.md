@@ -38,9 +38,9 @@ computer; the [status page](../project/status.md) says what has.
    [unsigned previews](#unsigned-previews).
 3. In **Destination Select**, choose **Install for me only** for your home
    folder's `~/Library` or **Install for all users of this computer** for
-   `/Library`. Before you choose, the installer lists the Convolver versions
-   already in both places and gives the rule each choice follows (see
-   [older copies](#older-copies-on-macos)).
+   `/Library`. If Convolver is already installed, a warning when the
+   installer opens lists the versions in both places and gives the rule
+   each choice follows (see [older copies](#older-copies-on-macos)).
 
    <img src="images/mac-installer-destination.jpg" alt="The Convolver 0.22.87 installer on macOS at Destination Select, asking How do you want to install this software? with Install for all users of this computer selected and Install for me only below it" width="500">
 

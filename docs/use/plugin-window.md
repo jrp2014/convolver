@@ -31,7 +31,8 @@ differences listed after the description.
 
 A host's generic controls, as above in GarageBand, set the same Gain, Gain
 mode, Mix and Latency, and show the Status parameter, but not the filter
-facts, the message or Choose Filter.
+facts, the message or Choose Filter: switch to the plug-in's own view to
+choose a filter.
 
 ## What the window shows
 
@@ -195,8 +196,8 @@ From the top, the window has:
   Diagnostics** for a fault in Convolver itself.
 
   After a refused choice, the note names the attempted file or preset when
-  known. The box gives the reason in bold (`The filter is for 48000 Hz, and
-  the host runs at 44100 Hz.`), then what plays now (the previous filter,
+  known. The box gives the reason in bold (`The filter is for 44100 Hz, and
+  the host runs at 48000 Hz.`), then what plays now (the previous filter,
   or silence), then the quickest fix: on a stereo track, for example,
   “Choose a mono, stereo or true-stereo filter for this stereo track.” Open
   **Technical details** for the whole explanation (its **Failed load
