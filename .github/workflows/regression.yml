@@ -53,6 +53,8 @@ jobs:
               # Checks of the repository itself (CTest label "repository") run in
               # one full build per OS; see docs/develop/testing.md#which-configurations-run-which-tests.
               {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": ""},
+              # CI-11: run the Linux Clang Ooura suite on a second standard runner.
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "ooura_only": true},
               # FFMPEG-1: native.ffmpeg_pipe runs where FFmpeg is installed.
               {"os": "ubuntu-latest", "cxx": "g++", "build": "Release", "sanitizers": "OFF",
                "full_tests": "-LE repository", "packages": "ffmpeg"},
@@ -71,7 +73,7 @@ jobs:
   unix:
     needs: scope
     if: needs.scope.outputs.build == 'true'
-    name: ${{ matrix.os }} / ${{ matrix.cxx }} / ${{ matrix.build }}
+    name: ${{ matrix.os }} / ${{ matrix.cxx }} / ${{ matrix.build }}${{ matrix.ooura_only && ' / Ooura' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -109,15 +111,16 @@ jobs:
         with:
           key: native-${{ matrix.os }}-${{ matrix.cxx }}-${{ matrix.build }}
           max-size: 1G
-          save: ${{ github.event_name != 'pull_request' }}
+          save: ${{ github.event_name != 'pull_request' && !matrix.ooura_only }}
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }}
           -DCONVOLVER_FFT_BACKEND=${{ matrix.fft || 'AUTO' }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: Build production targets and tests
-        run: cmake --build build
+        run: cmake --build build ${{ matrix.ooura_only && '--target convolver_cli' || '' }}
       - name: Test
+        if: matrix.ooura_only != true
         run: ctest --test-dir build --output-on-failure --output-junit junit.xml ${{ matrix.full_tests }}
       # FFMPEG-1: CMake registers native.ffmpeg_pipe only where it finds
       # FFmpeg, so the job that installs it checks that the test exists.
@@ -126,11 +129,14 @@ jobs:
         run: >-
           ctest --test-dir build -N -R '^native\.ffmpeg_pipe$' | grep -q 'Total Tests: 1$'
       # Formatting is checked by the lint workflow (pre-commit), not here.
-      - name: Portable static analysis
+      - name: Install clang-tidy
         if: runner.os == 'Linux' && matrix.cxx == 'clang++'
         run: |
           python -m pip install --upgrade clang-tidy
           clang-tidy --version
+      - name: Portable static analysis
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && !matrix.ooura_only
+        run: |
           # CI-40: every source directly in portable/ that this build
           # compiles, chosen from its compile_commands.json, so a new file is
           # analysed without editing a list; the vendored code in
@@ -141,6 +147,7 @@ jobs:
       - name: Linked versions
         run: ./build/convolver --version
       - name: Core-only preset without file or Python dependencies
+        if: matrix.ooura_only != true
         run: |
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -173,6 +180,7 @@ jobs:
       # this step is its core suite with the same compiler and flags as each
       # native job (SSE on Linux, NEON on macOS, which ships Accelerate).
       - name: Build and test the built-in PFFFT backend
+        if: matrix.ooura_only != true
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
@@ -186,8 +194,10 @@ jobs:
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
           grep -Fq "FFT backend: PFFFT / $pffft_version, " <<<"$version"
       - name: Compare FFTW and PFFFT output
+        if: matrix.ooura_only != true
         run: python tests/native/backend_equivalence.py build/convolver build-pffft/convolver
       - name: Build and test the dependency-free Ooura backend
+        if: runner.os != 'Linux' || matrix.cxx != 'clang++' || matrix.ooura_only
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
@@ -198,13 +208,17 @@ jobs:
             -LE 'repository|backend-independent'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
+        if: runner.os != 'Linux' || matrix.cxx != 'clang++' || matrix.ooura_only
         run: python tests/native/backend_equivalence.py build/convolver build-ooura/convolver
       # The analysis above covers the FFTW build; the built-in backends'
       # adapters are compiled only in their own builds.
-      - name: Static analysis of the built-in FFT backends
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++'
+      - name: Static analysis of the PFFFT adapter
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && !matrix.ooura_only
         run: |
           run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
+      - name: Static analysis of the Ooura adapter
+        if: matrix.ooura_only
+        run: |
           run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
