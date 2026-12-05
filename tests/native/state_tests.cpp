@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/host.hpp"
+#include "host_log.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -358,6 +359,48 @@ int main() {
         for (std::size_t i = 8; i < 12; ++i)
             corrupt[i] = std::byte{255};
         rejects([&] { decode_host_state(corrupt); });
+        // DIAG-29: each refusal says what is wrong in the user's words, with
+        // a Cause and Fix, and never in the codec's own terms.
+        const auto message = [](const std::vector<std::byte>& damaged) {
+            try {
+                (void)decode_host_state(damaged);
+            } catch (const std::exception& e) {
+                return state_read_message(e);
+            }
+            throw std::runtime_error("damaged state accepted");
+        };
+        const auto plain = [](const Advice& a, const std::string& words) {
+            return a.problem == "the saved project or preset could not be read: " + words &&
+                   !a.cause.empty() && !a.fix.empty() &&
+                   (a.problem + a.cause + a.fix).find("host state") == std::string::npos;
+        };
+        const auto cut = message(std::vector(bytes.begin(), bytes.end() - 1));
+        require(plain(cut, "it ends before all of its data") &&
+                    cut.cause.find("cut short") != std::string::npos,
+                "a state cut short says so");
+        corrupt = bytes;
+        corrupt[0] = std::byte{0};
+        require(plain(message(corrupt), "it was not saved by Convolver"),
+                "another plug-in's state");
+        corrupt = bytes;
+        corrupt.push_back(std::byte{0});
+        require(plain(message(corrupt), "it holds more data than its filter takes"),
+                "a state with more data");
+        corrupt = bytes;
+        corrupt[8] = std::byte{255};
+        require(plain(message(corrupt), "its record of what it holds is damaged"),
+                "a state with damaged flags");
+        corrupt = bytes;
+        corrupt[4] = std::byte{0};
+        require(plain(message(corrupt), "its version number, 0, is not one Convolver writes"),
+                "a state with version 0");
+        try {
+            (void)decode_host_state(max_host_state_bytes + 1, [](std::span<std::byte>) {});
+            throw std::runtime_error("a state above the limit accepted");
+        } catch (const std::length_error& e) {
+            require(plain(state_read_message(e), "it is larger than Convolver's limit of 64 MiB"),
+                    "a state above the limit");
+        }
         state.configuration->paths[0].impulse[0] = NAN;
         rejects([&] { encode_host_state(state); });
         require(!decode_host_state(encode_host_state({})).configuration, "default state");

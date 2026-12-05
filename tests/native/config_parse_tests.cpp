@@ -166,6 +166,55 @@ int main() {
                         .starts_with("t.cfg:6:1: route channel out of range: 2; included from "
                                      "inner.txt:2; included from outer.txt:4\nCause: "),
                 "include chain is reported innermost first, on the problem line");
+        // DIAG-22: a plug-in preset given as a filter is named as one, not
+        // read as a list whose first entry is its XML declaration.
+        const auto preset = [](std::string_view text, const char* name) {
+            try {
+                parse_configuration_text(text, name);
+            } catch (const ConfigurationError& e) {
+                return advice_of(e);
+            }
+            throw std::runtime_error(std::string("a preset was parsed: ") + name);
+        };
+        const std::string plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist "
+                                  "PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"\">\n<plist "
+                                  "version=\"1.0\">\n<dict/>\n</plist>\n";
+        const auto au = preset(plist, "Room.AUPRESET");
+        require(au.problem ==
+                        "Room.AUPRESET: an Audio Unit preset (.aupreset), not a filter Convolver "
+                        "reads" &&
+                    au.fix.find("convolver-preset converts only a .vstpreset") != std::string::npos,
+                "an .aupreset is named as a preset");
+        require(preset(plist, "room.txt").problem.starts_with("room.txt: an Apple property list"),
+                "a renamed property list");
+        require(preset(std::string_view("bplist00\x01\0", 10), "room.aupreset")
+                    .problem.starts_with("room.aupreset: an Audio Unit preset"),
+                "a binary property list");
+        const auto renamed = preset(std::string_view("VST3\x01\0\0\0", 8), "room.bin");
+        require(renamed.problem.starts_with("room.bin: a VST3 preset") &&
+                    renamed.fix.find("give it a name ending in .vstpreset") != std::string::npos,
+                "a renamed .vstpreset");
+        // Already named .vstpreset: not told to rename it.
+        const auto named = preset(std::string_view("VST3\x01\0\0\0", 8), "room.vstpreset");
+        require(named.problem.starts_with("room.vstpreset: a VST3 preset") &&
+                    named.fix.find("name ending") == std::string::npos &&
+                    named.fix.find("plug-in window") != std::string::npos,
+                "a .vstpreset is not told to take its own name");
+        // A cut-short .aupreset, without </plist>, is still named as one.
+        require(preset(plist.substr(0, plist.find("<dict/>")), "room.aupreset")
+                    .problem.starts_with("room.aupreset: an Audio Unit preset"),
+                "a cut-short .aupreset");
+        // Known by content alone (Codex's review of #538): a list or
+        // configuration keeps reading whatever its name, and so does a list
+        // whose first entry starts like a preset.
+        for (const auto* list : {"<?xml.wav\n", "bplist00.wav\n", "<plist.wav\n", "VST3.wav\n",
+                                 "<?xml.wav\n<plist.wav\n"})
+            for (const auto* name : {"list.txt", "list.aupreset", "list.vstpreset"})
+                require(parse_configuration_text(list, name).kind == ParsedDocument::Kind::list,
+                        "a list that starts like a preset is still a list");
+        require(parse_configuration_text("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n", "room.aupreset")
+                        .kind == ParsedDocument::Kind::configuration,
+                "a configuration named .aupreset is still a configuration");
         std::cout << "configuration parser tests passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
