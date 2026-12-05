@@ -27,23 +27,29 @@ using convolver::Advice;
 
 inline constexpr std::string_view advice_labels[] = {"Cause: ", "Fix: ", "Note: "};
 
+// ROBUST-14: whether the system refused to let this program look at a path
+// (Unix modes give EACCES, macOS privacy and sandbox refusals EPERM).
+inline bool access_refused(const std::error_code& error) {
+    return error == std::errc::permission_denied || error == std::errc::operation_not_permitted;
+}
 // ROBUST-14: why a file that would not open was not read, or nothing when
 // there is no file at that path. A folder on the way that may not be
 // searched hides whether the file is there, so it is called neither missing
-// nor there. Wherever there is a cause, the permissions are worth checking.
+// nor there. Wherever there is a cause, access is worth checking.
 inline std::optional<std::string> open_failure_cause(const std::filesystem::path& path) {
     std::error_code error;
     if (std::filesystem::exists(path, error))
         return "The file is there, but this program may not read it.";
-    if (error == std::errc::permission_denied)
-        return "This program may not look inside a folder that holds it, so it cannot tell "
-               "whether the file is there.";
+    if (access_refused(error))
+        return "The system did not let this program look inside a folder that holds it, so it "
+               "cannot tell whether the file is there.";
     if (error)
         return "This program cannot tell whether the file is there.";
     return std::nullopt;
 }
 inline constexpr std::string_view permissions_fix =
-    "Check the permissions of the file and of the folders that hold it.";
+    "Give the program access to that folder (on macOS: System Settings, Privacy & Security, "
+    "Files and Folders), or check the permissions of the file and of the folders that hold it.";
 
 // The parts as one text, leaving out empty ones. The problem is a phrase
 // that follows "file:line: " or "error: ", so it starts in lower case

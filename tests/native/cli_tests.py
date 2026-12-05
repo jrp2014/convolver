@@ -667,7 +667,7 @@ def unsearchable_folder_tests(d):
                 text += ''.join(item['message'] for item in report['diagnostics'])
             assert p.returncode != 0, where
             assert 'cannot tell whether the file is there' in text, (where, text)
-            assert 'Check the permissions of the file and of the folders that hold it.' in text, (where, text)
+            assert 'check the permissions of the file and of the folders that hold it' in text, (where, text)
             for wrong in ('filesystem error', 'There is no file', 'The file is there'):
                 assert wrong not in text, (where, text)
     finally:

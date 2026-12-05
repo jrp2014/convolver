@@ -894,8 +894,7 @@ Resolver::Resolver(Visitor visitor, ErrorHandler on_error, ListObserver on_list,
             if (!ec)
                 return resolved;
             std::error_code status_error;
-            if (!std::filesystem::exists(p, status_error) &&
-                status_error != std::errc::permission_denied)
+            if (!std::filesystem::exists(p, status_error) && !access_refused(status_error))
                 throw std::filesystem::filesystem_error("cannot make canonical path", p, ec);
             return std::filesystem::absolute(p).lexically_normal();
         };
