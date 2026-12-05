@@ -123,8 +123,8 @@ chosen Mac Library, or the folder you chose on Windows).
 3. Paste Convolver's messages into **Messages**, or drag the log file onto
    the form to attach it.
 4. Add the filter if it is small: the `.cfg` file, or the IR's channels,
-   length and sample rate. The bundled examples in `presets/` and
-   `examples/first-use/` are best, if they show the problem too.
+   length and sample rate. The bundled examples in `examples/` are best, if
+   they show the problem too.
 
 **Keep private things out.** The log and Copy Diagnostics name file paths,
 which can include your user name and folder names; edit them before you

@@ -10,7 +10,8 @@ installed bundles' signatures hold (including Developer ID and tickets for
 signed packages); the installed component passes au.bundle's checks and
 `auval -strict`, which lists and loads its window; the installed CLI runs;
 an installation for all users moves the account's own copies to its Trash
-and removes its own tools (REL-30); and the shipped uninstall.sh removes
+and removes its own tools (REL-30); an update removes an earlier version's
+examples from presets/ (REL-32); and the shipped uninstall.sh removes
 every installed file.
 
 This is an automated package check, not clean-install qualification: the
@@ -59,6 +60,35 @@ def zip_files(archive):
 
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def seed_old_examples(support, *, system=False):
+    """Stage old packaged paths, a local edit and an unlisted same-name preset.
+    Use the same previous manifest and contents for both installer domains."""
+    with tempfile.TemporaryDirectory() as temporary:
+        stage = Path(temporary)
+        example = stage / 'presets/echo-48000-stereo'
+        example.mkdir(parents=True)
+        for name in ('filter.cfg', 'impulse.wav'):
+            shutil.copyfile(SUPPORT / 'examples/echo-48000-stereo' / name, example / name)
+        untouched = stage / 'presets/repeat-48000-stereo'
+        untouched.mkdir()
+        shutil.copyfile(SUPPORT / 'examples/repeat-48000-stereo/impulse.wav', untouched / 'impulse.wav')
+        files = {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file()}
+        (stage / 'artifact-manifest.json').write_text(json.dumps({'files': files}))
+        (example / 'filter.cfg').write_bytes(b'edited example')
+        (example / 'filter.vstpreset').write_bytes(b'user preset')
+        run([*(['sudo'] if system else []), 'cp', '-R', str(stage) + '/.', support])
+
+
+def check_old_examples(support):
+    example = support / 'presets/echo-48000-stereo'
+    assert not (example.parent / 'repeat-48000-stereo').exists(), 'update left the unchanged example'
+    assert digest(example / 'impulse.wav') == digest(SUPPORT / 'examples/echo-48000-stereo/impulse.wav'), (
+        'update changed the impulse needed by the local filter'
+    )
+    assert (example / 'filter.cfg').read_bytes() == b'edited example', 'update changed the edited example'
+    assert (example / 'filter.vstpreset').read_bytes() == b'user preset', 'update changed the unlisted preset'
 
 
 def require_empty_home(home, identities):
@@ -117,30 +147,56 @@ def home_update(installer, expected, identities, version):
     preset = support / 'presets/my-room.vstpreset'
     preset.parent.mkdir(parents=True)
     preset.write_bytes(b'user preset')
+    renamed = 'examples/examples.json' in expected
+    if renamed:
+        seed_old_examples(support)
     notice = check_choices(installer, 'CurrentUserHomeDirectory', version)
     versions[SUPPORT] = version
     for path, existing in versions.items():
         assert f'{path} — {existing}' in notice, f'update notice missed {path} at {existing}: {notice}'
     run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory'])
-    owned = destinations(sorted(expected), 'Darwin', prefix=home)
+    owned = destinations(sorted(expected), 'Darwin', prefix=home, older=not renamed)
     for name, target in owned.items():
         assert digest(target) == expected[name], f'home update left different bytes at {target}'
     for package in identities.values():
         receipt = home / 'Library/Receipts' / (package + '.plist')
         assert plistlib.loads(receipt.read_bytes())['PackageIdentifier'] == package
     assert preset.read_bytes() == b'user preset', 'update changed a user preset'
+    if renamed:
+        check_old_examples(support)
     run(['sh', support / 'uninstall.sh'])
     assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
     assert not (support / 'uninstall.sh').exists()
     for target in owned.values():
         assert not Path(target).exists(), f'home uninstaller left {target}'
-    for name, target in destinations(sorted(expected), 'Darwin').items():
+    for name, target in destinations(sorted(expected), 'Darwin', older=not renamed).items():
         assert digest(target) == expected[name], f'home uninstaller changed {target}'
     # Check the normal uninstaller before the fixture cleanup runs.
-    assert set(support.rglob('*')) == {preset.parent, preset}
+    retained = {preset.parent, preset}
+    if renamed:
+        check_old_examples(support)
+        example = preset.parent / 'echo-48000-stereo'
+        retained.update([example, example / 'filter.cfg', example / 'filter.vstpreset', example / 'impulse.wav'])
+    assert set(support.rglob('*')) == retained
     for folder, name in ((VST3, 'Convolver.vst3'), (COMPONENTS, 'Convolver.component')):
         assert not (home / folder.relative_to('/') / name).exists()
     print('Per-user mixed-version update and uninstall passed with the system installation in place')
+
+
+def system_update(installer, expected):
+    """REL-32: installing over an all-users installation, as root, removes an
+    earlier version's examples from presets/ and keeps a file of the
+    account's own there. A candidate built before REL-32 has no such step."""
+    if 'examples/examples.json' not in expected:
+        print('Candidate made before REL-32: no examples in presets/ to remove')
+        return
+    seed_old_examples(SUPPORT, system=True)
+    run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
+    check_old_examples(SUPPORT)
+    example = SUPPORT / 'presets/echo-48000-stereo'
+    run(['sudo', 'rm', example / 'filter.cfg', example / 'filter.vstpreset', example / 'impulse.wav'])
+    run(['sudo', 'rmdir', example, example.parent])
+    print("All-users update removed the earlier examples and kept the account's own file")
 
 
 def read_choices(installer, target):
@@ -257,7 +313,8 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
     if receipts & set(identities.values()):
         raise RuntimeError(f'refusing to install over existing receipts {sorted(receipts & set(identities.values()))}')
     expected = zip_files(archive)
-    owned = destinations(sorted(expected), 'Darwin')
+    # REL-32: a publishing dry run's older candidate holds presets/.
+    owned = destinations(sorted(expected), 'Darwin', older='examples/examples.json' not in expected)
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
     try:
         receipts = set(run(['pkgutil', '--pkgs'], capture_output=True, text=True).stdout.split())
@@ -292,11 +349,13 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
         )
         run([SUPPORT / 'bin/convolver', '--version'], capture_output=True)
         validate_audio_unit()
+        system_update(installer, expected)
         if also:
             also()
         if has_home:
             with disposable_home(Path.home(), identities):
                 home_update(installer, expected, identities, version)
+            with disposable_home(Path.home(), identities):
                 home_tidy(installer, identities, version)
     finally:
         # REL-22: an uninstaller that removes itself must leave no folder. A

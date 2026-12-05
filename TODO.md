@@ -66,11 +66,9 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **DIAG-22** | Say plainly that an `.aupreset` given as a filter is not one | |
 | **DIAG-29** | Give the macOS reader's and the saved-state readers' errors a Cause and Fix | Diagnostics audit of 0.22.79, jrp 4 December 2026 |
-| **REL-32** | Rename the package's `presets/` folder to `examples/` | jrp, 3 December 2026 |
-| **DOC-67**, **PERF-66**, **LV2-11** | Start the checking guides from the installers; stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
+| **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
-| **REL-41** | Ship the listening clip in the binary packages | jrp's 0.22.68 and 0.22.79 smoke tests |
 
 ### Depends on
 
@@ -157,18 +155,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-32 — Name the package's example folder for what it holds.** The
-  package's `presets/` folder holds each example as `impulse.wav` and
-  `filter.cfg` as well as a preset, and the first-use guides have you
-  choose its `filter.cfg`, while the guides say a `.cfg` is never a preset.
-  jrp decided on 3 December 2026 to rename it `examples/`, beside
-  `examples/first-use/` ([decisions](docs/project/decisions.md#releases)).
-  **Remains** the rename in the packaging, installers, package and upgrade
-  tests (the published previews' manifests keep their `presets/` paths)
-  and guides, and the empty window naming the folder after "Choose an IR
-  file, .cfg, configuration list or Convolver .vstpreset". **Done when** the next preview's package has
-  `examples/` with the 18 examples beside `examples/first-use/`, and no
-  guide or message names `presets/`.
 - [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
   chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
   `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
@@ -186,16 +172,6 @@ Foundation items are parked by owner decision instead.
   [release policy](packaging/release-policy.json) production rules for
   `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
   1.0 candidate can collect that evidence.
-- [ ] **REL-41 — Ship the listening clip in the binary packages.** The
-  smoke test's [listening clip](examples/host-audio/README.md),
-  `examples/host-audio/transients-48000-stereo.wav`, is in the repository
-  and the source archive but not in the binary ZIPs or installers, so jrp
-  took it from the source archive for the 0.22.68 and 0.22.79 smoke tests,
-  resampling it for GarageBand at 44.1 kHz in the second. **Done when** each package
-  carries it (and a 44.1 kHz copy, if the examples gain one), the package
-  checks look for it, and the [smoke
-  test](docs/develop/host-testing.md#smoke-test-for-a-preview) takes it from
-  the package.
 - [ ] **DOC-64 — A website for the user guides at 1.0.** jrp decided on 3
   December 2026 to plan one for 1.0
   ([decisions](docs/project/decisions.md#documentation)): the pages of
@@ -288,15 +264,6 @@ Foundation items are parked by owner decision instead.
   **Done when** each says what happened in the user's words with a Cause
   and Fix, checked by `native.audio_toolbox` and the state and adapter
   tests.
-- [ ] **DOC-67 — Start the checking guides from the installers.**
-  [Check a stereo filter](docs/use/check-a-stereo-filter.md) and
-  [check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)
-  still extract the ZIP and copy the bundle into the account's own plug-in
-  folder by hand, where hosts look first, so after an installation for all
-  users that copy would hide the installed one (external review, 4 December
-  2026). **Done when** both start from the installed plug-in and examples,
-  with the ZIP as the alternative, and the command-line steps name where
-  the installed tools are.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -874,9 +841,7 @@ and the owner's decision its row names, and keeps its
   GitHub API, step-output, hashing and version-parsing helpers;
   `reaper_check.py` holds its REAPER Lua as Python strings, out of any
   linter's reach; links into `testing.md`'s moved-sections anchors could
-  point at the new pages, so the anchors can go; `.pre-commit-config.yaml`
-  and `.markdownlint-cli2.yaml` still exclude `archives/`, `source/` and
-  `review/`, which no longer exist. After 1.0. **Done when** each step has
+  point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
   one home and lint and CI run as before.
 - [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
   `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
