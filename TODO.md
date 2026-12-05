@@ -64,7 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **PERF-66**, **LV2-11** | Stop waiting for a search slot once asked; the restored-state test's failure message | External review, 4 December 2026 |
+| **LV2-11** | The restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 | **PLUG-82** | The Mac window's Gain or Mix field shows a preset's value while it keeps focus | jrp's 0.22.87 smoke test |
@@ -324,12 +324,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
   §3.2). **Done when** one helper serves all three formats, the log line is
   the same in each, and the adapter tests pass unchanged.
-- [ ] **PERF-66 — Stop waiting for an Estimated search slot at once.**
-  `SearchSlots::take` (`portable/host_estimator.cpp`) asks `give_up` only
-  after each 20 ms wait, so when every slot is taken and the host is already
-  stopping or hurrying, it waits up to 20 ms more (external review,
-  4 December 2026). **Done when** it asks first, with a host test that a
-  search asked to give up while the slots are full returns at once.
 - [ ] **LV2-11 — A safe failure message in the restored-state test.** The
   `parted` helper in `tests/lv2/adapter_tests.cpp` reads past the second
   render when it is the shorter one; only a failing run reaches it
