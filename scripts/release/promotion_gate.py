@@ -71,9 +71,11 @@ def host_covered(host, platform):
     REL-15 (jrp's first-pass review of 0.18.27 to 0.18.34): evidence that
     also covers other rates or layouts (192 kHz, a 6-channel crossover)
     covers these too."""
+    modes = platform.get('production', {}).get('host_execution')
     return (
         all(text(host.get(key)) for key in HOST_FIELDS)
         and host.get('architecture') == platform['architecture']
+        and (host.get('host_execution') in modes if modes else 'host_execution' not in host)
         and _whole_numbers(host.get('sample_rates')) >= REQUIRED_SAMPLE_RATES
         and _whole_numbers(host.get('channels')) >= REQUIRED_CHANNELS
     )
@@ -188,6 +190,11 @@ def qualification_problems(label, record, platform, policy, digest):
     if 'host' in required and not any(m.startswith('host') for m in missing):
         problems.extend(
             f'{label}: {f} host evidence lacks required platform/rate/layout coverage'
+            + (
+                f' (host_execution must be one of {", ".join(rules["host_execution"])})'
+                if 'host_execution' in rules
+                else ''
+            )
             for f in formats
             if not host_covered(tests[f], platform)
         )

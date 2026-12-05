@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -30,6 +31,12 @@ class InstallerTests(unittest.TestCase):
         import installers
 
         cls.installers = installers
+
+    def test_macos_installer_accepts_15_and_later(self):
+        distribution = ET.parse(ROOT / 'packaging/macos/Distribution.xml')  # noqa: S314 (repository template)
+        self.assertEqual(distribution.find('volume-check').get('script'), 'true')
+        versions = distribution.findall('volume-check/allowed-os-versions/os-version')
+        self.assertEqual([version.attrib for version in versions], [{'min': '15.0'}])
 
     def test_owned_paths(self):
         owned = self.installers.destinations(

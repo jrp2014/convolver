@@ -27,7 +27,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from contract import load_policy, sha256
+from contract import load_policy, platform_policy, sha256
 from promotion_gate import (
     check,
     evidence_holds,
@@ -44,10 +44,10 @@ from promotion_gate import (
 # 8 November 2026 in docs/project/decisions.md), and a 32-bit Windows package
 # for 32-bit hosts (REL-28, john's decision of 30 November 2026).
 PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64')
-AUDIENCE = 'macOS 14 or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
+AUDIENCE = '{macos} or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
 # REL-28: when the 32-bit Windows package is attached, which a tag made
 # before it joined does not have.
-AUDIENCE_32_BIT = 'macOS 14 or later, Windows 11 (x64, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
+AUDIENCE_32_BIT = '{macos} or later, Windows 11 (x64, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
 CANDIDATE_WORKFLOW = '.github/workflows/release.yml'
 TAG = re.compile(r'v(\d+\.\d+\.\d+)')
 REQUIREMENTS = Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
@@ -75,8 +75,9 @@ CHOOSERS = {
 # versions, folded away below the known limitations.
 EARLIER = 'Checks and earlier versions'
 DESCRIPTIONS = {
-    'macos-arm64': 'macOS 14 or later, Apple silicon',
-    'macos-x86_64': 'macOS 14 or later, Intel',
+    None: 'all platforms',
+    'macos-arm64': '{macos} or later, Apple silicon',
+    'macos-x86_64': '{macos} or later, Intel',
     'windows-x86_64': 'Windows 11, x86-64',
     'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
@@ -169,7 +170,14 @@ def verification_facts(policy, candidate):
                 f for f in platform['formats'] if passed(tests.get(f, {}), digest) and host_covered(tests[f], platform)
             ]
             hosts = [
-                dict({key: tests[f][key] for key in ('host', 'host_version', 'os_build', 'record')}, format=f)
+                dict(
+                    {
+                        key: tests[f][key]
+                        for key in ('host', 'host_version', 'os_build', 'record', 'host_execution')
+                        if key in tests[f]
+                    },
+                    format=f,
+                )
                 for f in held
             ]
             outstanding = []
@@ -286,9 +294,12 @@ def production_lines(policy, candidate, docs, base, tag):
                 groups.setdefault(tuple(dict.fromkeys(labels)), []).append(f)
             for labels, same in groups.items():
                 which = '' if len(labels) == len(fact['files']) else f', with the {systems(labels)}'
+                mode = {'rosetta': ' under Rosetta on Apple silicon', 'native-intel': ' on Intel hardware'}.get(
+                    host.get('host_execution'), ''
+                )
                 tested.append(
                     f'[{host["host"]} {host["host_version"]}]({host["record"]}) on {fact["system"]} '
-                    f'({host["os_build"]}, {fact["architecture"]}) for {systems(FORMATS[f] for f in same)}'
+                    f'({host["os_build"]}, {fact["architecture"]}{mode}) for {systems(FORMATS[f] for f in same)}'
                     f'{which}'
                 )
     if tested:
@@ -405,7 +416,18 @@ def site_address(repository):
 
 
 def notes(
-    version, tag, repository, run, commit, files, sums, qualification, production=None, candidate=None, signers=None
+    version,
+    tag,
+    repository,
+    run,
+    commit,
+    files,
+    sums,
+    qualification,
+    macos,
+    production=None,
+    candidate=None,
+    signers=None,
 ):
     """The release notes; `production` is the release policy for a full
     release, None for a preview, and `candidate` then the candidate with its
@@ -459,13 +481,14 @@ def notes(
         if platform in recommended
     )
     rows = ''.join(
-        f'| `{name}` | {DESCRIPTIONS[platform] if platform else "all platforms"} | {kind} | `{sums[name]}` |\n'
+        f'| `{name}` | {DESCRIPTIONS[platform].format(macos=macos)} | {kind} | `{sums[name]}` |\n'
         for name, platform, kind in files
     )
     # GitHub shows each line break in a release's notes, so each paragraph
     # is one line, built here from adjacent strings.
+    systems_for_release = (AUDIENCE_32_BIT if windows_32_bit else AUDIENCE).format(macos=macos)
     contents = (
-        f'Convolver {version} for {AUDIENCE_32_BIT if windows_32_bit else AUDIENCE}: the VST® 3 plug-in, on macOS the '
+        f'Convolver {version} for {systems_for_release}: the VST® 3 plug-in, on macOS the '
         'Audio Unit, on Linux the LV2 plug-in, the `convolver` command-line tool, `convolver-preset` and '
         '`convolver-equalizer-apo`, with '
         'example filters and presets, and the user guides.'
@@ -659,6 +682,7 @@ def prepare(
             files,
             sums,
             qualification.strip(),
+            platform_policy(policy, 'macos-arm64')['baseline_candidate'],
             policy if production else None,
             candidate,
             signers,

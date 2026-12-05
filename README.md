@@ -57,7 +57,7 @@ or the LV2 plug-in's file chooser instead.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Download | Apple silicon and Intel, macOS 14 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Download | Apple silicon and Intel. The linked preview targets macOS 14. New candidates require macOS 15 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
 | Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
 | Plug-in window | Yes, in both | Yes | No: the host's own controls |
 | Command-line tools | Yes | Yes | Yes |

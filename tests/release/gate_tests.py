@@ -63,6 +63,9 @@ class Fixture(unittest.TestCase):
                 )
                 for format_name in platform['formats']
             }
+            if platform['id'] == 'macos-x86_64':
+                for test in evidence['host'].values():
+                    test['host_execution'] = 'rosetta'
             self.candidate['platforms'].append(
                 {
                     'id': platform['id'],
@@ -339,6 +342,26 @@ class GateTests(Fixture):
         # A policy from before REL-1 loads, but cannot make a production release.
         del self.policy['platforms'][0]['production']
         with self.assertRaisesRegex(ValueError, 'gives no production rules for windows-x86_64'):
+            self.gate.check(self.candidate, self.policy, self.root, production=True)
+
+    def test_intel_host_must_identify_execution_for_each_file_and_format(self):
+        record = self.record('macos-x86_64')
+        for qualification in (record, *record['installer_evidence'].values()):
+            for test in qualification['evidence']['host'].values():
+                test['host_execution'] = 'native-intel'
+                self.gate.check(self.candidate, self.policy, self.root, production=True)
+                for value in (None, 'arm64', ['rosetta']):
+                    test['host_execution'] = value
+                    with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'host_execution'):
+                        self.gate.check(self.candidate, self.policy, self.root, production=True)
+                del test['host_execution']
+                with self.assertRaisesRegex(ValueError, 'host_execution'):
+                    self.gate.check(self.candidate, self.policy, self.root, production=True)
+                test['host_execution'] = 'rosetta'
+
+    def test_rosetta_cannot_qualify_an_arm64_host(self):
+        self.record('macos-arm64')['evidence']['host']['vst3']['host_execution'] = 'rosetta'
+        with self.assertRaisesRegex(ValueError, 'macos-arm64.zip: vst3 host evidence'):
             self.gate.check(self.candidate, self.policy, self.root, production=True)
 
     def test_host_evidence_covering_more(self):

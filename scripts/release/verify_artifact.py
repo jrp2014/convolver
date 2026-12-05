@@ -312,9 +312,11 @@ def inspect_binary(path, candidate, policy):
         rpaths = re.findall(r'cmd LC_RPATH\s+cmdsize \d+\s+path (.+?) \(offset', loads)
         if rpaths:
             raise ValueError(f'unexpected runtime search paths in {path.name}: {rpaths}')
-        minimum = re.findall(r'\bminos (\S+)', loads) or re.findall(r'\bversion (\d+\.\d+)', loads)
-        if not minimum or any(tuple(map(int, v.split('.'))) > (14, 0, 0) for v in minimum):
-            raise ValueError('macOS binary exceeds the proposed 14.0 deployment target')
+        minimum = re.findall(r'\bminos (\S+)', loads) or re.findall(
+            r'cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\S+)', loads
+        )
+        if not minimum or any(tuple(map(int, v.split('.'))) > (15, 0, 0) for v in minimum):
+            raise ValueError('macOS binary exceeds the 15.0 deployment target')
         record['minimum_os'] = minimum
     elif system == 'Linux':
         headers = output(['readelf', '-h', str(path)])

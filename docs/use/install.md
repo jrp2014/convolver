@@ -12,8 +12,8 @@ package or from your own build. Afterwards, follow
 - On macOS and Windows, run the installer from the release page and keep its
   choices. On Linux, copy the bundles from the ZIP archive into your plug-in
   folders.
-- On a Mac, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
-  On Windows, take `windows-x86_64` unless your host is a
+- On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
+  On Windows 11, take `windows-x86_64` unless your host is a
   [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
   runtime first if you do not have it.
 - Then open the host and let it rescan its plug-ins.
@@ -337,8 +337,7 @@ all-users installation run `sudo sh "/Library/Application Support/Convolver/unin
 The script removes the shipped files in its own Library and leaves your
 own presets and files. If you installed just a plug-in, remove its bundle
 from the matching Library. On Windows, remove Convolver (or **Convolver
-(32-bit)**) in **Settings > Apps > Installed apps** (on Windows 10,
-**Apps & features**).
+(32-bit)**) in **Settings > Apps > Installed apps**.
 
 ## Check it worked
 

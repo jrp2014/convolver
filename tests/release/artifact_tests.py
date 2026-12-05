@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
@@ -296,6 +297,19 @@ class ArtifactTests(unittest.TestCase):
     def test_source_archive_required(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'source archive'):
             self.verifier.source_record(Path(temporary) / 'missing.tar.gz')
+
+    def test_macos_deployment_target(self):
+        platform = next(p for p in self.policy['platforms'] if p['id'] == 'macos-arm64')
+        for version in ('14.0', '15.0', '15.0.0', '15.0.1', '15.1'):
+            with self.subTest(version=version), patch.object(
+                self.verifier, 'output', side_effect=['arm64', 'tool:', f'cmd LC_BUILD_VERSION\n minos {version}']
+            ):
+                if version in ('15.0.1', '15.1'):
+                    with self.assertRaisesRegex(ValueError, '15.0 deployment target'):
+                        self.verifier.inspect_binary(Path('tool'), platform, self.policy)
+                else:
+                    record = self.verifier.inspect_binary(Path('tool'), platform, self.policy)
+                    self.assertEqual(record['minimum_os'], [version])
 
     def test_old_libc_floor(self):
         with self.assertRaisesRegex(ValueError, 'GLIBC'):
