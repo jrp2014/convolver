@@ -27,9 +27,9 @@ This page describes the current portable parser, not the old Windows installer.
 - Paths are relative to the file that names them. Use relative paths so a setup
   can be copied to another computer; Windows drive paths fail on macOS/Linux.
 - A configuration list names several configurations; the first that matches the input's
-  sample rate and channel count is used, so one list serves every format it
-  has an entry for without choosing another filter. Check any file with
-  `--validate` or `--inspect`.
+  sample rate and channel count is used, so one list can hold the filters for
+  several sample rates and channel counts. Check any file with `--validate`
+  or `--inspect`.
 
 ## The simplest filter: an IR file
 
@@ -380,10 +380,11 @@ filters/room-48000.cfg
 ```
 
 A list is how one filter file covers audio in several formats: give an entry
-for each sample rate and channel layout you play, and Convolver uses the one
-that matches, so changing format needs no other filter. The command line
-chooses the entry for each input file; a plug-in chooses it for the host's
-rate and channels when you choose the list
+for each sample rate and channel count you play, and Convolver uses the one
+that matches. The command line chooses the entry for each input file, so
+files in different formats need no other filter. A plug-in chooses it for
+the host's rate and channels when you choose the list, and the project keeps
+that entry; after the host changes rate, choose the same list again
 ([loading a filter](plugins.md#loading-a-filter)).
 
 Rendering selects the first entry matching the input sample rate and channel
