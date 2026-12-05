@@ -96,8 +96,10 @@ pages help only if each sentence can be understood on its own.
 On pages in `docs/use/`:
 
 - No TODO IDs, pull request numbers, commit hashes or decision dates in the
-  body. Where something is unfinished, one **Status** note near the top says so
-  in plain words and links to the status page.
+  body. The [repository checks](workflow.md#automated-checks) reject a TODO
+  ID here, and in a link to a heading that names one. Where something is
+  unfinished, one **Status** note near the top says so in plain words and
+  links to the status page.
 - No internal names (`HostFilter`, "generation", "oracle") or project words
   ("adapter", "candidate") without an explanation.
 - State behaviour, not evidence: "the plug-in plays silence if the preset does

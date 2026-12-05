@@ -90,7 +90,7 @@ whole.
 | Decide what to run before pushing | [Verification](docs/develop/workflow.md#verification-for-each-kind-of-change) |
 | Build | [Sanitizer build](docs/develop/build.md#sanitizer-build-for-changes); plug-in SDKs under [plug-ins](docs/develop/build.md#plug-ins) |
 | Understand a native test | [Native production tests](docs/develop/testing.md#native-production-tests) |
-| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons-plug-2) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
+| Change or debug a plug-in | The [adapter contract](docs/develop/plugin-contract.md) section for the behaviour, [plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons) and the format's own [tests](docs/develop/plugin-testing.md#plug-in-format-tests) |
 | A load-timing test failed or skipped | [Load timing](docs/develop/load-timing.md) |
 | A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
 | Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |

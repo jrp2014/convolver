@@ -524,7 +524,7 @@ relevant to a convolver unless the product changes.
   jrp's Mac, and on a Linux cloud machine preparing it (the forward
   transforms of every partition) cost more than restoring and saving its
   state together ([PERF-22's
-  measurements](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  measurements](docs/develop/load-timing.md#a-hosts-playback-start)).
   First run `convolver_vst3_restore_benchmark` on jrp's Mac, since the split
   there is not known. If preparation dominates there too, investigate
   sharing immutable prepared filter data between instances before spreading
@@ -975,7 +975,7 @@ finished since the last fold are still there
   ([paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists)).
 - [x] **PERF-61 — Load a long filter with fewer passes over its taps.**
   1 December 2026, PR #471
-  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows)).
 - [x] **CI-61 — Build the VST3 adapter once for its tests.** 1 December
   2026 ([build targets](docs/develop/architecture.md#build-targets)).
 - [x] **PERF-62 — Judge load-timing callbacks on Windows.** 1 December
@@ -1001,7 +1001,7 @@ finished since the last fold are still there
   ([comparing two files](docs/use/command-line.md#comparing-two-files)).
 - [x] **PERF-59 — Long filters held a 32-bit host's thread too long on
   Windows CI.** 1 December 2026
-  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows-perf-59)).
+  ([32-bit Windows](docs/develop/load-timing.md#32-bit-windows)).
 - [x] **PERF-53 — Save and restore state with one copy of the filter.**
   30 November 2026, PR #462
   ([host state](docs/develop/plugin-state-format.md#host-state)).
@@ -1162,7 +1162,7 @@ finished since the last fold are still there
   ([releasing](docs/develop/releasing.md#publishing-an-unsigned-preview)).
 - [x] **PERF-47 — Keep the gain figures of the last eight filters loaded in a host session.**
   28 November 2026, PR #394, from the investigation of user-visible
-  performance wins ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  performance wins ([load timing](docs/develop/load-timing.md#a-hosts-playback-start)).
 - [x] **FFT-2 — PFFFT as the Linux and Windows plug-ins' FFT.** 28 November
   2026, after measurements on Linux x86-64: 19–38% less CPU per instance
   than Ooura, with the same oracle accuracy; Ooura, FFTW and Accelerate stay
@@ -1184,7 +1184,7 @@ finished since the last fold are still there
   figures are bit-identical except as decided below, and Audacity's time
   from Play to first sound, which the release audit of 0.22.0 asked for,
   needs jrp's Mac and was not measured
-  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start)).
 - [x] **CI-65 — The package consumer cases say what they prove.**
   28 November 2026, PR #385, from jrp's review of the test suite
   ([package tests](docs/develop/library.md#what-verifies-the-package)).
@@ -1193,7 +1193,7 @@ finished since the last fold are still there
   and after, not a whole restore, whose spread between runs is larger than
   the gain; Audacity's time from Play to first sound, which the release
   audit of 0.22.0 asked for, needs jrp's Mac and was not measured
-  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start)).
 - [x] **IO-24 — The output's extension picks its file type.** 28 November
   2026, PR #392, as jrp decided
   ([output formats](docs/use/command-line.md#output-formats)).
@@ -1302,7 +1302,7 @@ finished since the last fold are still there
   [raw data](docs/benchmarks/2026-11-27-perf22-audacity.csv)). The cloud
   split the plug-in's part; with no simple, safe fix, the delay is
   documented, and a quicker start is the lower-priority PERF-29
-  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start-perf-22)).
+  ([load timing](docs/develop/load-timing.md#a-hosts-playback-start)).
 - [x] **DOC-31 — Document where scripts go, and audit them.** 27 November
   2026, PR #365, at jrp's request
   ([where a script goes](docs/develop/architecture.md#where-a-script-goes)).

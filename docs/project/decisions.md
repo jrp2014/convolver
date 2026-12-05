@@ -1567,7 +1567,7 @@ were recorded in the repository; this log is their first written record.
   that is far below the resolution of the float gain applied: jrp chose
   "Keep it, allow a last-bit change" for PERF-31's quicker sums over making
   the figures identical on every platform or dropping it. See
-  [load timing](../develop/load-timing.md#a-hosts-playback-start-perf-22).
+  [load timing](../develop/load-timing.md#a-hosts-playback-start).
 - **29 November 2026.** For trailing exact-zero padding (PERF-52), jrp accepts
   FFT rounding within the existing numerical bounds. Keep comparison failures
   outside those bounds and warn about small differences within them.

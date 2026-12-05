@@ -2,7 +2,7 @@
 # Plug-in adapter contract
 
 [Documentation index](../README.md) · [Implementation map](architecture.md) ·
-[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons-plug-2)
+[Plug-in identities and layouts](plugin-identities.md) · [Plug-in tests](plugin-testing.md#plug-in-comparisons)
 
 For anyone writing, changing or reviewing a plug-in adapter (VST3, Audio Unit,
 LV2), and for host integrators. This page is the reference for what every
@@ -47,7 +47,7 @@ and are maintained here.
   holding the filter already playing keeps it.
 
 These rules hold for VST3, LV2 and AU alike. Each adapter's tests check them
-through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons-plug-2), and a
+through the [PLUG-2 harness](plugin-testing.md#plug-in-comparisons), and a
 review of plug-in work checks them ([independent review](workflow.md#independent-review)).
 Changing a rule is an owner's decision and goes in its own pull request.
 Compatibility and numerical correctness take priority over CPU-specific

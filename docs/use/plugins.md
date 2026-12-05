@@ -567,7 +567,7 @@ Which Gain mode to choose:
   for a 10-second stereo filter, about a second and a half for 30 seconds,
   and more for longer ones: about 6 seconds for 60 seconds and 20 for
   120 seconds on a Linux cloud machine;
-  [measurements](../develop/load-timing.md#a-hosts-playback-start-perf-22)):
+  [measurements](../develop/load-timing.md#a-hosts-playback-start)):
   until it is ready, Estimated plays the
   Clip-safe figure, then fades to its own. The plug-in finds it on a thread
   of its own (LV2 when Estimated is chosen or a file loaded: in the host's
@@ -643,7 +643,7 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On jrp's Apple M5 Max
+Zero added delay costs some processor time. On the maintainer's Apple M5 Max
 (0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
 40% less processor time than Latency 0 for room correction and crossovers,
 and up to about 20% less for 30- and 60-second reverbs, whose cost is
