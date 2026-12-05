@@ -27,7 +27,16 @@ when you add the effect or click its name in the effects list. Both formats
 show the same window, and the VST3 plug-in on Windows shows it too, with the
 differences listed after the description.
 
+<img src="images/garageband-generic-controls.jpg" alt="GarageBand showing its own generic controls for Convolver instead of Convolver's window: Gain, Gain mode, Mix and Latency, and a Status line reading Filter loaded: 44100 Hz, 2 in, 2 out." width="470">
+
+A host's generic controls, as above in GarageBand, set the same Gain, Gain
+mode, Mix and Latency, and show the Status parameter, but not the filter
+facts, the message or Choose Filter: switch to the plug-in's own view to
+choose a filter.
+
 ## What the window shows
+
+<img src="images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
 
 From the top, the window has:
 
@@ -187,13 +196,18 @@ From the top, the window has:
   Diagnostics** for a fault in Convolver itself.
 
   After a refused choice, the note names the attempted file or preset when
-  known. The box gives the reason in bold (`The filter is for 48000 Hz, and
-  the host runs at 44100 Hz.`), then what plays now (the previous filter,
+  known. The box gives the reason in bold (`The filter is for 44100 Hz, and
+  the host runs at 48000 Hz.`), then what plays now (the previous filter,
   or silence), then the quickest fix: on a stereo track, for example,
   “Choose a mono, stereo or true-stereo filter for this stereo track.” Open
   **Technical details** for the whole explanation (its **Failed load
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
+
+  <img src="images/window-refused-rate.jpg" alt="Convolver's window after choosing echo-44100-stereo at 48000 Hz: the note reads Could not load echo-44100-stereo, the red box says The filter is for 44100 Hz, and the host runs at 48000 Hz. The filter echo-48000-stereo keeps playing. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+
+  Above, a 44100 Hz filter chosen while REAPER runs at 48000 Hz: the
+  previous filter keeps playing, so the badge stays Active.
 
   For example, a stereo preset on a GarageBand mono track reads "**The saved
   filter has 2 inputs and 2 outputs, and the host gives the plug-in 1 input
