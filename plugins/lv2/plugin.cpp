@@ -496,11 +496,17 @@ LV2_Handle instantiate(const LV2_Descriptor* descriptor, double rate, const char
              o && o->key; ++o) {
             if (o->key != max_length || !o->value)
                 continue;
+            // ROBUST-14: copied, as nothing requires the host to align the value.
             long long frames = 0;
-            if (o->type == atom_int && o->size == sizeof(std::int32_t))
-                frames = *static_cast<const std::int32_t*>(o->value);
-            else if (o->type == atom_long && o->size == sizeof(std::int64_t))
-                frames = *static_cast<const std::int64_t*>(o->value);
+            if (o->type == atom_int && o->size == sizeof(std::int32_t)) {
+                std::int32_t value = 0;
+                std::memcpy(&value, o->value, sizeof value);
+                frames = value;
+            } else if (o->type == atom_long && o->size == sizeof(std::int64_t)) {
+                std::int64_t value = 0;
+                std::memcpy(&value, o->value, sizeof value);
+                frames = value;
+            }
             if (frames > 0)
                 p->max_block =
                     static_cast<std::size_t>(std::min<long long>(frames, largest_max_block));

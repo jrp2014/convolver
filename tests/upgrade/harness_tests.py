@@ -6,8 +6,9 @@ The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
 check that damage in the dropped frames fails it. Others check that identical
-samples are asked only of the captured release's own version. They run in
-pre-commit.
+samples are asked only of the captured release's own version, and that a
+render is shared only between checks given the same files (CI-78). They run
+in pre-commit.
 """
 
 import contextlib
@@ -16,6 +17,7 @@ import io
 import json
 import math
 import pathlib
+import shutil
 import struct
 import sys
 import tempfile
@@ -108,6 +110,85 @@ class SameVersion(unittest.TestCase):
 
     def test_no_version_lines(self):
         self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), []))
+
+
+class SharedRenders(unittest.TestCase):
+    """CI-78: a render is made once for checks given the same bytes and settings, and compared for each."""
+
+    NAME = 'identity-44100-mono'
+
+    def case(self, folder):
+        record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+        case = next(c for c in record['cases'] if c['name'] == self.NAME)
+        return record, case, next(k for k in case['checks'] if k['renderer'] == 'cli')
+
+    def checks(self, runs, code=0):
+        """check_cli's result for each (folder, block size), with one Renders, and how many times the CLI ran."""
+        calls = []
+        current = {}
+
+        def render(args):
+            calls.append(args)
+            if code == 0:
+                expected = run_upgrade.fixtures.read_float_wav(current['folder'] / current['check']['expected'])
+                run_upgrade.fixtures.write_float_wav(pathlib.Path(args[6]), current['case']['rate'], expected)
+            return code, 'refused\n'
+
+        renders = run_upgrade.Renders()
+        results = []
+        with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
+            original, run_upgrade.run = run_upgrade.run, render
+            try:
+                for folder, block_size in runs:
+                    record, case, check = self.case(folder)
+                    check = dict(check, block_size=block_size)
+                    current.update(folder=folder, case=case, check=check)
+                    results.append(
+                        run_upgrade.check_cli(
+                            folder,
+                            record,
+                            case,
+                            check,
+                            'cli',
+                            exact=False,
+                            work=pathlib.Path(work),
+                            worst_seen={},
+                            renders=renders,
+                        )
+                    )
+            finally:
+                run_upgrade.run = original
+        self.assertEqual(renders.checks, len(runs))
+        return results, len(calls)
+
+    def test_identical_files_render_once(self):
+        results, calls = self.checks([(HERE / '0.22.68', 0), (HERE / '0.22.79', 0)])
+        self.assertEqual(results, [None, None])
+        self.assertEqual(calls, 1)
+
+    def test_a_failure_names_every_release(self):
+        results, calls = self.checks([(HERE / '0.22.68', 0), (HERE / '0.22.79', 0)], code=1)
+        self.assertEqual(calls, 1)
+        self.assertTrue(results[0].startswith(f'0.22.68 {self.NAME} cli block 0: exit 1'), results[0])
+        self.assertTrue(results[1].startswith(f'0.22.79 {self.NAME} cli block 0: exit 1'), results[1])
+        self.assertNotIn('rendered once', results[0])
+        self.assertIn(f'(rendered once, for 0.22.68 {self.NAME} cli block 0, whose files are the same)', results[1])
+
+    def test_another_block_size_renders_again(self):
+        results, calls = self.checks([(HERE / '0.22.79', 0), (HERE / '0.22.79', 256)])
+        self.assertEqual(results, [None, None])
+        self.assertEqual(calls, 2)
+
+    def test_a_changed_file_beside_the_filter_renders_again(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            copy = pathlib.Path(temporary) / '0.22.79'
+            shutil.copytree(HERE / '0.22.79', copy, ignore=shutil.ignore_patterns('*-state'))
+            _, case, _ = self.case(copy)
+            impulse = (copy / case['filter']).parent / 'impulse.wav'
+            impulse.write_bytes(impulse.read_bytes() + b'\0')
+            results, calls = self.checks([(HERE / '0.22.79', 0), (copy, 0)])
+        self.assertEqual(results, [None, None])
+        self.assertEqual(calls, 2)
 
 
 if __name__ == '__main__':

@@ -73,13 +73,7 @@ tresult PLUGIN_API Controller::getState(IBStream* stream) {
             return kResultOk; // Nothing to keep: the empty state of earlier versions.
         bytes = encode_controller_state({name, identity});
     }
-    if (!stream)
-        return kResultFalse;
-    int32 written = 0;
-    return stream->write(bytes.data(), static_cast<int32>(bytes.size()), &written) == kResultOk &&
-                   written == static_cast<int32>(bytes.size())
-               ? kResultOk
-               : kResultFalse;
+    return transfer(stream, bytes.data(), bytes.size(), true) ? kResultOk : kResultFalse;
 }
 tresult PLUGIN_API Controller::initialize(FUnknown* context) {
     auto result = EditController::initialize(context);

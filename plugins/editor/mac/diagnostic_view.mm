@@ -240,6 +240,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // made into text or shown again.
     std::optional<convolver::HostReport> read_;
     NSString* logPath_;
+    NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request.
     NSOpenPanel* panel_;               // Its dialog, while one is open.
@@ -1152,15 +1153,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     [_pasteboard clearContents];
     [_pasteboard setString:text forType:NSPasteboardTypeString];
-    // The button says so for two seconds (copied_ms, PLUG-73).
+    // The button says so for two seconds (copied_ms, PLUG-73) after the last
+    // press: an earlier press's timer leaves it (ROBUST-14), as the Windows
+    // window restarts its timer.
     NSButton* pressed = _diagnosticsButton;
     pressed.title = @"Copied";
+    const NSUInteger press = ++copies_;
     __weak NSButton* weakPressed = pressed;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(copied_ms) *
                                                         static_cast<int64_t>(NSEC_PER_MSEC)),
                    dispatch_get_main_queue(), ^{
+                     CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
                      NSButton* button = weakPressed;
-                     if ([button.title isEqualToString:@"Copied"])
+                     if (view && view->copies_ == press && [button.title isEqualToString:@"Copied"])
                          button.title = @"Copy Diagnostics";
                    });
 }

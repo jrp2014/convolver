@@ -29,7 +29,6 @@
 namespace convolver::vst3 {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
-namespace {
 bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
     if (!stream)
         return false;
@@ -38,15 +37,17 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
         int32 count = 0;
         auto n = static_cast<int32>(size);
         auto status = writing ? stream->write(p, n, &count) : stream->read(p, n, &count);
+        // A short count continues; a read that brings every byte left may
+        // still report the end of the stream, but a write that reports an
+        // error failed, however many bytes it counts (ROBUST-14).
         if (count <= 0 || count > n ||
-            (status != kResultOk && static_cast<std::size_t>(count) != size))
+            (status != kResultOk && (writing || static_cast<std::size_t>(count) != size)))
             return false;
         p += count;
         size -= count;
     }
     return true;
 }
-} // namespace
 std::uint32_t wav_speakers(SpeakerArrangement arrangement) noexcept {
     constexpr SpeakerArrangement shared = (SpeakerArrangement(1) << 18) - 1;
     return arrangement & ~shared ? 0 : static_cast<std::uint32_t>(arrangement);
@@ -473,10 +474,18 @@ HostStatusLine Processor::status_locked() const {
                        shown_bypass_.load(), chooses_files(),
                        host() ? host()->latency_frames() : settings().latency);
 }
+void Processor::confirm_playing() {
+    if (!settling_.playing()) // PLUG-27: the host plays the filter.
+        return;
+    filter_.confirm(known_layout());
+    // ROBUST-14 (the independent review): confirming can show a kept
+    // filter's wait for settings that suit it (Mismatch), which comes before
+    // Audio fault.
+    hold_fault_signal();
+}
 HostStatusLine Processor::status() {
     const Locked lock(*this);
-    if (settling_.playing()) // PLUG-27: the host plays the filter.
-        filter_.confirm(known_layout());
+    confirm_playing();
     return status_locked();
 }
 HostReportFacts Processor::report_facts() const {
@@ -557,8 +566,7 @@ tresult PLUGIN_API Processor::notify(IMessage* message) {
 }
 PairView Processor::view(std::uint64_t report_shown) {
     const Locked lock(*this);
-    if (settling_.playing()) // PLUG-27: the host plays the filter.
-        filter_.confirm(known_layout());
+    confirm_playing();
     // PLUG-39 step 5: the report holds the Status line too. PERF-64: built
     // only when something in it may have changed since the one the
     // controller holds; an open window asks twice a second.

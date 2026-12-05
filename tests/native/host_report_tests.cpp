@@ -1544,12 +1544,32 @@ void awaiting_validation() {
     require(contains(started_line(f, placeholder, 512, nullptr, false), "44100 Hz"),
             "the log no longer says what the start found: " +
                 started_line(f, placeholder, 512, nullptr, false));
+    // ROBUST-14: no failure is shown while it waits, so a fault the audio
+    // side meets shows as Audio fault, and the fault signal is not held over it.
+    HostFaults fault;
+    fault.rejected_input = 1;
+    auto observed = f.observe(fault);
+    require(!f.failure_shown() && !observed.held &&
+                host_status(f, placeholder, true, {}).status == HostStatus::fault,
+            "a fault while a chosen file awaits validation was held");
     f.confirm();
     s = host_status(f, placeholder, true, {});
     require(!f.waiting() && s.status == HostStatus::mismatch &&
                 s.text.rfind("Silent, waiting for 48000 Hz", 0) == 0 &&
                 contains(s.text, "44100 Hz"),
             "after the host played it: " + s.text);
+    // Waiting for settings that suit the filter comes before Audio fault,
+    // and the log names the status the host shows (ROBUST-14: it said Load
+    // failed; DIAG-28: the same word as the Status parameter's).
+    fault.rejected_input = 2;
+    observed = f.observe(fault);
+    const auto held = fault_message(observed);
+    const std::string shown_word =
+        host_status_names[static_cast<std::size_t>(host_status(f, placeholder, true, {}).status)];
+    require(f.failure_shown() && observed.held && observed.waits && shown_word == "Mismatch" &&
+                contains(held, "The status shows " + shown_word + " instead of Audio fault") &&
+                !contains(held, "Load failed"),
+            "a fault while the filter waits for settings: " + held);
     // A start that could not be done at all is shown, not waited out (the
     // independent review): the processor could not be built.
     HostFilter unstarted(8);

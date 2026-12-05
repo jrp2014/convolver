@@ -137,9 +137,59 @@ void canonical_errors(const fs::path& dir) {
     require(exhausted, "resource exhaustion must not become an input diagnostic");
 }
 
+// ROBUST-14: a configuration beneath a folder that may not be searched is
+// reported as unreadable, through the resolver as the command line and the
+// plug-ins load it, whether a file of that name is there or not, and is
+// called neither missing nor there. Making its path canonical, and checking
+// whether it was there, threw a filesystem_error past the loaders' advice.
+// Skipped where the permission does not stop the read (Windows, or root).
+void unsearchable_folder(const fs::path& dir) {
+#ifndef _WIN32
+    using namespace detail;
+    const auto locked = dir / "locked";
+    fs::create_directory(locked);
+    text_file(locked / "a.cfg", "48000 1 1 0\n0\n0\n");
+    fs::permissions(locked, fs::perms::none);
+    const bool applies = !std::ifstream(locked / "a.cfg");
+    std::vector<std::string> problems;
+    if (applies) {
+        for (const auto* name : {"a.cfg", "absent.cfg"}) {
+            std::string seen = "no error";
+            try {
+                Resolver resolver([](const Resolver::Leaf&) { return false; },
+                                  [](const ConfigurationError&) { return false; }, {},
+                                  Resolver::from(libsndfile_files()));
+                resolver.run(locked / name);
+            } catch (const ConfigurationError& e) {
+                const std::string text = e.what();
+                seen = e.code() == "unreadable" &&
+                               text.find("cannot tell whether the file is there") !=
+                                   std::string::npos &&
+                               text.find("There is no file") == std::string::npos &&
+                               text.find("The file is there") == std::string::npos
+                           ? ""
+                           : e.code() + ": " + text;
+            } catch (const std::exception& e) {
+                seen = e.what();
+            }
+            if (!seen.empty())
+                problems.push_back(std::string(name) + ": " + seen);
+        }
+    }
+    fs::permissions(locked, fs::perms::owner_all); // Before any failure, so the folder is removed.
+    if (!applies)
+        std::cout << "skipped the unsearchable-folder check: the permission does not apply\n";
+    for (const auto& problem : problems)
+        require(false, "a file beneath a folder that may not be searched: " + problem);
+#else
+    static_cast<void>(dir);
+#endif
+}
+
 void run(const fs::path& dir) {
     using namespace detail;
     canonical_errors(dir);
+    unsearchable_folder(dir);
     {
         AudioWriter w(dir / "ir.wav", {48000, 1},
                       OutputEncoding{Container::wav, SampleType::float32});

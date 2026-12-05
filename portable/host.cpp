@@ -1134,7 +1134,8 @@ std::string times(std::uint64_t n) {
 } // namespace
 
 HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
-    HostFaultReport report{since(totals, observed_), changed_, failure_shown()};
+    HostFaultReport report{since(totals, observed_), changed_, failure_shown(),
+                           waits_for_settings()};
     observed_ = totals;
     const auto faults = since(totals, cleared_);
     if (faults != faults_) // PERF-64: an open window observes every ten seconds.
@@ -1202,6 +1203,12 @@ constexpr const char* fault_held =
     "The status shows Load failed instead of Audio fault, because a load failure comes first; "
     "these "
     "faults are cleared when a filter is loaded or the host restarts the plug-in.";
+// ROBUST-14: the same while the status shows Mismatch for a kept filter that
+// does not suit the host (DIAG-28: the word the host shows).
+constexpr const char* fault_waits =
+    "The status shows Mismatch instead of Audio fault, because the filter waits for audio settings "
+    "that suit it; these faults are cleared when a filter is loaded or the host restarts the "
+    "plug-in.";
 } // namespace
 
 Advice fault_advice(const HostFaults& f, bool held) {
@@ -1228,7 +1235,8 @@ std::string fault_message(const HostFaultReport& r) {
     if (!r.any())
         return {};
     if (r.held)
-        return "While audio played: " + fault_lines(r.faults) + " " + fault_held;
+        return "While audio played: " + fault_lines(r.faults) + " " +
+               (r.waits ? fault_waits : fault_held);
     if (r.changed)
         return "While audio played around a filter change: " + fault_lines(r.faults) +
                " The new filter started afresh, so the status shows only those met after it took "

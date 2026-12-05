@@ -117,6 +117,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
+| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -424,6 +425,24 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   concurrency code and guard against a host that overlaps `deactivate()` or
   `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
   the LV2 lifecycle, adapter and sanitizer tests pass.
+- [ ] **PLUG-81 — Code the adapters and windows repeat.** The engineering
+  audit of 0.22.80 (4 December 2026), beyond PLUG-71, LV2-10 and VST3-35:
+  the Estimated search's error text and `estimate_ready()` written out in
+  all three adapters; VST3's own messages without
+  `ComponentBase::sendMessageID`, and Bypass registered as a plain
+  `Parameter`; VST3's report naming "libsndfile" without the version the
+  Audio Unit's fallback gives; the controller taking the control lock three
+  or four times per window refresh where the Audio Unit polls once. In
+  the Windows window (`editor_win.cpp`): `CoInitializeEx` and
+  `CoCreateInstance` for every screen-reader update, a slider drag's every
+  step included, where one `IAccPropServices` could be kept; hand-written
+  GUIDs `<oleacc.h>` declares; an unused `background_` brush; each control
+  moved by its own `SetWindowPos` rather than `DeferWindowPos`. In both
+  windows, the Latency note reads the frames back from the menu item's
+  text rather than from the list of latencies. In the macOS window, every
+  setting passed as an untyped `NSDictionary`. After 1.0. **Done when**
+  each is shared or replaced with the adapter, editor and window tests
+  unchanged.
 
 ## FFmpeg integration
 
@@ -475,6 +494,21 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
+- [ ] **ROBUST-15 — Core code written once.** The engineering audit of
+  0.22.80 (4 December 2026): the configuration list's two-pass selection
+  in `config.cpp` and again in `inspection.cpp`, which can drift apart;
+  `presets.cpp`'s own UTF-8 check, stricter than `utf8.hpp`'s because it
+  refuses XML noncharacters (check that each caller uses the one its output
+  needs); three bounded file readers (`config.cpp`, `presets.cpp`,
+  `main.cpp`) and three Windows `wmain` wrappers; `HostReport`'s facts
+  copied field by field into `WindowContent`, with the filter's files
+  joined into one string only to be split again; the FFT backends' own
+  power-of-two caches; numbers formatted by trial loops where
+  `std::to_chars` or `detail::fixed_text` would do; the unused
+  `cli::audibility_gain_db()`. One behaviour to settle with it: when
+  libsndfile refuses a speaker map, `AudioWriter` leaves the output file it
+  has already created. After 1.0. **Done when** each has one home and the
+  native, inspection and CLI tests pass unchanged.
 
 ## VST3 SDK features not yet used
 
@@ -590,6 +624,17 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
   Remove a copy only where a profiler shows it in preparation time or peak
   memory.
+- [ ] **PERF-67 — Smaller load and window costs.** The engineering audit
+  of 0.22.80 (4 December 2026), beyond PERF-7, PERF-8, PERF-34 and
+  PERF-66: `plays_silence` scans every tap once more after `filter_key()`
+  has; `kernel_sums()` (`attenuation.cpp`) scans every route for every
+  output and input pair; `HostFilter::touch()` runs on some calls that
+  change nothing, which defeats PERF-64's report cache; VST3 `process()`
+  walks the input parameter changes twice; the macOS window rebuilds its
+  audio facts when they are unchanged, and the Windows window makes its
+  pens and brushes at every paint. After 1.0, each measured first.
+  **Done when** each kept change shows a measured gain with output
+  unchanged.
 - [ ] **PERF-8 — Split spectra straight from the FFT.** Skip the
   interleave and deinterleave kernels where the backend works in split form,
   within the divergence gates. The pre-1.0 review of 0.19.21 (§4.1) found
@@ -821,6 +866,28 @@ and the owner's decision its row names, and keeps its
   [rules](docs/develop/workflow.md#full-ci-runs). Count minutes, not red
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
+
+- [ ] **CI-79 — Workflow and script steps written once.** The audit of
+  0.22.80: `vst3.yml` downloads pluginval itself instead of using
+  `.github/actions/pluginval`; the test-evidence, compiler-cache and SDK
+  steps are repeated across workflows; the scripts repeat their `git`,
+  GitHub API, step-output, hashing and version-parsing helpers;
+  `reaper_check.py` holds its REAPER Lua as Python strings, out of any
+  linter's reach; links into `testing.md`'s moved-sections anchors could
+  point at the new pages, so the anchors can go; `.pre-commit-config.yaml`
+  and `.markdownlint-cli2.yaml` still exclude `archives/`, `source/` and
+  `review/`, which no longer exist. After 1.0. **Done when** each step has
+  one home and lint and CI run as before.
+- [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
+  `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
+  most cases and copies `view_host.hpp`'s `Handler`; tests write WAV files
+  with their own code beside `tests/native/riff_wave.hpp` and
+  `tests/plugins/fixtures.py`, and define `require`, allocation counters and
+  temporary folders file by file; several test sources are compiled for
+  three or four targets where a small static library would do, and the
+  warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
+  **Done when** the shared helpers exist, the same tests run, and no test
+  is retired without its surviving case named.
 
 ## Documented limitations
 

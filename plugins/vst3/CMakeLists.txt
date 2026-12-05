@@ -331,8 +331,8 @@ if(CONVOLVER_BUILD_IO)
             add_test(NAME vst3.preset COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/vst3/preset_tests.py"
                 "$<TARGET_FILE:convolver_preset_tool>" "$<TARGET_FILE:convolver_vst3_tests>")
-            # It runs the adapter tests: twice took about 2 s in Release, 83 s under ASan
-            # and UBSan on a 4-CPU CI runner (CI-36), so sanitizer builds allow more.
+            # The adapter test program runs only its preset cases here (CI-78);
+            # sanitizer builds still allow more time.
             if(CONVOLVER_SANITIZERS)
                 set(vst3_preset_timeout 300)
             else()

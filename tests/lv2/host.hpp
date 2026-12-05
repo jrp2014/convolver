@@ -7,6 +7,7 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "plugin.hpp"
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -265,7 +266,9 @@ class Plugin {
     std::size_t pauses_ = 0;
     std::vector<std::uint32_t> inputs_, outputs_;
     std::vector<LV2_Options_Option> options_;
-    std::int32_t max_block_ = 0;
+    // ROBUST-14: one byte into the array, so the value is not aligned, which
+    // LV2 allows: the plug-in must copy it, not read it through a cast.
+    alignas(std::int32_t) std::array<unsigned char, 1 + sizeof(std::int32_t)> max_block_{};
     std::vector<float> scratch_;
     bool active_ = false;
 };
