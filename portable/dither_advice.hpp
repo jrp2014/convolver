@@ -24,11 +24,6 @@ NoiseShaping parse_noise_shaping(std::string_view);
 std::string dither_name(Dither);
 std::string noise_shaping_name(NoiseShaping);
 
-// How much further below the threshold of hearing a choice keeps the
-// quantization noise than plain TPDF dither does, at a sample rate (dB, from
-// measurements at the nearest measured rate; larger is less audible).
-double audibility_gain_db(Dither, NoiseShaping, unsigned sample_rate);
-
 struct QuantizationPlan {
     QuantizationOptions options;
     std::vector<std::string> notes; // lines for stderr, without the "convolver: " prefix

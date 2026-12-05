@@ -162,14 +162,6 @@ std::string noise_shaping_name(NoiseShaping s) {
     }
     return "unknown";
 }
-double audibility_gain_db(Dither d, NoiseShaping s, unsigned rate) {
-    const auto own = column(d, s);
-    if (!own)
-        throw std::invalid_argument("no measurements for this dither and noise shaping");
-    const auto& row = nearest(rate);
-    return row.margin[*own] - row.margin[0];
-}
-
 QuantizationPlan plan_quantization(unsigned container_bits, unsigned valid_bits,
                                    unsigned sample_rate, std::optional<Dither> dither,
                                    std::optional<NoiseShaping> shaping,
