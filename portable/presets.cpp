@@ -36,39 +36,22 @@ char upper(char c) {
     return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
 }
 
-bool valid_utf8(std::string_view text) {
-    for (std::size_t i = 0; i < text.size();) {
-        const auto c = static_cast<unsigned char>(text[i]);
-        std::size_t extra = 0;
-        std::uint32_t minimum = 0, code = 0;
-        if (c < 0x80) {
-            ++i;
-            continue;
-        }
-        if ((c & 0xE0) == 0xC0) {
-            extra = 1, minimum = 0x80, code = c & 0x1F;
-        } else if ((c & 0xF0) == 0xE0) {
-            extra = 2, minimum = 0x800, code = c & 0x0F;
-        } else if ((c & 0xF8) == 0xF0) {
-            extra = 3, minimum = 0x10000, code = c & 0x07;
-        } else {
+// Keep the preset formats' existing restriction on Unicode noncharacters in names.
+bool valid_preset_text(std::string_view text) {
+    while (!text.empty()) {
+        const auto length = detail::utf8_character_length(text);
+        if (!length)
             return false;
-        }
-        if (text.size() - i <= extra)
-            return false;
-        for (std::size_t k = 1; k <= extra; ++k) {
-            const auto next = static_cast<unsigned char>(text[i + k]);
-            if ((next & 0xC0) != 0x80)
+        if (length >= 3) {
+            // Noncharacters start at U+FDD0, so shorter sequences cannot contain one.
+            std::uint32_t code =
+                static_cast<unsigned char>(text.front()) & (length == 3 ? 0x0f : 0x07);
+            for (std::size_t i = 1; i < length; ++i)
+                code = (code << 6) | (static_cast<unsigned char>(text[i]) & 0x3f);
+            if ((code >= 0xfdd0 && code <= 0xfdef) || (code & 0xfffe) == 0xfffe)
                 return false;
-            code = (code << 6) | (next & 0x3F);
         }
-        if (code < minimum || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-            return false;
-        // Noncharacters (U+FDD0-U+FDEF, and U+FFFE/U+FFFF in every plane) are
-        // not allowed in XML, so a property list holding one would not load.
-        if ((code >= 0xFDD0 && code <= 0xFDEF) || (code & 0xFFFE) == 0xFFFE)
-            return false;
-        i += extra + 1;
+        text.remove_prefix(length);
     }
     return true;
 }
@@ -173,7 +156,8 @@ std::vector<std::byte> vst3_component_state(const HostState& state) {
 
 namespace {
 bool storable_filter_name(std::string_view file_name) {
-    return !file_name.empty() && file_name.size() <= max_filter_name_bytes && valid_utf8(file_name);
+    return !file_name.empty() && file_name.size() <= max_filter_name_bytes &&
+           valid_preset_text(file_name);
 }
 // The filter name a .vstpreset keeps, for a filter whose identity is
 // `identity` (empty: no filter, so no name).
@@ -424,7 +408,7 @@ std::string au_text(std::span<const std::byte> encoded, std::string_view name,
                     std::string_view filter_file_name) {
     const bool named = !filter_file_name.empty() &&
                        filter_file_name.size() <= max_filter_name_bytes &&
-                       valid_utf8(filter_file_name) &&
+                       valid_preset_text(filter_file_name) &&
                        std::none_of(filter_file_name.begin(), filter_file_name.end(), [](char c) {
                            // VST3-31: DEL too, as every other name check here.
                            return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
@@ -569,7 +553,7 @@ void check_writable(Format format, const HostState& state, std::string_view name
                  "their preset menus.",
                  "Give one with --name.",
                  {}});
-        if (!valid_utf8(name))
+        if (!valid_preset_text(name))
             throw detail::AdvisedError<std::invalid_argument>(
                 {"the preset name (by default the file name) cannot be stored",
                  "It is not valid Unicode text, or holds characters that AU and LV2 presets "
