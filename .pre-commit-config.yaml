@@ -192,6 +192,17 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
+      - id: compare-reaverb-tests
+        name: Paired REAPER comparison controls and blocked-host handling (EDGE-5)
+        entry: python tests/compare_reaverb_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/benchmarks/(compare_reaverb\.py|reaverb\.lua)|
+            scripts/reaper_check\.py|
+            tests/compare_reaverb_tests\.py
+          )$
       - id: workloads-tests
         name: Workload measurements' budget and ceiling verdicts (PERF-21)
         entry: python tests/native/benchmarks/workloads_tests.py
