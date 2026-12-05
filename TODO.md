@@ -65,7 +65,6 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **LV2-11** | The restored-state test's failure message | External review, 4 December 2026 |
-| **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 
 ### Depends on
@@ -157,13 +156,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
-  chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
-  `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
-  **Remains** renaming `InspectionOptions::block_frames` to
-  `latency_frames`, for what it has meant since PERF-2, in a pull request
-  labelled `version:minor`. **Done when** that is on `main` before the 1.0
-  tag.
 - [ ] **REL-40 — The systems 1.0 claims, with evidence.** jrp chose on 4
   December 2026 the oldest systems the clean-machine jobs run, and a test
   under Rosetta for the Intel Mac ([decisions](docs/project/decisions.md#releases)).
