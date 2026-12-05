@@ -63,6 +63,10 @@ copy is in your own account's plug-in folder, which hosts search first.
 Keep one copy ([replace or remove](install.md#replace-or-remove)); the
 installers move such a copy for you when you install for all users
 ([macOS](install.md#older-copies-on-macos), [Windows](install.md#windows)).
+If it lists the 2006 Windows Convolver (`convolverVST.dll`, a VST® 2
+plug-in), that is a different plug-in: insert Convolver from the host's
+VST3 plug-ins, `Convolver.vst3`
+([from the 2006 Windows Convolver](install.md#from-the-2006-windows-convolver)).
 
 ## A plug-in plays silence
 

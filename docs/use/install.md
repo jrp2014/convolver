@@ -136,6 +136,25 @@ installer says at the end that hosts may keep using it. The installer runs as an
 with another account's password to install, it looks in that account's
 folder, not yours.
 
+### From the 2006 Windows Convolver
+
+The Windows Convolver of 2005 and 2006 is a different program with
+different files: a VST 2 plug-in, `convolverVST.dll`, a DirectShow filter,
+`ConvolverFilter.ax`, and a Windows Media Player plug-in, `convolverWMP.dll`.
+This Convolver's plug-in is a VST3 plug-in, `Convolver.vst3`, and its
+installer neither replaces nor removes those files. So after installing:
+
+- Rescan in your host and insert **Convolver** from its VST3 plug-ins. A
+  host that also scans the folder holding `convolverVST.dll` may list the
+  old plug-in too; that one is still the 2006 version.
+- Projects that use the old plug-in keep using it, since the two have
+  different identities ([identities](plugins.md#identities)). To move a
+  project over, insert the new Convolver and choose the same `.cfg` file,
+  or a preset made from it.
+- Remove the old files once nothing uses them. For system-wide filtering,
+  which the DirectShow and Media Player front ends gave, use the
+  [Equalizer APO export](equalizer-apo.md).
+
 ## Linux
 
 Linux has the ZIP archive only ([check the download](#check-the-download)
