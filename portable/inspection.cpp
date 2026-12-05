@@ -170,7 +170,7 @@ class Inspector {
     // Open and decode the IRs and run the engine's validation and accounting.
     void verify(InspectedConfiguration& leaf, Configuration cfg) {
         try {
-            const auto analysis = analyze_configuration(cfg, options_.block_frames);
+            const auto analysis = analyze_configuration(cfg, options_.latency_frames);
             for (std::size_t i = 0; i < leaf.paths.size(); ++i)
                 leaf.paths[i].partitions = analysis.partitions_per_path[i];
             leaf.analysis = analysis;
@@ -735,8 +735,8 @@ InspectionReport detail::inspect_configuration(const std::filesystem::path& path
         throw std::invalid_argument("expected audio properties out of range");
     if (options.raw_filter_encoding.sample == SampleType::pcm8)
         throw std::invalid_argument("raw filters have no 8-bit sample type");
-    if (options.block_frames > max_block_frames)
-        throw std::invalid_argument("block frames must be between 0 and " +
+    if (options.latency_frames > max_block_frames)
+        throw std::invalid_argument("latency_frames must be between 0 and " +
                                     std::to_string(max_block_frames));
     if (options.all_configurations &&
         (options.expected_rate || options.expected_inputs || options.expected_outputs))
