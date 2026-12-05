@@ -39,7 +39,10 @@ def windows_folders(architecture):
         raise ValueError(f'no Windows installer for architecture {architecture!r}') from None
 
 
-def destinations(files, system, prefix='/', architecture='x86_64'):
+def destinations(files, system, prefix='/', architecture='x86_64', *, older=False):
+    """older: the files of a package built before REL-32, which held its
+    examples in presets/; the package checks pass it for an older candidate
+    in a publishing dry run, and installers are never made with it."""
     # macOS targets are POSIX paths on every host, so a Windows runner's tests
     # see the same paths as the Mac that builds the package.
     root = PurePosixPath(Path(prefix).as_posix())
@@ -53,6 +56,7 @@ def destinations(files, system, prefix='/', architecture='x86_64'):
             or not path.parts
             or path.parts[0]
             not in (
+                *(('presets',) if older else ()),
                 'VST3',
                 'Components',
                 'bin',

@@ -126,7 +126,7 @@ def home_update(installer, expected, identities, version):
         for name in ('README.md', 'examples.json', 'echo-48000-stereo/impulse.wav', 'echo-48000-stereo/filter.cfg')
     ]
     old_examples.append(support / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset')
-    for path in old_examples:
+    for path in old_examples if renamed else ():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'old example')
     notice = check_choices(installer, 'CurrentUserHomeDirectory', version)
@@ -134,7 +134,7 @@ def home_update(installer, expected, identities, version):
     for path, existing in versions.items():
         assert f'{path} — {existing}' in notice, f'update notice missed {path} at {existing}: {notice}'
     run(['installer', '-pkg', installer, '-target', 'CurrentUserHomeDirectory'])
-    owned = destinations(sorted(expected), 'Darwin', prefix=home)
+    owned = destinations(sorted(expected), 'Darwin', prefix=home, older=not renamed)
     for name, target in owned.items():
         assert digest(target) == expected[name], f'home update left different bytes at {target}'
     for package in identities.values():
@@ -145,16 +145,12 @@ def home_update(installer, expected, identities, version):
         left = [str(path) for path in old_examples if path.exists()]
         assert not left, f"the update left an earlier version's examples: {left}"
         assert not (support / 'presets/echo-48000-stereo').exists(), 'the update left an empty example folder'
-    else:
-        for path in old_examples:
-            path.unlink()
-        (support / 'presets/echo-48000-stereo').rmdir()
     run(['sh', support / 'uninstall.sh'])
     assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
     assert not (support / 'uninstall.sh').exists()
     for target in owned.values():
         assert not Path(target).exists(), f'home uninstaller left {target}'
-    for name, target in destinations(sorted(expected), 'Darwin').items():
+    for name, target in destinations(sorted(expected), 'Darwin', older=not renamed).items():
         assert digest(target) == expected[name], f'home uninstaller changed {target}'
     # Check the normal uninstaller before the fixture cleanup runs.
     assert set(support.rglob('*')) == {preset.parent, preset}
@@ -300,7 +296,8 @@ def check(installer, archive, version=None, also=None, *, payload_team_id=None, 
     if receipts & set(identities.values()):
         raise RuntimeError(f'refusing to install over existing receipts {sorted(receipts & set(identities.values()))}')
     expected = zip_files(archive)
-    owned = destinations(sorted(expected), 'Darwin')
+    # REL-32: a publishing dry run's older candidate holds presets/.
+    owned = destinations(sorted(expected), 'Darwin', older='examples/examples.json' not in expected)
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
     try:
         receipts = set(run(['pkgutil', '--pkgs'], capture_output=True, text=True).stdout.split())

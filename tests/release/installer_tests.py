@@ -49,6 +49,9 @@ class InstallerTests(unittest.TestCase):
         # REL-32: packages hold examples/, so presets/ is no longer theirs.
         with self.assertRaisesRegex(ValueError, 'outside installer ownership'):
             self.installers.destinations(['presets/identity.vstpreset'], 'Windows')
+        # Only the checks of an older candidate accept it.
+        older = self.installers.destinations(['presets/identity.vstpreset'], 'Windows', older=True)
+        self.assertEqual(older['presets/identity.vstpreset'], '$INSTDIR\\presets\\identity.vstpreset')
 
     def test_windows_32_bit_installer(self):
         # REL-28: the 32-bit installer owns the same files in the 32-bit

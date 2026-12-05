@@ -60,9 +60,9 @@ After one for you only:
 cp -R "$HOME/Library/Application Support/Convolver/bin" "$HOME/Library/Application Support/Convolver/examples" .
 ```
 
-On Windows, in PowerShell, with the folder you chose in place of
-`C:\Program Files\Convolver` if you changed it or installed the 32-bit
-package:
+On Windows, in PowerShell, with your folder (or
+`C:\Program Files (x86)\Convolver` for the 32-bit package) in place of
+`C:\Program Files\Convolver` if they differ:
 
 ```powershell
 Copy-Item -Recurse "C:\Program Files\Convolver\bin", "C:\Program Files\Convolver\examples" .

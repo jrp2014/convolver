@@ -264,7 +264,9 @@ def check_windows_installer(setup, unpacked, architecture):
     install_dir = Path(programs) / 'Convolver'
     common = Path(common_files)
     installed = {}
-    for name, target in destinations(files, 'Windows', architecture=architecture).items():
+    # REL-32: a publishing dry run's older candidate holds presets/.
+    older = 'examples/examples.json' not in files
+    for name, target in destinations(files, 'Windows', architecture=architecture, older=older).items():
         base, _, rest = target.partition('\\')
         installed[name] = (install_dir if base == '$INSTDIR' else common) / rest
     # The installer's default folder, as a user who accepts it gets.
