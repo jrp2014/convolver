@@ -512,6 +512,8 @@ void Editor::add_setting(ParamID tag, const wchar_t* name, const wchar_t* unit) 
         for (int32 i = 0; i <= p->getInfo().stepCount; ++i) {
             String128 text{};
             p->toString(p->toNormalized(i), text);
+            // Unit for unit: Windows' wchar_t is UTF-16 too, so accents and
+            // surrogate pairs pass unchanged (VST3-35).
             std::wstring item;
             for (std::size_t c = 0; c < 128 && text[c]; ++c)
                 item += static_cast<wchar_t>(text[c]);

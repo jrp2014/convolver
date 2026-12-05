@@ -119,7 +119,15 @@ void fall_back(const std::string& line, const std::string& why) noexcept {
         std::fwrite(text.data(), 1, text.size(), stderr);
         std::fflush(stderr);
 #ifdef _WIN32
-        OutputDebugStringA(text.c_str());
+        // DIAG-27: the wide form, as the text is UTF-8 and OutputDebugStringA
+        // reads the ANSI code page; a byte that is not UTF-8 becomes U+FFFD.
+        const int size = static_cast<int>(text.size());
+        if (const int units = MultiByteToWideChar(CP_UTF8, 0, text.data(), size, nullptr, 0);
+            units > 0) {
+            std::wstring wide(static_cast<std::size_t>(units), L'\0');
+            if (MultiByteToWideChar(CP_UTF8, 0, text.data(), size, wide.data(), units) == units)
+                OutputDebugStringW(wide.c_str());
+        }
 #endif
     } catch (...) {
     }

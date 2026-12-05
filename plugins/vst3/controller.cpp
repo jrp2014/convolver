@@ -4,6 +4,7 @@
 #include "host_report.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "processor.hpp"
+#include "text.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -21,12 +22,6 @@ using namespace Steinberg::Vst;
 namespace {
 constexpr std::size_t max_controller_state = 4096; // Name, identity and headers fit easily.
 
-void copy(const std::string& text, String128 out) {
-    std::size_t i = 0;
-    for (; i < text.size() && i < 127; ++i) // ASCII (HostStatusLine), widened.
-        out[i] = static_cast<TChar>(static_cast<unsigned char>(text[i]));
-    out[i] = 0;
-}
 } // namespace
 tresult PLUGIN_API Controller::setState(IBStream* stream) {
     take_restore_from_other_thread(Announce::everything);
@@ -98,7 +93,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
                                              ParameterInfo::kIsList, kRootUnitId, STR16("Mode"));
         for (std::size_t i = 0; i < gain_mode_count; ++i) {
             String128 text{};
-            copy(gain_mode_name(static_cast<GainMode>(i)), text);
+            to_string128(gain_mode_name(static_cast<GainMode>(i)), text);
             mode->appendString(text);
         }
         parameters.addParameter(mode);
@@ -112,7 +107,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
                                                 ParameterInfo::kIsList, kRootUnitId, STR16("Lat"));
         for (const auto frames : host_latencies) {
             String128 text{};
-            copy(latency_value_text(frames, 0), text);
+            to_string128(latency_value_text(frames, 0), text);
             latency->appendString(text);
         }
         latency->setNormalized(normalized_latency(default_host_latency));
@@ -126,7 +121,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
                                                kRootUnitId, STR16("Status"));
         for (const auto* name : status_names) {
             String128 text{};
-            copy(name, text);
+            to_string128(name, text);
             status->appendString(text);
         }
         status->setNormalized(status->toNormalized(static_cast<ParamValue>(HostStatus::no_filter)));
@@ -562,7 +557,7 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
             if (report_)
                 rate = report_->sample_rate;
         }
-        copy(latency_value_text(latency_frames(value), rate), string);
+        to_string128(latency_value_text(latency_frames(value), rate), string);
         return kResultOk;
     }
     if (id == status_id && value == EditController::getParamNormalized(status_id)) {
@@ -571,7 +566,7 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
         // value from the audio thread reads as its name until it explains.
         if (report_ && !report_->status.text.empty() &&
             status_index(value) == static_cast<long>(report_->status.status)) {
-            copy(report_->status.text, string);
+            to_string128(report_->status.text, string);
             return kResultOk;
         }
     }

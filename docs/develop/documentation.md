@@ -85,12 +85,21 @@ pages help only if each sentence can be understood on its own.
    reported, with the source and date, and never disparage them. Name a
    source about another product by its title and date, or a repository by
    its owner, name and commit, without a link.
+9. Keep what someone types or a script reads in ASCII: commands, options
+   and `.cfg` or list examples use `-6`, straight quotes, `--option` and a
+   decimal point. Where a page describes what someone sees, write it as
+   they see it: `−6 dB`, `2 in → 2 out`, `×0.5`, and menu labels exactly,
+   such as **Choose File…**. The Status line stays ASCII, as a host's short
+   field may not show more. Quote a user's file name exactly as given, in
+   either setting.
 
 On pages in `docs/use/`:
 
 - No TODO IDs, pull request numbers, commit hashes or decision dates in the
-  body. Where something is unfinished, one **Status** note near the top says so
-  in plain words and links to the status page.
+  body. The [repository checks](workflow.md#automated-checks) reject a TODO
+  ID here, and in a link to a heading that names one. Where something is
+  unfinished, one **Status** note near the top says so in plain words and
+  links to the status page.
 - No internal names (`HostFilter`, "generation", "oracle") or project words
   ("adapter", "candidate") without an explanation.
 - State behaviour, not evidence: "the plug-in plays silence if the preset does

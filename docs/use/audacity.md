@@ -58,7 +58,7 @@ has the filter you chose (for example with `convolver --compare`, as in
 
 A long filter delays the start of playback in Audacity on each Play: on an
 M5 Max, about 0.12 s for a 30 s stereo filter and 0.40 s for a 120 s filter,
-compared with no effect ([measurements](../develop/load-timing.md#a-hosts-playback-start-perf-22)).
+compared with no effect ([measurements](../develop/load-timing.md#a-hosts-playback-start)).
 
 **Check it worked:** the export has the filter you chose, and after
 reopening the project the next export does too. If not, see
