@@ -600,10 +600,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         const bool far = noise > 0 && 20 * std::log10(peak / noise) > far_above;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =
-            !far ? std::string()
-            : estimate
-                ? "rarely reached by music: Gain mode Estimated plays " + decibels(*estimate) + "; "
-                : std::string("rarely reached by music: try Gain mode Estimated; ");
+            !far       ? std::string()
+            : estimate ? "rarely reached by music: Gain mode Auto (Estimated) plays " +
+                             decibels(*estimate) + "; "
+                       : std::string("rarely reached by music: try Gain mode Auto (Estimated); ");
         std::string note;
         if (within_full_scale) {
             // DIAG-28: the bound holds for input up to full scale.
@@ -617,11 +617,11 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         } else if (!filter.gains().no_clipping_db) {
             note = "reduce the filter's gain in the source file; Clip-safe plays silence";
         } else if (set) {
-            note = rarely + "Manual gain cannot go low enough; use Gain mode Clip-safe";
+            note = rarely + "Manual gain cannot go low enough; use Gain mode Clip-safe (Static)";
         } else {
             note = facts.settings.gain_mode == GainMode::estimate && far
-                       ? "rarely reached by music; Gain mode Clip-safe rules out clipping"
-                       : rarely + "Gain mode Clip-safe rules out clipping";
+                       ? "rarely reached by music; Gain mode Clip-safe (Static) rules out clipping"
+                       : rarely + "Gain mode Clip-safe (Static) rules out clipping";
         }
         audio.push_back(
             // jrp (29 November 2026): the bound rounds up for display, the
@@ -635,7 +635,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
              "The loudest output any full-scale input could make through the filter, at most, "
              "rounded up to a tenth of a decibel. "
              "Allow for float rounding. Music is usually quieter. For a long reverb "
-             "it can be tens of decibels above what music reaches; Gain mode Estimated plays a "
+             "it can be tens of decibels above what music reaches; Gain mode Auto (Estimated) "
+             "plays a "
              "level found by passing test noise through the filter, out of earshot."});
     }
     // PLUG-52 (jrp's look at the window, 26 November 2026): the host's

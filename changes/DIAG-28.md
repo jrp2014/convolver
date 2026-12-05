@@ -12,7 +12,9 @@
   and at the start of the Status text too, and the window no longer has
   a Silent badge of its own: a refusal that leaves nothing playing reads
   Load failed, as Status does. The Gain mode menu reads Manual, Auto
-  (Estimated) and Clip-safe (Static) in every format and host, and the VST3
+  (Estimated) and Clip-safe (Static) in every format and host; the
+  window's and the log's advice to choose a Gain mode uses the same words
+  (log lines that say which mode plays keep Estimated and Clip-safe); the VST3
   short titles are GainMode and Latency. See
   [status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log).
 - Plug-in window (DIAG-28): a refused file's box gives the reason in bold,

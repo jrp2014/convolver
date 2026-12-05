@@ -7,7 +7,7 @@
   and the window no longer say "choose Estimated again to retry". Choosing
   Estimated while it is already chosen changes nothing in any format, so
   the advice did nothing. They now say "to try again, choose another Gain
-  mode and then Estimated, or load the filter again." See
+  mode and then Auto (Estimated), or load the filter again." See
   [settings](../docs/use/plugins.md#settings).
 
 ## Done
