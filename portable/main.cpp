@@ -620,13 +620,12 @@ std::string read_wisdom(const std::filesystem::path& path) {
                    "Give the path of a wisdom file that --tune-fft saved.");
     std::ifstream file(path, std::ios::binary);
     if (!file) {
-        std::error_code error; // ROBUST-14: a folder that may not be read throws otherwise.
+        auto cause = convolver::detail::open_failure_cause(path); // ROBUST-14
         throw convolver::detail::AdvisedError<std::runtime_error>(
             {"cannot open the FFTW wisdom file " + utf8_string(path),
-             std::filesystem::exists(path, error) || error
-                 ? "The file is there, but this program may not read it."
-                 : "There is no file at that path.",
-             "Check the path, or save wisdom first with --tune-fft.",
+             cause ? std::move(*cause) : "There is no file at that path.",
+             cause ? std::string(convolver::detail::permissions_fix)
+                   : "Check the path, or save wisdom first with --tune-fft.",
              {}});
     }
     constexpr std::size_t limit = 1024 * 1024;

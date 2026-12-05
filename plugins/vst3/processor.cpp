@@ -36,8 +36,11 @@ bool transfer(IBStream* stream, void* data, std::size_t size, bool writing) {
         int32 count = 0;
         auto n = static_cast<int32>(size);
         auto status = writing ? stream->write(p, n, &count) : stream->read(p, n, &count);
+        // A short count continues; a read that brings every byte left may
+        // still report the end of the stream, but a write that reports an
+        // error failed, however many bytes it counts (ROBUST-14).
         if (count <= 0 || count > n ||
-            (status != kResultOk && static_cast<std::size_t>(count) != size))
+            (status != kResultOk && (writing || static_cast<std::size_t>(count) != size)))
             return false;
         p += count;
         size -= count;

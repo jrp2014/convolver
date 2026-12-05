@@ -14,17 +14,21 @@
   100% wet) rather than as "nan".
 - Plug-ins (ROBUST-14): the VST3 plug-in saves its controller state through
   a host stream that takes fewer bytes per call than asked, as the SDK
-  allows; it failed the save before.
+  allows; it failed the save before. A save through a write that reports an
+  error now fails, even when the write counts every byte; it passed before.
 - Plug-ins (ROBUST-14): when two loads overlap on different host threads,
   the Audio Unit logs the refusal it made, not whatever the other load left.
 - Plug-ins (ROBUST-14): the LV2 plug-in reads the host's maximum block
   length without assuming the host aligned it.
 - Plug-ins (ROBUST-14): on macOS, pressing Copy Diagnostics twice keeps
   "Copied" for two seconds after the second press, as on Windows.
-- Command line and plug-ins (ROBUST-14): a configuration in a folder that
-  may not be searched gets Convolver's own "cannot read this file" error,
-  like any unreadable file, not a bare file-system exception; so do an FFTW
-  wisdom file, a raw filter and a `--tune-fft` target there.
+- Command line and plug-ins (ROBUST-14): a configuration beneath a folder
+  that may not be searched, whether a file of that name is there or not,
+  gets Convolver's own "cannot read this file" error, which says it cannot
+  tell whether the file is there and to check the permissions, not a bare
+  file-system error ("cannot make canonical path") from `--filter` or
+  `--validate`; so do an FFTW wisdom file, a preset, a raw filter and a
+  `--tune-fft` target there.
 
 ## For contributors
 

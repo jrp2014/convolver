@@ -120,6 +120,57 @@ def compare(label, actual, expected, exact, worst_seen):
     return None
 
 
+class Renders:
+    """Each distinct render once in a run, compared with every release that expects it.
+
+    Releases keep many byte-identical filters, presets, states and inputs, so
+    most checks repeat a render already made (CI-78). A render is the same when
+    the renderer is given the same bytes and settings: a filter or preset with
+    the files in its folder (a .cfg names the impulse files beside it), an LV2
+    state folder, or an Audio Unit ClassInfo, which holds its filter. Each
+    comparison still runs, with its own release's expected audio, latency and
+    exactness, and fails under its own release's name.
+    """
+
+    def __init__(self):
+        self.results = {}
+        self.digests = {}
+        self.checks = 0
+
+    def digest(self, path):
+        """SHA-256 of a file's bytes, or of a folder's file names and bytes."""
+        if path not in self.digests:
+            whole = hashlib.sha256()
+            if path.is_dir():
+                for item in sorted(p for p in path.rglob('*') if p.is_file()):
+                    whole.update(item.relative_to(path).as_posix().encode('utf-8') + b'\0')
+                    whole.update(hashlib.sha256(item.read_bytes()).digest())
+            else:
+                whole.update(path.read_bytes())
+            self.digests[path] = whole.hexdigest()
+        return self.digests[path]
+
+    def get(self, key, render):
+        """render()'s (exit code, text, audio), made only the first time key is asked for."""
+        self.checks += 1
+        if key not in self.results:
+            self.results[key] = render()
+        return self.results[key]
+
+
+def interleaved_input(path, endian, raw_in):
+    """Write the input WAV's samples, interleaved, as the renderers read them."""
+    planar = fixtures.read_float_wav(path)
+    interleaved = [planar[c][i] for i in range(len(planar[0])) for c in range(len(planar))]
+    raw_in.write_bytes(struct.pack(f'{endian}{len(interleaved)}f', *interleaved))
+
+
+def rendered_channels(raw_out, endian, outputs):
+    data = raw_out.read_bytes()
+    samples = struct.unpack(f'{endian}{len(data) // 4}f', data)
+    return [list(samples[c::outputs]) for c in range(outputs)]
+
+
 def check_files(folder, record):
     """Retained files are never regenerated or edited."""
     failures = []
@@ -157,50 +208,79 @@ def same_backend(record, lines):
     return wanted is not None and wanted in lines
 
 
-def check_cli(folder, record, case, check, cli, exact, work, worst_seen):
-    output = work / 'cli.wav'
-    code, text = run(
-        [
-            cli,
-            '--filter',
-            folder / case['filter'],
-            '--input',
-            folder / case['input'],
-            '--output',
-            output,
-            '--block-size',
-            check['block_size'],
-        ]
+def check_cli(folder, record, case, check, cli, exact, work, worst_seen, renders=None):
+    renders = Renders() if renders is None else renders
+    filter_path, input_path = folder / case['filter'], folder / case['input']
+
+    def render():
+        output = work / 'cli.wav'
+        code, text = run(
+            [
+                cli,
+                '--filter',
+                filter_path,
+                '--input',
+                input_path,
+                '--output',
+                output,
+                '--block-size',
+                check['block_size'],
+            ]
+        )
+        return code, text, fixtures.read_float_wav(output, with_rate=True) if code == 0 else None
+
+    key = (
+        'cli',
+        renders.digest(filter_path.parent),
+        filter_path.name,
+        renders.digest(input_path),
+        check['block_size'],
     )
+    code, text, audio = renders.get(key, render)
     label = f'{folder.name} {case["name"]} cli block {check["block_size"]}'
     if code != 0:
         return f'{label}: exit {code}\n{text}'
-    actual, rate = fixtures.read_float_wav(output, with_rate=True)
+    actual, rate = audio
     if rate != case['rate']:
         return f'{label}: rate {rate}, expected {case["rate"]}'
     return compare(label, actual, fixtures.read_float_wav(folder / check['expected']), exact, worst_seen)
 
 
-def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen):
+def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen, renders=None):
+    renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} vst3'
     expected = fixtures.read_float_wav(folder / check['expected'])
-    planar = fixtures.read_float_wav(folder / case['input'])
-    interleaved = [planar[c][i] for i in range(len(planar[0])) for c in range(len(planar))]
-    raw_in, raw_out = work / 'in.f32', work / 'out.f32'
-    raw_in.write_bytes(struct.pack(f'={len(interleaved)}f', *interleaved))
-    code, text = run(
-        [
-            render,
-            bundle,
-            folder / case['preset'],
-            case['rate'],
-            case['inputs'],
-            case['outputs'],
-            raw_in,
-            raw_out,
-            len(expected[0]),
-        ]
+    preset, input_path = folder / case['preset'], folder / case['input']
+
+    def make():
+        raw_in, raw_out = work / 'in.f32', work / 'out.f32'
+        interleaved_input(input_path, '=', raw_in)
+        code, text = run(
+            [
+                render,
+                bundle,
+                preset,
+                case['rate'],
+                case['inputs'],
+                case['outputs'],
+                raw_in,
+                raw_out,
+                len(expected[0]),
+            ]
+        )
+        return code, text, rendered_channels(raw_out, '=', case['outputs']) if code == 0 else None
+
+    key = (
+        'vst3',
+        renders.digest(preset.parent),
+        preset.name,
+        renders.digest(input_path),
+        case['rate'],
+        case['inputs'],
+        case['outputs'],
+        len(expected[0]),
     )
+    code, text, actual = renders.get(key, make)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = text.split()
@@ -208,33 +288,44 @@ def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen):
         # Hosts delay other tracks by the reported latency, so a change is
         # audible in a project even when the aligned audio matches.
         return f'{label}: reported {text.strip()!r}; the release reported latency {check["latency"]}'
-    data = raw_out.read_bytes()
-    samples = struct.unpack(f'={len(data) // 4}f', data)
-    actual = [list(samples[c :: case['outputs']]) for c in range(case['outputs'])]
     return compare(label, actual, expected, exact, worst_seen)
 
 
-def check_lv2(folder, case, render, bundle, exact, work, worst_seen):
+def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=None):
+    renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} lv2'
     expected = fixtures.read_float_wav(folder / case['expected'])
-    planar = fixtures.read_float_wav(folder / case['input'])
-    interleaved = [planar[c][i] for i in range(len(planar[0])) for c in range(len(planar))]
-    raw_in, raw_out = work / 'in.f32', work / 'out.f32'
-    raw_in.write_bytes(struct.pack(f'={len(interleaved)}f', *interleaved))
-    code, text = run(
-        [
-            render,
-            'render',
-            bundle,
-            folder / case['state'],
-            case['rate'],
-            case['inputs'],
-            case['outputs'],
-            raw_in,
-            raw_out,
-            len(expected[0]),
-        ]
+    state, input_path = folder / case['state'], folder / case['input']
+
+    def make():
+        raw_in, raw_out = work / 'in.f32', work / 'out.f32'
+        interleaved_input(input_path, '=', raw_in)
+        code, text = run(
+            [
+                render,
+                'render',
+                bundle,
+                state,
+                case['rate'],
+                case['inputs'],
+                case['outputs'],
+                raw_in,
+                raw_out,
+                len(expected[0]),
+            ]
+        )
+        return code, text, rendered_channels(raw_out, '=', case['outputs']) if code == 0 else None
+
+    key = (
+        'lv2',
+        renders.digest(state),
+        renders.digest(input_path),
+        case['rate'],
+        case['inputs'],
+        case['outputs'],
+        len(expected[0]),
     )
+    code, text, actual = renders.get(key, make)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = text.split()
@@ -242,44 +333,53 @@ def check_lv2(folder, case, render, bundle, exact, work, worst_seen):
         # The latency port is what hosts compensate, so a change is audible
         # in a session even when the aligned audio matches.
         return f'{label}: reported {text.strip()!r}; the release reported latency {case["latency"]}'
-    data = raw_out.read_bytes()
-    samples = struct.unpack(f'={len(data) // 4}f', data)
-    actual = [list(samples[c :: case['outputs']]) for c in range(case['outputs'])]
     return compare(label, actual, expected, exact, worst_seen)
 
 
-def check_au(folder, case, render, block, work, worst_seen):
+def check_au(folder, case, render, block, work, worst_seen, renders=None):
+    renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} au'
     expected = fixtures.read_float_wav(folder / case['expected'])
-    planar = fixtures.read_float_wav(folder / case['input'])
-    interleaved = [planar[c][i] for i in range(len(planar[0])) for c in range(len(planar))]
-    raw_in, raw_out = work / 'in.f32', work / 'out.f32'
-    raw_in.write_bytes(struct.pack(f'<{len(interleaved)}f', *interleaved))
+    state, input_path = folder / case['state'], folder / case['input']
     latency = case['latency']
-    registry = json.loads((HERE.parents[1] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))['au']
-    codes = ','.join(registry[key] for key in ('type', 'subtype', 'manufacturer'))
-    code, text = run(
-        [
-            render,
-            codes,
-            folder / case['state'],
-            raw_in,
-            raw_out,
-            case['rate'],
-            case['inputs'],
-            case['outputs'],
-            block,
-            latency + len(expected[0]),
-        ]
+
+    def make():
+        raw_in, raw_out = work / 'in.f32', work / 'out.f32'
+        interleaved_input(input_path, '<', raw_in)
+        registry = json.loads((HERE.parents[1] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))['au']
+        codes = ','.join(registry[key] for key in ('type', 'subtype', 'manufacturer'))
+        code, text = run(
+            [
+                render,
+                codes,
+                state,
+                raw_in,
+                raw_out,
+                case['rate'],
+                case['inputs'],
+                case['outputs'],
+                block,
+                latency + len(expected[0]),
+            ]
+        )
+        return code, text, rendered_channels(raw_out, '<', case['outputs']) if code == 0 else None
+
+    key = (
+        'au',
+        renders.digest(state),
+        renders.digest(input_path),
+        case['rate'],
+        case['inputs'],
+        case['outputs'],
+        block,
+        latency + len(expected[0]),
     )
+    code, text, rendered = renders.get(key, make)
     if code != 0:
         return f'{label}: exit {code}\n{text}'
     reported = [line.split() for line in text.splitlines() if line.startswith('latency ')]
     if reported != [['latency', str(latency)]]:
         return f'{label}: reported {reported}; the release reported latency {latency}'
-    data = raw_out.read_bytes()
-    samples = struct.unpack(f'<{len(data) // 4}f', data)
-    rendered = [list(samples[c :: case['outputs']]) for c in range(case['outputs'])]
     failure = check_prefix(label, rendered, latency, bound(expected))
     if failure:
         return failure
@@ -330,6 +430,7 @@ def main(argv=None):
         sys.exit('no retained releases found')
     failures = []
     worst_seen = {}
+    renders = Renders()
     cli_lines = version_lines(args.cli) if args.cli else []
     kernel_lines = version_lines(args.kernels_from) if args.kernels_from else cli_lines
     with tempfile.TemporaryDirectory() as temporary:
@@ -374,10 +475,18 @@ def main(argv=None):
             for case in record['cases']:
                 for check in case['checks']:
                     if check['renderer'] == 'cli' and args.cli:
-                        failure = check_cli(folder, record, case, check, args.cli, cli_exact, work, worst_seen)
+                        failure = check_cli(folder, record, case, check, args.cli, cli_exact, work, worst_seen, renders)
                     elif check['renderer'] == 'vst3' and args.vst3_render and args.vst3_bundle:
                         failure = check_vst3(
-                            folder, case, check, args.vst3_render, args.vst3_bundle, vst3_exact, work, worst_seen
+                            folder,
+                            case,
+                            check,
+                            args.vst3_render,
+                            args.vst3_bundle,
+                            vst3_exact,
+                            work,
+                            worst_seen,
+                            renders,
                         )
                     else:
                         continue
@@ -399,7 +508,9 @@ def main(argv=None):
                 )
                 print(f'  lv2: {"identical samples required" if lv2_exact else "within the bound"}')
                 for case in lv2_record['cases']:
-                    failure = check_lv2(folder, case, args.lv2_render, args.lv2_bundle, lv2_exact, work, worst_seen)
+                    failure = check_lv2(
+                        folder, case, args.lv2_render, args.lv2_bundle, lv2_exact, work, worst_seen, renders
+                    )
                     if failure:
                         failures.append(failure)
             au_path = folder / 'au.json'
@@ -409,13 +520,14 @@ def main(argv=None):
                 print('  au: within the bound')
                 block = au_record['captured']['block_size']
                 for case in au_record['cases']:
-                    failure = check_au(folder, case, args.au_render, block, work, worst_seen)
+                    failure = check_au(folder, case, args.au_render, block, work, worst_seen, renders)
                     if failure:
                         failures.append(failure)
     if lv2 and not any((folder / 'lv2.json').is_file() for folder in folders):
         failures.append('no folder holds LV2 state (lv2.json) for --lv2-render to check')
     if args.au_render and not any((folder / 'au.json').is_file() for folder in folders):
         failures.append('no folder holds Audio Unit state (au.json) for --au-render to check')
+    print(f'{renders.checks} checks compared, from {len(renders.results)} renders')
     if worst_seen:
         print(
             f'largest difference: {worst_seen["worst"]:.3g} in {worst_seen["label"]}, '

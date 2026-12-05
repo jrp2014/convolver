@@ -614,6 +614,51 @@ def long_path_tests(d):
     assert 'shorter' in message and 'writable' not in message, message
 
 
+def unsearchable_folder_tests(d):
+    """ROBUST-14: a filter beneath a folder that may not be searched, there or not, gets Convolver's
+    own unreadable-file error from --filter and --validate --json, which says it cannot tell whether
+    the file is there, never a bare file-system error. Skipped where the permission does not stop
+    the read (Windows, or root)."""
+    if sys.platform == 'win32':
+        return
+    locked = d / 'locked'
+    locked.mkdir()
+    (locked / 'filter.cfg').write_text('48000 1 1 0\n0\n0\n')
+    src = d / 'locked-in.wav'
+    pcm(src, [1000, -1000])
+    locked.chmod(0)
+    try:
+        try:
+            (locked / 'filter.cfg').read_bytes()
+        except PermissionError:
+            pass
+        else:
+            print('skipped the unsearchable-folder checks: the permission does not apply')
+            return
+        for name in ('filter.cfg', 'absent.cfg'):
+            path = locked / name
+            for args, label in (
+                (['--filter', path, '--input', src, '--output', d / 'locked-out.wav'], '--filter'),
+                (['--validate', path, '--json'], '--validate --json'),
+            ):
+                p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+                text = p.stderr.decode(errors='replace')
+                if label != '--filter':
+                    report = json.loads(p.stdout)
+                    assert not report['valid'], report
+                    text += ''.join(item['message'] for item in report['diagnostics'])
+                where = f'{label} {name}'
+                assert p.returncode != 0, where
+                assert 'cannot read this file' in text and 'cannot tell whether the file is there' in text, (
+                    where,
+                    text,
+                )
+                for wrong in ('filesystem error', 'There is no file', 'The file is there'):
+                    assert wrong not in text, (where, text)
+    finally:
+        locked.chmod(0o700)
+
+
 def stderr_text(stderr):
     """Standard error as text with LF line ends (Windows writes CRLF)."""
     return stderr.decode().replace('\r\n', '\n')
@@ -1606,6 +1651,7 @@ def main():
         audit_message_tests(d)
         named_output_tests(d)
         long_path_tests(d)
+        unsearchable_folder_tests(d)
         refused_sound_filter_tests(d)
         default_layout_tests(d)
         # CFG-3: a .cfg saved in Windows-1252 names ir_\xfc.wav for ir_u-umlaut.wav:

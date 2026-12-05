@@ -4423,6 +4423,18 @@ void saved_filter_name() {
         require(first.c.getState(&trickled) == kResultOk &&
                     trickled.getSize() == controller.getSize(),
                 "the controller's state was not written in short writes");
+        // A write that counts every byte but reports an error failed: the
+        // save fails, for the processor and the controller alike.
+        struct Refusing : MemoryStream {
+            tresult PLUGIN_API write(void* buffer, int32 bytes, int32* written) override {
+                MemoryStream::write(buffer, bytes, written);
+                return kInternalError;
+            }
+        } refused_controller, refused_component;
+        require(first.c.getState(&refused_controller) != kResultOk,
+                "the controller's save succeeded through a write that reported an error");
+        require(first.p.getState(&refused_component) != kResultOk,
+                "the processor's save succeeded through a write that reported an error");
         // Another filter's state, for the mismatch below.
         require(first.c.load_file(other.string()) && first.p.getState(&hall) == kResultOk,
                 "second file");
@@ -6500,6 +6512,10 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"preset_name_heading", preset_name_heading},
         {"status_and_log", status_and_log},
     };
+    // CI-78: with a preset (vst3.preset), only the cases that use it run;
+    // the rest take no input, and vst3.adapter runs them.
+    if (!preset_path.empty())
+        list.clear();
     if (preset_name)
         list.insert(list.begin(),
                     {"preset_filter_name", [&] { preset_filter_name(preset_path, *preset_name); }});

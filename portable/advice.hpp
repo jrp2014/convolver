@@ -2,10 +2,13 @@
 #pragma once
 #include "convolver/advice.hpp"
 #include <exception>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 // DIAG-2: every message a user can meet has the same parts (Advice, in
 // convolver/advice.hpp; docs/archive/plans/2026-11-05-actionable-diagnostics.md):
@@ -23,6 +26,24 @@ namespace convolver::detail {
 using convolver::Advice;
 
 inline constexpr std::string_view advice_labels[] = {"Cause: ", "Fix: ", "Note: "};
+
+// ROBUST-14: why a file that would not open was not read, or nothing when
+// there is no file at that path. A folder on the way that may not be
+// searched hides whether the file is there, so it is called neither missing
+// nor there. Wherever there is a cause, the permissions are worth checking.
+inline std::optional<std::string> open_failure_cause(const std::filesystem::path& path) {
+    std::error_code error;
+    if (std::filesystem::exists(path, error))
+        return "The file is there, but this program may not read it.";
+    if (error == std::errc::permission_denied)
+        return "This program may not look inside a folder that holds it, so it cannot tell "
+               "whether the file is there.";
+    if (error)
+        return "This program cannot tell whether the file is there.";
+    return std::nullopt;
+}
+inline constexpr std::string_view permissions_fix =
+    "Check the permissions of the file and of the folders that hold it.";
 
 // The parts as one text, leaving out empty ones. The problem is a phrase
 // that follows "file:line: " or "error: ", so it starts in lower case

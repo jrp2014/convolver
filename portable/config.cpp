@@ -134,16 +134,13 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         // ROBUST-14: without throwing, so the error stays a ConfigurationError
-        // that the loaders explain. A file whose folder may not be searched
-        // cannot be checked: it is not said to be missing.
-        std::error_code error;
-        const bool there = std::filesystem::exists(path, error) || error;
+        // that the loaders explain.
+        auto cause = open_failure_cause(path);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
-             there ? "The file is there, but this program may not read it."
-                   : "There is no file at " + utf8_string(path) + ".",
-             there ? "Check the permissions of the file and of the folders that hold it."
+             cause ? std::move(*cause) : "There is no file at " + utf8_string(path) + ".",
+             cause ? std::string(permissions_fix)
                    : "Check the name and folder (letter case counts on Linux and on "
                      "case-sensitive macOS volumes).",
              {}});
@@ -878,14 +875,17 @@ Resolver::Resolver(Visitor visitor, ErrorHandler on_error, ListObserver on_list,
         // no canonical form on Linux, where it links to "pipe:[N]", yet it
         // exists and opens, so it is known by its absolute path instead. A
         // path that does not lead to anything, such as a symlink loop, is
-        // still reported as unreadable.
+        // still reported as unreadable. ROBUST-14: so is one beneath a folder
+        // that may not be searched, which reading then explains
+        // (read_configuration_text()), rather than as a bare file-system error.
         files_.canonical = [](const std::filesystem::path& p) {
             std::error_code ec;
             auto resolved = std::filesystem::weakly_canonical(p, ec);
             if (!ec)
                 return resolved;
             std::error_code status_error;
-            if (!std::filesystem::exists(p, status_error))
+            if (!std::filesystem::exists(p, status_error) &&
+                status_error != std::errc::permission_denied)
                 throw std::filesystem::filesystem_error("cannot make canonical path", p, ec);
             return std::filesystem::absolute(p).lexically_normal();
         };

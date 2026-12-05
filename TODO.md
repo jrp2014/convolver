@@ -71,7 +71,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 | **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 | **REL-41** | Ship the listening clip in the binary packages | jrp's 0.22.68 and 0.22.79 smoke tests |
-| **CI-78** | Stop `vst3.preset` and the upgrade checks repeating work | Engineering audit of 0.22.80 |
 
 ### Depends on
 
@@ -877,19 +876,6 @@ and the owner's decision its row names, and keeps its
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot.
 
-- [ ] **CI-78 — Stop tests repeating work.** From the engineering audit of
-  0.22.80 (4 December 2026), checked on `main`: `vst3.preset` passes a
-  preset path to the VST3 adapter test program, which then runs every
-  `vst3.adapter` case before its two preset cases (about 80 s under
-  ASan); run only the preset cases then. `tests/upgrade/run_upgrade.py`
-  renders the same artifact, input and latency once for each snapshot that
-  keeps them; render each once per run and still compare it with every
-  snapshot's expected output. Then check whether
-  `packaging.consumer.source-no-ctest` needs more than its configure step
-  and whether `vst3.validator -e` runs everything `vst3.validator` does;
-  before dropping either, name the surviving case that catches the same
-  defect at the same point (jrp, 28 November 2026).
-  **Done when** those runs are shorter with the same checks made.
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
   `.github/actions/pluginval`; the test-evidence, compiler-cache and SDK

@@ -252,8 +252,11 @@ asking for the removed `host` component fails with its explanation (REL-19).
 I/O files left in the folder must not satisfy a request for `io`, which fails
 saying the package was built without it (IO-19). A consumer that asks for a
 missing component is checked while it configures, where the refusal and its
-message are, and is not built; every consumer that is built must register and
-pass its convolution test (CI-65). Core consumers disable Python
+message are, and is not built. Nor is `source-no-ctest`, whose parent project
+does not use CTest: it only has to configure without enabling Convolver's
+tests or defining `BUILD_TESTING`, and `source-core` builds the same sources
+(CI-78). Every consumer that is built must register and pass its
+convolution test (CI-65). Core consumers disable Python
 and libsndfile package discovery explicitly. The source example is in
 [`tests/consumer`](../../tests/consumer).
 

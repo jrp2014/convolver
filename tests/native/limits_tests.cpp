@@ -137,35 +137,50 @@ void canonical_errors(const fs::path& dir) {
     require(exhausted, "resource exhaustion must not become an input diagnostic");
 }
 
-// ROBUST-14: a configuration in a folder that may not be searched is
-// reported as unreadable, as any unreadable file is; checking whether it is
-// there threw a filesystem_error past the loaders' error handling. Skipped
-// where the permission does not stop the read (Windows, or root).
+// ROBUST-14: a configuration beneath a folder that may not be searched is
+// reported as unreadable, through the resolver as the command line and the
+// plug-ins load it, whether a file of that name is there or not, and is
+// called neither missing nor there. Making its path canonical, and checking
+// whether it was there, threw a filesystem_error past the loaders' advice.
+// Skipped where the permission does not stop the read (Windows, or root).
 void unsearchable_folder(const fs::path& dir) {
 #ifndef _WIN32
+    using namespace detail;
     const auto locked = dir / "locked";
     fs::create_directory(locked);
     text_file(locked / "a.cfg", "48000 1 1 0\n0\n0\n");
     fs::permissions(locked, fs::perms::none);
     const bool applies = !std::ifstream(locked / "a.cfg");
-    std::string code = "no error";
+    std::vector<std::string> problems;
     if (applies) {
-        try {
-            static_cast<void>(detail::read_configuration_text(locked / "a.cfg"));
-        } catch (const detail::ConfigurationError& e) {
-            // Not said to be missing (the independent review).
-            code = std::string(e.what()).find("There is no file") == std::string::npos
-                       ? e.code()
-                       : std::string("said to be missing: ") + e.what();
-        } catch (const std::exception& e) {
-            code = e.what();
+        for (const auto* name : {"a.cfg", "absent.cfg"}) {
+            std::string seen = "no error";
+            try {
+                Resolver resolver([](const Resolver::Leaf&) { return false; },
+                                  [](const ConfigurationError&) { return false; }, {},
+                                  Resolver::from(libsndfile_files()));
+                resolver.run(locked / name);
+            } catch (const ConfigurationError& e) {
+                const std::string text = e.what();
+                seen = e.code() == "unreadable" &&
+                               text.find("cannot tell whether the file is there") !=
+                                   std::string::npos &&
+                               text.find("There is no file") == std::string::npos &&
+                               text.find("The file is there") == std::string::npos
+                           ? ""
+                           : e.code() + ": " + text;
+            } catch (const std::exception& e) {
+                seen = e.what();
+            }
+            if (!seen.empty())
+                problems.push_back(std::string(name) + ": " + seen);
         }
     }
     fs::permissions(locked, fs::perms::owner_all); // Before any failure, so the folder is removed.
-    if (applies)
-        require(code == "unreadable", "a file in a folder that may not be searched: " + code);
-    else
+    if (!applies)
         std::cout << "skipped the unsearchable-folder check: the permission does not apply\n";
+    for (const auto& problem : problems)
+        require(false, "a file beneath a folder that may not be searched: " + problem);
 #else
     static_cast<void>(dir);
 #endif

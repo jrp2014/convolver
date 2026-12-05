@@ -706,7 +706,10 @@ requires that I/O files left by an earlier full installation do not satisfy a
 core-only package's request for `io`. A case that asks for a missing component
 (`missing-host`, `missing-io`, `missing-component`, `stale-io`) ends once
 configuration has refused it and checked a message naming that component,
-since such a consumer defines nothing to build; every other consumer is built
+since such a consumer defines nothing to build. `source-no-ctest` ends once
+configuration has checked that Convolver enabled no tests and left
+`BUILD_TESTING` undefined in a parent without CTest, since its build would
+repeat `source-core`'s (CI-78); every other consumer is built
 and its CTest run uses `--no-tests=error`, so losing `consumer.convolution`
 fails the case (CI-65). A core-only configuration runs the native C++ tests and the package
 consumers without Python or libsndfile. See [package tests](library.md#what-verifies-the-package).
