@@ -155,6 +155,7 @@ can act on it without a separate copy of the rules:
 | Package consumption, engine API and resource limits | [Library guide](library.md) | CMake exports, public headers, external-consumer tests, `native.limits` |
 | Building from source, every target and format, CMake presets | [Build from source](build.md) | `CMakeLists.txt`, `CMakePresets.json`, the CI workflows |
 | Installing the plug-ins | [Install](../use/install.md) | Packaging, installers, each format's bundle layout |
+| Which licence covers each program a package holds, and why | [Licences](../use/install.md#licences); the release obligations in [releasing](releasing.md#licences-and-corresponding-source) | `packaging/licenses/`, `plugins/au/NOTICE.txt`, the VST3 credits in `plugins/vst3/CMakeLists.txt`, `plugins/lv2/generate_ttl.py`, `libsndfile_licence_problems()` in `scripts/release/contract.py` |
 | How the plug-ins behave for users, and what each way of loading a filter reads | [How the plug-ins behave](../use/plugins.md), the inputs in its [loading a filter](../use/plugins.md#loading-a-filter) table | The adapter contract, adapter and harness tests |
 | What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |

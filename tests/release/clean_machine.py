@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 sys.path.insert(0, str(ROOT / 'tests/release'))
 from candidate import extract_zip  # noqa: E402
-from contract import load_policy, platform_policy, sha256  # noqa: E402
+from contract import libsndfile_licence_problems, load_policy, platform_policy, sha256  # noqa: E402
 
 # The version the package was built as: a dry run's scripts come from a later
 # commit than the files, so the checkout's VERSION may differ.
@@ -283,6 +283,11 @@ def check_windows_installer(setup, unpacked, architecture):
     extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
+    # REL-1: the installed licence materials (package_smoke.py says why an
+    # older candidate is passed over).
+    if 'licenses/Convolver-libsndfile.txt' in installed:
+        problems = libsndfile_licence_problems(installed, macos=False)
+        assert not problems, f'installed licence materials: {problems}'
     render_first_use(install_dir / 'bin/convolver.exe', install_dir / 'examples/first-use')
     check_plugin(common / 'VST3/Convolver.vst3', 'Windows')
     # _?= keeps the uninstaller in the foreground, so its status is the result;

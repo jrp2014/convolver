@@ -1,0 +1,40 @@
+Convolver programs built with libsndfile
+
+Copyright (C) 2005-2026 jrp and the Convolver contributors
+https://github.com/jrp2014/convolver
+
+Convolver's own source code is licensed under the GNU General Public License
+version 2 or (at your option) any later version (GPL-2.0-or-later).
+
+These programs in this package are built with libsndfile, which reads and
+writes their sound files:
+
+- the command-line tools in bin/ (convolver, convolver-preset and
+  convolver-equalizer-apo), on every system;
+- the VST3 plug-in, on Linux and Windows;
+- the LV2 plug-in, on Linux.
+
+libsndfile is licensed under the GNU Lesser General Public License version
+2.1 or (at your option) any later version (libsndfile.txt). It includes
+Apple's ALAC (Apple Lossless Audio Codec) code, which is licensed under the
+Apache License 2.0 (Apache-2.0.txt):
+
+  ALAC code: Copyright (c) 2011 Apple Inc. All rights reserved.
+  Licensed under the Apache License, Version 2.0.
+
+The Apache License 2.0 is compatible with version 3 of the GPL but not with
+version 2, so each program listed above is distributed, as a whole, under
+the GNU General Public License version 3 or (at your option) any later
+version (GPL-3.0-or-later, GPL-3.0.txt). The Audio Unit is GPL-3.0-or-later
+for the same reason (Convolver-AU.txt, in macOS packages). On macOS the VST3
+plug-in reads sound files with macOS's AudioToolbox, contains no libsndfile
+and stays GPL-2.0-or-later (Convolver.txt).
+
+The corresponding source is at the address above. It includes the exact
+libsndfile release these programs were built with, ALAC code included
+(packaging/release-policy.json and the source bundle published with each
+release).
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.

@@ -51,7 +51,7 @@ Contents: [formats](#formats) · [channels](#channels) ·
 [host notes](#host-notes) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
 [LV2 filter files](#lv2-filter-files) ·
 [projects from earlier previews](#projects-from-earlier-previews) ·
-[identities](#identities) · [Audio Unit licence](#audio-unit-licence)
+[identities](#identities)
 
 ## Formats
 
@@ -66,7 +66,7 @@ Contents: [formats](#formats) · [channels](#channels) ·
 | Where a failure is explained | The Status parameter and the [Convolver log](#status-and-the-convolver-log) | The Status parameter and the [Convolver log](#status-and-the-convolver-log), also in the macOS system log | The `status` output and the host's log |
 | Tail reported to the host | Yes | Yes, in seconds | No |
 | [Settings](#settings): gain, gain mode, mix, latency | Yes | Yes | Yes, as control ports ([LV2 ports](#lv2-ports)) |
-| Licence | GPL-2.0-or-later | [GPL-3.0-or-later](#audio-unit-licence) | GPL-2.0-or-later |
+| Licence ([why](install.md#licences)) | GPL-3.0-or-later; GPL-2.0-or-later on macOS | GPL-3.0-or-later | GPL-3.0-or-later |
 
 ## Channels
 
@@ -1001,16 +1001,6 @@ These plug-ins have new identities. Projects saved with the old Windows
 Convolver's VST 2 plug-in do not open them automatically. Each format's
 identifier is permanent, so presets and projects made today keep loading in
 later versions; the Audio Unit is `aufx Conv CONV`.
-
-## Audio Unit licence
-
-The Audio Unit is built with Apple's AudioUnitSDK, which is under the Apache
-License 2.0. That licence is compatible with version 3 of the GPL but not
-version 2, so the Audio Unit as a whole is distributed under GPL-3.0-or-later.
-Convolver's own source code and every other build stay GPL-2.0-or-later. The
-bundle's `Contents/Resources/licenses/` folder holds the notice, GPL version 3
-and the AudioUnitSDK licence; macOS preview packages also hold them in
-`licenses/` (`Convolver-AU.txt`, `GPL-3.0.txt`, `audiounitsdk.txt`).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

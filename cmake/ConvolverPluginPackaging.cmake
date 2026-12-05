@@ -73,9 +73,15 @@ if(TARGET convolver_au)
     # The component as a whole is GPL-3.0-or-later (its NOTICE.txt explains why).
     install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/NOTICE.txt" DESTINATION licenses
         RENAME Convolver-AU.txt COMPONENT PluginDistribution)
-    install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/GPL-3.0.txt" DESTINATION licenses
-        COMPONENT PluginDistribution)
 endif()
+# The tools, and the VST3 and LV2 plug-ins outside macOS, contain libsndfile,
+# whose Apple ALAC code is Apache-2.0, so they are distributed as
+# GPL-3.0-or-later (jrp, 5 December 2026; Convolver-libsndfile.txt says why).
+# GPL-3.0.txt also serves the Audio Unit.
+install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/GPL-3.0.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/licenses/Apache-2.0.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/licenses/Convolver-libsndfile.txt"
+    DESTINATION licenses COMPONENT PluginDistribution)
 if(TARGET convolver_lv2)
     # LV2/convolver.lv2: the library and its two Turtle files, as the build
     # folder's bundle; users copy it to ~/.lv2 (docs/use/install.md).

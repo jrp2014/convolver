@@ -8,7 +8,9 @@ same template. Port numbers match plugins/lv2/plugin.hpp: three control ports,
 then the audio inputs, then the audio outputs, then the control and notify
 atom ports, then the Gain, Mix and Latency settings (LV2-7). The lv2.adapter
 test reads the
-result through lilv and checks it against the adapter.
+result through lilv and checks it against the adapter. The bundle contains
+libsndfile, whose Apple ALAC code is Apache-2.0, so it is distributed as
+GPL-3.0-or-later (licenses/Convolver-libsndfile.txt in the packages).
 """
 
 import json
@@ -228,7 +230,7 @@ def plugin(base, layout, vendor, version):
 \ta lv2:Plugin , lv2:FilterPlugin ;
 \tdoap:name {name} ;
 \trdfs:comment {comment} ;
-\tdoap:license <https://spdx.org/licenses/GPL-2.0-or-later> ;
+\tdoap:license <https://spdx.org/licenses/GPL-3.0-or-later> ;
 \tdoap:maintainer [
 \t\tfoaf:name {turtle_string(vendor['name'])} ;
 \t\tfoaf:homepage <{vendor['url']}>
