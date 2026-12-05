@@ -6,12 +6,14 @@ The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
 check that damage in the dropped frames fails it. Others check that identical
-samples are asked only of the captured release's own version, and that a
-render is shared only between checks given the same files (CI-78). They run
-in pre-commit.
+samples are asked only of the captured release's own version, that a
+render is shared only between checks given the same files (CI-78), and that
+the captured packages' examples are those the macOS tools package may remove
+(REL-32). They run in pre-commit.
 """
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -189,6 +191,25 @@ class SharedRenders(unittest.TestCase):
             results, calls = self.checks([(HERE / '0.22.79', 0), (copy, 0)])
         self.assertEqual(results, [None, None])
         self.assertEqual(calls, 2)
+
+
+class PublishedExamples(unittest.TestCase):
+    """REL-32: the macOS tools package removes an earlier version's examples
+    from presets/ only when their path and contents are in
+    packaging/macos-old-examples.json, read from the published packages.
+    Every published version's package captured here holds just such files."""
+
+    def test_captured_examples_are_listed(self):
+        listed = json.loads((HERE.parents[1] / 'packaging/macos-old-examples.json').read_text(encoding='utf-8'))
+        captured = sorted(HERE.glob('*/package/presets'))
+        self.assertGreaterEqual(len(captured), 13)
+        for presets in captured:
+            version = presets.parents[1].name
+            self.assertIn(version, listed['packages'])
+            for path in sorted(p for p in presets.rglob('*') if p.is_file()):
+                name = path.relative_to(presets).as_posix()
+                with self.subTest(version=version, name=name):
+                    self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(), listed['files'].get(name, []))
 
 
 if __name__ == '__main__':

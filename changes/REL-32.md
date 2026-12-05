@@ -6,9 +6,10 @@
 - Packages (REL-32): the 18 example filters and their presets are in
   `examples/`, beside `examples/first-use/`, rather than in `presets/`, since
   each example is an IR file and a `.cfg` as well as a preset. An upgrade
-  with the Mac installer removes the earlier version's examples from
-  `presets/` and keeps any file you added there; the Windows installer
-  already removes the earlier version first. With no filter loaded,
+  with the Mac installer removes from `presets/` each example file an
+  earlier version installed there and that is still unchanged, and keeps
+  every other file, whatever its name; the Windows installer already
+  removes the earlier version first. With no filter loaded,
   Convolver's window now says that the examples folder has filters to try.
   See [where the examples are](../docs/use/first-sound-in-a-host.md#where-the-examples-are).
 

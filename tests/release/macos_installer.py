@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from installers import destinations  # noqa: E402
+from installers import destinations, old_examples  # noqa: E402
 from macos_signatures import verify_signed_installer  # noqa: E402
 from signed_artifact import check_payload  # noqa: E402
 
@@ -60,6 +60,16 @@ def zip_files(archive):
 
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def published_examples(expected):
+    """REL-32: the candidate's examples whose bytes a published tools package
+    installed at the same path in presets/ (packaging/macos-old-examples.json),
+    to stand for an earlier version's examples in the upgrade checks."""
+    files = old_examples()
+    found = sorted(name for name, digests in files.items() if expected.get(f'examples/{name}') in digests)
+    print(f'{len(found)} of the earlier examples are byte for byte in this candidate')
+    return found
 
 
 def require_empty_home(home, identities):
@@ -119,16 +129,19 @@ def home_update(installer, expected, identities, version):
     preset.parent.mkdir(parents=True)
     preset.write_bytes(b'user preset')
     # REL-32: an earlier version's examples in presets/, which the tools
-    # package's postinstall removes once the package holds examples/.
+    # package's postinstall removes once the package holds examples/, and a
+    # preset of the account's own with a name an earlier generator used,
+    # which it keeps (jrp's review of #525).
     renamed = 'examples/examples.json' in expected
-    old_examples = [
-        support / 'presets' / name
-        for name in ('README.md', 'examples.json', 'echo-48000-stereo/impulse.wav', 'echo-48000-stereo/filter.cfg')
-    ]
-    old_examples.append(support / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset')
-    for path in old_examples if renamed else ():
+    earlier = published_examples(expected) if renamed else []
+    old_examples = [support / 'presets' / name for name in earlier]
+    own_example = support / 'presets/echo-48000-stereo/filter.vstpreset'
+    for path, name in zip(old_examples, earlier):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b'old example')
+        path.write_bytes((SUPPORT / 'examples' / name).read_bytes())
+    if renamed:
+        own_example.parent.mkdir(parents=True, exist_ok=True)
+        own_example.write_bytes(b'user preset')
     notice = check_choices(installer, 'CurrentUserHomeDirectory', version)
     versions[SUPPORT] = version
     for path, existing in versions.items():
@@ -144,7 +157,11 @@ def home_update(installer, expected, identities, version):
     if renamed:
         left = [str(path) for path in old_examples if path.exists()]
         assert not left, f"the update left an earlier version's examples: {left}"
-        assert not (support / 'presets/echo-48000-stereo').exists(), 'the update left an empty example folder'
+        emptied = {path.parent for path in old_examples} - {own_example.parent, preset.parent}
+        assert not [str(p) for p in emptied if p.exists()], 'the update left an empty example folder'
+        assert own_example.read_bytes() == b'user preset', "the update changed the account's own preset"
+        own_example.unlink()
+        own_example.parent.rmdir()
     run(['sh', support / 'uninstall.sh'])
     assert preset.read_bytes() == b'user preset', 'uninstallation changed a user preset'
     assert not (support / 'uninstall.sh').exists()
@@ -166,18 +183,24 @@ def system_update(installer, expected):
     if 'examples/examples.json' not in expected:
         print('Candidate made before REL-32: no examples in presets/ to remove')
         return
-    old = [SUPPORT / 'presets' / name for name in ('README.md', 'examples.json')]
-    old += [SUPPORT / 'presets/echo-48000-stereo' / name for name in ('impulse.wav', 'filter.cfg')]
-    old.append(SUPPORT / 'presets/echo-48000-stereo/echo-48000-stereo.vstpreset')
-    own = SUPPORT / 'presets/my-room.vstpreset'
-    for path in (*old, own):
+    earlier = published_examples(expected)
+    old = [SUPPORT / 'presets' / name for name in earlier]
+    for path, name in zip(old, earlier):
         run(['sudo', 'mkdir', '-p', path.parent])
-        run(['sudo', 'sh', '-c', 'printf "old example" > "$1"', 'sh', path])
+        run(['sudo', 'cp', SUPPORT / 'examples' / name, path])
+    # Files of the account's own: one with a name an earlier generator gave
+    # the examples' presets (jrp's review of #525), and one of its own name.
+    own = [SUPPORT / 'presets/echo-48000-stereo/filter.vstpreset', SUPPORT / 'presets/my-room.vstpreset']
+    for path in own:
+        run(['sudo', 'mkdir', '-p', path.parent])
+        run(['sudo', 'sh', '-c', 'printf "user preset" > "$1"', 'sh', path])
     run(['sudo', 'installer', '-pkg', installer, '-target', '/'])
     left = [str(path) for path in old if path.exists()]
     assert not left, f"the all-users update left an earlier version's examples: {left}"
-    assert not (SUPPORT / 'presets/echo-48000-stereo').exists(), 'the all-users update left an empty example folder'
-    assert own.read_bytes() == b'old example', "the all-users update changed a file of the account's own"
+    emptied = {path.parent for path in old} - {path.parent for path in own}
+    assert not [str(p) for p in emptied if p.exists()], 'the all-users update left an empty example folder'
+    for path in own:
+        assert path.read_bytes() == b'user preset', f"the all-users update changed the account's own {path}"
     run(['sudo', 'rm', '-r', SUPPORT / 'presets'])
     print("All-users update removed the earlier examples and kept the account's own file")
 

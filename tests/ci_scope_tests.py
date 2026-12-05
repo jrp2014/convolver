@@ -793,6 +793,7 @@ RELEASE_REFERENCES = {
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",
+    'tests/upgrade/harness_tests.py': "reads the old examples' list (REL-32); Lint's pre-commit runs it",
 }
 
 

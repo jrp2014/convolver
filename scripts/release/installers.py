@@ -364,29 +364,35 @@ def write_tidy_script(output, version, bundles, tools_receipt, account=None):
     output.chmod(0o755)
 
 
-# REL-32: the examples' folder before REL-32 and what earlier tools packages
-# put in it, as generate_examples.py names them (filter.vstpreset before
-# PLUG-28). macOS Installer leaves files an upgraded package no longer holds.
+# REL-32: the examples' folder before REL-32, and every file the published
+# tools packages installed in it with the SHA-256 of each version of it.
+# macOS Installer leaves files an upgraded package no longer holds.
 OLD_EXAMPLES = 'presets'
-OLD_EXAMPLE_NAMES = [
-    f'{kind}-{rate}-{layout}'
-    for rate in (44100, 48000, 96000)
-    for layout in ('mono', 'stereo')
-    for kind in ('identity', 'echo', 'repeat')
-]
+OLD_EXAMPLE_FILES = Path(__file__).resolve().parents[2] / 'packaging/macos-old-examples.json'
+
+
+def old_examples():
+    """{path in presets/: [SHA-256, ...]} from OLD_EXAMPLE_FILES."""
+    return json.loads(OLD_EXAMPLE_FILES.read_text(encoding='utf-8'))['files']
 
 
 def write_old_examples_script(output, version):
     """REL-32: the macOS tools package's postinstall. Installer gives the
-    tools' folder as $2; in its presets/ folder, remove the example files
-    an earlier tools package installed there, which are in examples/ now,
-    and the folders they leave empty. Files the account added stay, and
-    nothing is followed through a link. It never fails the installation."""
-    names = ' '.join(OLD_EXAMPLE_NAMES)
+    tools' folder as $2; in its presets/ folder, remove each file an earlier
+    tools package installed there, which are in examples/ now, and the
+    folders they leave empty. A file is removed only when both its path and
+    its contents are one an earlier package installed (jrp's review of #525:
+    a preset of the account's own can have a shipped file's name), so every
+    other file stays. Nothing is followed through a link, a file whose
+    contents cannot be read stays, and it never fails the installation."""
+    files = old_examples()
+    owned = [f'{path} {digest}' for path, digests in sorted(files.items()) for digest in digests]
+    paths = ' \\\n    '.join(shlex.quote(path) for path in sorted(files))
+    folders = ' '.join(shlex.quote(folder) for folder in sorted({str(PurePosixPath(p).parent) for p in files} - {'.'}))
     lines = [
         '#!/bin/sh',
         '# SPDX-License-Identifier: GPL-2.0-or-later',
-        '# REL-32: written by scripts/release/installers.py.',
+        '# REL-32: written by scripts/release/installers.py from packaging/macos-old-examples.json.',
         'set -u',
         f'say() {{ echo "Convolver {version}: $*"; }}',
         'support=${2:-}',
@@ -397,21 +403,24 @@ def write_old_examples_script(output, version):
         f'old="$support/{OLD_EXAMPLES}"',
         'if [ ! -d "$old" ] || [ -L "$old" ]; then exit 0; fi',
         'cd -- "$old" || exit 0',
+        '# Each file an earlier tools package installed here, with the SHA-256 of its contents.',
+        "owned='" + '\n'.join(owned) + "'",
         'removed=0',
+        'digest() {',
+        '    shasum -a 256 -- "$1" 2>/dev/null || sha256sum -- "$1" 2>/dev/null',
+        '}',
         'gone() {',
-        '    if [ -f "$1" ] && [ ! -L "$1" ] && rm -f -- "$1"; then',
+        '    if [ ! -f "$1" ] || [ -L "$1" ]; then return 0; fi',
+        '    sum=$(digest "$1") || return 0',
+        '    if printf \'%s\\n\' "$owned" | grep -qxF -- "$1 ${sum%% *}" && rm -f -- "$1"; then',
         '        removed=$((removed + 1))',
         '    fi',
         '}',
-        'for file in README.md examples.json; do',
+        f'for file in {paths}; do',
         '    gone "$file"',
         'done',
-        f'for name in {names}; do',
-        '    if [ ! -d "$name" ] || [ -L "$name" ]; then continue; fi',
-        '    for file in impulse.wav filter.cfg "$name.vstpreset" filter.vstpreset; do',
-        '        gone "$name/$file"',
-        '    done',
-        '    rmdir -- "$name" 2>/dev/null || :',
+        f'for folder in {folders}; do',
+        '    if [ -d "$folder" ] && [ ! -L "$folder" ]; then rmdir -- "$folder" 2>/dev/null || :; fi',
         'done',
         'cd .. || exit 0',
         f'if rmdir -- {OLD_EXAMPLES} 2>/dev/null; then',
