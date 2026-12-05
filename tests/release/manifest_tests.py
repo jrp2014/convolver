@@ -152,7 +152,9 @@ class PolicyTests(unittest.TestCase):
         # notarized, Windows unsigned, no named-host test on Windows and Linux.
         rules = {p['id']: p['production'] for p in self.policy['platforms']}
         self.assertEqual(rules['macos-arm64'], {'signed': True, 'unverified': []})
-        self.assertEqual(rules['macos-x86_64'], {'signed': True, 'unverified': []})
+        self.assertEqual(
+            rules['macos-x86_64'], {'signed': True, 'unverified': [], 'host_execution': ['native-intel', 'rosetta']}
+        )
         self.assertEqual(rules['windows-x86_64'], {'signed': False, 'unverified': ['host']})
         self.assertEqual(rules['linux-x86_64'], {'signed': False, 'unverified': ['host']})
         # A tag's policy from before these rules has none, and still loads.
@@ -162,6 +164,7 @@ class PolicyTests(unittest.TestCase):
         for change, words in [
             ({'signed': 'yes', 'unverified': []}, 'production must give'),
             ({'signed': True}, 'production must give'),
+            ({'signed': False, 'unverified': ['host'], 'host_execution': ['rosetta']}, 'supported Intel Mac'),
             (
                 {'signed': True, 'unverified': ['listening']},
                 "evidence that production does not ask for: \\['listening'\\]",

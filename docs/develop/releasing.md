@@ -38,13 +38,18 @@ tests each platform from that bundle with the [preview recipe](build.md#preview-
 and uploads packages with corresponding source. It has read-only
 repository permissions. Version numbers come from the root `VERSION` file.
 
-| Candidate | FFT backend | Minimum system (proposed, not yet verified) |
+| Candidate | FFT backend | Minimum system |
 | --- | --- | --- |
 | Windows x86-64 | PFFFT (built in) | Windows 11 |
 | Windows x86 (32-bit hosts, REL-28) | PFFFT (built in), baseline kernels | Windows 11 |
-| macOS arm64 | Accelerate | macOS 14 |
-| macOS x86-64 | Accelerate | macOS 14 |
+| macOS arm64 | Accelerate | macOS 15 |
+| macOS x86-64 | Accelerate | macOS 15 |
 | Linux x86-64 | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
+
+The macOS clean-machine jobs run each package on macOS 15. The Windows 11
+claim uses the Windows Server 2025 job for both Windows packages and the
+Windows 11 on Arm job for the x64 package under emulation. There is no
+native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
 
 The two macOS archives are separate. A universal package waits until both
 architectures have passed release qualification; a slice is not assumed to
@@ -168,7 +173,7 @@ What the candidates check automatically, on the runner that built each one:
 | Check | What it shows |
 | --- | --- |
 | `release.stage` and `package_smoke.py` (staged, then after the ZIP is unpacked into a folder with spaces and `ü`) | Every file above is present; the tools run from the moved folder and reproduce the shipped presets and first-use renders; the VST3 validator and probe load each example preset; on macOS both bundles' signatures hold and the component passes `au.bundle`'s checks (identities, version, one exported symbol, macOS libraries only, notices); the logo is Steinberg's file and each guide that mentions VST shows it from inside the package; the plug-in's credits carry the wording |
-| `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 14, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
+| `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
@@ -455,11 +460,8 @@ full releases only. Its merge makes the tag.
    the ZIP's files in place, the signatures, the installed Audio Unit through
    `auval -strict`), the installed VST3 library loads, the installed CLI
    renders a first-use example, and the shipped `uninstall.sh` must remove
-   every installed file. Two gaps remain against the
-   [minimum systems](#candidates). GitHub retired its macOS 14 images on
-   2 November 2026, so nothing runs on macOS 14 itself; macOS 15 is the
-   oldest GitHub has, and the job moves to the next oldest when GitHub
-   retires it. GitHub has no Windows 11 image for x86-64, so the Windows 11
+   every installed file. The jobs exercise the [minimum systems](#candidates).
+   GitHub has no Windows 11 image for x86-64, so the Windows 11
    job runs the x86-64 package, and an x86-64 Python, under Windows' own x64
    emulation on Arm, as a Windows 11 Arm computer would; an x86-64 Windows 11
    computer is not tried. GitHub's Windows images include the Visual C++
@@ -612,9 +614,10 @@ final file hashes:
 - Apple Developer ID Application and Installer identities, notarization and
   final assessment, for both macOS packages.
 - Clean installation from a download, upgrade and uninstall, on machines at the
-  minimum system versions.
+  minimum system versions, using the [Windows jobs listed above](#candidates) for Windows 11.
 - The [production qualification](host-testing.md#production-qualification) in
-  named hosts on macOS, projects moved between architectures, and state saved by the
+  named hosts on macOS, including the Intel package on Intel hardware or under
+  Rosetta on Apple silicon, projects moved between architectures, and state saved by the
   previous release restored.
 - Callback timing under recorded workloads, and an independent tester's
   walkthrough.
@@ -629,7 +632,8 @@ What production needs of each platform is in its `production` rules in the
 policy: `signed` (on macOS, also notarized) and `unverified`, the kinds of
 `required_production_evidence` it ships without. An unverified kind is not
 required, but a result given for it must still have passed, on the same
-bytes. [`promotion_gate.py`](../../scripts/release/promotion_gate.py) checks
+bytes. For the Intel Mac, `host_execution` lists the accepted ways to run
+the host. [`promotion_gate.py`](../../scripts/release/promotion_gate.py) checks
 them with `--production`, and also refuses a production file whose name says
 `preview`, or `unsigned` on a platform that is signed. The policy's `channel`
 must not be `developer-preview`, and every platform's files must have been
@@ -668,6 +672,31 @@ required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
 two entries, for example REAPER with `"formats": ["vst3"]` and GarageBand
 with `"formats": ["au"]`. A file may have one test per format.
+
+For the Intel Mac, also give `host_execution` as `rosetta` or `native-intel`,
+with `architecture` set to `x86_64` in both cases. Omit `host_execution` on
+all other platforms. The production gate rejects host evidence that gives it
+there. The release notes state which Intel host mode was tested. For example, after completing the [Intel host
+steps](host-testing.md#intel-mac-host-under-rosetta), a VST3 entry has this
+shape. Replace the placeholders with observations and include only files
+actually tested. Make a corresponding entry for the Audio Unit.
+
+```json
+{
+  "kind": "host",
+  "formats": ["vst3"],
+  "result": "passed",
+  "host": "REAPER",
+  "host_version": "<tested version>",
+  "os_build": "<macOS build>",
+  "architecture": "x86_64",
+  "host_execution": "rosetta",
+  "sample_rates": [44100, 48000, 96000],
+  "channels": [1, 2],
+  "record": "https://github.com/jrp2014/convolver/pull/NNN",
+  "files": {"Convolver-1.0.0-macos-x86_64.zip": "<tested ZIP SHA-256>"}
+}
+```
 
 To draft a production release, run "Draft preview release" as in
 [publishing](#publishing-an-unsigned-preview), with **release** set to

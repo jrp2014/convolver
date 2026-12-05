@@ -202,13 +202,22 @@ def validate_policy(policy, source=None):
         production = platform['production']
         if (
             not isinstance(production, dict)
-            or set(production) != {'signed', 'unverified'}
+            or not {'signed', 'unverified'} <= set(production) <= {'signed', 'unverified', 'host_execution'}
             or not isinstance(production['signed'], bool)
             or not isinstance(production['unverified'], list)
         ):
             raise ValueError(
                 f'{platform["id"]}: production must give "signed" (true or false) and an "unverified" list'
             )
+        if 'host_execution' in production:
+            modes = production['host_execution']
+            if (
+                platform['id'] != 'macos-x86_64'
+                or not isinstance(modes, list)
+                or not modes
+                or any(mode not in ('native-intel', 'rosetta') for mode in modes)
+            ):
+                raise ValueError('host_execution must list supported Intel Mac host modes (native-intel, rosetta)')
         unknown = set(production['unverified']) - set(policy['required_production_evidence'])
         if unknown:
             raise ValueError(

@@ -66,7 +66,6 @@ Check the open pull requests for an ID before starting anything.
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
 | **LV2-11** | The restored-state test's failure message | External review, 4 December 2026 |
 | **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
-| **REL-40** | macOS 15 as the minimum, and the Intel Mac's host test under Rosetta | Before the 1.0 candidate |
 
 ### Depends on
 
@@ -164,16 +163,6 @@ Foundation items are parked by owner decision instead.
   `latency_frames`, for what it has meant since PERF-2, in a pull request
   labelled `version:minor`. **Done when** that is on `main` before the 1.0
   tag.
-- [ ] **REL-40 — The systems 1.0 claims, with evidence.** jrp chose on 4
-  December 2026 the oldest systems the clean-machine jobs run, and a test
-  under Rosetta for the Intel Mac ([decisions](docs/project/decisions.md#releases)).
-  **Remains** macOS 15 as the deployment target and in the
-  [candidates table](docs/develop/releasing.md#candidates), install guide and
-  release scripts; the Windows Server 2025 and Windows 11 on Arm jobs named
-  as Windows 11's evidence; and the steps, evidence entry and
-  [release policy](packaging/release-policy.json) production rules for
-  `macos-x86_64` in a host under Rosetta. **Done when** those agree and the
-  1.0 candidate can collect that evidence.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.87 files, with REAPER step 11's check that a file

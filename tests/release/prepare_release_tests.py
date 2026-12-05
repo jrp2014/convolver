@@ -181,6 +181,7 @@ class Fixture(unittest.TestCase):
     # Platforms the tag's policy did not have yet (REL-28: a tag made before
     # the 32-bit Windows package).
     OLDER_TAG_LACKS = ()
+    MACOS_BASELINE = 'macOS 15'
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -196,6 +197,8 @@ class Fixture(unittest.TestCase):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
+            if platform['os'] == 'Darwin':
+                platform['baseline_candidate'] = self.MACOS_BASELINE
         policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
         (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
         git(self.tagged, 'init', '-q')
@@ -298,6 +301,8 @@ class PrepareReleaseTests(Fixture):
         notes = (self.output / 'notes.md').read_text()
         self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
         self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
+        self.assertIn('for macOS 15 or later', notes)
+        self.assertIn('macOS 15 or later, Intel', notes)
         self.assertIn('checked only automatically, on Windows Server 2025', notes)
         for line in sums:
             digest, name = line.split('  ')
@@ -378,7 +383,7 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('[user-guide website](https://owner.github.io/convolver/)', text)
         # REL-11: where the clean-machine checks ran, and the gap to the minimum systems.
         self.assertIn('ran under the x64 emulation built into Windows', text)
-        self.assertIn('nothing has run on macOS 14 itself', text)
+        self.assertIn('macOS 15', text)
         self.assertNotIn('macOS only', text)
         self.assertIn('Qualified on a named Mac.', text)
         self.assertIn(self.commit, text)
@@ -761,6 +766,8 @@ class ProductionTests(Fixture):
                             'channels': [1, 2],
                         },
                     )
+                    if fields is not None and record['id'] == 'macos-x86_64':
+                        fields = dict(fields, host_execution='rosetta')
                     if fields is None:
                         continue
                     # REL-17: one test for every format the platform ships.
@@ -840,6 +847,7 @@ class ProductionTests(Fixture):
                             'os_build': 'build ' + platform,
                             'record': f'https://example.org/{platform}/host',
                             'format': format_name,
+                            **({'host_execution': 'rosetta'} if platform == 'macos-x86_64' else {}),
                         }
                         for format_name in formats
                     ],
@@ -853,6 +861,7 @@ class ProductionTests(Fixture):
         # The notes present those facts: host, version, system build and
         # architecture of each test, its record linked, nothing listed as untested.
         sentence, limitations = self.lines(evidence)
+        self.assertIn('x86_64 under Rosetta on Apple silicon', sentence)
         self.assertFalse([line for line in limitations if 'Not verified' in line], limitations)
         self.assertIn(
             '[REAPER 7.86](https://example.org/windows-x86_64/host) on Windows (build windows-x86_64, x86_64) '
@@ -1147,6 +1156,7 @@ class OlderTagTests(Fixture):
     """REL-28: a tag made before a platform was added has no package for it."""
 
     OLDER_TAG_LACKS = ('windows-x86',)
+    MACOS_BASELINE = 'macOS 14'
 
     def test_publishes_the_platforms_the_tag_built(self):
         names, problems = prepare_release.prepare(
@@ -1164,8 +1174,10 @@ class OlderTagTests(Fixture):
         # Nothing the script adds speaks of a 32-bit package it does not attach
         # (the hand-written notes describe the next preview, which has one).
         notes = (self.output / 'notes.md').read_text()
+        self.assertIn('for macOS 14 or later', notes)
+        self.assertIn('macOS 14 or later, Intel', notes)
         self.assertNotIn('The `windows-x86` files', notes)
-        self.assertNotIn(prepare_release.AUDIENCE_32_BIT, notes)
+        self.assertNotIn('Windows 11 (x64, and 32-bit hosts)', notes)
         self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
         # REL-33: nor does the picker, whose Windows line then says only Windows.
         self.assertNotIn(prepare_release.CHOOSERS['windows-x86'], notes)

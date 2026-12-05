@@ -169,8 +169,7 @@ pre-commit runs it whenever the file changes.
   Windows 11 machine for x86-64); the 32-bit package was checked the same
   way on Windows Server 2025, loaded by a 32-bit Python. Nobody has used
   them in a host yet. The
-  macOS packages were also installed and removed on such machines with macOS
-  15, the oldest GitHub has; nothing has run on macOS 14 itself.
+  macOS packages were also installed and removed on such machines with macOS 15, on Apple silicon and Intel.
   [Status]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)
   lists what is open. Other hosts are untested.
 - In Audacity, a filter chosen with Convolver's Choose File…, even before
