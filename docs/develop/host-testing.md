@@ -108,6 +108,10 @@ less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved
 projects of their own.
 
+The Win32 VST3 job also checks that x86 VSTHost loads the current module
+and starts it in stereo, skipping the check with a warning when no verified
+copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
+
 ## Steinberg's SDK hosts
 
 These are tools for developers, not evidence that a DAW works.
