@@ -161,6 +161,26 @@ run on the commit you intend to merge.
    not a new scheduler or CI gate. Count the pull requests actually needing
    the full matrix, that is the ready ones whose macOS or Windows jobs are
    queued or running; a pull request that runs only Lint needn't wait.
+   **Before marking one ready, count the macOS jobs too**, not only the
+   pull requests: `main`'s post-merge runs, release and tag runs and other
+   pull requests all draw on the same five macOS runners. A pull request
+   asks for none when it runs only Lint, two when only the candidates
+   build (a packaged guide), three when it changes the core, and five with
+   the candidates, so one candidate-building pull request can take every
+   Mac. Mark a pull request that needs few macOS jobs ready while a slot is
+   spare, and hold back one that needs five until the Macs are nearly free:
+   that chooses which pull request finishes next. To list the macOS jobs
+   waiting or running:
+
+   ```sh
+   for s in queued in_progress; do
+     gh api "repos/jrp2014/convolver/actions/runs?status=$s&per_page=100" --jq '.workflow_runs[].id'
+   done | while read -r id; do
+     gh api "repos/jrp2014/convolver/actions/runs/$id/jobs?per_page=100" \
+       --jq '.jobs[] | select(.status != "completed") | select(any(.labels[]; startswith("macos"))) | "\(.status) \(.name)"'
+   done
+   ```
+
 3. **Group fixes when they belong in the same review**, as a
    [tightly coupled group](#kinds-of-task). A shared code path or regression
    test is a good reason to group; a shared pre-1.0 deadline alone isn't.
@@ -176,6 +196,11 @@ run on the commit you intend to merge.
    [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format)).
    For a script, that path should still run its focused tests: give a new
    hand-run script's tests a hook in Lint's pre-commit.
+
+A paid plan would not help: GitHub's standard runners stop at five macOS
+jobs at once on the Pro plan too, so the project keeps the free runners
+and saves macOS runner-minutes instead (CI-82;
+[the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 
 CI-59 checks whether the rules help by the macOS runner-minutes spent on
 cancelled full runs, not by the number of red or cancelled entries: a
