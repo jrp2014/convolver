@@ -460,13 +460,24 @@ void Processor::hold_fault_signal() const noexcept {
         host()->hold_fault_signal(filter_.failure_shown());
 }
 void Processor::write_log() noexcept {
-    std::vector<std::pair<std::string, bool>> lines;
-    {
-        const Locked lock(*this);
-        lines.swap(unlogged_);
+    try {
+        // CI-87: until the lines taken are written. Otherwise the estimator's
+        // thread could take a line setActive() queued, and setActive()'s own
+        // call, finding the queue empty, return before the line was written.
+        if (writing_log_for_tests)
+            writing_log_for_tests(0);
+        const std::lock_guard writing(log_writing_);
+        std::vector<std::pair<std::string, bool>> lines;
+        {
+            const Locked lock(*this);
+            lines.swap(unlogged_);
+        }
+        if (writing_log_for_tests)
+            writing_log_for_tests(1);
+        for (const auto& [line, problem] : lines)
+            host_log(tag_.c_str(), line, problem);
+    } catch (...) { // A lock failed: the lines stay queued for the next call.
     }
-    for (const auto& [line, problem] : lines)
-        host_log(tag_.c_str(), line, problem);
 }
 bool Processor::chooses_files() const noexcept {
     return files_ != nullptr && has_editor();
@@ -759,7 +770,10 @@ void Processor::estimate_ready(const HostEstimateFound& found, const std::string
         changed = !change.line.empty();
         log(change.line, change.problem); // An empty line logs nothing.
     }
-    write_log();
+    // CI-87: only its own line; the control call that queued any other
+    // writes it.
+    if (changed)
+        write_log();
     // Not signal_change(): a message sent from this thread could reach the
     // controller off the UI thread. Marked, the Bridge is read again at the
     // controller's next call there (the window asks twice a second).

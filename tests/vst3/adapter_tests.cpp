@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -2845,6 +2846,60 @@ void estimate_waits() {
             "an offline restore in Estimated did not wait for the estimate: played " +
                 std::to_string(offline) + ", expected " + std::to_string(expected));
     convolver::detail::clear_figure_cache();
+}
+// CI-87: a control call returns only once every line it queued is in the
+// log, also when another thread's call took the queue first and is still
+// writing. Here setActive()'s "Started at" line is taken by a save on
+// another thread (a failed getState() logs, as hosts autosave off the main
+// thread), held after taking the queue (writing_log_for_tests) until
+// setActive()'s own write_log() has begun. Before the fix that call found
+// the queue empty and returned with the line unwritten, as the estimator's
+// thread once made estimate_waits read an empty log on Windows.
+namespace log_race {
+std::atomic<Processor*> instance{nullptr};
+std::atomic<bool> taken{false};
+std::thread saver;
+std::thread::id main_thread;
+void stage(int at) {
+    if (at == 0 && std::this_thread::get_id() == main_thread && !saver.joinable()) {
+        saver = std::thread([] { instance.load()->getState(nullptr); });
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!taken && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } else if (at == 1 && std::this_thread::get_id() != main_thread && !taken.exchange(true)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+}
+} // namespace log_race
+void log_written_on_return() {
+    HostApplication context;
+    Processor p;
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    ProcessSetup setup{kRealtime, kSample32, 256, 48000};
+    require(p.initialize(&context) == kResultOk &&
+                p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk,
+            "log race initialize");
+    log_race::instance = &p;
+    log_race::taken = false;
+    log_race::main_thread = std::this_thread::get_id();
+    std::string text;
+    {
+        const convolver::test_log::LogSince log(process_log);
+        writing_log_for_tests = log_race::stage;
+        const auto activated = p.setActive(true);
+        text = log.text(); // Once, straight after the call, as estimate_waits reads it.
+        if (log_race::saver.joinable())
+            log_race::saver.join();
+        writing_log_for_tests = nullptr;
+        require(activated == kResultOk && log_race::taken, "log race activate");
+    }
+    require(text.find("Started at 48000 Hz, 1 in, 1 out") != std::string::npos,
+            "setActive() returned before its \"Started at\" line was in the log, which a "
+            "save on another thread had taken from the queue: " +
+                text);
+    p.setActive(false);
+    p.terminate();
 }
 // PLUG-38: a preset or undo that holds the filter already playing and
 // changes only Gain keeps the filter and its history. A long tail is excited,
@@ -6522,6 +6577,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
         {"estimate_waits", estimate_waits},
+        {"log_written_on_return", log_written_on_return},
         {"same_filter_keeps_history", [] { same_filter_restore(false); }},
         {"same_filter_as_project_starts_clean", [] { same_filter_restore(true); }},
         {"save_overlapping_replacement", save_overlapping_replacement},

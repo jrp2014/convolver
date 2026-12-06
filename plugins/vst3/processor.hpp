@@ -70,6 +70,10 @@ inline void (*holding_for_tests)() = nullptr;
 // PERF-26, for tests: getState() calls it after taking its snapshot and
 // releasing the lock, before encoding.
 inline void (*saving_for_tests)() = nullptr;
+// CI-87, for tests: write_log() calls it with 0 before it waits for another
+// thread's write_log() to finish, and with 1 once it has taken the queued
+// lines, before writing them.
+inline void (*writing_log_for_tests)(int stage) = nullptr;
 // VST3-4: PLUG-10's settings as parameters, with the Audio Unit's IDs
 // (docs/develop/plugin-contract.md#settings). Gain in dB (min_gain_db to
 // max_gain_db, linear in decibels) and Mix in percent are automatable; the
@@ -204,7 +208,11 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Queues a line for the Convolver log under control_, skipping a repeat
     // of the line this instance queued last, as hosts restart plug-ins often;
     // write_log() writes the queue (host_log) after control_ is released, so
-    // file access never holds up the host's other control calls.
+    // file access never holds up the host's other control calls. CI-87:
+    // one write_log() at a time (log_writing_), from taking the queue to
+    // writing its last line, so a call that returns has every line queued
+    // before it in the file, also when another thread (the estimator's) took
+    // the queue first.
     void log(const std::string&, bool problem = true) noexcept;
     void write_log() noexcept;
     // DIAG-1, under control_: takes the processor's fault counts into
@@ -368,6 +376,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool layout_refusal_logged_ = false; // Declined layouts are logged once per instance.
     std::string logged_;                 // The last line log() queued.
     std::vector<std::pair<std::string, bool>> unlogged_; // Lines and whether each is a problem.
+    // CI-87: held by write_log() alone, never with control_ held nor on the
+    // audio thread; it takes control_ inside, only to take the queue.
+    std::mutex log_writing_;
     const std::string tag_; // "VST3 #n": this instance in the Convolver log.
     // PLUG-74: Estimated's noise estimate, found on a thread of its own
     // after a restore or a Gain-mode choice (search_estimate()), so neither
