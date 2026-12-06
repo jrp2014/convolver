@@ -14,7 +14,7 @@ changed file is one of these kinds:
 - packaged documentation: pages copied into the preview packages. These also
   need the candidate workflow, which runs the packaged guide's examples;
   a guide in docs/use/ needs it only if the change alters such an example
-  or the images it shows (CI-81).
+  or shows an image file no other guide shows (CI-81, CI-84).
 - one plug-in format's own files (CI-13): its adapter and its tests. These
   need that format's workflow. The macOS window that VST3 and the Audio Unit
   share (plugins/editor/mac/) counts as a format of its own here, needing
@@ -85,9 +85,19 @@ filtered here. Marking the pull request ready runs the rest; a person or
 agent who wants every platform sooner starts the workflows by hand on the
 branch.
 
+A ready pull request that changes only portable code (PORTABLE, less
+PLATFORM_FILES and the build configuration), tests and documentation adds
+one runner to the Linux jobs (CI-84, jrp, 6 December 2026): the matrix
+entries marked "ready", today the Apple silicon VST3 job with the AUTO
+backend, which builds the core with Accelerate and loads the plug-in in the
+validator. The scope job still answers full=false, so the other macOS and
+Windows jobs wait for main's post-merge run. A change to a file one
+platform alone builds or runs, to the build configuration, the toolchain,
+CI or anything that builds the candidates runs every platform as before.
+
 Pushes to main that change code, scheduled and manual runs get everything,
 and so does a pull request whose changed files cannot be listed. See
-docs/develop/testing.md#ci-triggers.
+docs/develop/ci.md#ci-triggers.
 """
 
 import argparse
@@ -124,8 +134,9 @@ PACKAGED = (
 # package (tests/release/documentation_examples.py), so a change to a guide
 # builds them only when it alters such a command (CI-34, jrp's choice of
 # 8 November 2026, narrowed on 5 December 2026 by CI-81). A change to the
-# images a page shows builds them too, as only the packaging checks where its
-# images come from (scripts/release/package_docs.py). Other prose changes are
+# image files a page shows that no other guide shows builds them too, as only
+# the packaging checks where its images come from
+# (scripts/release/package_docs.py; CI-84). Other prose changes are
 # left to Lint, and main still packages every page.
 # The pages of TESTED whose marked commands examples.first_use runs
 # (tests/plugins/fixtures.py DOCUMENTED and MARKER). Only a change to those
@@ -148,6 +159,42 @@ EXAMPLE_BLOCK = re.compile(
 # Each image's destination as written, angle brackets included, since
 # package_docs reads it so.
 IMAGE_FILE = re.compile(r'!\[[^\]]*\]\(\s*([^)\s]+)|<img\s[^>]*?src\s*=\s*["\']([^"\']+)')
+
+# Portable code (CI-84, jrp, 6 December 2026): sources and tests that every
+# platform builds the same way, apart from small platform branches. A ready
+# pull request that changes only these, tests and documentation runs the
+# Linux jobs and the matrix entries marked "ready" (the Apple silicon VST3
+# job); main's post-merge run and each release's tag runs test the other
+# platforms. Build files (CMakeLists.txt, *.cmake), the files in CANDIDATES
+# and PLATFORM_FILES are not portable here.
+PORTABLE = (
+    'portable/',
+    'include/',
+    'tests/native/',
+    'tests/plugins/',
+    'plugins/vst3/',
+    'tests/vst3/',
+    'plugins/lv2/',
+    'tests/lv2/',
+    'tests/fuzz/',
+)
+# Files in PORTABLE that one platform alone builds or runs: a change to one
+# runs every platform, so the affected platform's jobs check it before merge.
+# Files with a suffix in PLATFORM_SUFFIXES count too.
+PLATFORM_FILES = (
+    'portable/audio_toolbox.cpp',  # macOS: reads sound files with AudioToolbox.
+    'portable/fft_accelerate.cpp',  # macOS: the Accelerate backend.
+    'plugins/vst3/editor.mm',  # macOS window.
+    'plugins/vst3/editor_win.cpp',  # Windows window.
+    'plugins/vst3/editor_win.hpp',
+    'tests/vst3/editor_win_tests.cpp',
+    'tests/native/audio_toolbox_tests.cpp',  # macOS: tests audio_toolbox.cpp.
+    'tests/vst3/view_host.hpp',  # Only the macOS and Windows window tests include it.
+)
+PLATFORM_SUFFIXES = ('.mm', '.m', '.ps1', '.bat', '.cmd', '.rc', '.manifest', '.plist', '.in', '.map', '.def')
+# The kinds that build nothing, or only what the Linux jobs build: they leave
+# a portable pull request portable.
+LIGHT_KINDS = ('documentation', 'packaged', 'records', 'manual', 'versioning', 'ardour')
 
 # Files that only one plug-in format builds or tests (CI-13). Nothing outside
 # these folders and the format's workflow may refer to them; the shared
@@ -477,31 +524,107 @@ def carried_versions(path, commits):
 
 
 def shown(text):
-    """What the candidates check in a guide: its marked examples and images
-    (CI-81). Markers count on their own too, so a marker the check cannot
-    read still counts as a change."""
+    """What the candidates run from a guide: its marked examples (CI-81).
+    Markers count on their own too, so a marker the check cannot read still
+    counts as a change."""
     examples = [
         (kind, command, ' '.join((message or '').split())) for kind, command, message in EXAMPLE_BLOCK.findall(text)
     ]
-    return len(EXAMPLE.findall(text)), examples, len(IMAGE.findall(text)), IMAGE_FILE.findall(text)
+    return len(EXAMPLE.findall(text)), examples
+
+
+def images(text):
+    """The image files a guide shows, as written, and how many of its images
+    the packaging check could not read (CI-81)."""
+    files = {first or second for first, second in IMAGE_FILE.findall(text)}
+    return files, len(IMAGE.findall(text)) - len(IMAGE_FILE.findall(text))
+
+
+def other_guides_images(path):
+    """The image files other guides show both in the checked-out tree and
+    in the base commit (HEAD^1): the packages already hold those, and the
+    candidates check them (CI-84). Requiring the base too stops two guides
+    that one pull request changes from excusing each other; if the base
+    cannot be read, no image counts as shown elsewhere."""
+    tree = set()
+    for other in sorted(Path(GUIDES).glob('*.md')):
+        if other.as_posix() == path:
+            continue
+        try:
+            tree |= images(other.read_text(encoding='utf-8'))[0]
+        except (OSError, UnicodeDecodeError):
+            continue
+    base = set()
+    try:
+        names = subprocess.run(
+            ['git', 'ls-tree', '--name-only', 'HEAD^1', GUIDES], check=True, capture_output=True, text=True
+        ).stdout.split()
+        for name in names:
+            if name == path or not name.endswith('.md'):
+                continue
+            text = subprocess.run(['git', 'show', f'HEAD^1:{name}'], check=True, capture_output=True).stdout
+            base |= images(text.decode('utf-8'))[0]
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+        return set()
+    return tree & base
 
 
 def guide_needs_candidates(path, commits=None):
     """Whether a change to a guide alters what the candidates check in it:
-    a command they run or an image they package (CI-81). The other side of
-    the change is the base commit (HEAD^1), or, for a result carried
-    forward, each of COMMITS (CI-69). A page that is new, removed, missing
-    from one of those commits, or that cannot be read counts as changed
-    when any version has an example or an image; edits elsewhere on the
-    page change nothing the candidates check."""
+    a command they run (CI-81), or an image file that no other guide shows,
+    whose place in the package only they check (CI-84: a new page, or a
+    page that shows the logo every VST page shows, builds nothing). The
+    other side of the change is the base commit (HEAD^1), or, for a result
+    carried forward, each of COMMITS (CI-69). A page that is new, removed,
+    missing from one of those commits, or that cannot be read counts as
+    changed when any version has an example or such an image; edits
+    elsewhere on the page change nothing the candidates check."""
     texts = versions(path) if commits is None else carried_versions(path, commits)
     if texts is None:
         return True
     expected = 2 if commits is None else 1 + len(commits)
+    found = [images(text) for text in texts]
+    if any(unread for _, unread in found) and len({unread for _, unread in found}) > 1:
+        return True  # An image the check cannot read was added or removed.
+    every = set().union(*(files for files, _ in found))
     if len(texts) != expected:
-        return any(EXAMPLE.search(text) or IMAGE.search(text) for text in texts)
-    first = shown(texts[0])
-    return any(shown(text) != first for text in texts[1:])
+        if any(unread for _, unread in found):
+            return True  # A new or removed page with an image the check cannot read.
+        shown_here = every
+        examples = any(EXAMPLE.search(text) for text in texts)
+    else:
+        shown_here = every - set.intersection(*(files for files, _ in found))
+        first = shown(texts[0])
+        examples = any(shown(text) != first for text in texts[1:])
+    return examples or bool(shown_here - other_guides_images(path))
+
+
+def platform(path):
+    """Whether one platform alone builds or runs a file in PORTABLE."""
+    return path in PLATFORM_FILES or PurePosixPath(path).suffix.lower() in PLATFORM_SUFFIXES
+
+
+def portable(path, kind):
+    """Whether a changed file leaves a ready pull request portable (CI-84):
+    it builds nothing, or only portable code that every platform builds."""
+    if kind in LIGHT_KINDS:
+        return True
+    name = PurePosixPath(path).name
+    return (
+        kind in ('code', 'format:vst3', 'format:lv2')
+        and matches(path, PORTABLE)
+        and not platform(path)
+        and name != 'CMakeLists.txt'
+        and not name.endswith('.cmake')
+        and not matches(path, CANDIDATES + SHARED)
+    )
+
+
+def light(paths, kind_of=page_kind):
+    """Whether a ready pull request changing these paths runs the Linux jobs
+    and the matrix entries marked "ready" alone (CI-84): every path is
+    portable, and none builds the candidates."""
+    return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(paths, kind_of)
 
 
 def carried_kind(path):
@@ -844,11 +967,14 @@ def main_carries(since, commits):
     )
 
 
-def matrix(text, *, full):
+def matrix(text, *, full, ready=False):
     """A matrix's entries, listed as JSON (lines starting with # are
-    comments), keeping only the Linux ones unless every platform runs."""
+    comments), keeping only the Linux ones unless every platform runs, and
+    for a ready portable pull request also those marked "ready" (CI-84)."""
     entries = json.loads('\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#')))
-    return entries if full else [entry for entry in entries if entry['os'].startswith('ubuntu')]
+    if full:
+        return entries
+    return [entry for entry in entries if entry['os'].startswith('ubuntu') or (ready and entry.get('ready'))]
 
 
 def main(argv=None):
@@ -891,6 +1017,11 @@ def main(argv=None):
         paths = changed_files()
         reason = 'cannot list the changed files' if paths is None else f'{len(paths)} changed file(s)'
     answer = decide(paths, args.workflow) if paths is not None else {'build': True, 'package': True}
+    # CI-84: a ready pull request that changes only portable code runs the
+    # Linux jobs and the entries marked "ready"; the rest waits for main.
+    ready = full and args.event == 'pull_request' and paths is not None and bool(needed(paths)) and light(paths)
+    if ready:
+        full = False
 
     lines = [f'CI scope: {reason}.', *(f'  {page_kind(path):13} {path}' for path in paths or [])]
     if paths is not None:
@@ -936,7 +1067,13 @@ def main(argv=None):
                 )
             else:
                 lines.append(f'This workflow ({args.workflow}) needs them, so it runs.')
-    if not full:
+    if ready:
+        lines.append(
+            'Only portable code, tests and documentation changed: this ready pull request runs the Linux jobs '
+            'and the Apple silicon VST3 job (CI-84). The other platforms run on main after the merge; to run '
+            'them sooner, start the workflows by hand on the branch.'
+        )
+    elif not full:
         lines.append(
             'A draft pull request runs Lint and the Linux jobs only (CI-54). Marking it ready runs every '
             'platform; to run them sooner, start the workflows by hand on the branch.'
@@ -946,7 +1083,7 @@ def main(argv=None):
     outputs = dict(answer, full=full, proving=runs(answer) and full and not carried)
     for option in args.matrix:
         name, _, variable = option.partition('=')
-        outputs[name] = json.dumps(matrix(os.environ[variable], full=full), separators=(',', ':'))
+        outputs[name] = json.dumps(matrix(os.environ[variable], full=full, ready=ready), separators=(',', ':'))
     print('\n'.join(lines))
     if args.event == 'pull_request' and outputs['proving']:
         merged_into = pull_request_base()

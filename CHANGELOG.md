@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-06
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) keeps its example filters in an `examples/` folder that the window points to, ships the listening clip in every package, keeps a focused Mix or Gain box in step with a preset, needs macOS 15 on a Mac, ships GPL-3.0-or-later where Apple's ALAC code is included, and has its guides as a website. Version numbers 0.23.0 and 0.23.1 were tagged but not published.
+
 ### Added
 
 - Documentation (DOC-64): the user guides as a website, at
@@ -38,6 +42,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (DOC-75): a new how-to page, add Convolver to a track,
+  says how to get a host to list the plug-in (reopen it, turn the format
+  on or rescan) and add it to an effect slot, with a one-line summary for
+  experienced users and menu steps for REAPER, Audacity, GarageBand, Logic
+  Pro, Ableton Live, Cubase and Nuendo, FL Studio and Ardour
+  ([add Convolver to a track](docs/use/add-to-a-track.md)). The
+  installation guide and your first sound in a host link to it.
 - REL-39: C++ callers set the engine latency for inspection with `InspectionOptions::latency_frames` (formerly `block_frames`). The command-line option and inspection JSON keep their existing names.
 - Documentation (DOC-74): the installation guide tells Windows users of the
   2006 Convolver that this one is a different plug-in, `Convolver.vst3`
@@ -125,6 +136,24 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Full CI runs: before marking a pull request ready, count the macOS jobs
+  already waiting or running (from `main`, releases and other pull
+  requests), not only the pull requests in full CI. A pull request that
+  needs few macOS jobs may take a spare slot; one that needs all five waits
+  until the Macs are nearly free
+  ([full CI runs](docs/develop/workflow.md#full-ci-runs)). The Linux
+  split trial of 5 December 2026 is archived
+  ([Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md)),
+  and CI-82, for after 1.0, is to spend fewer macOS runner-minutes.
+- TODO: CFG-4, for after 1.0, is to consider YAML or another structured
+  configuration format beside or in place of `.cfg`, at jrp's request.
+- Window (REL-32): the examples-folder sentence reached only the copied
+  diagnostics, since a window that chooses files leaves out the no-filter
+  fix, which its Choose Filter button gives (found in jrp's smoke test of
+  an unsigned 0.23.0 build, 6 December 2026, before any 0.23 was
+  published). `host_examples_hint` in `portable/host_report.hpp` is now
+  the one copy of the sentence, `window_content()` puts it in the window's
+  note, and `native.window_model` checks both kinds of window.
 - CI (CI-59): recorded [queue and run times on five release PRs](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) and 30 earlier macOS VST3 jobs for comparison.
 - CI (CI-81): an edit to a guide in `docs/use/` builds the plug-in
   distribution candidates only when it changes what they check in that
@@ -7120,7 +7149,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.87...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.23.2...HEAD
+[0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
 [0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87
 [0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
 [0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68

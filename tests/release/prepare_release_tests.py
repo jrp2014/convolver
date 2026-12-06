@@ -5,6 +5,8 @@ every platform's packages and the source (REL-9). A full release must also
 meet every production gate that jrp's current requirements ask for, and its
 notes say what is unsigned or not verified (REL-1)."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -132,9 +134,17 @@ class TagCiTests(unittest.TestCase):
         ]:
             with self.subTest(status=status, conclusion=conclusion):
                 reply = json.dumps({'status': status, 'conclusion': conclusion})
-                with mock.patch.object(subprocess, 'check_output', return_value=reply) as api:
+                # The refusal is a GitHub Actions error command: keep it out of the job's
+                # output, where it would show as an annotation on the release run.
+                output = io.StringIO()
+                patched = mock.patch.object(subprocess, 'check_output', return_value=reply)
+                with patched as api, contextlib.redirect_stdout(output):
                     self.assertEqual(tag_ci.check_candidate_run('owner/repo', '123'), expected)
                     api.assert_called_once_with(['gh', 'api', 'repos/owner/repo/actions/runs/123'], text=True)
+                if expected:
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    self.assertIn(f'::error::Candidate run 123 is {status}', output.getvalue())
 
     def test_newer_dispatch_supersedes_old_success(self):
         for status, conclusion in [

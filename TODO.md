@@ -9,9 +9,9 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published seventeen developer previews. The latest,
-[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87)
-(5 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
+**In short:** jrp has published eighteen developer previews. The latest,
+[0.23.2](https://github.com/jrp2014/convolver/releases/tag/v0.23.2)
+(6 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The next milestone is an
 independent user running a published preview (REL-3).
 [Status](docs/project/status.md) shows what users can run now and the checks
@@ -64,6 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
 
@@ -86,6 +87,7 @@ Check the open pull requests for an ID before starting anything.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
+| **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
 ### Needs a decision
 
@@ -129,7 +131,7 @@ Foundation items are parked by owner decision instead.
   same day; **remains** confirming that the 1.0 candidate's packages hold
   the same dependencies, or reviewing any that changed). The pipeline's production path exists and
   refuses while `production_enabled` is false. The published 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
+  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
   candidate and its evidence file. The 1.0 wording (no developer-preview
   notices in the README and guides; no compatibility promise yet for saved
@@ -391,9 +393,10 @@ upstream, or state support in FFmpeg's `lv2` filter
   needs jrp's decision before any syntax changes. After 1.0. **Done when**
   jrp has chosen whether to add one, and which, from a short comparison of
   the candidates against the current format.
-- [ ] **COMPAT-1 — Files from released builds.** Fourteen previews' files are
+- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
+  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87
+  and 0.23.2
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.
@@ -787,6 +790,35 @@ and the owner's decision its row names, and keeps its
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot. The [5 December queue and run time baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) records feedback time on five release PRs.
 
+- [ ] **CI-85 — Check what the portable pull request scope saves.** Since
+  CI-84 (6 December 2026) a ready pull request that changes only portable
+  code runs the Linux jobs and the Apple silicon VST3 job, and `main`'s
+  post-merge run tests the other platforms
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+  The saving of about two thirds of a pull request's macOS runner-minutes
+  is an estimate. **Done when**, after a few weeks, the macOS
+  runner-minutes of such pull requests are compared with those of full
+  runs before CI-84, the platform failures first found on `main` after
+  such a merge are counted, and jrp has the result to keep, widen or drop
+  the scope.
+
+- [ ] **CI-87 — Read the activation log reliably in `estimate_waits`.**
+  `vst3 (windows-latest, AUTO)` failed once on pull request #559
+  (6 December 2026, run 47595752476, a change to CI alone) with
+  `FAILED estimate_waits: an activation in Estimated does not name the
+  estimate it plays (" Settings: gain 10.1 dB (Estimated),"):` and nothing
+  after the colon: the log text the case captured was empty, and the re-run
+  passed. The case in `tests/vst3/adapter_tests.cpp` reads the plug-in log
+  straight after activation with `LogSince::text()`
+  (`tests/plugins/test_log.hpp`), which returns an empty string when the
+  file cannot be opened at that moment, as Windows can refuse while
+  another handle renames or writes it. **Done when** the cause is found
+  (a refused open, or a line written later than activation), the case
+  waits for or retries the read (`wait_for` in the same header polls for
+  a line the plug-in writes from its own thread), the other cases that read
+  a log once straight after an action are checked for the same race, and
+  `vst3.adapter` passes repeatedly on the Windows runner.
+
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
   `.github/actions/pluginval`; the test-evidence, compiler-cache and SDK
@@ -869,6 +901,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-75 — Show how to add Convolver to a track in each host.**
+  6 December 2026, PR #555, at jrp's request
+  ([add Convolver to a track](docs/use/add-to-a-track.md)).
 - [x] **REL-39 — Name the C++ inspection option for its engine latency.** 5 December 2026, PR #536 ([library guide](docs/develop/library.md#inspecting-configurations)).
 - [x] **CI-81 — Build the candidates only when a guide's checked content
   changes.** 5 December 2026, PR #551, at jrp's request

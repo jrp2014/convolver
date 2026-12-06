@@ -317,6 +317,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   8 November rule now: a guide builds the candidates only when its marked
   commands or images change. See
   [when pull requests build the candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
+- **6 December 2026.** After the Linux split trial (pull requests #545
+  and #546), jrp kept the free GitHub runners, since the Pro plan keeps
+  the same five-Mac limit: "Keep the free runners. I'd change how
+  Convolver schedules Mac work before adopting the Linux split." The split
+  is not adopted for now. He chose two changes: count macOS demand
+  from `main`, release checks and other pull requests when marking one
+  ready, letting a small pull request use a spare slot while holding back
+  the next five-Mac run; and, for sustained throughput, cut macOS
+  runner-minutes, starting with the native numerical stress tests,
+  measured with the same cases, backends and sanitizers (CI-82). See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
 
 ## Releases
 
