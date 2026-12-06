@@ -80,7 +80,7 @@ def build(
     ]
     generator = []
     if platform.system() == 'Darwin':
-        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0']
+        common += ['-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0']
         if architecture:
             common += ['-DCMAKE_OSX_ARCHITECTURES=' + architecture]
     elif platform.system() == 'Windows' and architecture:

@@ -311,9 +311,76 @@ Contents: [direction](#direction) · [releases](#releases) ·
   freeze before 1.0, measured on the same runners before and after with the
   same checks made (jrp, from the engineering audit of 0.22.80). See
   [CI triggers](../develop/ci.md#ci-triggers).
+- **5 December 2026.** jrp, asking "why do we need full ci for a
+  documentation change??" after one-sentence edits to `plugins.md` and
+  `install.md` built every candidate package, chose to narrow the
+  8 November rule now: a guide builds the candidates only when its marked
+  commands or images change. See
+  [when pull requests build the candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
+- **6 December 2026.** After the Linux split trial (pull requests #545
+  and #546), jrp kept the free GitHub runners, since the Pro plan keeps
+  the same five-Mac limit: "Keep the free runners. I'd change how
+  Convolver schedules Mac work before adopting the Linux split." The split
+  is not adopted for now. He chose two changes: count macOS demand
+  from `main`, release checks and other pull requests when marking one
+  ready, letting a small pull request use a spare slot while holding back
+  the next five-Mac run; and, for sustained throughput, cut macOS
+  runner-minutes, starting with the native numerical stress tests,
+  measured with the same cases, backends and sanitizers (CI-82). See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** jrp set the pull request CI scope: "Assume that a
+  local pass gives you most of what running on different platforms will,
+  as we are largely relying on SDKs." Prose, a brand-new guide included,
+  runs Lint alone; executable examples, package-checked images and upgrade
+  fixtures keep their checks ("A new page is no reason to build six
+  packages. A changed command that users will copy out of that page is a
+  good reason to run the check that exercises it."). Portable code keeps
+  drafts on Linux and, when ready, adds the Apple silicon VST3 job ("That
+  one runner exercises the core with Accelerate and loads the plug-in
+  under validation"), with the local sanitizer result recorded on the pull
+  request. A platform-specific change keeps that platform's full checks
+  before merge (the 32-bit VSTHost probe can fail on Windows while Linux
+  and macOS pass), and shared build, toolchain or CI changes keep the full
+  matrix. Full CI on `main` after code merges and the release procedure
+  stay as they are; the saving is an estimate, checked by CI-85. See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
 
 ## Releases
 
+- **5 December 2026.** For 1.0, jrp: "I would not prioritise
+  backward compatibility at this stage, which is really just a beta, until
+  we have had many more external users." 1.0 makes no promise that
+  projects, presets or diagnostic codes keep working in later versions; a
+  version that changes one says so in its release notes. The issue form is
+  called Feedback ("no need for Preview"). The release notes do not repeat
+  the C++ interfaces the previews' library users lose (REL-19's changelog
+  entry lists them): "there are not enough users out there for it to
+  matter. It will matter later." See
+  [old and new versions](../use/presets.md#old-and-new-versions).
+- **5 December 2026.** 1.0 is treated as a beta: CI, signing, clean
+  installations and one short scripted Mac smoke test on the 1.0 files gate
+  it. The hosts (REAPER for VST3, GarageBand for the Audio Unit) and the
+  Intel package under Rosetta stay as the release policy and host guide
+  already had them. The independent walkthrough (REL-3), the
+  responsiveness qualification and the remaining checks left follow after
+  1.0, and its notes list them as not verified. jrp chose "One short Mac
+  smoke on 1.0" ("This is effectively a Beta so it's more important to get
+  it out there and the tyres kicked than to spend a lot of time beforehand
+  identifying corner cases that may never arise"). This replaces REL-15's
+  44.1, 48 and 96 kHz, mono and stereo for each host test, for later
+  releases too until jrp decides otherwise. See
+  [production gates](../develop/releasing.md#production-gates).
+- **6 December 2026.** For 1.0, a host test of each Mac installer also
+  counts for that platform's ZIP, since the installer installs the ZIP's
+  files byte for byte and `macos_installer.py` checks that on every
+  candidate. 1.0 then needs four Mac host results, VST3 and the Audio Unit
+  on Apple silicon and under Rosetta, rather than eight. A failed test of
+  the ZIP's own is never replaced. jrp chose "Installer test covers the
+  ZIP". See [production gates](../develop/releasing.md#production-gates).
+- **5 December 2026.** jrp approved moving the outstanding host checks'
+  baseline from the signed 0.22.33 to the signed 0.22.87, run in one
+  combined Mac session. See
+  [checks left](status.md#checks-left-before-publication).
 - **4 December 2026.** The engineering audit of 0.22.80 proposed sharing
   the upgrade folders' identical files; every folder stays whole, as
   COMPAT-2 decided, since Git stores the 159 MiB checkout as 25.4 MiB of
@@ -1706,8 +1773,8 @@ were recorded in the repository; this log is their first written record.
 
 - **21 October 2026.** The Audio Unit is built with Apple's AudioUnitSDK and
   distributed under GPL-3.0-or-later with its Apache-2.0 notices; everything
-  else stays GPL-2.0-or-later. See [Audio Unit
-  licence](../use/plugins.md#audio-unit-licence).
+  else stays GPL-2.0-or-later. See
+  [licences](../use/install.md#licences).
 - **22 October 2026.** AudioUnitSDK 1.4.0, so the AU target builds as C++23
   while everything else stays C++20 (the pin is replaced by CI-6, 24 October
   2026; the C++23 choice stands). See [Build from
@@ -1814,6 +1881,25 @@ were recorded in the repository; this log is their first written record.
 - **4 December 2026.** The scripts keep Python 3.8 as their minimum (jrp,
   from the engineering audit of 0.22.80). See
   [compilers and CI machines](../develop/build.md#compilers-and-ci-machines).
+- **5 December 2026.** libsndfile's Apple ALAC code is Apache-2.0, which is
+  compatible with version 3 of the GPL but not version 2. jrp: "Keep
+  Convolver's own source under GPL-2.0-or-later. Distribute the CLI tools on
+  all platforms, the Linux and Windows VST3, and the Linux LV2 under
+  GPL-3.0-or-later when they include libsndfile's Apple ALAC code. Include
+  the GPLv3 and Apache-2.0 texts and Apple's attribution alongside the
+  existing libsndfile licence and corresponding source. Have the release
+  check verify those materials in both ZIPs and installers." See
+  [licences](../use/install.md#licences) and the
+  [review](../archive/reviews/2026-12-05-licence-review.md).
+- **5 December 2026.** jrp signed off the
+  [licence review of 0.22.87](../archive/reviews/2026-12-05-licence-review.md)
+  ("OK. Let's go with that."), having confirmed that it states facts and
+  complies with the existing licences: Convolver's own source stays
+  GPL-2.0-or-later, and the programs that contain libsndfile's ALAC code
+  are distributed under GPL-3.0-or-later with the Apache-2.0 text and
+  Apple's attribution. The 1.0 candidate needs only a check that its
+  packages hold the same dependencies. See
+  [licences](../use/install.md#licences).
 
 ## Documentation
 
@@ -1930,3 +2016,11 @@ were recorded in the repository; this log is their first written record.
   each entry is recorded in the changelog or the decisions log (jrp, from
   the engineering audit of 0.22.80). See
   [clearing processed records](../develop/workflow.md#clearing-processed-records).
+- **5 December 2026.** The user-guide website is built with MkDocs NG, the
+  maintained continuation of MkDocs 1.x, rather than the unmaintained
+  MkDocs 1.6.1 or Zensical, which is not yet at 1.0. jrp: "Build the
+  user-guide site with MkDocs NG from the existing docs/use pages, with
+  search, a sidebar and per-system tabs that still read properly on
+  GitHub", with `install.md`'s macOS, Windows and Linux sections as the
+  first check. See
+  [the user-guide website](../develop/documentation.md#the-user-guide-website).

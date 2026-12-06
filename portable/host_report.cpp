@@ -61,11 +61,14 @@ std::string short_paths(std::string text, const HostFailure& failure) {
         text.replace(at, path.size(), name);
     return text;
 }
-// What the window says to do with no filter loaded.
+// What to do with no filter loaded; REL-32 names the package's examples
+// folder. A window that chooses files shows only that last sentence.
 std::string load_fix(bool chooses_files) {
     return chooses_files
-               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset (or drop "
-                 "one on this window), or load a Convolver preset from the host's preset menu."
+               ? std::string("Choose an IR file, .cfg, configuration list or Convolver .vstpreset "
+                             "(or drop one on this window), or load a Convolver preset from the "
+                             "host's preset menu. ") +
+                     host_examples_hint
                : "Load a Convolver preset from the host's preset menu (convolver-preset makes "
                  "one from an IR file, .cfg or configuration list).";
 }

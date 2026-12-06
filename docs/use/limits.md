@@ -9,9 +9,9 @@ to use or do instead.
 **In short:** Convolver applies filters you already have, at the sample rate
 and channel counts they were made for. It does not design filters, resample
 or play audio to a device by itself, and its VST® 3 plug-in has a window on
-macOS and Windows only, as has the Audio Unit on macOS. Windows preview packages are unsigned. The release notes
-identify signed and notarized Mac downloads. For all other Mac previews, follow the
-[unsigned installation instructions](install.md#unsigned-previews).
+macOS and Windows only, as has the Audio Unit on macOS. Windows packages are unsigned. The release notes
+identify signed and notarized Mac downloads. For any other Mac download, follow the
+[unsigned installation instructions](install.md#unsigned-downloads).
 Measured on three shared machines, Convolver's processing, run as its
 plug-ins run it, kept up with room to spare with room correction for up to
 8 channels, stereo reverbs up to 60 s and true-stereo reverbs up to 60 s at
@@ -35,7 +35,7 @@ Windows but not on the virtual Mac
 | Offer every channel layout in LV2 | Use one of the [LV2 layouts](plugins.md#lv2-channel-layouts), or the VST® 3 or Audio Unit plug-in |
 | Open projects saved with the old Windows VST 2 plug-in | Load a preset made from the same `.cfg` |
 | Limit peaks | Lower the [gain](command-line.md#gain-and-attenuation) yourself; float output can exceed full scale, and integer output clips |
-| Read FLAC or Ogg files in the tools in a preview package, or in the Linux and Windows plug-ins | Convert them to WAV first; the Mac plug-ins read FLAC IR files ([FLAC and Ogg](command-line.md#flac-and-ogg)) |
+| Read FLAC or Ogg files in the tools in a package, or in the Linux and Windows plug-ins | Convert them to WAV first; the Mac plug-ins read FLAC IR files ([FLAC and Ogg](command-line.md#flac-and-ogg)) |
 | Write lossy formats such as MP3 or Ogg Vorbis | Write one of the [output formats](command-line.md#output-formats) and convert it with another tool |
 | Write output files all-or-nothing | Check the exit status: after a failure the output file may be incomplete |
 | Run in a plug-in host at double precision | Processing is single precision; 64-bit host buffers are converted |

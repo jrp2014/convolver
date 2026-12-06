@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md) · [Your first filter](first-filter.md)
 
-For anyone who has downloaded a preview package and wants to see, from start to
+For anyone who has downloaded a package and wants to see, from start to
 finish, that the `convolver` command-line tool filters files exactly as it
 should. You will check the package, filter the three example recordings, check
 each result with a command, and see what Convolver says when a filter does not
@@ -16,7 +16,7 @@ result: every comparison prints `Match`. A filter made for another sample rate
 or channel count is refused with a message that says what differs, and no
 output file is written.
 
-**Status:** Convolver is a developer preview. These steps run automatically on
+**Status:** these steps run automatically on
 every package, but nobody outside the project has yet followed them from start
 to finish; the [status page](../project/status.md) says what is ready.
 
@@ -40,7 +40,7 @@ The 64 characters printed must equal the published checksum; if they do
 not, download again.
 
 Extract the archive into a new folder and open Terminal there. For an unsigned
-Mac download, follow the [quarantine instructions](install.md#unsigned-previews)
+Mac download, follow the [quarantine instructions](install.md#unsigned-downloads)
 for the tools and any plug-in you install. Then check the version:
 
 ```sh
@@ -127,20 +127,20 @@ those two), then `latency 0 frames, tail 153 frames`, and last `Valid`.
 ## 4. Try a filter that does not fit
 
 A filter is made for one sample rate and fixed channel counts, and Convolver
-never resamples or remixes to make it fit. The package's `presets/` folder
+never resamples or remixes to make it fit. The package's `examples/` folder
 holds simple filters for other rates.
 
 1. Filter the stereo input with a filter made for 44100 Hz:
 
    <!-- refused-example -->
    ```sh
-   ./bin/convolver --filter presets/echo-44100-stereo/filter.cfg --input examples/first-use/stereo/input.wav --output wrong-rate.wav
+   ./bin/convolver --filter examples/echo-44100-stereo/filter.cfg --input examples/first-use/stereo/input.wav --output wrong-rate.wav
    ```
 
    It is refused with this message, and `wrong-rate.wav` is not written:
 
    ```text
-   convolver: error: presets/echo-44100-stereo/filter.cfg cannot be used with
+   convolver: error: examples/echo-44100-stereo/filter.cfg cannot be used with
    the audio to be filtered: its sample rate is 44100 Hz, not 48000 Hz
    ```
 
@@ -171,7 +171,7 @@ holds simple filters for other rates.
 
    <!-- executable-example -->
    ```sh
-   ./bin/convolver --filter presets/echo-48000-stereo/filter.cfg --input examples/first-use/stereo/input.wav --output echo.wav
+   ./bin/convolver --filter examples/echo-48000-stereo/filter.cfg --input examples/first-use/stereo/input.wav --output echo.wav
    ```
 
    It writes `echo.wav`: the stereo input at half level, then three quieter

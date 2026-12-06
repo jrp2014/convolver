@@ -5,6 +5,8 @@ every platform's packages and the source (REL-9). A full release must also
 meet every production gate that jrp's current requirements ask for, and its
 notes say what is unsigned or not verified (REL-1)."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -34,6 +36,10 @@ def git(directory, *args):
     return subprocess.run(
         ['git', '-C', str(directory), *args], capture_output=True, text=True, check=True
     ).stdout.strip()
+
+
+# How the notes give the fixture's host coverage (REL-1's beta gate names each test's own).
+C = ', at 44.1, 48 and 96 kHz on mono and stereo tracks'
 
 
 class TagCiTests(unittest.TestCase):
@@ -132,9 +138,17 @@ class TagCiTests(unittest.TestCase):
         ]:
             with self.subTest(status=status, conclusion=conclusion):
                 reply = json.dumps({'status': status, 'conclusion': conclusion})
-                with mock.patch.object(subprocess, 'check_output', return_value=reply) as api:
+                # The refusal is a GitHub Actions error command: keep it out of the job's
+                # output, where it would show as an annotation on the release run.
+                output = io.StringIO()
+                patched = mock.patch.object(subprocess, 'check_output', return_value=reply)
+                with patched as api, contextlib.redirect_stdout(output):
                     self.assertEqual(tag_ci.check_candidate_run('owner/repo', '123'), expected)
                     api.assert_called_once_with(['gh', 'api', 'repos/owner/repo/actions/runs/123'], text=True)
+                if expected:
+                    self.assertEqual(output.getvalue(), '')
+                else:
+                    self.assertIn(f'::error::Candidate run 123 is {status}', output.getvalue())
 
     def test_newer_dispatch_supersedes_old_success(self):
         for status, conclusion in [
@@ -181,6 +195,7 @@ class Fixture(unittest.TestCase):
     # Platforms the tag's policy did not have yet (REL-28: a tag made before
     # the 32-bit Windows package).
     OLDER_TAG_LACKS = ()
+    MACOS_BASELINE = 'macOS 15'
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -196,6 +211,8 @@ class Fixture(unittest.TestCase):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
+            if platform['os'] == 'Darwin':
+                platform['baseline_candidate'] = self.MACOS_BASELINE
         policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
         (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2))
         git(self.tagged, 'init', '-q')
@@ -298,6 +315,8 @@ class PrepareReleaseTests(Fixture):
         notes = (self.output / 'notes.md').read_text()
         self.assertIn('Windows 11 (x64, and 32-bit hosts)', notes)
         self.assertIn('The `windows-x86` files are for hosts that are themselves 32-bit programs', notes)
+        self.assertIn('for macOS 15 or later', notes)
+        self.assertIn('macOS 15 or later, Intel', notes)
         self.assertIn('checked only automatically, on Windows Server 2025', notes)
         for line in sums:
             digest, name = line.split('  ')
@@ -374,9 +393,11 @@ class PrepareReleaseTests(Fixture):
             text,
         )
         self.assertIn('Nobody has used them in a host yet', text)
+        # DOC-64: the user-guide website, at the repository's Pages address.
+        self.assertIn('[user-guide website](https://owner.github.io/convolver/)', text)
         # REL-11: where the clean-machine checks ran, and the gap to the minimum systems.
         self.assertIn('ran under the x64 emulation built into Windows', text)
-        self.assertIn('nothing has run on macOS 14 itself', text)
+        self.assertIn('macOS 15', text)
         self.assertNotIn('macOS only', text)
         self.assertIn('Qualified on a named Mac.', text)
         self.assertIn(self.commit, text)
@@ -600,14 +621,25 @@ class ProductionTests(Fixture):
         arguments.update(changes)
         return prepare_release.prepare(**arguments)
 
+    def disabled(self):
+        """This checkout's requirements with production_enabled false, as
+        before jrp authorizes a release (true since 1.0's, 6 December 2026)."""
+        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text())
+        policy['production_enabled'] = False
+        requirements = self.temp / 'disabled'
+        (requirements / 'packaging').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
+        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy))
+        return requirements / 'packaging/release-policy.json'
+
     def test_refuses_while_production_is_disabled(self):
         # production_enabled is false until jrp authorizes a release.
         with self.assertRaisesRegex(ValueError, 'not ready for a production release: .*production_enabled'):
-            self.production()
+            self.production(requirements=self.disabled())
         self.assertFalse(self.output.exists())
 
     def test_dry_run_lists_every_unmet_gate_and_writes_the_notes(self):
-        names, problems = self.production(dry_run=True)
+        names, problems = self.production(dry_run=True, requirements=self.disabled())
         version = self.version
         self.assertIn('production_enabled', problems[0])
         for platform in ('macos-arm64', 'macos-x86_64'):
@@ -759,6 +791,8 @@ class ProductionTests(Fixture):
                             'channels': [1, 2],
                         },
                     )
+                    if fields is not None and record['id'] == 'macos-x86_64':
+                        fields = dict(fields, host_execution='rosetta')
                     if fields is None:
                         continue
                     # REL-17: one test for every format the platform ships.
@@ -800,6 +834,28 @@ class ProductionTests(Fixture):
                 entry['files'] = {name: digest for name, digest in entry['files'].items() if keep(name)}
         return evidence
 
+    def test_notes_say_a_macos_zip_test_ran_on_its_installer(self):
+        # jrp, 6 December 2026: a Mac installer's host test counts for its
+        # ZIP, whose files it installs byte for byte; the notes say the test
+        # ran on the installer rather than that the ZIP was loaded in a host.
+        evidence = self.host_only(self.full_evidence(), lambda name: not name.endswith('-macos-arm64.zip'))
+        facts = self.facts(evidence)
+        self.assertTrue(all(test.get('installed') for test in facts['macos-arm64']['zip']['hosts']))
+        self.assertFalse([test for test in facts['macos-arm64']['installer']['hosts'] if 'installed' in test])
+        sentence, limitations = self.lines(evidence)
+        self.assertIn(
+            '(https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3 and the Audio '
+            "Unit, with the installer, which installs the ZIP archive's files byte for byte,",
+            sentence,
+        )
+        self.assertFalse([line for line in limitations if 'Not verified' in line], limitations)
+        # The Intel Mac's ZIP, tested itself, is named as before.
+        self.assertIn(
+            '(https://example.org/macos-x86_64/host) on macOS (build macos-x86_64, x86_64 under Rosetta on Apple '
+            'silicon) for VST3 and the Audio Unit, at',
+            sentence,
+        )
+
     @staticmethod
     def hostless(limitations):
         """The facts the named-host limitation carries: what lacks an
@@ -838,6 +894,9 @@ class ProductionTests(Fixture):
                             'os_build': 'build ' + platform,
                             'record': f'https://example.org/{platform}/host',
                             'format': format_name,
+                            'sample_rates': (44100, 48000, 96000),
+                            'channels': (1, 2),
+                            **({'host_execution': 'rosetta'} if platform == 'macos-x86_64' else {}),
                         }
                         for format_name in formats
                     ],
@@ -851,10 +910,11 @@ class ProductionTests(Fixture):
         # The notes present those facts: host, version, system build and
         # architecture of each test, its record linked, nothing listed as untested.
         sentence, limitations = self.lines(evidence)
+        self.assertIn('x86_64 under Rosetta on Apple silicon', sentence)
         self.assertFalse([line for line in limitations if 'Not verified' in line], limitations)
         self.assertIn(
             '[REAPER 7.86](https://example.org/windows-x86_64/host) on Windows (build windows-x86_64, x86_64) '
-            'for VST3;',
+            f'for VST3{C};',
             sentence,
         )
         for platform in facts:
@@ -875,7 +935,7 @@ class ProductionTests(Fixture):
         self.assertNotIn('Nobody has tried it in a Windows host', text)
         self.assertNotIn('nobody has used it in a desktop host', text)
         self.assertIn('a test in a desktop host, when the release has one, is named above', text)
-        self.assertIn('The Windows window has not been tried with a screen reader yet.', text)
+        self.assertIn('VoiceOver on macOS and a screen reader on Windows', text)
         self.assertIn('It was checked automatically, with lilv', text)
 
     def test_policy_decides_which_missing_host_tests_may_ship(self):
@@ -889,7 +949,7 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['windows-x86_64']['zip']['outstanding'], [])
         sentence, limitations = self.lines(evidence)
         self.assertNotIn('on Linux', sentence)
-        self.assertIn('on Windows (build windows-x86_64, x86_64) for VST3;', sentence)
+        self.assertIn(f'on Windows (build windows-x86_64, x86_64) for VST3{C};', sentence)
         self.assertEqual(self.hostless(limitations), ('VST3 and LV2 on Linux', True))
         # A failed host test is never ignored, even where one may be missing.
         failed = self.full_evidence()
@@ -903,15 +963,15 @@ class ProductionTests(Fixture):
             'host (vst3, lv2)',
             problems,
         )
-        # A host test that does not cover mono and stereo verifies nothing,
-        # and the gate refuses it: such notes are never published.
+        # A host test that names no layout it covered verifies nothing, and
+        # the gate refuses it: such notes are never published.
         short = {
             'host': 'REAPER',
             'host_version': '7.86',
             'os_build': 'b',
             'architecture': 'x86_64',
             'sample_rates': [44100, 48000, 96000],
-            'channels': [2],
+            'channels': [],
         }
         evidence = self.full_evidence({'windows-x86_64': short})
         self.assertEqual(self.facts(evidence)['windows-x86_64']['zip']['outstanding'], ['host:vst3'])
@@ -954,9 +1014,9 @@ class ProductionTests(Fixture):
         self.assertFalse([p for p in problems if 'evidence' in p], problems)
         sentence, _ = self.lines(evidence)
         self.assertIn(
-            '[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3; '
+            f'[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3{C}; '
             '[GarageBand 10.4](https://example.org/macos-arm64/host/au) on macOS (build macos-arm64, arm64) for '
-            'the Audio Unit;',
+            f'the Audio Unit{C};',
             sentence,
         )
 
@@ -978,7 +1038,7 @@ class ProductionTests(Fixture):
         sentence, limitations = self.lines(evidence)
         self.assertIn(
             '[REAPER 7.86](https://example.org/windows-x86_64/host) on Windows (build windows-x86_64, x86_64) for '
-            'VST3, with the ZIP archive;',
+            f'VST3, with the ZIP archive{C};',
             sentence,
         )
         self.assertEqual(self.hostless(limitations), ('VST3 on the Windows (x86_64) installer', True))
@@ -1002,9 +1062,10 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['installer']['hosts'][0]['record'], 'https://example.org/bitwig')
         self.assertEqual(facts['zip']['hosts'][0]['record'], 'https://example.org/windows-x86_64/host')
         sentence, limitations = self.lines(evidence)
-        self.assertIn('on Windows (build windows-x86_64, x86_64) for VST3, with the ZIP archive;', sentence)
+        self.assertIn(f'on Windows (build windows-x86_64, x86_64) for VST3, with the ZIP archive{C};', sentence)
         self.assertIn(
-            '[Bitwig Studio 6.0](https://example.org/bitwig) on Windows (other, x86_64) for VST3, with the installer;',
+            '[Bitwig Studio 6.0](https://example.org/bitwig) on Windows (other, x86_64) for VST3, '
+            f'with the installer{C};',
             sentence,
         )
         self.assertIsNone(self.hostless(limitations))
@@ -1033,8 +1094,8 @@ class ProductionTests(Fixture):
         self.assertFalse([p for p in problems if 'evidence' in p], problems)
         sentence, _ = self.lines(evidence)
         reaper = '[REAPER 7.86](https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for '
-        self.assertIn(reaper + 'VST3;', sentence)
-        self.assertIn(reaper + 'the Audio Unit, with the ZIP archive;', sentence)
+        self.assertIn(reaper + f'VST3{C};', sentence)
+        self.assertIn(reaper + f'the Audio Unit, with the ZIP archive{C};', sentence)
         self.assertIn(
             '[GarageBand 10.4](https://example.org/garageband) on macOS (build macos-arm64, arm64) for '
             'the Audio Unit, with the installer',
@@ -1056,7 +1117,7 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['macos-x86_64']['zip']['outstanding'], ['host:vst3', 'host:au', 'upgrade'])
         _, limitations = self.lines(evidence, unverified)
         self.assertEqual(self.hostless(limitations), ('VST3 and the Audio Unit on macOS (x86_64)', True))
-        self.assertIn('- Not verified on macOS: upgrade.', limitations)
+        self.assertIn('- Not verified on macOS: installing over an earlier version.', limitations)
         # Without an accepted automatic check of those files, the notes do not claim one.
         for entry in evidence['evidence']:
             if entry['kind'] == 'clean_install' and any('macos-x86_64' in name for name in entry['files']):
@@ -1088,6 +1149,20 @@ class VerificationFactsTests(unittest.TestCase):
         if host:
             kinds['host'] = {'vst3': self.entry(digest, host)}
         return {'evidence': kinds}
+
+    def short_smoke(self):
+        """Windows x86-64 with only a ZIP, whose VST3 host test covered
+        48 kHz in stereo."""
+        rules = {'signed': False, 'unverified': []}
+        platform = {'id': 'windows-x86_64', 'os': 'Windows', 'architecture': 'x86_64', 'formats': ['vst3']}
+        policy = {
+            'required_production_evidence': ['automated', 'clean_install', 'host'],
+            'platforms': [dict(platform, production=rules)],
+        }
+        record = {'id': 'windows-x86_64', 'artifact': 'w.zip'}
+        record.update(self.evidence('w.zip', 'REAPER'))
+        record['evidence']['host']['vst3'].update(sample_rates=[48000], channels=[2])
+        return policy, {'assets': [{'name': 'w.zip', 'sha256': 'w.zip'}], 'platforms': [record]}
 
     def lines(self, hosts):
         """Windows x86-64 with a ZIP and installers `a.exe` and `b.exe`, the
@@ -1122,12 +1197,25 @@ class VerificationFactsTests(unittest.TestCase):
         sentence, limitations = prepare_release.production_lines(policy, candidate, 'DOCS', 'BASE', 'TAG')
         return facts, sentence, ProductionTests.hostless(limitations)
 
+    def test_a_short_smoke_test_is_named_with_what_it_covered(self):
+        # REL-1's beta gate (jrp, 5 December 2026): one rate and one layout
+        # are enough, and the notes say which.
+        policy, candidate = self.short_smoke()
+        facts = prepare_release.verification_facts(policy, candidate)
+        self.assertEqual(facts[0]['files'][0]['hosts'][0]['sample_rates'], (48000,))
+        sentence, _ = prepare_release.production_lines(policy, candidate, 'DOCS', 'BASE', 'TAG')
+        self.assertIn('for VST3, at 48 kHz on stereo tracks.', sentence)
+        self.assertEqual(
+            prepare_release.coverage((44100, 48000, 96000), (1, 2, 6)),
+            'at 44.1, 48 and 96 kHz on mono, stereo and 6-channel tracks',
+        )
+
     def test_several_installers_are_named_by_file(self):
         facts, sentence, hostless = self.lines({'w.zip': 'REAPER', 'a.exe': 'REAPER'})
         self.assertEqual(
             [f['label'] for f in facts[1]['files']], ['ZIP archive', 'installer `a.exe`', 'installer `b.exe`']
         )
-        self.assertIn('on Windows (b, x86_64) for VST3, with the ZIP archive and installer `a.exe`.', sentence)
+        self.assertIn(f'on Windows (b, x86_64) for VST3, with the ZIP archive and installer `a.exe`{C}.', sentence)
         self.assertEqual(hostless, ('VST3 on the Windows (x86_64) installer `b.exe`', True))
         # No file is named both as tested and as lacking a host test.
         for file in facts[1]['files']:
@@ -1145,6 +1233,7 @@ class OlderTagTests(Fixture):
     """REL-28: a tag made before a platform was added has no package for it."""
 
     OLDER_TAG_LACKS = ('windows-x86',)
+    MACOS_BASELINE = 'macOS 14'
 
     def test_publishes_the_platforms_the_tag_built(self):
         names, problems = prepare_release.prepare(
@@ -1162,8 +1251,10 @@ class OlderTagTests(Fixture):
         # Nothing the script adds speaks of a 32-bit package it does not attach
         # (the hand-written notes describe the next preview, which has one).
         notes = (self.output / 'notes.md').read_text()
+        self.assertIn('for macOS 14 or later', notes)
+        self.assertIn('macOS 14 or later, Intel', notes)
         self.assertNotIn('The `windows-x86` files', notes)
-        self.assertNotIn(prepare_release.AUDIENCE_32_BIT, notes)
+        self.assertNotIn('Windows 11 (x64, and 32-bit hosts)', notes)
         self.assertNotIn(prepare_release.DESCRIPTIONS['windows-x86'], notes)
         # REL-33: nor does the picker, whose Windows line then says only Windows.
         self.assertNotIn(prepare_release.CHOOSERS['windows-x86'], notes)

@@ -77,8 +77,8 @@ pages help only if each sentence can be understood on its own.
    every message a user reads (the window, the Status text, the log and the
    tools' output). Developer pages add two words users never see: the saved
    **state** is what a plug-in writes into a project or preset (a user
-   message says "the saved project or preset"; only the technical detail
-   after it, such as "truncated host state", may name the state), and a **CMake preset** or
+   message says "the saved project or preset", and what follows says what
+   is wrong in the same words, such as "it ends before all of its data"), and a **CMake preset** or
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
 8. Describe other programs neutrally: say what they do, or what their users
@@ -148,13 +148,15 @@ can act on it without a separate copy of the rules:
 | CLI options, output formats and inspection | [Command-line reference](../use/command-line.md) | `main.cpp`, `inspection_cli.cpp`, `compare_cli.cpp`, `dither_advice.cpp` and tests |
 | What Convolver does not do | [Limits](../use/limits.md) | TODO's documented limitations |
 | Symptoms and fixes | [Troubleshooting](../use/troubleshooting.md) | Diagnostics in `config.cpp`, the tools and the adapters |
-| Reporting a problem or preview feedback | [Report a problem](../use/report-a-problem.md) | The issue forms in `.github/ISSUE_TEMPLATE/`, the release notes written by `scripts/release/prepare_release.py`, the log locations in [how the plug-ins behave](../use/plugins.md#status-and-the-convolver-log) |
+| Reporting a problem or feedback | [Report a problem](../use/report-a-problem.md) | The issue forms in `.github/ISSUE_TEMPLATE/`, the release notes written by `scripts/release/prepare_release.py`, the log locations in [how the plug-ins behave](../use/plugins.md#status-and-the-convolver-log) |
 | Other readers of the format, path portability | [Other programs](../use/other-programs.md) | `tests/compatibility/`, `downstream-evidence.json` |
 | Component boundaries and change map | [Implementation map](architecture.md) | Actual symbols, callers, targets and test names |
 | Where a new script goes, and what each script does | [Where a script goes](architecture.md#where-a-script-goes); each script in its folder's README: [scripts](../../scripts/README.md), [maintenance scripts](../../scripts/maintenance/README.md) | The scripts' callers in `.pre-commit-config.yaml`, the workflows and CMake |
 | Package consumption, engine API and resource limits | [Library guide](library.md) | CMake exports, public headers, external-consumer tests, `native.limits` |
 | Building from source, every target and format, CMake presets | [Build from source](build.md) | `CMakeLists.txt`, `CMakePresets.json`, the CI workflows |
 | Installing the plug-ins | [Install](../use/install.md) | Packaging, installers, each format's bundle layout |
+| The user-guide website: how the pages become the site | [The user-guide website](#the-user-guide-website) on this page | `docs/site/`, `scripts/build_user_site.py`, `tests/user_site_tests.py`, `.github/workflows/site.yml` |
+| Which licence covers each program a package holds, and why | [Licences](../use/install.md#licences); the release obligations in [releasing](releasing.md#licences-and-corresponding-source) | `packaging/licenses/`, `plugins/au/NOTICE.txt`, the VST3 credits in `plugins/vst3/CMakeLists.txt`, `plugins/lv2/generate_ttl.py`, `libsndfile_licence_problems()` in `scripts/release/contract.py` |
 | How the plug-ins behave for users, and what each way of loading a filter reads | [How the plug-ins behave](../use/plugins.md), the inputs in its [loading a filter](../use/plugins.md#loading-a-filter) table | The adapter contract, adapter and harness tests |
 | What each part of Convolver's window shows and does | [Convolver's window](../use/plugin-window.md) | `plugins/editor/`, `plugins/vst3/editor_win.cpp`, `portable/window_model.cpp`, `portable/host_report.cpp` |
 | What every plug-in adapter must do | [Plug-in adapter contract](plugin-contract.md) | `host.hpp`, the PLUG-2 harness, each adapter's tests |
@@ -268,6 +270,46 @@ or upstream documentation, except sources about other products, which
 [rule 8](#writing-rules) names without links. Record the exact release/hash when adopting code.
 An upstream link alone is not a licence audit, performance result or proof that
 our vendored copy is current.
+
+## The user-guide website
+
+The pages of `docs/use/` are also published as a website, at
+<https://jrp2014.github.io/convolver/>, with a sidebar, search and tabs for
+each system (jrp, 5 December 2026). There is no second copy: write the pages
+for GitHub as usual, and
+[`build_user_site.py`](../../scripts/build_user_site.py) stages a copy and
+builds the site from it with the latest stable
+[MkDocs NG](https://pypi.org/project/mkdocs-ng/), a maintained continuation
+of MkDocs 1.x, using MkDocs' own `readthedocs` theme. On the site:
+
+- `docs/use/README.md` is the home page, and the sidebar is the `nav` in
+  [`docs/site/mkdocs.yml`](../site/mkdocs.yml). Add a new page there: the
+  build refuses a nav that leaves out a page of `docs/use/` or names one
+  that is not there.
+- A link to anything outside `docs/use/` opens that file on GitHub, on
+  `main`, as the packages' copies do at their commit.
+- Two or more sibling sections headed exactly `macOS`, `Windows` and
+  `Linux`, in any order and at any level (such as `install.md`'s), become
+  tabs. Keep them ordinary Markdown headings, one after another, so GitHub
+  shows them in turn. The headings keep their anchors, and a link to one of
+  them, or to a heading inside one, opens its tab. Choosing a tab chooses
+  that system on every page; the first visit opens the reader's own system.
+  The tab script and its style are `docs/site/platform-tabs.js` and `.css`.
+- Mermaid diagrams are drawn by `docs/site/diagrams.mjs`, with Mermaid
+  loaded from jsDelivr at the version it names: the site's only resource
+  from elsewhere.
+
+The build is strict: a link to a missing page or anchor fails it. Lint's
+pre-commit builds the site, with the latest stable MkDocs NG, for every
+pull request, and the `User-guide website` workflow
+(`.github/workflows/site.yml`) publishes it to GitHub Pages after each such
+change reaches `main`. To look at it locally:
+
+```sh
+python3 -m pip install --upgrade mkdocs-ng
+python3 scripts/build_user_site.py --output site
+python3 -m http.server --directory site
+```
 
 ## Automated checks
 

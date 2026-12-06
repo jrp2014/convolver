@@ -19,7 +19,7 @@ struct InspectionOptions {
     int expected_rate = 0;            // Zero: unspecified, as load_configuration.
     std::size_t expected_inputs = 0;  // Zero: unspecified.
     std::size_t expected_outputs = 0; // Zero: unspecified.
-    std::size_t block_frames = 0;     // Engine latency for latency/tail/storage analysis.
+    std::size_t latency_frames = 0;   // Engine latency for latency/tail/storage analysis.
     bool syntax_only = false;         // One configuration text; IRs are not opened.
     bool all_configurations = false;  // Validate every list leaf; no selectors allowed.
     InspectionProfile profile = InspectionProfile::convolver;
@@ -33,7 +33,7 @@ struct SourcePosition {
 enum class DiagnosticSeverity { error, warning };
 struct Diagnostic {
     // The kind of problem, for example "missing-asset" or "syntax"; the list is
-    // in docs/use/command-line.md. Before 1.0 a code may be corrected.
+    // in docs/use/command-line.md. A code may still be corrected.
     std::string code;
     DiagnosticSeverity severity = DiagnosticSeverity::error;
     std::string message; // Without the location prefix.

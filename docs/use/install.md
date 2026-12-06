@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md)
 
-For anyone putting a Convolver plug-in where a host can find it, from a preview
+For anyone putting a Convolver plug-in where a host can find it, from a
 package or from your own build. Afterwards, follow
 [your first sound in a host](first-sound-in-a-host.md).
 
@@ -12,11 +12,12 @@ package or from your own build. Afterwards, follow
 - On macOS and Windows, run the installer from the release page and keep its
   choices. On Linux, copy the bundles from the ZIP archive into your plug-in
   folders.
-- On a Mac, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
-  On Windows, take `windows-x86_64` unless your host is a
+- On macOS 15 or later, take `macos-arm64` for Apple silicon or `macos-x86_64` for Intel.
+  On Windows 11, take `windows-x86_64` unless your host is a
   [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
   runtime first if you do not have it.
-- Then open the host and let it rescan its plug-ins.
+- Then open the host, let it rescan its plug-ins and add Convolver to a
+  track as an effect ([in each host](add-to-a-track.md)).
 - Every package has the VST® 3 plug-in, on macOS the Audio Unit and on Linux
   the LV2 plug-in, with the command-line tools, example filters and these
   guides.
@@ -30,12 +31,12 @@ computer; the [status page](../project/status.md) says what has.
 
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
-   for Intel (`…-unsigned.pkg` for an unsigned preview), and
+   for Intel (`…-unsigned.pkg` for an unsigned download), and
    [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
    M1) on Apple silicon and **Processor** on Intel.
 2. Open it. A signed and notarized installer opens normally; the release
    notes say whether yours is. For an unsigned one, see
-   [unsigned previews](#unsigned-previews).
+   [unsigned downloads](#unsigned-downloads).
 3. In **Destination Select**, choose **Install for me only** for your home
    folder's `~/Library` or **Install for all users of this computer** for
    `/Library`. If Convolver is already installed, a warning when the
@@ -107,18 +108,47 @@ The 0.22.27 installer offered only the all-users location.
 3. Open it. Windows may say "Windows protected your PC": choose **More
    info**, check that the publisher is "Unknown publisher" and that the file
    name matches, then **Run anyway**.
-4. Choose the folder for the tools, examples and guides (`C:\Program
-   Files\Convolver` by default). The plug-in goes in the all-users VST3
-   folder, `C:\Program Files\Common Files\VST3`. Upgrading removes the
-   previous version's files first, and a Convolver bundle copied there by
-   hand is replaced whole. If the `Convolver.vst3` there is another
-   product's, cannot be identified, or also holds the plug-in for the other
-   kind of Windows host (32-bit or 64-bit), the installer leaves it alone
-   and stops before changing anything, naming the bundle (a silent
-   installation ends with exit code 1): move it out of that folder and run
-   the installer again. What an upgrade interrupted by an open host leaves
-   behind is still replaced.
-5. Open your host and let it rescan its plug-ins.
+4. Choose the folder for the tools, examples and guides. Windows installs
+   the plug-in separately, in the shared VST3 folder for your host.
+5. Open your host and add **Convolver** as a VST3 effect. See the
+   [steps for your host](add-to-a-track.md#in-some-common-hosts) to rescan
+   or select the plug-in file in VSTHost.
+
+### Where the Windows installer puts the files
+
+| Package and system | Shared folder the host scans | Default folder for tools, examples and guides |
+| --- | --- | --- |
+| x64 host on 64-bit Windows | `C:\Program Files\Common Files\VST3` | `C:\Program Files\Convolver` |
+| x86 (32-bit) host on 64-bit Windows | `C:\Program Files (x86)\Common Files\VST3` | `C:\Program Files (x86)\Convolver` |
+| x86 host on 32-bit Windows | `C:\Program Files\Common Files\VST3` | `C:\Program Files\Convolver` |
+
+In the shared folder, `Convolver.vst3` is a folder that contains the
+plug-in and its resources. The 32-bit plug-in file inside it is
+`Contents\x86-win\Convolver.vst3`. The x64 file is
+`Contents\x86_64-win\Convolver.vst3`. Keep the whole folder together.
+If you used the [2006 Convolver](#from-the-2006-windows-convolver),
+`convolverVST.dll` belongs to that earlier version.
+
+The folder you chose at installation contains the following files.
+
+- `bin\` holds three command-line programs. Run `convolver.exe` to filter
+  audio files, `convolver-preset.exe` to make presets, or
+  `convolver-equalizer-apo.exe` to export an Equalizer APO configuration.
+- `examples\` holds filters, presets and audio to try in the host. Start
+  with [your first sound](first-sound-in-a-host.md).
+- `docs\use\` holds the user guides. `licenses\` holds the licence notices.
+
+### Upgrading on Windows
+
+The installer removes the previous version's files first. It replaces a
+Convolver bundle copied by hand into the shared VST3 folder as a whole.
+If the `Convolver.vst3` there is another
+product's, cannot be identified, or also holds the plug-in for the other
+kind of Windows host (32-bit or 64-bit), the installer leaves it alone
+and stops before changing anything, naming the bundle (a silent
+installation ends with exit code 1): move it out of that folder and run
+the installer again. What an upgrade interrupted by an open host leaves
+behind is still replaced.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder
@@ -135,6 +165,25 @@ where it is, since it may be the copy just installed; unless it is, the
 installer says at the end that hosts may keep using it. The installer runs as an administrator, so if you sign in
 with another account's password to install, it looks in that account's
 folder, not yours.
+
+### From the 2006 Windows Convolver
+
+The Windows Convolver of 2005 and 2006 is a different program with
+different files: a VST 2 plug-in, `convolverVST.dll`, a DirectShow filter,
+`ConvolverFilter.ax`, and a Windows Media Player plug-in, `convolverWMP.dll`.
+This Convolver's plug-in is a VST3 plug-in, `Convolver.vst3`, and its
+installer neither replaces nor removes those files. So after installing:
+
+- Rescan in your host and insert **Convolver** from its VST3 plug-ins. A
+  host that also scans the folder holding `convolverVST.dll` may list the
+  old plug-in too; that one is still the 2006 version.
+- Projects that use the old plug-in keep using it, since the two have
+  different identities ([identities](plugins.md#identities)). To move a
+  project over, insert the new Convolver and choose the same `.cfg` file,
+  or a preset made from it.
+- Remove the old files once nothing uses them. For system-wide filtering,
+  which the DirectShow and Media Player front ends gave, use the
+  [Equalizer APO export](equalizer-apo.md).
 
 ## Linux
 
@@ -164,12 +213,12 @@ computer plays, continue with [PipeWire](pipewire.md).
 
 On any system you can copy a bundle from the ZIP archive instead of using
 the installer. For an unsigned Mac ZIP, also clear the quarantine
-([unsigned previews](#unsigned-previews)). Close the host first. Copy the complete bundle; keep the tools, examples and
+([unsigned downloads](#unsigned-downloads)). Close the host first. Copy the complete bundle; keep the tools, examples and
 these pages together in a separate folder.
 
 | Plug-in | System | Folder for your account | For all accounts |
 | --- | --- | --- | --- |
-| VST3 (`Convolver.vst3`) | Windows | `%LOCALAPPDATA%\Programs\Common\VST3\` | `%COMMONPROGRAMFILES%\VST3\` (administrator) |
+| VST3 (`Convolver.vst3`) | Windows | `%LOCALAPPDATA%\Programs\Common\VST3\` | [Shared VST3 folder for your host](#where-the-windows-installer-puts-the-files) (administrator) |
 | VST3 | macOS | `~/Library/Audio/Plug-Ins/VST3/` | `/Library/Audio/Plug-Ins/VST3/` |
 | VST3 | Linux | `~/.vst3/` | `/usr/lib/vst3/` |
 | Audio Unit (`Convolver.component`) | macOS | `~/Library/Audio/Plug-Ins/Components/` | `/Library/Audio/Plug-Ins/Components/` |
@@ -200,10 +249,10 @@ name of a 32-bit program.
 - It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
   (`vc_redist.x86.exe` from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)), even on a computer that already has
   the x64 one.
-- Copy `VST3\Convolver.vst3` from the ZIP to
-  `%CommonProgramFiles(x86)%\VST3\` (`C:\Program Files (x86)\Common Files\VST3`),
-  where 32-bit hosts look. The installer puts it there and the tools in
-  `C:\Program Files (x86)\Convolver`. Windows lists it as
+- For a manual installation, copy the whole `VST3\Convolver.vst3` folder
+  from the ZIP to the x86 host's shared folder in the
+  [Windows locations table](#where-the-windows-installer-puts-the-files).
+  Windows lists the installed package as
   **Convolver (32-bit)**, apart from the x64 installation, so both can be
   installed at once; each installer upgrades and removes only its own, and
   refuses the other's tools folder.
@@ -221,15 +270,17 @@ name of a 32-bit program.
   when they would load in a 64-bit host.
 - It has been checked only automatically, on GitHub's Windows test machines, so far.
 
-## What a preview package contains
+<a id="what-a-preview-package-contains"></a>
+
+## What a package contains
 
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
-and `convolver-equalizer-apo`), example filters and their presets in `presets/`, the first-use
-examples with presets made from them in `examples/first-use/`, these pages in
-`docs/use/` (start with `docs/use/README.md`) and licence notices in `licenses/`. The Audio Unit is licensed as a whole under GPL-3.0-or-later, because it is
-built with Apple's AudioUnitSDK (Apache-2.0); everything else is
-GPL-2.0-or-later ([Audio Unit licence](plugins.md#audio-unit-licence)).
+and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
+examples and presets made from them in `examples/first-use/`, a listening
+clip to play through Convolver in `examples/host-audio/`, these pages in
+`docs/use/` (start with `docs/use/README.md`) and licence notices in
+`licenses/`. [Licences](#licences) says which licence covers each program.
 
 ### Check the download
 
@@ -240,7 +291,52 @@ SHA-256 checksum against the one published with it before installing:
 prints must equal the published one (case does not matter); if it does not,
 download the package again.
 
-## Unsigned previews
+## Licences
+
+Convolver's own source code is free software under the GNU General Public
+License, version 2 or (at your option) any later version (GPL-2.0-or-later).
+Most of the programs in a package are distributed under version 3 or later
+instead, because they are built with code under the Apache License 2.0, which
+is compatible with version 3 of the GPL but not version 2:
+
+| Program | Distributed under | Why |
+| --- | --- | --- |
+| The command-line tools in `bin/`, on every system | GPL-3.0-or-later | Built with libsndfile, which reads and writes their sound files. libsndfile is under the GNU Lesser General Public License 2.1 or later, and includes Apple's ALAC (Apple Lossless) code under Apache-2.0 |
+| The VST3 plug-in on Windows and Linux | GPL-3.0-or-later | Built with libsndfile, as the tools are |
+| The LV2 plug-in (Linux) | GPL-3.0-or-later | Built with libsndfile, as the tools are |
+| The Audio Unit (macOS) | GPL-3.0-or-later | Built with Apple's AudioUnitSDK, which is under Apache-2.0 |
+| The VST3 plug-in on macOS | GPL-2.0-or-later | Reads sound files with macOS's own AudioToolbox, so it contains neither |
+
+Neither version limits running Convolver, for any purpose. The difference
+matters only if you pass the programs on to someone else. Then give them the `licenses/` folder with the programs, and offer the
+corresponding source, which the release page links; each release's source
+bundle holds Convolver's code and the exact libraries the packages were built
+from. A copy of Convolver you change and build yourself must be passed on
+under GPL-3.0-or-later too if it is built with libsndfile, and needs
+[its own identities](../develop/plugin-identities.md#if-you-distribute-a-modified-build)
+if you pass on a changed plug-in.
+
+`licenses/` holds:
+
+- `Convolver.txt`: version 2 of the GPL, which covers Convolver's source code.
+- `GPL-3.0.txt`: version 3 of the GPL.
+- `Convolver-libsndfile.txt`: which programs contain libsndfile, Apple's
+  attribution for the ALAC code, and why those programs are GPL-3.0-or-later.
+- `libsndfile.txt` and `Apache-2.0.txt`: libsndfile's licence and the Apache
+  License 2.0 that covers its ALAC code; `upstream/` holds libsndfile's own
+  author and licence files.
+- `vst3sdk.txt`: the VST 3 SDK's MIT licence. Each plug-in's own credits, in
+  `Convolver.vst3/Contents/Resources/NOTICE.txt`, say which licence covers it.
+- The licences of the other code built in: the FFT code on Windows and Linux
+  (`PFFFT.txt` and `Ooura.txt`), the LV2 headers on Linux (`lv2.txt`), and on
+  macOS the Audio Unit's notice and AudioUnitSDK's licence
+  (`Convolver-AU.txt` and `audiounitsdk.txt`, also inside the component in
+  `Contents/Resources/licenses/`).
+- `DEPENDENCIES.json`: each library's release, source address and licence.
+
+<a id="unsigned-previews"></a>
+
+## Unsigned downloads
 
 Use these steps when the release notes identify your download as unsigned.
 
@@ -294,8 +390,7 @@ all-users installation run `sudo sh "/Library/Application Support/Convolver/unin
 The script removes the shipped files in its own Library and leaves your
 own presets and files. If you installed just a plug-in, remove its bundle
 from the matching Library. On Windows, remove Convolver (or **Convolver
-(32-bit)**) in **Settings > Apps > Installed apps** (on Windows 10,
-**Apps & features**).
+(32-bit)**) in **Settings > Apps > Installed apps**.
 
 ## Check it worked
 

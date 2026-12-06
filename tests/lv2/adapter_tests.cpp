@@ -658,6 +658,9 @@ void foreign_settings(host::World& world, const Fixture& f) {
     };
     // Where two renders first part, for the failure message.
     const auto parted = [](const std::vector<float>& a, const std::vector<float>& b) {
+        if (a.size() != b.size())
+            return " (render lengths: " + std::to_string(a.size()) + " and " +
+                   std::to_string(b.size()) + " samples)";
         const auto [ia, ib] = std::ranges::mismatch(a, b);
         if (ia == a.end())
             return std::string();

@@ -20,6 +20,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace convolver::au {
@@ -128,25 +129,27 @@ Advice foreign(CFDictionaryRef dict, const AudioComponentDescription& desc) {
                CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt32Type, &out);
     };
     SInt32 version = -1, subtype = 0, manufacturer = 0;
+    constexpr auto fix = "Choose a preset saved from Convolver, or make one from a .vstpreset "
+                         "with convolver-preset.";
     if (CFDictionaryContainsKey(dict, CFSTR(kAUPresetPartKey)))
-        return {"the preset is for one part of a multi-part instrument, "
-                "not a whole effect",
-                {},
-                "Make a Convolver preset with convolver-preset.",
+        return {"the preset is for one part of a multi-part instrument, not a whole effect",
+                "Only a preset saved for a whole effect can hold a Convolver filter.",
+                fix,
                 {}};
     if (!number(CFSTR(kAUPresetVersionKey), version) || version != 0)
-        return {"the preset is not an Audio Unit preset this plug-in can "
-                "read (its version entry is missing or not 0)",
-                {},
-                "Make a Convolver preset with convolver-preset.",
+        return {"it is not an Audio Unit preset in the form Convolver reads",
+                "Every Audio Unit preset says which form it takes, and this one names another "
+                "form or none, so it may be damaged or made by another program.",
+                fix,
                 {}};
     if (!number(CFSTR(kAUPresetSubtypeKey), subtype) ||
         !number(CFSTR(kAUPresetManufacturerKey), manufacturer) ||
         static_cast<UInt32>(subtype) != desc.componentSubType ||
         static_cast<UInt32>(manufacturer) != desc.componentManufacturer)
         return {"the preset belongs to another plug-in",
-                {},
-                "Make a Convolver preset with convolver-preset.",
+                "An Audio Unit preset names the plug-in that saved it, and this one names "
+                "another plug-in, or none.",
+                fix,
                 {}};
     return {};
 }
@@ -541,14 +544,16 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
         const auto value = CFDictionaryGetValue(dict, state_key());
         if (!value || CFGetTypeID(value) != CFDataGetTypeID())
             throw detail::AdvisedError<std::invalid_argument>(
-                {"the preset holds no Convolver filter (it has no convolver-state entry)",
-                 {},
-                 "Make the preset with convolver-preset, or save it from Convolver in the host.",
+                {"the preset holds no Convolver filter",
+                 "It names Convolver but has no filter in it: it may be damaged or made by "
+                 "another program.",
+                 "Choose a preset saved from Convolver, or save one from Convolver in the host.",
                  {}});
         const auto data = static_cast<CFDataRef>(value);
         const auto size = static_cast<std::size_t>(CFDataGetLength(data));
         if (size > max_host_state_bytes)
-            throw std::invalid_argument("the saved filter is larger than the 64 MiB limit");
+            throw std::length_error("it is larger than Convolver's limit of " +
+                                    std::to_string(max_host_state_bytes / (1024 * 1024)) + " MiB");
         next = decode_host_state(
             std::span(reinterpret_cast<const std::byte*>(CFDataGetBytePtr(data)), size));
     } catch (const NewerHostState& e) {

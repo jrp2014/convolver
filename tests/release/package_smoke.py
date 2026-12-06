@@ -10,11 +10,15 @@ import shutil
 import struct
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import trademarks  # noqa: E402
+
+sys.path.insert(0, str(ROOT / 'scripts/release'))
+from contract import libsndfile_licence_problems  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'tests/release'))
 from scratch import temporary_directory  # noqa: E402
@@ -129,11 +133,30 @@ def check_fft_notices(root, cli):
         assert (root / name).is_file(), f'{found.group(1)} build without its notice: {name}'
 
 
-def check(root, validator=None, probe=None, version=None):
+# REL-1: the licence materials libsndfile's Apple ALAC code needs. A pull
+# request's publishing dry run checks a candidate built before them with these
+# scripts, so a package without this file passes here; verify_artifact.py
+# holds every new candidate to them, and the installer checks hold the
+# installed copies to them too.
+LIBSNDFILE_NOTICE = 'licenses/Convolver-libsndfile.txt'
+
+
+def check_licences(root, *, current=False):
+    """current: the package was staged from this source (release.stage), so
+    it cannot be an older candidate and must hold them."""
+    if current or (root / LIBSNDFILE_NOTICE).is_file():
+        problems = libsndfile_licence_problems(
+            root,
+            macos=platform.system() == 'Darwin',
+            dependencies=(root / 'licenses/DEPENDENCIES.json').is_file(),
+        )
+        assert not problems, f'licence materials: {problems}'
+
+
+def check(root, validator=None, probe=None, version=None, *, current=False):
     root = Path(root).resolve()
     for name in (
         'VST3/Convolver.vst3',
-        'presets/examples.json',
         'examples/first-use/stereo/first-use-stereo.vstpreset',
         'docs/use/README.md',
         'docs/use/first-sound-in-a-host.md',
@@ -150,6 +173,7 @@ def check(root, validator=None, probe=None, version=None):
     check_audio_unit(root, version)
     check_lv2(root)
     check_trademarks(root)
+    check_licences(root, current=current)
     cli, tool, exporter = (
         staged_tool(root, name) for name in ('convolver', 'convolver-preset', 'convolver-equalizer-apo')
     )
@@ -158,8 +182,16 @@ def check(root, validator=None, probe=None, version=None):
     from documentation_examples import check as check_documentation
 
     check_documentation(root)
-    examples = json.loads((root / 'presets/examples.json').read_text())
+    # REL-32 and REL-41: the examples' folder and the listening clip. A pull
+    # request's publishing dry run checks a candidate built before them with
+    # these scripts, so their presets/ folder and no clip pass here;
+    # verify_artifact.py holds every new candidate to examples/.
+    examples_folder = 'examples' if (root / 'examples/examples.json').is_file() else 'presets'
+    examples = json.loads((root / examples_folder / 'examples.json').read_text())
     assert len(examples) == 18, 'expected mono/stereo x three rates x identity/echo/repeat'
+    for rate in (48000, 44100) if examples_folder == 'examples' else ():
+        with wave.open(str(root / f'examples/host-audio/transients-{rate}-stereo.wav'), 'rb') as clip:
+            assert (clip.getframerate(), clip.getnchannels(), clip.getnframes()) == (rate, 2, 20 * rate), rate
     with temporary_directory(prefix='convolver-relocation-') as temporary:
         relocated = Path(temporary) / 'Convolver ü with spaces'
         shutil.copytree(root, relocated)
@@ -201,7 +233,7 @@ def check(root, validator=None, probe=None, version=None):
             assert converted.read_bytes() == shipped.read_bytes(), f'{name} preset differs'
             assert not (folder / 'filter.vstpreset').exists(), f'{name} preset still has the old name'
         for example in examples:
-            folder = relocated / 'presets' / example['name']
+            folder = relocated / examples_folder / example['name']
             output = folder / 'converted ü.vstpreset'
             named = ['--name', example['name']]  # As shipped (PLUG-53).
             subprocess.run([str(tool), *named, str(folder / 'impulse.wav'), str(output)], check=True)

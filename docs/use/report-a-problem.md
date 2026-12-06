@@ -3,15 +3,15 @@
 
 [Using Convolver](README.md) · [Troubleshooting](troubleshooting.md)
 
-For anyone trying a Convolver preview who found something wrong, or something
+For anyone using Convolver who found something wrong, or something
 hard to follow. It says what to collect on macOS, Windows and Linux, and
 where to send it.
 
 **In short:**
 
 - Open an issue on [GitHub](https://github.com/jrp2014/convolver/issues/new/choose):
-  **Problem report** for a crash, wrong sound or refused filter, **Preview
-  feedback** for what worked, what was confusing or what you missed. You
+  **Problem report** for a crash, wrong sound or refused filter, **Feedback**
+  for what worked, what was confusing or what you missed. You
   need a free GitHub account.
 - On macOS and Windows, press **Copy Diagnostics** in Convolver's window
   and paste it into the report. On Linux, where the plug-in has no
@@ -21,8 +21,7 @@ where to send it.
 - For a question about setting up or using Convolver, rather than
   something wrong, ask in [Q&A](https://github.com/jrp2014/convolver/discussions/categories/q-a) in the project's GitHub Discussions.
 
-**Status:** Convolver is a developer preview, and reports from people
-trying it decide what is fixed next. The [status page](../project/status.md)
+**Status:** reports from people using Convolver decide what is fixed next. The [status page](../project/status.md)
 says what is ready and what has not been checked yet, and
 [limits](limits.md) what Convolver does not do.
 
@@ -118,13 +117,13 @@ chosen Mac Library, or the folder you chose on Windows).
 ## 3. Open the issue
 
 1. Go to [new issue](https://github.com/jrp2014/convolver/issues/new/choose)
-   and choose **Problem report** or **Preview feedback**.
+   and choose **Problem report** or **Feedback**.
 2. Fill in the form with what you noted in step 1.
 3. Paste Convolver's messages into **Messages**, or drag the log file onto
    the form to attach it.
 4. Add the filter if it is small: the `.cfg` file, or the IR's channels,
-   length and sample rate. The bundled examples in `presets/` and
-   `examples/first-use/` are best, if they show the problem too.
+   length and sample rate. The bundled examples in `examples/` are best, if
+   they show the problem too.
 
 **Keep private things out.** The log and Copy Diagnostics name file paths,
 which can include your user name and folder names; edit them before you

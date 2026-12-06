@@ -18,21 +18,18 @@ namespace {
 class SearchSlots {
   public:
     // Waits for a slot; false, holding none, once `give_up` says so (asked
-    // every 20 ms, outside this lock).
+    // before waiting and every 20 ms thereafter, outside this lock).
     template <class GiveUp> bool take(const GiveUp& give_up) {
-        for (;;) {
-            {
-                std::unique_lock lock(mutex_);
-                if (freed_.wait_for(lock, std::chrono::milliseconds(20),
-                                    [this] { return taken_ < limit(); })) {
-                    ++taken_;
-                    peak_ = std::max(peak_, taken_);
-                    return true;
-                }
+        while (!give_up()) {
+            std::unique_lock lock(mutex_);
+            if (freed_.wait_for(lock, std::chrono::milliseconds(20),
+                                [this] { return taken_ < limit(); })) {
+                ++taken_;
+                peak_ = std::max(peak_, taken_);
+                return true;
             }
-            if (give_up())
-                return false;
         }
+        return false;
     }
     void give() noexcept {
         try {
@@ -98,11 +95,11 @@ namespace detail {
 void force_search_limit(std::size_t limit) noexcept {
     search_slots().force(limit);
 }
-void hold_search_slot(bool hold) {
+bool hold_search_slot(bool hold, bool cancelled) {
     if (hold)
-        static_cast<void>(search_slots().take([] { return false; }));
-    else
-        search_slots().give();
+        return search_slots().take([cancelled] { return cancelled; });
+    search_slots().give();
+    return false;
 }
 std::size_t searches_at_once_peak() noexcept {
     return search_slots().peak();
