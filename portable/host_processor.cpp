@@ -562,17 +562,29 @@ template <class Use> decltype(auto) with_played(const HostPlayback& p, Use&& use
     return use(laid_out);
 }
 } // namespace
+namespace {
+// LV2-10: HostProcessor::serial(), never repeated in the process.
+std::uint64_t next_serial() noexcept {
+    static std::atomic<std::uint64_t> last{0};
+    return last.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+} // namespace
 HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum,
                              const HostSettings& settings, std::size_t inputs)
-    : impl_(with_played(p, [&](const Configuration& c) {
-          return std::make_unique<Impl>(c, p.dry, p.gains, maximum,
-                                        offered_latency(settings.latency), settings, inputs);
-      })) {}
+    : impl_(with_played(p,
+                        [&](const Configuration& c) {
+                            return std::make_unique<Impl>(c, p.dry, p.gains, maximum,
+                                                          offered_latency(settings.latency),
+                                                          settings, inputs);
+                        })),
+      serial_(next_serial()) {}
 HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum, AnyLatency block)
-    : impl_(with_played(p, [&](const Configuration& c) {
-          return std::make_unique<Impl>(c, p.dry, p.gains, maximum, block.frames, HostSettings{},
-                                        0);
-      })) {}
+    : impl_(with_played(p,
+                        [&](const Configuration& c) {
+                            return std::make_unique<Impl>(c, p.dry, p.gains, maximum, block.frames,
+                                                          HostSettings{}, 0);
+                        })),
+      serial_(next_serial()) {}
 HostProcessor::~HostProcessor() = default;
 void HostProcessor::replace(const HostPlayback& p) {
     with_played(p, [&](const Configuration& c) { impl_->replace(c, p.dry, p.gains); });

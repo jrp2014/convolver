@@ -316,13 +316,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
-- [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
-  processor handover (`host`, `retiring`, `handover`, `playing` in
-  `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
-  `PlayingProcessor<HostProcessor, 1>` would remove about 40 lines of
-  concurrency code and guard against a host that overlaps `deactivate()` or
-  `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
-  the LV2 lifecycle, adapter and sanitizer tests pass.
 
 ## FFmpeg integration
 

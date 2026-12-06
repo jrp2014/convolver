@@ -1305,6 +1305,13 @@ class HostProcessor {
     // Audio thread: how many filters replace() and publish() have handed
     // over so far.
     std::uint64_t publications() const noexcept;
+    // LV2-10: a number no other processor built in the process has, from 1,
+    // so a reader that adopts processors from a PlayingProcessor can tell a
+    // new one from the one it played before, even if the new one occupies
+    // the freed one's memory. Any thread.
+    std::uint64_t serial() const noexcept {
+        return serial_;
+    }
     std::size_t latency_frames() const noexcept;
     std::size_t tail_frames() const noexcept;
     // DIAG-1: the faults process() has counted since construction. Any thread,
@@ -1340,5 +1347,6 @@ class HostProcessor {
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
+    std::uint64_t serial_;
 };
 } // namespace convolver
