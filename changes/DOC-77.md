@@ -9,8 +9,8 @@
 
 ## Done
 
-- [x] **DOC-77 — Set the order of work after 1.0.** 6 December 2026
-  ([order after 1.0](../TODO.md#order-after-10)).
+- [x] **DOC-77 — Set the order of work after 1.0.** 6 December 2026,
+  PR #572 ([order after 1.0](../TODO.md#order-after-10)).
 
 ## Decisions: Direction
 
@@ -22,7 +22,11 @@
   PERF-67, CI-80); behaviour-preserving groundwork (PLUG-72, PLUG-71,
   LV2-10); EDGE-1 in two pull requests, the saved layout reviewed
   by jrp first; the measured engine savings; meters, built-in presets and
-  the ranked edges; then CI tidying in free slots. See
+  the ranked edges; and, in free CI slots, shared workflow steps, Windows
+  package tests on current and older Windows, then fewer macOS
+  runner-minutes once the portable pull request scope has been measured.
+  Configurations in a structured format (CFG-4) and marking an unconfirmed
+  host rate (PLUG-25) move from parked to needing jrp's decision. See
   [order after 1.0](../TODO.md#order-after-10).
 
 - **6 December 2026.** The silent render after reopening that 1.0's smoke
