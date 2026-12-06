@@ -8,7 +8,7 @@ hear it work. You will choose an example filter in Convolver's window, check
 that it fits the track, play, and save the project.
 
 **In short:** on macOS or Windows, on a stereo track at 48000 Hz, add
-Convolver, choose **Choose Filter** > **Choose File…** in its window and pick
+Convolver as an effect ([in your host](#add-convolver-to-a-track)), choose **Choose Filter** > **Choose File…** in its window and pick
 `examples/identity-48000-stereo/filter.cfg` from the
 [installed or extracted package](#where-the-examples-are). The
 window shows 48000 Hz and `2 in → 2 out`, and you hear no change. Choose `echo-48000-stereo/filter.cfg` (each sound
@@ -48,7 +48,8 @@ paste the folder's path and press Return.
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
-2. Add Convolver to the track as an effect. Its window opens from the
+2. Add Convolver to the track as an effect
+   ([in your host](#add-convolver-to-a-track)). Its window opens from the
    plug-in's slot: in GarageBand, from the plug-in's button in the track's
    Plug-ins area.
 
@@ -58,6 +59,74 @@ paste the folder's path and press Return.
    the file on the window,
    and pick `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate
    and layout.
+
+### Add Convolver to a track
+
+Installing puts Convolver in your computer's plug-in folders, but a host
+does nothing with it until you add it to a track. Convolver is an audio
+effect, not an instrument, so hosts list it with their effects (some under
+Reverb), from the maker **Convolver**: as a VST3 plug-in
+(`Convolver.vst3`) everywhere, also as an Audio Unit on macOS, and as an LV2
+plug-in on Linux. Put it in an effect (insert) slot of the track you want
+to filter, or of a bus or the main output to filter everything that passes
+through it.
+
+1. **Let the host find it.** Close and reopen the host after installing:
+   most hosts look for new plug-ins when they start. Some also need the
+   plug-in format turned on, or a rescan.
+2. **Add it to the track** from the track's effect slots or effects list.
+
+Where those are in some common hosts:
+
+- **REAPER:** *Settings* (*Preferences* in older versions) › *Plug-ins ›
+  VST*, then **Re-scan** if Convolver is missing. Click the track's **FX**
+  button and choose *VST3: Convolver (Convolver)*; on macOS
+  *AU: Convolver (Convolver)* is the Audio Unit.
+- **Audacity 4:** accept when Audacity offers to enable new plug-ins at
+  start, or use *Effect › Plugin manager › Rescan plugins*. Open the
+  track's real-time effects (its **Effects** button, or **E**) and add
+  Convolver; *Preset options › Use vendor UI* shows Convolver's window.
+  The rest is in [use Convolver in Audacity](audacity.md).
+- **GarageBand** (Audio Unit only): turn on *GarageBand › Settings ›
+  Audio/MIDI › Enable Audio Units*. Show Smart Controls (**B**), open the
+  **Plug-ins** area, click an empty slot and choose *Audio Units ›
+  Convolver › Convolver*; click the middle of the slot to open its window.
+  GarageBand projects run at 44100 Hz, so use the `44100` examples, and
+  give the track a stereo input for a stereo filter
+  ([GarageBand notes](plugins.md#garageband)).
+- **Logic Pro** (Audio Unit only): click an empty **Audio FX** slot on the
+  track's channel strip and choose *Audio Units › Convolver › Convolver*.
+  If it is not there, open *Logic Pro › Settings › Plug-in Manager*,
+  select Convolver and click **Reset & Rescan Selection**.
+- **Ableton Live:** in *Settings › Plug-Ins*, turn on *Use VST3 Plug-in
+  System Folder* (or *Use Audio Units* on macOS), then **Rescan**. In the
+  browser's **Plug-Ins** list, open VST3 (or Audio Units) and drag
+  Convolver onto the audio track.
+- **Cubase and Nuendo:** *Studio › VST Plug-in Manager* lists it; rescan
+  there if it is missing. Click an empty slot in the track's **Inserts**,
+  in the Inspector or the MixConsole, and choose Convolver.
+- **FL Studio:** *Options › Manage plugins*, then **Find installed
+  plugins** with *Verify plugins* on. In the Mixer, select the insert track
+  your audio plays through, click an empty effect slot and choose
+  Convolver.
+- **Ardour:** LV2 plug-ins are found each time Ardour starts; Ardour's
+  Plugin Manager rescans for VST3 plug-ins. In the Mixer, double-click the
+  black processor box above the track's fader (or right-click it and
+  choose *New Plugin › Plugin Selector…*), choose Convolver (for the LV2
+  plug-in, the [layout](plugins.md#lv2-channel-layouts) that matches the
+  filter, such as 2→2 for stereo) and click **Add**
+  ([Ardour notes](plugins.md#ardour)).
+
+Other hosts work the same way: a plug-in manager or scan setting that looks
+in the [plug-in folders](install.md#where-each-plug-in-goes), and effect
+slots on each track or mixer channel. Convolver has been tried in REAPER,
+Audacity, GarageBand and Ardour ([status](../project/status.md)); the
+steps for the other hosts follow their own manuals as of December 2026,
+and menu names change between versions. If the host does not list
+Convolver after a rescan,
+[the host does not list Convolver](troubleshooting.md#the-host-does-not-list-convolver)
+gives the usual causes, such as a package for another processor or an
+older copy in your own account's plug-in folder.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
 macOS only in the packages, [FLAC and Ogg](command-line.md#flac-and-ogg)), a

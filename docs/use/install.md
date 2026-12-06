@@ -16,7 +16,8 @@ package or from your own build. Afterwards, follow
   On Windows 11, take `windows-x86_64` unless your host is a
   [32-bit program](#32-bit-windows-hosts), and install Microsoft's Visual C++
   runtime first if you do not have it.
-- Then open the host and let it rescan its plug-ins.
+- Then open the host, let it rescan its plug-ins and add Convolver to a
+  track as an effect ([in each host](first-sound-in-a-host.md#add-convolver-to-a-track)).
 - Every package has the VST® 3 plug-in, on macOS the Audio Unit and on Linux
   the LV2 plug-in, with the command-line tools, example filters and these
   guides.
