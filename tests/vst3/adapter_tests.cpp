@@ -2901,6 +2901,90 @@ void log_written_on_return() {
     p.setActive(false);
     p.terminate();
 }
+// ROBUST-16: every call process() answers without playing the filter, for
+// a reason no fault counts, is logged with how often, at the next control
+// call that looks for faults (here getState(), as a host's save, and an
+// activation): refused calls (too many frames, other channels than
+// arranged, audio while inactive) as problems, and calls with no input or
+// nowhere for the output as notes. Before, each left Status and the log as
+// in a good run.
+void skipped_blocks_logged() {
+    HostApplication context;
+    Processor p;
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    ProcessSetup setup{kRealtime, kSample32, 256, 48000};
+    require(p.initialize(&context) == kResultOk &&
+                p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.activateBus(kAudio, kInput, 0, true) == kResultOk &&
+                p.activateBus(kAudio, kOutput, 0, true) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "skipped blocks activate");
+    std::array<float, 512> in{}, out{}, wide{};
+    float* ins[] = {in.data(), wide.data()};
+    float* outs[] = {out.data()};
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 1;
+    input.channelBuffers32 = ins;
+    output.channelBuffers32 = outs;
+    ProcessData d{};
+    d.symbolicSampleSize = kSample32;
+    d.numInputs = d.numOutputs = 1;
+    d.inputs = &input;
+    d.outputs = &output;
+    d.numSamples = 256;
+    require(p.process(d) == kResultOk, "skipped blocks: a good block");
+    const convolver::test_log::LogSince log(process_log);
+    MemoryStream saved;
+    require(p.getState(&saved) == kResultOk && log.text().find("The host") == std::string::npos,
+            "a good block was logged as skipped: " + log.text());
+    d.numSamples = 512; // Twice the setup's largest block.
+    require(p.process(d) == kInvalidArgument && p.process(d) == kInvalidArgument,
+            "skipped blocks: an oversized block was not refused");
+    d.numSamples = 256;
+    input.numChannels = 2; // Arranged mono.
+    require(p.process(d) == kInvalidArgument,
+            "skipped blocks: a block with other channels was not refused");
+    input.numChannels = 1;
+    d.numInputs = 0; // No input bus.
+    require(p.process(d) == kResultOk, "skipped blocks: no input");
+    d.numInputs = 1;
+    outs[0] = nullptr; // An output channel without a buffer.
+    require(p.process(d) == kResultOk && p.process(d) == kResultOk,
+            "skipped blocks: no output buffer");
+    outs[0] = out.data();
+    require(p.process(d) == kResultOk, "skipped blocks: a good block again");
+    require(p.getState(&saved) == kResultOk, "skipped blocks save");
+    const auto text = log.text();
+    const auto contains = [&](const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
+    require(contains("The host asked Convolver to process 2 blocks that do not match its setup "
+                     "(more frames than its largest block of 256") &&
+                contains("the last had 512 frames). Convolver refused them") &&
+                contains("The host passed 1 block whose buses had other channels than it had "
+                         "arranged (the last had 2 in and 1 out; arranged: 1 in, 1 out).") &&
+                contains("The host gave Convolver no input audio for 1 block") &&
+                contains("The host gave Convolver nowhere to write its output for 2 blocks") &&
+                !contains("while it was not active"),
+            "skipped blocks were not logged with their counts: " + text);
+    const auto counted = text.size();
+    require(p.getState(&saved) == kResultOk && log.text().size() == counted,
+            "skipped blocks were logged again with no new ones: " + log.text());
+    // Audio while inactive is refused and logged at the next activation.
+    p.setProcessing(false);
+    require(p.setActive(false) == kResultOk, "skipped blocks deactivate");
+    require(p.process(d) == kInvalidArgument, "skipped blocks: audio while inactive");
+    d.numSamples = 0; // A call with no audio may come at any time.
+    require(p.process(d) == kResultOk, "skipped blocks: an empty call while inactive");
+    require(p.setActive(true) == kResultOk, "skipped blocks reactivate");
+    require(
+        log.text().find("The host asked Convolver to process 1 block while it was not active") !=
+            std::string::npos,
+        "audio while inactive was not logged: " + log.text());
+    p.setActive(false);
+    p.terminate();
+}
 // PLUG-38: a preset or undo that holds the filter already playing and
 // changes only Gain keeps the filter and its history. A long tail is excited,
 // the input stops, the same filter arrives as state with Gain at -6 dB, and
@@ -6578,6 +6662,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"gain_modes", gain_modes},
         {"estimate_waits", estimate_waits},
         {"log_written_on_return", log_written_on_return},
+        {"skipped_blocks_logged", skipped_blocks_logged},
         {"same_filter_keeps_history", [] { same_filter_restore(false); }},
         {"same_filter_as_project_starts_clean", [] { same_filter_restore(true); }},
         {"save_overlapping_replacement", save_overlapping_replacement},

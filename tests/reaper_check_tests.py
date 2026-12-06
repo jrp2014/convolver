@@ -205,6 +205,23 @@ class LuaText(unittest.TestCase):
         # A brief waiting text after loading or reopening is waited past.
         self.assertIn('text:find("aiting", 1, true) == nil', reaper_check.lua_script('reopen', {}))
         self.assertNotIn('TrackFX_SetPreset', reaper_check.lua_script('reopen', {}))
+        # ROBUST-16: both stages read the peak meters while playing, and the
+        # reopened project records what besides the plug-in could silence it.
+        for stage in ('first', 'reopen'):
+            text = reaper_check.lua_script(stage, {})
+            self.assertIn('reaper.Track_GetPeakInfo(master, channel)', text)
+            self.assertIn('record("peak_track_playing"', text)
+            self.assertIn('record("device_block_playing"', text)
+        reopen = reaper_check.lua_script('reopen', {})
+        for wanted in (
+            '"device_block"',
+            '"fx_enabled"',
+            '"fx_offline"',
+            '"track_mute"',
+            '"item_mute"',
+            '"item_source"',
+        ):
+            self.assertIn(f'record({wanted}', reopen)
 
     def test_the_soak_script(self):
         text = reaper_check.lua_script('soak', {'results': '/r', 'items': [[1.0, 7.5], [2.3]]})
@@ -244,6 +261,14 @@ class Records(unittest.TestCase):
             self.assertFalse(reaper_check.loaded_while_playing({'play_state': state, 'status_playing': loaded}))
         self.assertFalse(reaper_check.loaded_while_playing({'status_playing': loaded}))
         self.assertIn('did not start within 10 s', reaper_check.playing_text({'play_state': '0', 'play_started': 'no'}))
+        # ROBUST-16: the peak meters are evidence beside the reading.
+        self.assertIn(
+            'peak meters: track 0.250000, master 0.000000',
+            reaper_check.playing_text(
+                {'play_state': '1', 'peak_track_playing': '0.250000', 'peak_master_playing': '0.000000'}
+            ),
+        )
+        self.assertIn('peak meters: track not read', reaper_check.playing_text({'play_state': '1'}))
 
     def test_only_the_whole_active_text_counts(self):
         # jrp's review: these start with the Active text but say the filter

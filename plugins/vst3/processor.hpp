@@ -216,9 +216,14 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void log(const std::string&, bool problem = true) noexcept;
     void write_log() noexcept;
     // DIAG-1, under control_: takes the processor's fault counts into
-    // filter_ and queues their explanation for the log. True if there were
-    // new ones, so the status has changed.
+    // filter_ and queues their explanation for the log, with any blocks
+    // played without the filter (observe_skipped()). True if it queued a
+    // line; new faults also change the status.
     bool observe_faults() noexcept;
+    // ROBUST-16, under control_: queues a line for each kind of block
+    // process() answered without playing the filter since the last line
+    // (skipped_). True if it queued one.
+    bool observe_skipped() noexcept;
     // Under control_, after every load, rejection and activation: the audio
     // thread must not show Fault over a load failure (failure_shown()).
     void hold_fault_signal() const noexcept;
@@ -353,6 +358,36 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
     std::atomic<double> host_rate_{0};
+    // ROBUST-16: the calls process() answered without playing the filter,
+    // for reasons no fault counts, which otherwise leave no trace: Status
+    // and the log looked as in a good run. Counted by the audio thread
+    // (relaxed, never reset), logged on the control side by
+    // observe_skipped(), which keeps the counts it last logged.
+    struct Skipped {
+        // Refused: more frames than the setup's largest block, more than one
+        // bus each way, or a sample size it cannot take.
+        std::atomic<std::uint64_t> refused{0};
+        // Refused: a bus's channels were not the ones arranged.
+        std::atomic<std::uint64_t> wrong_channels{0};
+        // Refused: audio while inactive, with no processor to play it.
+        std::atomic<std::uint64_t> inactive{0};
+        // Played: no input (the bus switched off, absent or a channel
+        // without a buffer), so the filter heard silence there.
+        std::atomic<std::uint64_t> no_input{0};
+        // Played: nowhere to write some or all of the output.
+        std::atomic<std::uint64_t> no_output{0};
+        // The last refused or wrong-channel call's frames and channels.
+        std::atomic<std::int32_t> frames{0}, in_channels{0}, out_channels{0};
+        static void count(std::atomic<std::uint64_t>& n) noexcept {
+            n.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    Skipped skipped_;
+    std::array<std::uint64_t, 5> skipped_logged_{}; // Under control_: skipped_'s, as last logged.
+    // Audio thread: counts a call refused before it played.
+    void refuse_block(const HostProcessor*, const Steinberg::Vst::ProcessData&) noexcept;
+    // Audio thread: counts a call with no input or nowhere for its output.
+    void count_missing_buffers(const Steinberg::Vst::ProcessData&) noexcept;
     int inputs_ = 2, outputs_ = 2;
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;

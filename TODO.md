@@ -15,8 +15,9 @@ on 6 December 2026, treated as a beta, with signed and notarized Mac downloads a
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
 without (jrp, 5 December 2026); the silent render after reopening that
-its smoke test found once (ROBUST-16) is parked unless it is seen again
-(jrp, 6 December 2026). The main feature after 1.0 is a
+its smoke test found once (ROBUST-16) now leaves a trace if it happens
+again: the VST3 plug-in logs every call it answers without playing the
+filter, and `reaper_check.py` records REAPER's meters while it plays. The main feature after 1.0 is a
 configuration list that follows the host's sample rate and channels
 (EDGE-1); the [order after 1.0](#order-after-10) sets the work up to it and
 after it.
@@ -84,6 +85,10 @@ item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Steps 1 to 5 each start once the one before is merged; step 6 follows
 them, one item at a time, and step 7 fits into free CI slots beside any
 step. A correctness regression still goes first whenever one is found.
+**CI-87** and **ROBUST-16**, parked earlier that day, were taken up again
+ahead of step 1 once an outside analysis jrp passed on found CI-87's cause
+in the VST3 plug-in's own code: one pull request fixes CI-87 and makes a
+repeat of ROBUST-16 show its cause.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
@@ -101,6 +106,7 @@ step. A correctness regression still goes first whenever one is found.
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
+| **ROBUST-16** | Repeated `reaper_check.py` runs under the same load as the silent one (`auval` in another process), now that the plug-in's log and the script's meters show a cause | jrp's Mac session |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -139,7 +145,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
-| **ROBUST-16** | The silent render after reopening, seen once; parked unless it is seen again (jrp, 6 December 2026) |
 | **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
 | **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -391,8 +396,15 @@ upstream, or state support in FFmpeg's `lv2` filter
   output, or at REAPER feeding it nothing. **Done when** a cause is found
   and fixed with a regression test, or `reaper_check.py`, recording the
   meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it. Parked unless it is seen again (jrp,
-  6 December 2026).
+  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in logs,
+  with how often, the calls it answers without playing the filter, which
+  left Status and the log as in a good run: refused calls (more frames than
+  the setup's largest block, other channels than arranged, audio while
+  inactive) and calls with no input or nowhere for the output; and
+  `reaper_check.py` records the peak meters while playing, the device's
+  block size, and on reopening whether Convolver is enabled or offline,
+  whether the track or item is muted, and the item's source. A repeat
+  should show which, if any, applied.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
