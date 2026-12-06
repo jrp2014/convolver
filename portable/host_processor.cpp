@@ -694,6 +694,9 @@ bool HostProcessor::fault_to_signal() const noexcept {
 void HostProcessor::fault_signalled() noexcept {
     impl_->faults_signalled.store(impl_->fault_total(), std::memory_order_relaxed);
 }
+void HostProcessor::refuse_call() noexcept {
+    Impl::count(impl_->invalid_call);
+}
 bool HostProcessor::process(std::span<const float* const> in, std::span<float* const> out,
                             std::size_t n) noexcept {
     // PERF-15: the whole call (conversion, gain, mixing and the engines) runs

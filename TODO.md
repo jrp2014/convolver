@@ -15,9 +15,9 @@ on 6 December 2026, treated as a beta, with signed and notarized Mac downloads a
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
 without (jrp, 5 December 2026); the silent render after reopening that
-its smoke test found once (ROBUST-16) now leaves a trace if it happens
-again: the VST3 plug-in logs every call it answers without playing the
-filter, and `reaper_check.py` records REAPER's meters while it plays. The main feature after 1.0 is a
+its smoke test found once (ROBUST-16) would now leave a trace: the VST3
+plug-in shows Audio fault for calls it refuses and logs calls with no
+input or output buffers, and `reaper_check.py` records REAPER's meters. The main feature after 1.0 is a
 configuration list that follows the host's sample rate and channels
 (EDGE-1); the [order after 1.0](#order-after-10) sets the work up to it and
 after it.
@@ -85,10 +85,9 @@ item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Steps 1 to 5 each start once the one before is merged; step 6 follows
 them, one item at a time, and step 7 fits into free CI slots beside any
 step. A correctness regression still goes first whenever one is found.
-**CI-87** and **ROBUST-16**, parked earlier that day, were taken up again
-ahead of step 1 once an outside analysis jrp passed on found CI-87's cause
-in the VST3 plug-in's own code: one pull request fixes CI-87 and makes a
-repeat of ROBUST-16 show its cause.
+**CI-87** and **ROBUST-16** come ahead of step 1 in one pull request
+(jrp, 6 December 2026): CI-87's cause is in the VST3 plug-in's own code,
+and a repeat of ROBUST-16 should then show its cause.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
@@ -396,11 +395,12 @@ upstream, or state support in FFmpeg's `lv2` filter
   output, or at REAPER feeding it nothing. **Done when** a cause is found
   and fixed with a regression test, or `reaper_check.py`, recording the
   meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in logs,
-  with how often, the calls it answers without playing the filter, which
-  left Status and the log as in a good run: refused calls (more frames than
-  the setup's largest block, other channels than arranged, audio while
-  inactive) and calls with no input or nowhere for the output; and
+  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in
+  accounts for the calls it answers without playing the filter, which left
+  Status and the log as in a good run: calls that do not match the host's
+  setup (more frames than its largest block, other channels than arranged)
+  show Audio fault, and audio while it is not running and calls with no
+  input or nowhere for the output are logged with how often; and
   `reaper_check.py` records the peak meters while playing, the device's
   block size, and on reopening whether Convolver is enabled or offline,
   whether the track or item is muted, and the item's source. A repeat

@@ -504,8 +504,9 @@ records the device, whether Convolver is enabled or offline, whether the
 track or item is muted and the item's source file, so that a silent render
 after reopening (ROBUST-16 in [TODO](../../TODO.md)) shows whether REAPER
 played anything live and what else could have silenced it; `result.md`
-lists them with the rest of what each ReaScript recorded. Without REAPER, `tests/reaper_check_tests.py`
-checks the script in pre-commit against a stand-in REAPER.
+lists them with the rest of what each ReaScript recorded. Without REAPER,
+`tests/reaper_check_tests.py` checks the script in pre-commit against a
+stand-in REAPER.
 
 ### Compare the published plug-in with ReaVerb
 

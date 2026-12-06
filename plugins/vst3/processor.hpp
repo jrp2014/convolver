@@ -216,14 +216,16 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void log(const std::string&, bool problem = true) noexcept;
     void write_log() noexcept;
     // DIAG-1, under control_: takes the processor's fault counts into
-    // filter_ and queues their explanation for the log, with any blocks
-    // played without the filter (observe_skipped()). True if it queued a
-    // line; new faults also change the status.
+    // filter_ and queues their explanation for the log, with what the last
+    // refused call held (ROBUST-16) and any skipped blocks
+    // (observe_skipped()). True if there were new faults, so the status has
+    // changed; a caller that writes the log only then also checks unlogged_.
     bool observe_faults() noexcept;
-    // ROBUST-16, under control_: queues a line for each kind of block
-    // process() answered without playing the filter since the last line
-    // (skipped_). True if it queued one.
-    bool observe_skipped() noexcept;
+    // ROBUST-16, under control_: queues a line for each kind of skipped
+    // block (skipped_) not yet logged: at once the first time, then at most
+    // every skipped_log_interval, or whenever `now` (activation and
+    // deactivation), so a lasting condition cannot fill the log.
+    void observe_skipped(bool now) noexcept;
     // Under control_, after every load, rejection and activation: the audio
     // thread must not show Fault over a load failure (failure_shown()).
     void hold_fault_signal() const noexcept;
@@ -358,34 +360,40 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
     std::atomic<double> host_rate_{0};
-    // ROBUST-16: the calls process() answered without playing the filter,
-    // for reasons no fault counts, which otherwise leave no trace: Status
-    // and the log looked as in a good run. Counted by the audio thread
-    // (relaxed, never reset), logged on the control side by
-    // observe_skipped(), which keeps the counts it last logged.
+    // ROBUST-16: calls process() answered without playing the filter. A
+    // call refused for not matching the host's setup is a fault
+    // (HostProcessor::refuse_call()), shown as Audio fault; `refusal` keeps
+    // what the last one held, for the log. The rest are skipped blocks no
+    // fault counts, which otherwise left Status and the log as in a good
+    // run. Written by the audio thread (relaxed, never reset), read on the
+    // control side.
     struct Skipped {
-        // Refused: more frames than the setup's largest block, more than one
-        // bus each way, or a sample size it cannot take.
-        std::atomic<std::uint64_t> refused{0};
-        // Refused: a bus's channels were not the ones arranged.
-        std::atomic<std::uint64_t> wrong_channels{0};
-        // Refused: audio while inactive, with no processor to play it.
+        // Refused with no processor to count it: audio while inactive.
         std::atomic<std::uint64_t> inactive{0};
         // Played: no input (the bus switched off, absent or a channel
         // without a buffer), so the filter heard silence there.
         std::atomic<std::uint64_t> no_input{0};
         // Played: nowhere to write some or all of the output.
         std::atomic<std::uint64_t> no_output{0};
-        // The last refused or wrong-channel call's frames and channels.
-        std::atomic<std::int32_t> frames{0}, in_channels{0}, out_channels{0};
         static void count(std::atomic<std::uint64_t>& n) noexcept {
             n.fetch_add(1, std::memory_order_relaxed);
         }
     };
     Skipped skipped_;
-    std::array<std::uint64_t, 5> skipped_logged_{}; // Under control_: skipped_'s, as last logged.
-    // Audio thread: counts a call refused before it played.
-    void refuse_block(const HostProcessor*, const Steinberg::Vst::ProcessData&) noexcept;
+    // The last refused call: why (refused_shape or refused_channels; 0
+    // before one), its frames and the largest block set up then, and its
+    // buses' channels.
+    enum Refusal : std::int32_t { refused_shape = 1, refused_channels = 2 };
+    std::atomic<std::int32_t> refusal_{0}, refused_frames_{0}, refused_largest_{0},
+        refused_inputs_{0}, refused_outputs_{0};
+    // Under control_: skipped_'s counts as last logged, and when.
+    std::array<std::uint64_t, 3> skipped_logged_{};
+    std::array<std::chrono::steady_clock::time_point, 3> skipped_logged_at_{};
+    static constexpr std::chrono::minutes skipped_log_interval{5};
+    // Audio thread: counts a call refused before it played, as a fault
+    // with a processor and as a skipped block without one.
+    void refuse_block(HostProcessor*, const Steinberg::Vst::ProcessData&,
+                      Refusal = refused_shape) noexcept;
     // Audio thread: counts a call with no input or nowhere for its output.
     void count_missing_buffers(const Steinberg::Vst::ProcessData&) noexcept;
     int inputs_ = 2, outputs_ = 2;

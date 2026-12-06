@@ -87,7 +87,7 @@ cannot be used ([when a filter does not fit](plugins.md#when-a-filter-does-not-f
 | Status says "The filter plays as silence" | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
 | Status says "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it. Check how the IR files were exported or scaled, and export them again at a sensible level ([settings](plugins.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
-| Status says "Filter loaded" but the output is silent (VST3) | The [Convolver log](plugins.md#status-and-the-convolver-log) says whether the host gave Convolver no input, nowhere to write its output, or calls it refused, and how often, once the host saves the project or stops the plug-in, or while Convolver's window is open. Check the track's routing and Convolver's pins; report refused calls to the host's developers |
+| Status says "Filter loaded" but the output is silent (VST3) | The [Convolver log](plugins.md#status-and-the-convolver-log) says whether the host gave Convolver no input, nowhere to write its output, or audio while it was not running, and how often, once the host saves the project or stops the plug-in, or while Convolver's window is open. Check the track's routing and Convolver's pins; report audio sent while Convolver was not running to the host's developers |
 
 To see why, read the message in [Convolver's window](plugin-window.md)
 (macOS, and the VST3 plug-in on Windows) or the plug-in's **Status**
@@ -104,9 +104,9 @@ kept, plays silence, and returns once the host runs at 48000 Hz again.
 
 If Status shows **Audio fault**, the audio itself went wrong while it played: the
 output became too large (lower the input level or the filter's gain), the
-host sent invalid samples (check the plug-ins before Convolver), an Audio
-Unit host passed buffers that do not match its setup (report it to the
-host's developers), or the filter failed while playing (a Convolver bug:
+host sent invalid samples (check the plug-ins before Convolver), the host
+passed buffers that do not match its setup (report it to the host's
+developers), or the filter failed while playing (a Convolver bug:
 report it with the log). The log says which, and how often. Audio fault clears when a filter loads or the host restarts
 the plug-in, for example when the sample rate changes.
 

@@ -1172,7 +1172,8 @@ std::vector<Advice> fault_kinds(const HostFaults& f) {
              "the attenuation in its .cfg), then load the filter again.",
              {}});
     if (f.invalid_call)
-        kinds.push_back({"the host passed more frames or channels than it had set up (" +
+        kinds.push_back({"the host passed audio that does not match its setup, such as more "
+                         "frames than its largest block or other channels (" +
                              times(f.invalid_call) + ")",
                          "Convolver refused those calls, which played silence. This is a fault "
                          "in the host.",

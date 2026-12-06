@@ -384,9 +384,10 @@ filter at Mix
 **Audio fault** means something went wrong in the audio while it played, with or
 without a filter loaded: the output became too large to represent (an extreme
 input level or filter gain), the host sent invalid samples (not a number or
-infinite, usually from a plug-in before Convolver), or an Audio Unit host
-passed buffers that do not match its setup (a VST3 host gets an error back
-from the call instead, and the log says how often and why). Convolver silences the affected audio rather than pass it on, and
+infinite, usually from a plug-in before Convolver), or the host passed
+buffers that do not match its setup, such as more frames than its largest
+block or other channels (a VST3 host also gets an error back from the
+call). Convolver silences the affected audio rather than pass it on, and
 the log says what happened, how often and what to change. The status stays at
 Audio fault until a filter loads or the host restarts the plug-in (stops
 and starts it, for example by changing the sample rate). A load that fails

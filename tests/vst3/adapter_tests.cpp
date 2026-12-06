@@ -2901,13 +2901,16 @@ void log_written_on_return() {
     p.setActive(false);
     p.terminate();
 }
-// ROBUST-16: every call process() answers without playing the filter, for
-// a reason no fault counts, is logged with how often, at the next control
-// call that looks for faults (here getState(), as a host's save, and an
-// activation): refused calls (too many frames, other channels than
-// arranged, audio while inactive) as problems, and calls with no input or
-// nowhere for the output as notes. Before, each left Status and the log as
-// in a good run.
+// ROBUST-16: every call process() answers without playing the filter is
+// accounted for. A call refused for not matching the host's setup (more
+// frames than its largest block, other channels than arranged) is a fault:
+// Status shows Audio fault, as for an Audio Unit host, and the log says what
+// the last one held. The rest are logged, with how often, at the next
+// control call that looks for faults (here getState(), as a host's save,
+// and each start and stop): audio while inactive as a problem, calls with no
+// input or nowhere for the output as notes, the first of each kind at once
+// and later ones gathered until a start or stop. Before, each left Status
+// and the log as in a good run.
 void skipped_blocks_logged() {
     HostApplication context;
     Processor p;
@@ -2927,20 +2930,30 @@ void skipped_blocks_logged() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
+    ParameterChanges changes(4);
     ProcessData d{};
     d.symbolicSampleSize = kSample32;
     d.numInputs = d.numOutputs = 1;
     d.inputs = &input;
     d.outputs = &output;
+    d.outputParameterChanges = &changes;
     d.numSamples = 256;
-    require(p.process(d) == kResultOk, "skipped blocks: a good block");
+    require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
+            "skipped blocks: a good block");
     const convolver::test_log::LogSince log(process_log);
     MemoryStream saved;
     require(p.getState(&saved) == kResultOk && log.text().find("The host") == std::string::npos,
             "a good block was logged as skipped: " + log.text());
     d.numSamples = 512; // Twice the setup's largest block.
-    require(p.process(d) == kInvalidArgument && p.process(d) == kInvalidArgument,
-            "skipped blocks: an oversized block was not refused");
+    require(p.process(d) == kInvalidArgument, "skipped blocks: an oversized block was not refused");
+    // Fault is value 4 of 0 to 6 (as in faults_and_status).
+    int32 offset = -1;
+    ParamValue value = 0;
+    auto* queue = changes.getParameterCount() == 1 ? changes.getParameterData(0) : nullptr;
+    require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
+                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 6) < 1e-12,
+            "a refused oversized block did not write Audio fault to Status");
+    require(p.process(d) == kInvalidArgument, "skipped blocks: a second oversized block");
     d.numSamples = 256;
     input.numChannels = 2; // Arranged mono.
     require(p.process(d) == kInvalidArgument,
@@ -2955,33 +2968,46 @@ void skipped_blocks_logged() {
     outs[0] = out.data();
     require(p.process(d) == kResultOk, "skipped blocks: a good block again");
     require(p.getState(&saved) == kResultOk, "skipped blocks save");
-    const auto text = log.text();
+    auto text = log.text();
     const auto contains = [&](const std::string& part) {
         return text.find(part) != std::string::npos;
     };
-    require(contains("The host asked Convolver to process 2 blocks that do not match its setup "
-                     "(more frames than its largest block of 256") &&
-                contains("the last had 512 frames). Convolver refused them") &&
-                contains("The host passed 1 block whose buses had other channels than it had "
-                         "arranged (the last had 2 in and 1 out; arranged: 1 in, 1 out).") &&
+    require(contains("the host passed audio that does not match its setup, such as more frames "
+                     "than its largest block or other channels (3 times)") &&
+                contains("The last call it refused had 2 input and 1 output channels; the host "
+                         "had arranged 1 and 1.") &&
                 contains("The host gave Convolver no input audio for 1 block") &&
                 contains("The host gave Convolver nowhere to write its output for 2 blocks") &&
-                !contains("while it was not active"),
-            "skipped blocks were not logged with their counts: " + text);
+                !contains("while it was not running"),
+            "refused and skipped blocks were not logged with their counts: " + text);
     const auto counted = text.size();
     require(p.getState(&saved) == kResultOk && log.text().size() == counted,
             "skipped blocks were logged again with no new ones: " + log.text());
-    // Audio while inactive is refused and logged at the next activation.
+    // Another block with no input is gathered, not logged at the next save,
+    // and logged at the stop.
+    d.numInputs = 0;
+    require(p.process(d) == kResultOk && p.getState(&saved) == kResultOk &&
+                log.text().size() == counted,
+            "a second block with no input was logged at once: " + log.text());
+    d.numInputs = 1;
     p.setProcessing(false);
     require(p.setActive(false) == kResultOk, "skipped blocks deactivate");
+    text = log.text();
+    require(text.substr(counted).find("The host gave Convolver no input audio for 1 block") !=
+                std::string::npos,
+            "the gathered block with no input was not logged at the stop: " + text);
+    // Audio while inactive, and a malformed call then, are refused and
+    // logged at the next start; an empty call is not refused.
     require(p.process(d) == kInvalidArgument, "skipped blocks: audio while inactive");
-    d.numSamples = 0; // A call with no audio may come at any time.
+    d.numSamples = 0;
     require(p.process(d) == kResultOk, "skipped blocks: an empty call while inactive");
+    d.numInputs = 2;
+    require(p.process(d) == kInvalidArgument, "skipped blocks: a malformed call while inactive");
+    d.numInputs = 1;
     require(p.setActive(true) == kResultOk, "skipped blocks reactivate");
-    require(
-        log.text().find("The host asked Convolver to process 1 block while it was not active") !=
-            std::string::npos,
-        "audio while inactive was not logged: " + log.text());
+    require(log.text().find("The host asked Convolver to process 2 blocks while it was not "
+                            "running") != std::string::npos,
+            "audio while inactive was not logged: " + log.text());
     p.setActive(false);
     p.terminate();
 }
