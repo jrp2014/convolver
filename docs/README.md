@@ -53,6 +53,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Check a crossover in a host](use/check-a-crossover-in-a-host.md) | Tutorial | The same journey for the 2→6 crossover on a six-channel track |
 | [Check file rendering with the command line](use/check-files-with-the-command-line.md) | Tutorial | Download to checked CLI renders of the three examples, and filters refused for another rate or channel count |
 | [Install](use/install.md) | How-to | Installers, ZIP packages and source builds for each plug-in format and system |
+| [Add Convolver to a track](use/add-to-a-track.md) | How-to | Getting a host to list the plug-in and adding it as an effect: REAPER, Audacity, GarageBand, Logic Pro, Ableton Live, Cubase, FL Studio, Ardour |
 | [Use Convolver in Audacity](use/audacity.md) | How-to | Audacity's Default sample rate, Convolver's window or Audacity's preset menu, and checking the export |
 | [Plug-in presets](use/presets.md) | How-to | `convolver-preset`: VST3, AU and LV2 presets from one filter, conversion, messages |
 | [Equalizer APO export](use/equalizer-apo.md) | How-to | `convolver-equalizer-apo`: system-wide filtering on Windows, how a filter is chosen, installation and troubleshooting |
@@ -60,7 +61,7 @@ These pages are in `docs/use/` and are shipped in preview packages.
 | [Other programs](use/other-programs.md) | How-to | Path portability, what other programs read, configurations from the old Windows Convolver |
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](use/troubleshooting.md) | How-to | Symptoms, causes and fixes for plug-ins, configurations and tools |
-| [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and preview feedback |
+| [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and feedback |
 | [Command-line reference](use/command-line.md) | Reference | Every `convolver` option, output formats, streams, inspection, FFTW tuning |
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
 | [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: channels, loading, failures, latency, bypass, LV2 ports, licence |

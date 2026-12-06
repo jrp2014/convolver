@@ -30,56 +30,17 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.79
+0.23.2
 
 ## What changed
 
-- Convolver's window and its Status parameter use plainer words. Status
-  tells two kinds of waiting apart: **Waiting for host** until the host
-  sends its audio settings, and **Mismatch** once it has and the filter
-  does not suit them, which plays silence (or Mix's dry share) until they
-  change; **Fault** is now **Audio fault**. The Gain mode menu reads
-  Manual, Auto (Estimated) and Clip-safe (Static) in every format. When a
-  file is refused, the window gives the reason first, then what plays and
-  the quickest fix, with the whole explanation under **Failed load
-  details**, and a project saved after a failed load says that no filter
-  is playing and to choose one. The window has no Silent badge of its own
-  any more: a refusal that leaves nothing playing reads Load failed, as
-  Status does. Rows and buttons are renamed, among them
-  **Host audio settings**, **Tail**, **Theoretical peak**, **Recent
-  Filters**, **Show Log in Finder** (**in Explorer** on Windows) and
-  **Technical details** ([Convolver's window]({docs}/plugin-window.md),
-  [status and the Convolver log]({docs}/plugins.md#status-and-the-convolver-log)).
-- Messages give advice that works where you read them. Inside a host they
-  no longer name command-line options or pages in the source repository:
-  a raw (`.pcm` or `.raw`) filter that cannot be read gets the advice to
-  convert it to WAV. A file that cannot be opened is called a sound file,
-  not an audio input. The advice for a filter whose estimate cannot be found
-  now says to choose another Gain mode and then Auto (Estimated), or load
-  the filter again; choosing it again did nothing. An IR file name that
-  leads to a folder, or a file Convolver may not read, says so rather than
-  "not found", and a file beneath a folder Convolver may not search says
-  that it cannot tell whether the file is there and to give it access (on
-  macOS, in System Settings), on the command line and in the plug-ins.
-  LV2 lines in the host's log name the instance (`Convolver LV2 #2:`), so
-  two instances can be told apart ([IR file
-  formats]({docs}/configuration.md#ir-file-formats), [the Gain
-  mode]({docs}/plugins.md#settings)).
-- Screen readers get clearer names in the window on macOS and Windows: the
-  filter's facts ("Filter sample rate"), the typed values with their unit
-  ("Gain (dB)") and the status box; on macOS VoiceOver no longer reads
-  some labels twice, and says "Diagnostics copied" when you press Copy Diagnostics.
-- Fixes: the VST3 plug-in saves the filter's name with a project in hosts
-  that take a project's data a part at a time, as the VST3 rules allow,
-  where that part of the save failed before, and a save the host reports
-  as failed now fails. When two
-  loads overlap, the Audio Unit's log names the refusal it made. The LV2
-  plug-in no longer assumes the host aligned its block length in memory.
-  A fault while a chosen filter waits for the host to play it, as in
-  Audacity before playback, is logged as a fault, not as a failed load.
-- The guides' diagrams read at a normal size on GitHub, and a new one
-  shows the order in which the filter, Gain, Mix and Bypass act on the
-  sound ([how the plug-ins behave]({docs}/plugins.md#settings)).
+- Convolver 1.0 is the first full release, treated as a beta: what was
+  checked on its files is above, and what was not is under Known
+  limitations. Saved projects, presets and diagnostic codes may still change
+  in a later release, which will say so.
+- Each package's `VERSION.txt` says Release. The guides no longer call the
+  packages previews, and the issue form for what worked and what did not is
+  called Feedback.
 
 ## Known limitations
 
@@ -117,8 +78,12 @@ pre-commit runs it whenever the file changes.
 - <!-- previews --> The Windows window has been checked only automatically,
   on GitHub's Windows test machines: it opens, and the plug-in validator's window tests
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
-- <!-- full releases --> The Windows window has not been tried with a screen
-  reader yet.
+- <!-- full releases --> Not verified on this release's files, and to follow
+  it: an independent walkthrough of the guides by someone outside the
+  project; listening in any host; the loading-responsiveness qualification;
+  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
+  and GarageBand's Latency changes and recent files ([checks
+  left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
 - <!-- generated -->
 - <!-- previews --> A developer preview. The project has tried previews in
   REAPER, GarageBand and Audacity on one Mac and checks every package
@@ -181,22 +146,38 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.22.79 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux, of the window's and Status's
-  new words, the unit in the typed values' screen-reader names, the
-  messages and a VST3 save through a host stream that takes a few bytes at
-  a time. Nobody has seen the new
-  words in a host or used a screen reader with them yet. On the signed 0.22.79 Apple silicon packages, installed
-  over 0.22.68 from the installer, REAPER 7.86 (VST3) rendered the stereo
-  repeat and echo examples and the mono repeat example with the expected
-  echoes, Gain, Mix and bypass changed the measured levels, and every
-  rendered frame matched after reopening the project and after refusing a
-  44.1 kHz preset during playback, with the refusal explained in the log;
-  in GarageBand 10.4.15 (Audio Unit) the window responded after 31 seconds
-  idle, Gain, Mix and Latency matched GarageBand's own controls both ways,
-  and exports held the echo, and none when bypassed (measured, not
-  listened to). Nobody has used the 32-bit plug-in in a host yet. For
-  0.22.79, 0.22.68, 0.22.41, 0.22.33 and 0.22.27, see
+- Checks of the changes since 0.23.2 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux, of each package's
+  `VERSION.txt`, and, on Linux, of the release's notes. Those of 0.23.2's changes
+  included automated tests of the examples folder in
+  every package, the Mac installer's removal of unchanged examples from
+  `presets/` (on a simulated earlier installation), the new messages, on
+  macOS a focused Mix box after a preset, the licence files in every package
+  and installer, the Mac packages on macOS 15, and the window's
+  examples-folder hint. On an unsigned build of 0.23.0 (6 December 2026),
+  REAPER 7.86 (VST3) rendered, saved and reopened the stereo example in
+  agreement with the command-line tool, on Apple silicon and with the Intel
+  package under Rosetta, reopened a project saved with 0.22.87 at its saved
+  Gain, and showed a preset's value in a focused Mix box; GarageBand
+  10.4.15 (Audio Unit) exported three echoes 0.3 s apart, and none when
+  bypassed, and showed a preset's value in the Mix box; Apple's
+  auval passed on both architectures. That build lacked the window's
+  examples-folder hint, which 0.23.2 added; a local build of 0.23.2's
+  source showed it in REAPER and GarageBand. On the signed 0.22.87 Apple silicon
+  packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its
+  saved Gain with the stereo echo, refused a 44.1 kHz preset while the
+  48 kHz echo played with no dropout in a recording, stayed silent after a
+  failed first load was saved and reopened until a filter was chosen, and
+  showed Mismatch when the project changed to 44.1 kHz during playback and
+  Active again at 48 kHz; in GarageBand 10.4.15 (Audio Unit) the window
+  responded after 33 seconds idle, Gain, Mix and Latency agreed both ways
+  with GarageBand's own controls, and exports held the echo, and none when
+  bypassed. Those results were measured in recordings and renders, not
+  listened to. Nobody has used the 32-bit plug-in
+  in a host yet. For 0.23.2, 0.22.87, 0.22.79, 0.22.68, 0.22.41, 0.22.33
+  and 0.22.27, see
+  [0.23.2's notes]({base}/releases/tag/v0.23.2),
+  [0.22.87's notes]({base}/releases/tag/v0.22.87),
   [0.22.79's notes]({base}/releases/tag/v0.22.79),
   [0.22.68's notes]({base}/releases/tag/v0.22.68),
   [0.22.41's notes]({base}/releases/tag/v0.22.41),

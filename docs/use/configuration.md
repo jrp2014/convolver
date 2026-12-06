@@ -300,7 +300,7 @@ An IR file can be any sound file libsndfile reads, such as WAV, RF64, W64,
 AIFF, CAF, FLAC or Ogg Vorbis. Its sample rate must be the configuration's:
 for audio at several rates, make an IR file or `.cfg` for each and name them
 in a [configuration list](#paths-and-configuration-lists). The
-[preview packages](install.md#what-a-preview-package-contains)' tools and
+[packages](install.md#what-a-package-contains)' tools and
 their Linux and Windows plug-ins read no FLAC or Ogg files (the Mac plug-ins
 read FLAC); [FLAC and Ogg](command-line.md#flac-and-ogg) says how to work
 around that.

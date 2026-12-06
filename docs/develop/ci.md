@@ -14,13 +14,15 @@ ready are in the [workflow guide](workflow.md#full-ci-runs).
 
 - Collect the evidence a failed run leaves before retrying it, and retry a
   recognised intermittent failure once on the same commit.
-- A draft runs Lint and the Linux jobs; marking it ready runs the rest.
-  Documentation-only and one-format pull requests run less, by the scope
-  rules below.
+- A draft runs Lint and the Linux jobs. Marking it ready adds the Apple
+  silicon VST3 job when it changes only portable code, and every platform
+  otherwise. Documentation-only and one-format pull requests run less, by
+  the scope rules below.
 
 Contents: [evidence from failed CI runs](#evidence-from-failed-ci-runs) ·
 [intermittent failures](#intermittent-failures) ·
 [CI triggers](#ci-triggers): [drafts](#drafts-and-later-pushes),
+[portable code](#portable-code-on-a-ready-pull-request),
 [documentation-only pull requests](#documentation-only-pull-requests),
 [one plug-in format](#pull-requests-for-one-plug-in-format),
 [candidates](#when-pull-requests-build-the-candidates),
@@ -175,20 +177,24 @@ run, so open the draft pull request early ([workflow](workflow.md#before-you-sta
 or use Actions, then "Run workflow" on the branch. A draft pull request runs
 Lint and the Linux jobs only, and a later push runs only what changed since
 the last full run that passed
-([drafts and later pushes](#drafts-and-later-pushes)). A new commit on a pull request
+([drafts and later pushes](#drafts-and-later-pushes)). A ready pull request
+that changes only portable code adds one Mac
+([below](#portable-code-on-a-ready-pull-request)). A new commit on a pull request
 cancels the runs still going for the commit it replaces. Runs on `main` and
 manual runs are never cancelled this way. Re-run only the latest commit's runs:
 re-running an older commit's run cancels the current one.
 
 This keeps the queue short. On the owner's Free plan GitHub runs at most 20
-jobs at once across the account's repositories, and only 5 on macOS, and one
+jobs at once across the account's repositories, and only 5 on macOS (the
+Pro plan keeps the same five-macOS limit), and one
 commit starts 28 jobs, 6 of them on macOS (27 October 2026). So more macOS
 jobs do not shorten the wait, and the native macOS job's FFT backends stay in
 one job: splitting them (CI-11, not done) would only make the candidates queue
 longer. For the same reason the Audio Unit workflow runs its Release, ASan and
 UBSan, and ThreadSanitizer builds in one job (CI-51), so a pull request that
-changes the core takes three macOS runners, or five with the candidates,
-instead of five or seven.
+runs every platform takes three macOS runners, or five with the candidates,
+instead of five or seven; one that changes only portable code, or only one
+plug-in format's files, takes one (CI-84).
 When the same commit also ran for the branch push, and older
 commits kept running, jobs on 22 October 2026 waited a median of 10 minutes for
 a macOS runner (up to an hour) while taking about 3 minutes to run.
@@ -257,6 +263,57 @@ earlier text of any changed guide). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 
+### Portable code on a ready pull request
+
+A ready pull request that changes only portable code runs the Linux jobs
+and one Mac, the Apple silicon VST3 job with the `AUTO` backend (CI-84,
+jrp, 6 December 2026: "a local pass gives you most of what running on
+different platforms will, as we are largely relying on SDKs"). That job
+builds the core with Accelerate and loads the plug-in in the validator,
+which a second Linux run cannot. The native macOS and Windows jobs, the
+Windows VST3 jobs and the Audio Unit workflow run on `main` after the merge
+([later pushes](#drafts-and-later-pushes)) and on each release's tag, so a
+break only one of those platforms shows is found on `main` and fixed
+forward. The pull request records its local sanitizer run instead
+([full CI runs](workflow.md#full-ci-runs)).
+
+Portable code here is `PORTABLE` in [`ci_scope.py`](../../scripts/ci_scope.py):
+`portable/`, `include/`, `tests/native/`, `tests/plugins/`, the VST3 and LV2
+adapters and their tests, and `tests/fuzz/`, with documentation, the record
+checks, the hand-run scripts, the version helper and the Ardour test beside
+them. These still run every platform, as before:
+
+- a file one platform alone builds or runs: `PLATFORM_FILES` (the
+  AudioToolbox reader and its tests, the Accelerate backend, the Windows
+  and macOS windows, the Windows window's tests and the test host only the
+  window tests include), and any file ending
+  `.mm`, `.m`, `.ps1`, `.bat`, `.cmd`, `.rc`, `.manifest`, `.plist`, `.in`,
+  `.map` or `.def`, such as the 32-bit VSTHost probe script;
+- the Audio Unit and the shared macOS window, which only macOS builds;
+- the build configuration (any `CMakeLists.txt` or `.cmake` file), the
+  toolchain and CI (`.github/`, `scripts/ci_scope.py` and the scripts not
+  named above),
+  shipped dependencies, the files kept from releases, and anything that
+  builds the candidates.
+
+The scope job answers `full=false` for such a pull request, and the
+matrices listed in it keep their Linux entries and those marked `"ready"`;
+only the VST3 workflow's Apple silicon entry is, and
+`tests/ci_scope_tests.py` checks that. Such a run proves nothing for later
+pushes ([CI-53](#drafts-and-later-pushes)): only a run on every platform
+does, so the LV2 and fuzz workflows, which run in full on Linux, run again
+on a later push instead of carrying their result forward. To see the other
+platforms before merging, start the workflows by hand on the branch.
+
+The scope is decided file by file, so it cannot see a change inside a
+platform branch of a portable file, such as the Windows path handling under
+`#ifdef _WIN32` in `portable/utf8.hpp` or an `_MSC_VER` branch in the
+kernels. Such a change is platform-specific all the same: before marking the
+pull request ready, start that platform's workflows by hand on the branch
+and link the runs in the pull request
+([full CI runs](workflow.md#full-ci-runs)). CI-85 measures, after a few weeks, the pull requests'
+macOS runner-minutes and the platform failures first found on `main`.
+
 ### Documentation-only pull requests
 
 A pull request that changes only documentation runs Lint, which has every
@@ -298,10 +355,13 @@ except:
   `<!-- executable-example -->` or `<!-- refused-example -->` (with a refused
   example's quoted message), adds or removes such a marker, or changes which
   image files the page shows: the candidates run those commands from a
-  package and check where its images come from (CI-81). A page that is new,
-  removed or unreadable runs it when any version has a marked command or an
-  image. Other edits to a guide, even beside its commands and images, are
-  left to Lint
+  package and check where its images come from (CI-81). An image file
+  that another guide already shows, such as the VST logo, counts as
+  unchanged: the packages hold it and the candidates check it there, so a
+  new page builds them only for a marked command or an image of its own
+  (CI-84). A page that is new, removed or unreadable runs it when any
+  version has a marked command or such an image. Other edits to a guide,
+  even beside its commands and images, are left to Lint
   ([below](#when-pull-requests-build-the-candidates)).
 
 When a test starts reading another page, or the packages gain one, add it to
