@@ -67,6 +67,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **ROBUST-16** | Find why one reopened render of 1.0's VST3 in REAPER was silent: read the restore-to-`process()` handover for a race that plays zeros, and have `reaper_check.py` record the meter during the reopened playback | Seen once in four runs on 6 December 2026 ([record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)); 1.0's notes name it |
 | **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
@@ -382,6 +383,18 @@ upstream, or state support in FFmpeg's `lv2` filter
 
 ## Compatibility and robustness
 
+- [ ] **ROBUST-16 — A silent render after reopening, once.** In jrp's
+  smoke test of the signed 1.0.0 (6 December 2026,
+  [record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)), the first of
+  four `reaper_check.py` runs with the Apple silicon VST3 rendered the
+  reopened project as exact zeros, though Status read "Filter loaded" on
+  reopening and while playing, and Convolver's log and saved state matched
+  the passing runs'; the run overlapped `auval` and GarageBand starting.
+  Zeros rather than the dry signal point at the plug-in holding back its
+  output, or at REAPER feeding it nothing. **Done when** a cause is found
+  and fixed with a regression test, or `reaper_check.py`, recording the
+  meter during the reopened playback, has passed repeated runs under the
+  same load and jrp closes it.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts

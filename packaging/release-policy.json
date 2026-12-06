@@ -275,7 +275,7 @@
     }
   },
   "macos_signing_team_id": "58A6BBQESX",
-  "production_enabled": false,
+  "production_enabled": true,
   "test_tools": {
     "pluginval": {
       "upstream": "https://github.com/Tracktion/pluginval",

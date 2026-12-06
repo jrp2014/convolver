@@ -621,14 +621,25 @@ class ProductionTests(Fixture):
         arguments.update(changes)
         return prepare_release.prepare(**arguments)
 
+    def disabled(self):
+        """This checkout's requirements with production_enabled false, as
+        before jrp authorizes a release (true since 1.0's, 6 December 2026)."""
+        policy = json.loads((ROOT / 'packaging/release-policy.json').read_text())
+        policy['production_enabled'] = False
+        requirements = self.temp / 'disabled'
+        (requirements / 'packaging').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
+        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy))
+        return requirements / 'packaging/release-policy.json'
+
     def test_refuses_while_production_is_disabled(self):
         # production_enabled is false until jrp authorizes a release.
         with self.assertRaisesRegex(ValueError, 'not ready for a production release: .*production_enabled'):
-            self.production()
+            self.production(requirements=self.disabled())
         self.assertFalse(self.output.exists())
 
     def test_dry_run_lists_every_unmet_gate_and_writes_the_notes(self):
-        names, problems = self.production(dry_run=True)
+        names, problems = self.production(dry_run=True, requirements=self.disabled())
         version = self.version
         self.assertIn('production_enabled', problems[0])
         for platform in ('macos-arm64', 'macos-x86_64'):

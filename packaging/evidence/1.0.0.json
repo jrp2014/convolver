@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "evidence": [
+    {
+      "kind": "host",
+      "result": "passed",
+      "os_build": "26B131",
+      "channels": [
+        2
+      ],
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md",
+      "formats": [
+        "vst3"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "architecture": "arm64",
+      "sample_rates": [
+        48000
+      ],
+      "files": {
+        "Convolver-1.0.0-macos-arm64.pkg": "4444738d3aa503dd2ef74e09fba37aa5d64ae310ec991e724aee50ef6a1557fa"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "os_build": "26B131",
+      "channels": [
+        2
+      ],
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md",
+      "formats": [
+        "au"
+      ],
+      "host": "GarageBand",
+      "host_version": "10.4.15",
+      "architecture": "arm64",
+      "sample_rates": [
+        44100
+      ],
+      "files": {
+        "Convolver-1.0.0-macos-arm64.pkg": "4444738d3aa503dd2ef74e09fba37aa5d64ae310ec991e724aee50ef6a1557fa"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "os_build": "26B131",
+      "channels": [
+        2
+      ],
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md",
+      "formats": [
+        "vst3"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "architecture": "x86_64",
+      "host_execution": "rosetta",
+      "sample_rates": [
+        48000
+      ],
+      "files": {
+        "Convolver-1.0.0-macos-x86_64.pkg": "600b68266cf00793540ba1652b2ed6a5c1531e6e8496cc03eb6b5750d884cbe3"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "os_build": "26B131",
+      "channels": [
+        2
+      ],
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md",
+      "formats": [
+        "au"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "architecture": "x86_64",
+      "host_execution": "rosetta",
+      "sample_rates": [
+        48000
+      ],
+      "files": {
+        "Convolver-1.0.0-macos-x86_64.pkg": "600b68266cf00793540ba1652b2ed6a5c1531e6e8496cc03eb6b5750d884cbe3"
+      }
+    }
+  ]
+}
