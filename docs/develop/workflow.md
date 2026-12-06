@@ -462,8 +462,9 @@ add new ones after the highest in their group, counting the open pull
 requests as well as `main` (their titles and their `TODO.md` and `changes/`
 files), since several agents add items at once. If two pull requests still
 take the same ID, the [repository checks](#automated-checks) fail the
-second once it merges `main`, and that one takes the next free number
-before anything else changes. An open item is a line or
+other one's lint once the first is on `main` (two fragments of the same
+name conflict sooner); the later one takes the next free number before
+anything else changes. An open item is a line or
 two: what remains (**Remains**, when part is built), what counts as
 finished (**Done when**) and, when it is not to be done now, what would
 justify it (**Worth doing when**). When a pull request advances an item,

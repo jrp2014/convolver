@@ -133,8 +133,7 @@ Apart from check 6, none of them, the walkthrough included, held back
 1.0, which is treated as a beta: they follow after it, and its notes list
 them as not verified (jrp, 5 December 2026,
 [production gates](../develop/releasing.md#production-gates)).
-The other follow-up host checks use the published 1.0.0's files, whose
-notes list them as not verified (jrp, 5 December 2026); the results on
+The follow-up host checks use the published 1.0.0's files; the results on
 earlier packages stay below as evidence. When a later fix changes the
 behaviour under test, repeat that check on the next published release. Record the build used and the
 SHA-256 for a package run.

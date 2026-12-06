@@ -116,7 +116,7 @@ step. A correctness regression still goes first whenever one is found.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
-| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as ROBUST-16's pull request does for VST3 | That pull request (CI-87, ROBUST-16) |
+| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged, and jrp's confirmation that ROBUST-16 is no longer parked |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
 ### Needs a decision
@@ -456,14 +456,17 @@ upstream, or state support in FFmpeg's `lv2` filter
   (`kAudioUnitErr_Uninitialized`), when its input is not connected
   (`kAudioUnitErr_NoConnection`), when pulling the input fails (the
   host's error passed on) and when a buffer list is missing or holds more
-  than 8 channels (`kAudio_ParamError`). The LV2 plug-in's `run()` never
-  refuses: it writes zeros without a log line only when no processor
-  exists (activation could not build even the unfiltered one); a block the
-  processor refuses counts a fault, which Status shows, in both formats.
-  These are the paths ROBUST-16's pull request logs for VST3. **Done
-  when** each is counted on the audio thread and logged off it, as the
-  VST3 plug-in does once that pull request merges, with `au.adapter` and
-  `lv2.adapter` cases for each.
+  than 8 channels (`kAudio_ParamError`); the Audio Unit SDK's own
+  refusals before `Render`, such as more frames than the slice allows
+  (`kAudioUnitErr_TooManyFramesToProcess`), are not logged either. The LV2
+  plug-in's `run()` never refuses: it writes zeros without a log line when
+  no processor exists, because activation could not build even the
+  unfiltered one or because the host runs it before activating or after
+  deactivating it. A block the processor refuses counts a fault, which
+  Status shows, in both formats. These are the counterparts of the calls
+  #573 logs for VST3. **Done when** each is counted on the audio thread
+  and logged off it, as #573 does, with `au.adapter` and `lv2.adapter`
+  cases for each; the SDK's refusals where the adapter can see them.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
