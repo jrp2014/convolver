@@ -20,17 +20,16 @@
   | --- | --- |
   | Mac packages, and any Mac build left on `AUTO` | Accelerate |
   | Linux and Windows plug-ins, and the command-line tools in the Linux and Windows packages | PFFFT (`packaging/release-policy.json`) |
-  | Command-line tools built from source on Linux or Windows | FFTW, the only one with tuned plans and saved wisdom |
+  | A source build of only the command-line tools on Linux or Windows (with a plug-in in the same tree, PFFFT) | FFTW, the only one with tuned plans and saved wisdom |
 
 - All four give the same results within a small tested tolerance; what
   differs is speed, and why each build uses what it does:
   - **PFFFT against FFTW and Ooura** (Linux x86-64, 28 November 2026):
-    PFFFT cost as much CPU per plug-in instance as FFTW or a little less,
-    with shorter worst callbacks: within 8% for room correction, where
-    each was ahead in some runs, and 3–15% less for crossovers and
-    reverbs. PFFFT
-    prepared a 30 s filter about 40% faster than Ooura and 30% faster than
-    FFTW, and cost 19–38% less CPU than Ooura. It keeps no shared state,
+    PFFFT cost as much CPU per plug-in instance as FFTW or a little less
+    (within 8% for room correction, where each was ahead in some runs,
+    and 3–15% less for crossovers and reverbs), and its worst callbacks
+    were 6–23% shorter. It cost 19–38% less CPU than Ooura, and prepared a
+    30 s filter in about 40% less time than Ooura and 30% less than FFTW. It keeps no shared state,
     while FFTW's planner is shared by everything in the host process and is
     not thread-safe, which is why the plug-ins avoid FFTW
     ([PFFFT](#pffft-on-linux-and-windows), [plug-in builds](#plug-in-builds)).
@@ -41,10 +40,13 @@
     gap probably comes from copying spectra between split and interleaved
     form on every Accelerate transform, which PERF-8 would remove; that has
     not been measured ([Accelerate by default](#accelerate-by-default-on-macos)).
-  - **FFTW against Accelerate** (Apple silicon, October 2026, uniform
-    engine): an FFTW built with NEON was faster in most cases, by up to
-    about 1.8 times at an awkward (non-power-of-two) block size, while
-    Accelerate won some workloads by up to 7%
+  - **FFTW against Accelerate** (jrp's M5 Max, 8 November 2026, the
+    current engine's candidate): FFTW built with NEON took 10–28% less
+    processing time on every workload, and saved wisdom a further 3.7%
+    (median); for one stereo 30 s instance that is 0.75% against 0.90% of
+    a core ([backend and wisdom](fft-measurements.md#backend-and-wisdom-comparison)).
+    The older uniform-engine run found the two close for most workloads,
+    with FFTW 1.8 times faster at an awkward (non-power-of-two) block size
     ([Apple benchmark](#processing-benchmark)).
 - In the dated uniform-engine measurements, long filters spent most time in
   the per-partition multiply-accumulate. Recheck that balance after an engine

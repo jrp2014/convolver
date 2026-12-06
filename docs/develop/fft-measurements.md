@@ -9,8 +9,8 @@
   [FFT guide](fft-backends.md)):
   - On Linux x86-64 (28 November 2026), PFFFT cost 19–38% less CPU per
     plug-in instance than Ooura and as much as FFTW or a little less, with
-    shorter worst callbacks, and prepared a 30 s filter about 40% faster
-    than Ooura and 30% faster than FFTW; it became the Linux and Windows
+    shorter worst callbacks, and prepared a 30 s filter in about 40% less
+    time than Ooura and 30% less than FFTW; it became the Linux and Windows
     plug-ins' FFT ([on Linux](#pffft-ooura-and-fftw-on-linux)).
   - On jrp's M5 Max (FFT-6, 29 November 2026), PFFFT cost 10–28% less CPU
     than Accelerate on every real-time workload and prepared every filter
@@ -18,7 +18,7 @@
     only for the noise estimate of 10 to 30 s reverbs. jrp kept Accelerate
     as the Mac default
     ([on Apple silicon](#pffft-accelerate-and-ooura-on-apple-silicon)).
-  - On the same Mac at 0.13.0 (8 November 2026), FFTW built with NEON took
+  - On the same Mac with the 0.13.0 engine's candidate (8 November 2026), FFTW built with NEON took
     10–28% less processing time than Accelerate, and saved wisdom a further
     3.7% (median); for one stereo 30 s instance that is 0.75% against 0.90%
     of a core ([backend and wisdom](#backend-and-wisdom-comparison)).
@@ -112,8 +112,8 @@ Contents: [comparing Accelerate and FFTW](#comparing-accelerate-and-fftw) ·
 
 ## Comparing Accelerate and FFTW
 
-**Result:** the 15–17-fold gain PERF-2 brought to 30 s filters came from
-the engine, not the FFT library. In the paired run of the same engine
+**Result:** the 15–17-fold gain PERF-2 brought to 30 s filters at latency
+256 came from the engine, not the FFT library. In the paired run of the same engine
 ([below](#backend-and-wisdom-comparison)) FFTW with NEON took 10–28% less
 processing time than Accelerate, and the Mac kept Accelerate all the same,
 because it ships with macOS and has no shared planner.
@@ -417,8 +417,8 @@ output; the [driver](../benchmarks/2026-11-08-perf2-fft-run.py) accepts
 as much as FFTW or a little less: within 8% for room correction, where each
 was ahead in some runs, and 3–15% less for crossovers and reverbs. Its
 worst callbacks were about half Ooura's and 6–23% shorter than FFTW's, and
-it prepared a 30 s filter about 40% faster than Ooura and 30% faster than
-FFTW, with the same oracle accuracy.
+it prepared a 30 s filter in about 40% less time than Ooura and 30% less
+than FFTW, with the same oracle accuracy.
 
 Measured on 28 November 2026 for FFT-2, on 4-core Intel Xeon cloud VMs (no
 SMT), Clang 18.1.3 Release, AVX2+FMA kernels, at `main` `ddb1394`: the
@@ -491,10 +491,8 @@ or MSVC builds; CI runs PFFFT's tests with GCC, Clang and MSVC.
 **Result:** PFFFT cost 10–28% less CPU than Accelerate on every real-time
 workload and prepared every filter faster, with the same oracle accuracy;
 Accelerate was about 9% faster only for the noise estimate of 10 to 30 s
-reverbs. jrp kept Accelerate as the Mac default. Part of the gap probably
-comes from the split and interleaved copies around each Accelerate
-transform, not yet timed on their own
-([FFT guide](fft-backends.md#accelerate-by-default-on-macos), PERF-8).
+reverbs. jrp kept Accelerate as the Mac default
+([FFT guide](fft-backends.md#accelerate-by-default-on-macos)).
 
 FFT-6's paired run, by jrp on his Mac on 29 November 2026: the three
 backends a Mac build can use, built from the same source and measured in
