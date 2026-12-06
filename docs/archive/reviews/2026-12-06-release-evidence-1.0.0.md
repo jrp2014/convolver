@@ -49,10 +49,10 @@ no security warning, and `auval -strict` passed.
   render after reopening was silent, every sample exactly zero, although
   Status read "Filter loaded: 48000 Hz, 2 in, 2 out." on reopening and while
   playing, and Convolver's log and the saved plug-in state matched those of
-  the passing runs. That run overlapped `auval` in another process and
-  GarageBand starting. Three later runs, each alone, passed 8 of 8, both
-  renders within −135.52 dB of `expected.wav`. The cause of the silent
-  render is not known (TODO: see the fragment). The project saved with
+  the passing runs. That run overlapped `auval` running in another
+  process. Three later runs, one after another, passed 8 of 8, both renders
+  within −135.52 dB of `expected.wav`. The cause of the silent render is
+  not known ([ROBUST-16](../../../TODO.md#compatibility-and-robustness)). The project saved with
   0.23.2 reopened at −3 dB, and its 21-second render matched 0.23.2's with
   a largest difference of 0, also after the window's Bypass was switched off
   and on again during playback.
@@ -67,9 +67,9 @@ no security warning, and `auval -strict` passed.
   ZIP; `reaper_check.py` passed 8 of 8 on its first run, both renders within
   −135.52 dB of `expected.wav`.
 - **REAPER 7.86 under Rosetta, Audio Unit, Intel package, 48 kHz stereo.**
-  Activity Monitor showed REAPER as "X86-64 (translated)". The window read
-  1.0.0 and, with the 48 kHz stereo echo chosen, "Filter loaded: 48000 Hz,
-  2 in, 2 out."; exports held the three repeats on each channel, gone with
+  macOS reported REAPER's process as "X86-64 (translated)". The window read
+  1.0.0 and, with the 48 kHz stereo echo chosen, Active, with a filter for
+  48000 Hz, 2 in, 2 out; exports held the three repeats on each channel, gone with
   bypass and back after. `auval -strict` passed the Intel Audio Unit under
   Rosetta once the Audio Unit registrar had restarted.
 
