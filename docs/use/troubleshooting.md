@@ -55,7 +55,8 @@ incomplete.
 | A runtime library is missing (Windows) | Install the Microsoft Visual C++ 2015–2022 runtime: x64, or x86 for the 32-bit package |
 | The Audio Unit was not noticed | Run `killall -9 AudioComponentRegistrar`, then `auval -v aufx Conv CONV` |
 
-The host's scan log names the reason. Follow the host's rescan steps after the
+The host's scan log names the reason. Follow the host's rescan steps
+([in common hosts](add-to-a-track.md#in-some-common-hosts)) after the
 fix. Do not turn off the system's security checks.
 
 If the host lists an older version than the one you installed, an older

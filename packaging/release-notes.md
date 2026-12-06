@@ -30,56 +30,57 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.79
+0.22.87
 
 ## What changed
 
-- Convolver's window and its Status parameter use plainer words. Status
-  tells two kinds of waiting apart: **Waiting for host** until the host
-  sends its audio settings, and **Mismatch** once it has and the filter
-  does not suit them, which plays silence (or Mix's dry share) until they
-  change; **Fault** is now **Audio fault**. The Gain mode menu reads
-  Manual, Auto (Estimated) and Clip-safe (Static) in every format. When a
-  file is refused, the window gives the reason first, then what plays and
-  the quickest fix, with the whole explanation under **Failed load
-  details**, and a project saved after a failed load says that no filter
-  is playing and to choose one. The window has no Silent badge of its own
-  any more: a refusal that leaves nothing playing reads Load failed, as
-  Status does. Rows and buttons are renamed, among them
-  **Host audio settings**, **Tail**, **Theoretical peak**, **Recent
-  Filters**, **Show Log in Finder** (**in Explorer** on Windows) and
-  **Technical details** ([Convolver's window]({docs}/plugin-window.md),
-  [status and the Convolver log]({docs}/plugins.md#status-and-the-convolver-log)).
-- Messages give advice that works where you read them. Inside a host they
-  no longer name command-line options or pages in the source repository:
-  a raw (`.pcm` or `.raw`) filter that cannot be read gets the advice to
-  convert it to WAV. A file that cannot be opened is called a sound file,
-  not an audio input. The advice for a filter whose estimate cannot be found
-  now says to choose another Gain mode and then Auto (Estimated), or load
-  the filter again; choosing it again did nothing. An IR file name that
-  leads to a folder, or a file Convolver may not read, says so rather than
-  "not found", and a file beneath a folder Convolver may not search says
-  that it cannot tell whether the file is there and to give it access (on
-  macOS, in System Settings), on the command line and in the plug-ins.
-  LV2 lines in the host's log name the instance (`Convolver LV2 #2:`), so
-  two instances can be told apart ([IR file
-  formats]({docs}/configuration.md#ir-file-formats), [the Gain
-  mode]({docs}/plugins.md#settings)).
-- Screen readers get clearer names in the window on macOS and Windows: the
-  filter's facts ("Filter sample rate"), the typed values with their unit
-  ("Gain (dB)") and the status box; on macOS VoiceOver no longer reads
-  some labels twice, and says "Diagnostics copied" when you press Copy Diagnostics.
-- Fixes: the VST3 plug-in saves the filter's name with a project in hosts
-  that take a project's data a part at a time, as the VST3 rules allow,
-  where that part of the save failed before, and a save the host reports
-  as failed now fails. When two
-  loads overlap, the Audio Unit's log names the refusal it made. The LV2
-  plug-in no longer assumes the host aligned its block length in memory.
-  A fault while a chosen filter waits for the host to play it, as in
-  Audacity before playback, is logged as a fault, not as a failed load.
-- The guides' diagrams read at a normal size on GitHub, and a new one
-  shows the order in which the filter, Gain, Mix and Bypass act on the
-  sound ([how the plug-ins behave]({docs}/plugins.md#settings)).
+- The example filters and their presets are now in the package's
+  `examples/` folder, beside `examples/first-use/`, rather than in
+  `presets/`, since each example is an IR file and a `.cfg` as well as a
+  preset. Installing over an earlier version with the Mac installer removes
+  an example from `presets/` only if you have not changed it; an example
+  folder you edited or added a filter to stays whole. With no filter
+  loaded, Convolver's window says that the examples folder has filters to
+  try. Every package now has the listening clip for checks by ear,
+  `examples/host-audio/transients-48000-stereo.wav`, with a 44.1 kHz copy for
+  projects at that rate, such as GarageBand's ([where the examples
+  are]({docs}/first-sound-in-a-host.md#where-the-examples-are)).
+- Messages about a saved project or preset, a `.vstpreset` or a sound file
+  that would not open say what happened in plain words, with a Cause and a
+  Fix: a project cut short says so, a damaged preset says which part is
+  damaged, a sound file with an impossible sample rate or channel count
+  says what Convolver reads, and a path that cannot be followed says why.
+  An Audio Unit preset (`.aupreset`) chosen as a filter is named as one,
+  with the advice to choose the IR file, `.cfg` or configuration list it
+  was made from ([troubleshooting]({docs}/troubleshooting.md),
+  [presets]({docs}/presets.md#messages)).
+- Fixes: on macOS, the Gain and Mix boxes show a preset's or the host's
+  value after you press Return, even while the box keeps the cursor; a
+  change while you are still typing keeps your unfinished text. With
+  several instances searching at once, an Auto (Estimated) search that was
+  already stopped, or that playback waits for, no longer waits up to 20 ms
+  for a free slot.
+- The Mac packages need macOS 15 or later, on Apple silicon and Intel: the
+  oldest system they are tested on.
+- Licences: the command-line tools on every system, the VST3 plug-in on
+  Windows and Linux and the LV2 plug-in are now distributed under
+  GPL-3.0-or-later (the Audio Unit already was), because libsndfile, which they are built with, includes
+  Apple's ALAC code under the Apache License 2.0. Convolver's source code
+  stays GPL-2.0-or-later, and so does the macOS VST3 plug-in. Every package
+  holds the licence texts and Apple's attribution in `licenses/`
+  ([licences]({docs}/install.md#licences)).
+- The user guides are also a website, at
+  <https://jrp2014.github.io/convolver/>, with search and tabs for macOS,
+  Windows and Linux. A new page shows how to add Convolver to a track in
+  REAPER, Audacity, GarageBand, Logic Pro, Ableton Live, Cubase, FL Studio
+  and Ardour ([add Convolver to a track]({docs}/add-to-a-track.md)). The
+  guides for checking a stereo filter and a
+  crossover start from the installers, the guides show screenshots of the
+  window on macOS, the configuration guide says what a configuration list
+  is for (one file for audio at several sample rates and channel counts),
+  and the install guide tells users of the 2006 Windows Convolver which
+  plug-in to load and how to move their projects ([from the 2006 Windows
+  Convolver]({docs}/install.md#from-the-2006-windows-convolver)).
 
 ## Known limitations
 
@@ -181,22 +182,34 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.22.79 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux, of the window's and Status's
-  new words, the unit in the typed values' screen-reader names, the
-  messages and a VST3 save through a host stream that takes a few bytes at
-  a time. Nobody has seen the new
-  words in a host or used a screen reader with them yet. On the signed 0.22.79 Apple silicon packages, installed
-  over 0.22.68 from the installer, REAPER 7.86 (VST3) rendered the stereo
-  repeat and echo examples and the mono repeat example with the expected
-  echoes, Gain, Mix and bypass changed the measured levels, and every
-  rendered frame matched after reopening the project and after refusing a
-  44.1 kHz preset during playback, with the refusal explained in the log;
-  in GarageBand 10.4.15 (Audio Unit) the window responded after 31 seconds
-  idle, Gain, Mix and Latency matched GarageBand's own controls both ways,
-  and exports held the echo, and none when bypassed (measured, not
-  listened to). Nobody has used the 32-bit plug-in in a host yet. For
-  0.22.79, 0.22.68, 0.22.41, 0.22.33 and 0.22.27, see
+- Checks of the changes since 0.22.87 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux, of the examples folder in
+  every package, the Mac installer's removal of unchanged examples from
+  `presets/` (on a simulated earlier installation), the new messages, on
+  macOS a focused Mix box after a preset, the licence files in every package
+  and installer, the Mac packages on macOS 15, and the window's
+  examples-folder hint. On an unsigned build of 0.23.0 (6 December 2026),
+  REAPER 7.86 (VST3) rendered, saved and reopened the stereo example in
+  agreement with the command-line tool, on Apple silicon and with the Intel
+  package under Rosetta, reopened a project saved with 0.22.87 at its saved
+  Gain, and showed a preset's value in a focused Mix box; GarageBand
+  10.4.15 (Audio Unit) exported three echoes 0.3 s apart, and none when
+  bypassed, and showed a preset's value in the Mix box; Apple's
+  auval passed on both architectures. That build lacked the window's
+  examples-folder hint, which this version adds. On the signed 0.22.87 Apple silicon
+  packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its
+  saved Gain with the stereo echo, refused a 44.1 kHz preset while the
+  48 kHz echo played with no dropout in a recording, stayed silent after a
+  failed first load was saved and reopened until a filter was chosen, and
+  showed Mismatch when the project changed to 44.1 kHz during playback and
+  Active again at 48 kHz; in GarageBand 10.4.15 (Audio Unit) the window
+  responded after 33 seconds idle, Gain, Mix and Latency agreed both ways
+  with GarageBand's own controls, and exports held the echo, and none when
+  bypassed. Those results were measured in recordings and renders, not
+  listened to. Nobody has used the 32-bit plug-in
+  in a host yet. For 0.22.87, 0.22.79, 0.22.68, 0.22.41, 0.22.33 and
+  0.22.27, see
+  [0.22.87's notes]({base}/releases/tag/v0.22.87),
   [0.22.79's notes]({base}/releases/tag/v0.22.79),
   [0.22.68's notes]({base}/releases/tag/v0.22.68),
   [0.22.41's notes]({base}/releases/tag/v0.22.41),

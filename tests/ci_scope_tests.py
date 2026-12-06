@@ -14,7 +14,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,9 @@ ADVISORY_GATE = re.compile(
 )
 
 
+LOGO = 'images/VST_Compatible_Logo_Steinberg.png'
+
+
 def jobs(text):
     """Top-level job names and their text, from a workflow file."""
     body = text.split('\njobs:\n', 1)[1]
@@ -60,6 +63,11 @@ class Classification(unittest.TestCase):
         # stands for a page that cannot be read.
         self.guides = {}
         patcher = mock.patch.object(ci_scope, 'versions', self.guides.get)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # The image files other guides show: the VST logo, as on every page
+        # that names VST (CI-84).
+        patcher = mock.patch.object(ci_scope, 'other_guides_images', return_value={LOGO})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -439,17 +447,45 @@ class Classification(unittest.TestCase):
                         break
 
     def test_guides(self):
-        """A guide in docs/use/ builds the candidates only when it has a
-        command they run, before or after the change (CI-34)."""
+        """A guide in docs/use/ builds the candidates only when the change
+        alters a command they run, or an image file no other guide shows
+        (CI-34, CI-81, CI-84)."""
         page = 'docs/use/install.md'
+        example = '<!-- executable-example -->\n```sh\n./bin/convolver --compare a.wav b.wav\n```\n'
+        refused = (
+            '<!-- refused-example -->\n```sh\n./bin/convolver --filter f --input i --output o\n```\n'
+            '\nIt prints:\n\n```text\nconvolver: refused\n```\n'
+        )
+        image = 'Prose with ![a logo](images/logo.png).\n'
         cases = [
             (['Prose.\n', 'Changed prose.\n'], False),
             (['Prose.\n'], False),  # Added or deleted.
             (['<!-- executable-example -->\n```sh\nconvolver\n```\n', 'Prose.\n'], True),  # Removed.
             (['Prose.\n', '<!-- refused-example -->\n'], True),  # Added.
-            (['Prose with ![a logo](images/logo.png).\n'], True),  # Only packaging checks images.
+            ([image], True),  # Only packaging checks images.
             (['<img src="images/logo.png" alt="">\n', 'Prose.\n'], True),
             (None, True),  # Cannot be read: build them.
+            # CI-81: prose around unchanged examples and images builds nothing.
+            (['Intro.\n\n' + example + image, 'Introduction.\n\n' + example + image], False),
+            (['Intro.\n\n' + refused, 'Introduction.\n\n' + refused], False),
+            ([image.replace('a logo', 'the logo'), image], False),  # Alt text is not checked.
+            ([example.replace('b.wav', 'c.wav'), example], True),  # A changed command.
+            ([refused.replace('refused\n```', 'refuses\n```'), refused], True),  # A changed quoted message.
+            ([refused.replace('refused-', 'executable-'), refused], True),  # Now expected to work.
+            ([image.replace('logo.png', 'mark.png'), image], True),  # Another image file.
+            ([image.replace('(images/logo.png)', '(<images/logo.png>)'), image], True),  # package_docs reads <>.
+            ([example + example, example], True),  # One example more.
+            (['<!-- executable-example -->\nNo block.\n', '<!-- executable-example -->\n'], False),
+            (['<!-- executable-example -->\nNo block.\n', 'No block.\n'], True),  # A marker removed.
+            # CI-84: an image another guide already shows is packaged and
+            # checked there, so a new page or a new logo builds nothing.
+            ([f'Prose.\n\n<img src="{LOGO}" alt="VST Compatible logo">\n'], False),  # A new page.
+            ([f'Prose.\n\n<img src="{LOGO}" alt="">\n', 'Prose.\n'], False),  # The logo added.
+            ([f'![logo]({LOGO})\n' + image, f'![logo]({LOGO})\n'], True),  # And a file of its own.
+            ([example + f'![logo]({LOGO})\n'], True),  # A new page with a command.
+            (['<img alt="no source">\n', 'Prose.\n'], True),  # An image the check cannot read.
+            (['<img alt="no source">\nMore.\n', '<img alt="no source">\n'], False),  # Unchanged.
+            (['<img alt="no source">\n'], True),  # A new page with an image the check cannot read.
         ]
         for texts, build in cases:
             with self.subTest(texts=texts):
@@ -465,6 +501,62 @@ class Classification(unittest.TestCase):
         self.guides['docs/use/images/notes.md'] = ['Prose.\n']
         self.assertTrue(ci_scope.candidates(['docs/use/images/notes.md']))
 
+    def test_portable_code(self):
+        """CI-84: which changes leave a ready pull request on Linux and the
+        Apple silicon VST3 job, and which run every platform."""
+        portable = [
+            ['portable/engine.cpp'],
+            ['include/convolver/engine.hpp', 'tests/native/engine_tests.cpp'],
+            ['plugins/vst3/processor.cpp', 'tests/vst3/adapter_tests.cpp'],
+            ['plugins/lv2/plugin.cpp', 'tests/lv2/plugin_tests.py'],
+            ['tests/plugins/ardour_tests.py'],
+            ['portable/host.cpp', 'TODO.md', 'docs/develop/ci.md', 'scripts/reaper_check.py'],
+        ]
+        everywhere = [
+            ['portable/audio_toolbox.cpp'],  # macOS alone builds it.
+            ['portable/fft_accelerate.cpp'],
+            ['tests/native/audio_toolbox_tests.cpp'],
+            ['plugins/vst3/editor_win.cpp'],  # Windows alone.
+            ['tests/vst3/editor_tests.mm'],
+            ['tests/vst3/vsthost.ps1'],
+            ['tests/vst3/view_host.hpp'],  # Only the macOS and Windows window tests.
+            ['plugins/au/effect.cpp'],
+            ['plugins/editor/mac/view.mm'],
+            ['CMakeLists.txt'],  # The build configuration.
+            ['tests/native/CMakeLists.txt'],
+            ['cmake/ConvolverPluginPackaging.cmake'],
+            ['.github/workflows/vst3.yml'],  # CI.
+            ['.github/actions/newest-compiler/action.yml'],
+            ['scripts/ci_scope.py'],
+            ['portable/third_party/pffft/pffft.c'],  # Shipped and packaged.
+            ['tests/plugins/fixtures.py'],
+            ['plugins/vst3/moduleinfo_reader.cpp'],
+            ['tests/vst3/fft_symbols.py'],  # The LV2 tests run it too.
+            ['tests/upgrade/README.md'],  # Files kept from releases.
+            ['scripts/release/candidate.py'],
+            ['portable/engine.cpp', 'portable/audio_toolbox.cpp'],
+        ]
+        for paths in portable:
+            with self.subTest(paths=paths):
+                self.assertTrue(ci_scope.light(paths))
+        for paths in everywhere:
+            with self.subTest(paths=paths):
+                self.assertFalse(ci_scope.light(paths))
+        self.assertFalse(ci_scope.light([]))  # Nothing listed: everything runs.
+
+    def test_files_one_platform_builds_are_listed(self):
+        """A file in PORTABLE named for one platform, or for code only one
+        builds, must count as platform-specific (CI-84)."""
+        named = re.compile(r'(^|[_-])(win|win32|windows|mac|macos|apple)([_.-]|$)|accelerate|audio_toolbox|vdsp')
+        tracked = subprocess.run(
+            ['git', 'ls-files', *ci_scope.PORTABLE], cwd=ROOT, env=CLEAN, check=True, capture_output=True, text=True
+        ).stdout.splitlines()
+        for path in tracked:
+            if path.startswith('tests/fuzz/seeds/') or not named.search(PurePosixPath(path).name.lower()):
+                continue
+            with self.subTest(path=path):
+                self.assertTrue(ci_scope.platform(path) or 'window_model' in path, path)
+
     def test_example_markers_match_the_packaged_check(self):
         """Every guide whose commands the candidates' documentation check runs
         is one the scope counts as marked, and some guides are."""
@@ -479,6 +571,9 @@ class Classification(unittest.TestCase):
         for page in run:
             with self.subTest(page=page.name):
                 self.assertRegex(texts[page], ci_scope.EXAMPLE)
+                # CI-81: the scope compares what the check reads, block for block.
+                read = [match.groups('') for match in examples.EXAMPLE.finditer(texts[page])]
+                self.assertEqual(ci_scope.EXAMPLE_BLOCK.findall(texts[page]), read)
 
     def test_packaged_sources_build_the_candidates(self):
         """Every source file that only packaging builds or reads, and every
@@ -626,6 +721,10 @@ class Workflows(unittest.TestCase):
                     self.assertTrue(drafts)
                     self.assertTrue(all(entry['os'].startswith('ubuntu') for entry in drafts))
                     self.assertLess(len(drafts), len(every))
+                    # CI-84: jrp chose one runner beyond Linux for portable code.
+                    ready = [entry for entry in every if entry.get('ready')]
+                    expected = [('macos-latest', 'AUTO', None)] if (workflow.name, name) == ('vst3.yml', 'vst3') else []
+                    self.assertEqual([(entry['os'], entry.get('fft'), entry.get('arch')) for entry in ready], expected)
 
     def test_documented_dispatch_loop_matches_publication_gate(self):
         guide = (ROOT / 'docs/develop/releasing.md').read_text()
@@ -954,6 +1053,7 @@ class Command(unittest.TestCase):
             # Not the event of a CI run that runs these tests: a draft's would
             # answer full=false.
             environment = {key: value for key, value in CLEAN.items() if not key.startswith('GITHUB_')}
+            environment.update({key: value for key, value in os.environ.items() if key == 'MATRIX'})
             environment['GITHUB_EVENT_NAME'] = event
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), '--github-output', str(output), *args],
@@ -976,12 +1076,40 @@ class Command(unittest.TestCase):
                 self.assertEqual(self.run_script(event=event)[0], 'build=true\npackage=true\nfull=true\nproving=true\n')
 
     def test_fuzz_workflow_answer(self):
+        # Portable code: a ready pull request runs Linux and the ready entries
+        # (CI-84), so full=false and nothing is proved for later pushes.
         written, printed = self.run_script('--workflow', 'fuzz', 'portable/host.cpp')
-        self.assertEqual(written, 'build=false\npackage=false\nfull=true\nproving=false\n')
+        self.assertEqual(written, 'build=false\npackage=false\nfull=false\nproving=false\n')
         self.assertIn('The fuzz targets do not run', printed)
         written, printed = self.run_script('--workflow', 'fuzz', 'portable/config_parse.cpp')
-        self.assertEqual(written, 'build=true\npackage=false\nfull=true\nproving=true\n')
+        self.assertEqual(written, 'build=true\npackage=false\nfull=false\nproving=false\n')
         self.assertNotIn('The fuzz targets do not run', printed)
+        written, printed = self.run_script('--workflow', 'fuzz', 'portable/config_parse.cpp', 'cmake/x.cmake')
+        self.assertEqual(written, 'build=true\npackage=true\nfull=true\nproving=true\n')
+
+    def test_ready_portable_pull_requests_add_the_apple_silicon_vst3_job(self):
+        """CI-84 (jrp, 6 December 2026): a ready pull request that changes only
+        portable code runs the Linux entries and those marked ready; any other
+        code runs every entry."""
+        matrix = '[{"os": "ubuntu-latest"}, {"os": "macos-latest", "ready": true}, {"os": "windows-latest"}]'
+        cases = [
+            (['portable/engine.cpp', 'TODO.md'], ['ubuntu-latest', 'macos-latest'], 'false'),
+            (['plugins/vst3/processor.cpp'], ['ubuntu-latest', 'macos-latest'], 'false'),
+            (['plugins/vst3/editor_win.cpp'], ['ubuntu-latest', 'macos-latest', 'windows-latest'], 'true'),
+            (
+                ['portable/engine.cpp', 'tests/vst3/vsthost.ps1'],
+                ['ubuntu-latest', 'macos-latest', 'windows-latest'],
+                'true',
+            ),
+            (['tests/native/CMakeLists.txt'], ['ubuntu-latest', 'macos-latest', 'windows-latest'], 'true'),
+        ]
+        for paths, runners, full in cases:
+            with self.subTest(paths=paths), mock.patch.dict(os.environ, {'MATRIX': matrix}):
+                written, printed = self.run_script('--workflow', 'vst3', '--matrix', 'vst3=MATRIX', *paths)
+                outputs = dict(line.split('=', 1) for line in written.splitlines())
+                self.assertEqual([entry['os'] for entry in json.loads(outputs['vst3'])], runners)
+                self.assertEqual(outputs['full'], full)
+                self.assertEqual('Apple silicon VST3 job' in printed, full == 'false')
 
     def test_fuzz_sources(self):
         """--fuzz-sources passes for the listed sources, ignores files outside
@@ -1074,6 +1202,58 @@ class Command(unittest.TestCase):
             written, printed = self.run_script(cwd=repository)
             self.assertEqual(written, 'build=true\npackage=true\nfull=true\nproving=true\n')
             self.assertIn('cannot list the changed files', printed)
+
+    def test_other_guides_images_come_from_the_tree_and_the_base(self):
+        """An image counts as shown elsewhere only if another guide shows it
+        before and after the change, so two new guides cannot excuse each
+        other (CI-84)."""
+
+        def git(*args):
+            subprocess.run(
+                [
+                    'git',
+                    '-c',
+                    'user.name=t',
+                    '-c',
+                    'user.email=t@example.com',
+                    '-c',
+                    'commit.gpgsign=false',
+                    '-c',
+                    'core.hooksPath=/dev/null',
+                    *args,
+                ],
+                cwd=repository,
+                env=CLEAN,
+                check=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary)
+            guides = repository / 'docs/use'
+            guides.mkdir(parents=True)
+            (guides / 'old.md').write_text(f'![logo]({LOGO})\n')
+            git('init', '-q', '-b', 'main')
+            git('add', '.')
+            git('commit', '-q', '-m', 'base')
+            git('checkout', '-q', '-b', 'topic')
+            for name in ('one.md', 'two.md'):
+                (guides / name).write_text(f'![logo]({LOGO})\n![new](images/new.png)\n')
+            git('add', '.')
+            git('commit', '-q', '-m', 'two guides')
+            git('checkout', '-q', 'main')
+            git('merge', '-q', '--no-ff', '-m', 'merge', 'topic')
+            here = Path.cwd()
+            os.chdir(repository)
+            try:
+                with mock.patch.dict(os.environ, CLEAN, clear=True):
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/one.md'), {LOGO})
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/old.md'), set())
+                    # Without a base, nothing counts as shown elsewhere.
+                    git('checkout', '-q', 'topic~1')
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/one.md'), set())
+            finally:
+                os.chdir(here)
 
     def test_guide_examples_read_from_both_sides_of_the_merge(self):
         """A guide's runnable commands are looked for in the base and in the
@@ -1345,7 +1525,10 @@ class CarryForward(unittest.TestCase):
             stdout = io.StringIO()
             environment = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_STEP_SUMMARY': ''}
             with mock.patch.dict(os.environ, environment), mock.patch.object(
-                ci_scope, 'changed_files', return_value=['portable/host.cpp', 'TODO.md']
+                # Code one platform builds: a full run, which records the base.
+                ci_scope,
+                'changed_files',
+                return_value=['portable/audio_toolbox.cpp', 'TODO.md'],
             ), mock.patch('sys.stdout', stdout):
                 ci_scope.main(['--event', 'pull_request', '--workflow', 'vst3', '--github-output', str(output)])
             answer = dict(line.split('=', 1) for line in output.read_text().splitlines())
@@ -1381,7 +1564,9 @@ class CarryForward(unittest.TestCase):
             return dict(line.split('=', 1) for line in output.read_text().splitlines())
 
     def test_pull_request_decisions(self):
-        code = ['portable/host.cpp']
+        # Code that one platform alone builds, so a ready pull request runs
+        # every platform; portable code is below (CI-84).
+        code = ['portable/audio_toolbox.cpp']
         # Only documentation since the last full run: the result stands.
         self.assertEqual(
             self.answer('pull_request', code, ['TODO.md']),
@@ -1414,6 +1599,13 @@ class CarryForward(unittest.TestCase):
             self.assertEqual(self.answer('pull_request', code, ['README.md'])['build'], 'true')
         # A pull request this workflow does not need stays skipped.
         self.assertEqual(self.answer('pull_request', ['TODO.md'], code)['build'], 'false')
+        # A ready pull request with portable code alone builds, without every
+        # platform, so later pushes do not compare with it (CI-84).
+        portable = ['portable/host.cpp']
+        self.assertEqual(
+            self.answer('pull_request', portable, portable),
+            {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'},
+        )
 
     def test_main_runs_everything_after_code(self):
         """jrp, 21 November 2026: main keeps the full run when code or tests
@@ -1488,6 +1680,20 @@ class CarryForward(unittest.TestCase):
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'true')
             self.contents[(guide, self.MAIN)] = '# Guide\n'
             self.assertEqual(self.answer('pull_request', needs, [guide], 'release')['build'], 'false')
+            # CI-81: the image in every text, with only the prose changed, carries the result.
+            commit(with_image + 'Reworded.\n', 'prose beside the image')
+            self.contents[(guide, self.BASE)] = with_image
+            self.contents[(guide, self.MAIN)] = with_image + 'Other prose.\n'
+            self.assertFalse(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            # Another image file in the main commit alone builds them.
+            self.contents[(guide, self.MAIN)] = with_image.replace('window.png', 'door.png')
+            self.assertTrue(
+                ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE, self.MAIN])['package']
+            )
+            commit('# Guide\n\nThe window, reworded.\n', 'prose only again')
+            self.contents[(guide, self.BASE)] = '# Guide\n'
             self.contents[(guide, self.MAIN)] = with_image
             self.assertFalse(ci_scope.decide([guide], 'release', ci_scope.carried_kind, [self.BASE])['package'])
 
@@ -1520,6 +1726,12 @@ class CarryForward(unittest.TestCase):
             ci_scope.matrix(text, full=True), [{'os': 'ubuntu-latest'}, {'os': 'macos-latest'}, {'os': 'windows-2022'}]
         )
         self.assertEqual(ci_scope.matrix(text, full=False), [{'os': 'ubuntu-latest'}])
+        ready = text.replace('"macos-latest"}', '"macos-latest", "ready": true}')
+        self.assertEqual(ci_scope.matrix(ready, full=False), [{'os': 'ubuntu-latest'}])
+        self.assertEqual(
+            ci_scope.matrix(ready, full=False, ready=True),
+            [{'os': 'ubuntu-latest'}, {'os': 'macos-latest', 'ready': True}],
+        )
         self.assertFalse(ci_scope.full_run('pull_request', self.pull_request(draft=True)))
         self.assertTrue(ci_scope.full_run('pull_request', self.pull_request()))
         self.assertTrue(ci_scope.full_run('push', {}))
