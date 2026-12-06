@@ -14,5 +14,5 @@
 ## Done
 
 - [x] **DOC-75 — Show how to add Convolver to a track in each host.**
-  6 December 2026, PR #PR, at jrp's request
+  6 December 2026, PR #555, at jrp's request
   ([add Convolver to a track](../docs/use/first-sound-in-a-host.md#add-convolver-to-a-track)).
