@@ -40,6 +40,20 @@ jobs:
           & "$root\bin\convolver-preset.exe" --version
           python -m pip install --disable-pip-version-check pywinauto
           if ($LASTEXITCODE) { throw 'UI test dependency installation failed' }
+          $env:PYTHONUTF8 = '1'
+          $url = 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip'
+          curl.exe -fsSL --retry 3 $url -o cable.zip
+          $expected = 'bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90'
+          if ((Get-FileHash cable.zip).Hash -ne $expected) { throw 'Audio driver digest' }
+          Expand-Archive cable.zip cable
+          Set-Service Audiosrv -StartupType Manual
+          Start-Service Audiosrv
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\Tools"
+          $dev = Get-ChildItem $kit -Filter devcon.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object FullName -Match '\bx64\b' | Select-Object -First 1
+          if ($dev) {
+            & $dev.FullName install "$PWD\cable\vbMmeCable64_win10.inf" VBAudioVACWDM
+          }
           python -u scripts/vsthost_probe.py
       - name: Collect Convolver log and check uninstall
         if: always()

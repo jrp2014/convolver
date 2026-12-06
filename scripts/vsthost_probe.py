@@ -91,6 +91,16 @@ def configure(app, main):
     command(main, 'Devices->Wave')
     box = dialog(app)
     combos = box.descendants(class_name='ComboBox')
+    for idx, combo in enumerate(combos[:2]):
+        options = combo.item_texts()
+        print('DEVICE', idx, options)
+        if idx == 0 and '* No Wave *' in options:
+            combo.select('* No Wave *')
+        if idx == 1:
+            preferred = next((v for v in options if 'CABLE' in v.upper() and 'MME' in v), None)
+            if preferred:
+                combo.select(preferred)
+        time.sleep(0.5)
     for combo in combos:
         print('WAVE OPTIONS', combo.texts())
         rates = [s for s in combo.texts() if s.strip() in {'48000', '48000 Hz'}]
@@ -140,8 +150,30 @@ def editor_checks(app, window, rate):
     print('COPY DIAGNOSTICS', clipboard.GetData())
 
 
+def prepare_wave_device():
+    if ctypes.windll.winmm.waveOutGetNumDevs():
+        return
+    setup = Path('cable/VBCABLE_Setup_x64.exe').resolve()
+    driver = Application(backend='win32').start(str(setup), work_dir=str(setup.parent))
+    for _ in range(15):
+        for window in driver.windows():
+            for button in window.descendants(class_name='Button'):
+                if button.window_text().replace('&', '').lower().strip() == 'install driver':
+                    print('Installing virtual output with vendor setup')
+                    button.post_message(0xF5)
+                    for _ in range(20):
+                        time.sleep(1)
+                        if ctypes.windll.winmm.waveOutGetNumDevs():
+                            return
+                    snapshot(driver, 'driver installer')
+                    return
+        time.sleep(1)
+    snapshot(driver, 'driver selection')
+
+
 def main():
     EVIDENCE.mkdir(exist_ok=True)
+    attempt('virtual Wave device', prepare_wave_device)
     module = Path(os.environ['COMMONPROGRAMFILES(X86)']) / 'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3'
     print('Wave device counts', ctypes.windll.winmm.waveInGetNumDevs(), ctypes.windll.winmm.waveOutGetNumDevs())
     app, window, proc = start(module)
@@ -161,7 +193,20 @@ def main():
     command(window, 'Performance->Save')
     snapshot(app, 'saved performance')
     window.post_message(0x10)
-    proc.wait(timeout=15)
+    for _ in range(8):
+        if proc.poll() is not None:
+            break
+        snapshot(app, 'closing')
+        for w in app.windows(visible_only=True):
+            if w.window_text() == 'Please contribute!':
+                for b in w.descendants(class_name='Button'):
+                    if b.window_text() == 'OK':
+                        b.post_message(0xF5)
+        time.sleep(1)
+    if proc.poll() is None:
+        print('Host remained open after close request; starting fresh from exported performance')
+        proc.terminate()
+    proc.wait(timeout=10)
     app, window, proc = start()
     snapshot(app, 'reopened performance 0')
     if 'Convolver' not in str([c.window_text() for c in window.descendants()]):
