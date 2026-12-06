@@ -386,9 +386,11 @@ without a filter loaded: the output became too large to represent (an extreme
 input level or filter gain), the host sent invalid samples (not a number or
 infinite, usually from a plug-in before Convolver), or the host passed
 buffers that do not match its setup, such as more frames than its largest
-block or other channels (a VST3 host also gets an error back from the
-call). Convolver silences the affected audio rather than pass it on, and
-the log says what happened, how often and what to change. The status stays at
+block or other channels. Convolver silences invalid samples and output too
+large to represent rather than pass them on. It refuses a call that does
+not match the setup, with an error, and writes no output for it, so the host
+may play whatever its buffers already held, such as the unfiltered input.
+The log says what happened, how often and what to change. The status stays at
 Audio fault until a filter loads or the host restarts the plug-in (stops
 and starts it, for example by changing the sample rate). A load that fails
 shows Load failed instead, as the more urgent message, and faults from before
