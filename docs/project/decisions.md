@@ -328,9 +328,45 @@ Contents: [direction](#direction) · [releases](#releases) ·
   runner-minutes, starting with the native numerical stress tests,
   measured with the same cases, backends and sanitizers (CI-82). See
   [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** jrp set the pull request CI scope: "Assume that a
+  local pass gives you most of what running on different platforms will,
+  as we are largely relying on SDKs." Prose, a brand-new guide included,
+  runs Lint alone; executable examples, package-checked images and upgrade
+  fixtures keep their checks ("A new page is no reason to build six
+  packages. A changed command that users will copy out of that page is a
+  good reason to run the check that exercises it."). Portable code keeps
+  drafts on Linux and, when ready, adds the Apple silicon VST3 job ("That
+  one runner exercises the core with Accelerate and loads the plug-in
+  under validation"), with the local sanitizer result recorded on the pull
+  request. A platform-specific change keeps that platform's full checks
+  before merge (the 32-bit VSTHost probe can fail on Windows while Linux
+  and macOS pass), and shared build, toolchain or CI changes keep the full
+  matrix. Full CI on `main` after code merges and the release procedure
+  stay as they are; the saving is an estimate, checked by CI-85. See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
 
 ## Releases
 
+- **5 December 2026.** 1.0 is treated as a beta: CI, signing, clean
+  installations and one short scripted Mac smoke test on the 1.0 files gate
+  it. The hosts (REAPER for VST3, GarageBand for the Audio Unit) and the
+  Intel package under Rosetta stay as the release policy and host guide
+  already had them. The independent walkthrough (REL-3), the
+  responsiveness qualification and the remaining checks left follow after
+  1.0, and its notes list them as not verified. jrp chose "One short Mac
+  smoke on 1.0" ("This is effectively a Beta so it's more important to get
+  it out there and the tyres kicked than to spend a lot of time beforehand
+  identifying corner cases that may never arise"). This replaces REL-15's
+  44.1, 48 and 96 kHz, mono and stereo for each host test, for later
+  releases too until jrp decides otherwise. See
+  [production gates](../develop/releasing.md#production-gates).
+- **6 December 2026.** For 1.0, a host test of each Mac installer also
+  counts for that platform's ZIP, since the installer installs the ZIP's
+  files byte for byte and `macos_installer.py` checks that on every
+  candidate. 1.0 then needs four Mac host results, VST3 and the Audio Unit
+  on Apple silicon and under Rosetta, rather than eight. A failed test of
+  the ZIP's own is never replaced. jrp chose "Installer test covers the
+  ZIP". See [production gates](../develop/releasing.md#production-gates).
 - **5 December 2026.** jrp approved moving the outstanding host checks'
   baseline from the signed 0.22.33 to the signed 0.22.87, run in one
   combined Mac session. See

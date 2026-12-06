@@ -916,6 +916,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **CI-84 — Run fewer platforms on ready portable pull requests.**
+  6 December 2026, PR #559, at jrp's decision
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
 - [x] **DOC-75 — Show how to add Convolver to a track in each host.**
   6 December 2026, PR #555, at jrp's request
   ([add Convolver to a track](docs/use/add-to-a-track.md)).
