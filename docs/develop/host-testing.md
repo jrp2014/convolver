@@ -497,8 +497,16 @@ readings taken while the transport ran
 ([record](../archive/reviews/2026-11-22-host11-reaper-run2.md)). The
 script reads Status after playing for 1.5 s (`--play-seconds`); the play
 position it records is REAPER's `GetPlayPosition`, which allows for the
-device's output latency, so it can read a little under that. Without REAPER, `tests/reaper_check_tests.py`
-checks the script in pre-commit against a stand-in REAPER.
+device's output latency, so it can read a little under that. While REAPER
+plays, both runs also record the largest reading of the track's and the
+master's peak meters and the device's block size, and the reopening run
+records the device, whether Convolver is enabled or offline, whether the
+track or item is muted and the item's source file, so that a silent render
+after reopening (ROBUST-16 in [TODO](../../TODO.md)) shows whether REAPER
+played anything live and what else could have silenced it; `result.md`
+lists them with the rest of what each ReaScript recorded. Without REAPER,
+`tests/reaper_check_tests.py` checks the script in pre-commit against a
+stand-in REAPER.
 
 ### Compare the published plug-in with ReaVerb
 

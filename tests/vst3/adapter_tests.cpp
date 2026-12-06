@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -2677,6 +2678,186 @@ void estimate_waits() {
             "an offline restore in Estimated did not wait for the estimate: played " +
                 std::to_string(offline) + ", expected " + std::to_string(expected));
     convolver::detail::clear_figure_cache();
+}
+// CI-87: a control call returns only once every line it queued is in the
+// log, also when another thread's call took the queue first and is still
+// writing. Here setActive()'s "Started at" line is taken by a save on
+// another thread (a failed getState() logs, as hosts autosave off the main
+// thread), held after taking the queue (writing_log_for_tests) until
+// setActive()'s own write_log() has begun. Before the fix that call found
+// the queue empty and returned with the line unwritten, as the estimator's
+// thread once made estimate_waits read an empty log on Windows.
+namespace log_race {
+std::atomic<Processor*> instance{nullptr};
+std::atomic<bool> taken{false};
+std::thread saver;
+std::thread::id main_thread;
+void stage(int at) {
+    if (at == 0 && std::this_thread::get_id() == main_thread && !saver.joinable()) {
+        saver = std::thread([] { instance.load()->getState(nullptr); });
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!taken && std::chrono::steady_clock::now() < until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    } else if (at == 1 && std::this_thread::get_id() != main_thread && !taken.exchange(true)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+}
+} // namespace log_race
+void log_written_on_return() {
+    HostApplication context;
+    Processor p;
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    ProcessSetup setup{kRealtime, kSample32, 256, 48000};
+    require(p.initialize(&context) == kResultOk &&
+                p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk,
+            "log race initialize");
+    log_race::instance = &p;
+    log_race::taken = false;
+    log_race::main_thread = std::this_thread::get_id();
+    std::string text;
+    {
+        const convolver::test_log::LogSince log(process_log);
+        writing_log_for_tests = log_race::stage;
+        // Joined and cleared however this block ends.
+        struct Done {
+            ~Done() {
+                if (log_race::saver.joinable())
+                    log_race::saver.join();
+                writing_log_for_tests = nullptr;
+            }
+        } done;
+        const auto activated = p.setActive(true);
+        text = log.text(); // Once, straight after the call, as estimate_waits reads it.
+        require(activated == kResultOk, "log race activate");
+    }
+    require(log_race::taken, "log race: the other thread never took the queue");
+    require(text.find("Started at 48000 Hz, 1 in, 1 out") != std::string::npos,
+            "setActive() returned before its \"Started at\" line was in the log, which a "
+            "save on another thread had taken from the queue: " +
+                text);
+    p.setActive(false);
+    p.terminate();
+}
+// ROBUST-16: every call process() answers without playing the filter is
+// accounted for. A call refused for not matching the host's setup (more
+// frames than its largest block, other channels than arranged) is a fault:
+// Status shows Audio fault, as for an Audio Unit host, and the log says what
+// the last one held. The rest are logged, with how often, at the next
+// control call that looks for faults (here getState(), as a host's save,
+// and each start and stop): audio while inactive as a problem, calls with no
+// input or nowhere for the output as notes, the first of each kind at once
+// and later ones gathered until a start or stop. Before, each left Status
+// and the log as in a good run.
+void skipped_blocks_logged() {
+    HostApplication context;
+    Processor p;
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    ProcessSetup setup{kRealtime, kSample32, 256, 48000};
+    require(p.initialize(&context) == kResultOk &&
+                p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.activateBus(kAudio, kInput, 0, true) == kResultOk &&
+                p.activateBus(kAudio, kOutput, 0, true) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
+                p.setProcessing(true) == kResultOk,
+            "skipped blocks activate");
+    std::array<float, 512> in{}, out{}, wide{};
+    float* ins[] = {in.data(), wide.data()};
+    float* outs[] = {out.data()};
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 1;
+    input.channelBuffers32 = ins;
+    output.channelBuffers32 = outs;
+    ParameterChanges changes(4);
+    ProcessData d{};
+    d.symbolicSampleSize = kSample32;
+    d.numInputs = d.numOutputs = 1;
+    d.inputs = &input;
+    d.outputs = &output;
+    d.outputParameterChanges = &changes;
+    d.numSamples = 256;
+    require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
+            "skipped blocks: a good block");
+    const convolver::test_log::LogSince log(process_log);
+    MemoryStream saved;
+    require(p.getState(&saved) == kResultOk && log.text().find("The host") == std::string::npos,
+            "a good block was logged as skipped: " + log.text());
+    d.numSamples = 512; // Twice the setup's largest block.
+    require(p.process(d) == kInvalidArgument, "skipped blocks: an oversized block was not refused");
+    // Fault is value 4 of 0 to 6 (as in faults_and_status).
+    int32 offset = -1;
+    ParamValue value = 0;
+    auto* queue = changes.getParameterCount() == 1 ? changes.getParameterData(0) : nullptr;
+    require(queue && queue->getParameterId() == status_id && queue->getPointCount() == 1 &&
+                queue->getPoint(0, offset, value) == kResultOk && std::abs(value - 4.0 / 6) < 1e-12,
+            "a refused oversized block did not write Audio fault to Status");
+    require(p.process(d) == kInvalidArgument, "skipped blocks: a second oversized block");
+    d.numSamples = 256;
+    input.numChannels = 2; // Arranged mono.
+    require(p.process(d) == kInvalidArgument,
+            "skipped blocks: a block with other channels was not refused");
+    input.numChannels = 1;
+    d.numInputs = 0; // No input bus.
+    require(p.process(d) == kResultOk, "skipped blocks: no input");
+    d.numInputs = 1;
+    outs[0] = nullptr; // An output channel without a buffer.
+    require(p.process(d) == kResultOk && p.process(d) == kResultOk,
+            "skipped blocks: no output buffer");
+    outs[0] = out.data();
+    require(p.process(d) == kResultOk, "skipped blocks: a good block again");
+    require(p.getState(&saved) == kResultOk, "skipped blocks save");
+    auto text = log.text();
+    const auto contains = [&](const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
+    require(contains("the host passed audio that does not match its setup, such as more frames "
+                     "than its largest block, or more or other channels than it arranged (3 "
+                     "times)") &&
+                contains("The last call it refused had 2 input and 1 output channels; the host "
+                         "had arranged 1 and 1.") &&
+                contains("The host gave Convolver no input audio for 1 block") &&
+                contains("The host gave Convolver nowhere to write its output for 2 blocks") &&
+                !contains("while it was not running"),
+            "refused and skipped blocks were not logged with their counts: " + text);
+    require(p.getState(&saved) == kResultOk && log.text().size() == text.size(),
+            "skipped blocks were logged again with no new ones: " + log.text());
+    // An episode that ends with an oversized block names its frames.
+    d.numSamples = 300;
+    require(p.process(d) == kInvalidArgument && p.getState(&saved) == kResultOk,
+            "skipped blocks: an oversized block after the first episode");
+    d.numSamples = 256;
+    text = log.text();
+    require(contains("The last call it refused had 300 frames; the host had set up blocks of up "
+                     "to 256"),
+            "the refused block's frames were not logged: " + text);
+    const auto counted = text.size();
+    // Another block with no input is gathered, not logged at the next save,
+    // and logged at the stop.
+    d.numInputs = 0;
+    require(p.process(d) == kResultOk && p.getState(&saved) == kResultOk &&
+                log.text().size() == counted,
+            "a second block with no input was logged at once: " + log.text());
+    d.numInputs = 1;
+    p.setProcessing(false);
+    require(p.setActive(false) == kResultOk, "skipped blocks deactivate");
+    text = log.text();
+    require(text.substr(counted).find("The host gave Convolver no input audio for 1 block") !=
+                std::string::npos,
+            "the gathered block with no input was not logged at the stop: " + text);
+    // Audio while inactive, and a malformed call then, are refused and
+    // logged at the next start; an empty call is not refused.
+    require(p.process(d) == kInvalidArgument, "skipped blocks: audio while inactive");
+    d.numSamples = 0;
+    require(p.process(d) == kResultOk, "skipped blocks: an empty call while inactive");
+    d.numInputs = 2;
+    require(p.process(d) == kInvalidArgument, "skipped blocks: a malformed call while inactive");
+    d.numInputs = 1;
+    require(p.setActive(true) == kResultOk, "skipped blocks reactivate");
+    require(log.text().find("The host asked Convolver to process 2 blocks while it was not "
+                            "running") != std::string::npos,
+            "audio while inactive was not logged: " + log.text());
+    p.setActive(false);
+    p.terminate();
 }
 // PLUG-38: a preset or undo that holds the filter already playing and
 // changes only Gain keeps the filter and its history. A long tail is excited,
@@ -6235,6 +6416,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"settings_parameters", settings_parameters},
         {"gain_modes", gain_modes},
         {"estimate_waits", estimate_waits},
+        {"log_written_on_return", log_written_on_return},
+        {"skipped_blocks_logged", skipped_blocks_logged},
         {"same_filter_keeps_history", [] { same_filter_restore(false); }},
         {"same_filter_as_project_starts_clean", [] { same_filter_restore(true); }},
         {"save_overlapping_replacement", save_overlapping_replacement},

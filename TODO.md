@@ -15,8 +15,9 @@ on 6 December 2026, treated as a beta, with signed and notarized Mac downloads a
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
 without (jrp, 5 December 2026); the silent render after reopening that
-its smoke test found once (ROBUST-16) is parked unless it is seen again
-(jrp, 6 December 2026). The main feature after 1.0 is a
+its smoke test found once (ROBUST-16) may now leave a trace: the VST3
+plug-in shows Audio fault for calls it refuses and logs calls with no
+input or output buffers, and `reaper_check.py` records REAPER's meters. The main feature after 1.0 is a
 configuration list that follows the host's sample rate and channels
 (EDGE-1); the [order after 1.0](#order-after-10) sets the work up to it and
 after it.
@@ -101,6 +102,7 @@ step. A correctness regression still goes first whenever one is found.
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
+| **ROBUST-16** | Repeated `reaper_check.py` runs under the same load as the silent one (`auval` in another process), now that the plug-in's log and the script's meters show a cause | jrp's Mac session |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -141,8 +143,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
-| **ROBUST-16** | The silent render after reopening, seen once; parked unless it is seen again (jrp, 6 December 2026) |
-| **CI-87** | `vst3.adapter`'s `estimate_waits` reading the activation log on Windows; failed once in CI on 6 December 2026 and stays a recognised flake while parked (jrp, 6 December 2026) |
 | **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
 | **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -389,8 +389,16 @@ upstream, or state support in FFmpeg's `lv2` filter
   output, or at REAPER feeding it nothing. **Done when** a cause is found
   and fixed with a regression test, or `reaper_check.py`, recording the
   meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it. Parked unless it is seen again (jrp,
-  6 December 2026).
+  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in
+  accounts for the calls it answers without playing the filter, which left
+  Status and the log as in a good run: calls that do not match the host's
+  setup (more frames than its largest block, other channels than arranged)
+  show Audio fault, and audio while it is not running and calls with no
+  input or nowhere for the output are logged with how often; and
+  `reaper_check.py` records the peak meters while playing, the device's
+  block size, and on reopening whether Convolver is enabled or offline,
+  whether the track or item is muted, and the item's source. A repeat
+  should show which, if any, applied.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
@@ -813,24 +821,6 @@ and the owner's decision its row names, and keeps its
   runs before CI-84, the platform failures first found on `main` after
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
-
-- [ ] **CI-87 — Read the activation log reliably in `estimate_waits`.**
-  `vst3 (windows-latest, AUTO)` failed once on pull request #559
-  (6 December 2026, run 47595752476, a change to CI alone) with
-  `FAILED estimate_waits: an activation in Estimated does not name the
-  estimate it plays (" Settings: gain 10.1 dB (Estimated),"):` and nothing
-  after the colon: the log text the case captured was empty, and the re-run
-  passed. The case in `tests/vst3/adapter_tests.cpp` reads the plug-in log
-  straight after activation with `LogSince::text()`
-  (`tests/plugins/test_log.hpp`), which returns an empty string when the
-  file cannot be opened at that moment, as Windows can refuse while
-  another handle renames or writes it. **Done when** the cause is found
-  (a refused open, or a line written later than activation), the case
-  waits for or retries the read (`wait_for` in the same header polls for
-  a line the plug-in writes from its own thread), the other cases that read
-  a log once straight after an action are checked for the same race, and
-  `vst3.adapter` passes repeatedly on the Windows runner. Parked for the
-  moment (jrp, 6 December 2026).
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using

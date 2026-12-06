@@ -382,7 +382,8 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
 tresult Processor::activate(TBool state) {
     const Locked lock(*this);
     try {
-        observe_faults(); // Before the processor that counted them goes.
+        observe_skipped(true); // ROBUST-16: all of them, at each start and stop.
+        observe_faults();      // Before the processor that counted them goes.
         if (state) {
             // A filter that does not suit the host plays silence, and is kept so
             // that correcting the rate or layout brings it back.
@@ -443,6 +444,7 @@ void Processor::log(const std::string& message, bool problem) noexcept {
     }
 }
 bool Processor::observe_faults() noexcept {
+    observe_skipped(false);
     if (!host())
         return false;
     const auto fresh = filter_.observe(host()->faults());
@@ -451,22 +453,96 @@ bool Processor::observe_faults() noexcept {
     try {
         logged_.clear(); // A repeat episode is logged too: the log counts them.
         log(fault_message(fresh));
+        // ROBUST-16: what the last refused call held, which the shared
+        // explanation cannot know.
+        constexpr auto relaxed = std::memory_order_relaxed;
+        const auto why = refusal_.load(std::memory_order_acquire);
+        if (fresh.faults.invalid_call && why)
+            log(why == refused_channels
+                    ? "The last call it refused had " +
+                          std::to_string(refused_inputs_.load(relaxed)) + " input and " +
+                          std::to_string(refused_outputs_.load(relaxed)) +
+                          " output channels; the host had arranged " + std::to_string(inputs_) +
+                          " and " + std::to_string(outputs_) + "."
+                    : "The last call it refused had " +
+                          std::to_string(refused_frames_.load(relaxed)) +
+                          " frames; the host had set up blocks of up to " +
+                          std::to_string(refused_largest_.load(relaxed)) +
+                          " (or the call had more than one input or output bus, or a sample "
+                          "size Convolver cannot take).");
     } catch (...) { // Out of memory for the message: the status still shows it.
     }
     return true;
+}
+namespace {
+std::string blocks(std::uint64_t n) {
+    return n == 1 ? "1 block" : std::to_string(n) + " blocks";
+}
+} // namespace
+void Processor::observe_skipped(bool now) noexcept {
+    constexpr auto relaxed = std::memory_order_relaxed;
+    const std::array<std::uint64_t, 3> counts{skipped_.inactive.load(relaxed),
+                                              skipped_.no_input.load(relaxed),
+                                              skipped_.no_output.load(relaxed)};
+    const auto time = std::chrono::steady_clock::now();
+    for (std::size_t kind = 0; kind < counts.size(); ++kind) {
+        if (counts[kind] <= skipped_logged_[kind])
+            continue;
+        // The first of a kind at once; later ones gathered, so that a
+        // lasting condition adds a line every few minutes at most.
+        if (!now && skipped_logged_[kind] != 0 &&
+            time - skipped_logged_at_[kind] < skipped_log_interval)
+            continue;
+        const auto n = counts[kind] - skipped_logged_[kind];
+        skipped_logged_[kind] = counts[kind];
+        skipped_logged_at_[kind] = time;
+        try {
+            std::string line;
+            if (kind == 0)
+                line = "The host asked Convolver to process " + blocks(n) +
+                       " while it was not running (not started, or starting it failed), and "
+                       "Convolver refused them, writing no output. If the host did not start "
+                       "Convolver first, this is a fault in the host: report it to its "
+                       "developers, with the diagnostics.";
+            else if (kind == 1)
+                line = "The host gave Convolver no input audio for " + blocks(n) +
+                       " (its input bus was switched off or absent, or a channel had no "
+                       "buffer), so the filter heard silence there. If the track should have "
+                       "been heard, check its routing and Convolver's input pins in the host.";
+            else
+                line = "The host gave Convolver nowhere to write its output for " + blocks(n) +
+                       " (its output bus was switched off or absent, or a channel had no "
+                       "buffer), so what Convolver played there did not reach the host.";
+            logged_.clear(); // A repeat is logged too: the log counts them.
+            // A note, not a problem, where the host may have meant it.
+            log(line, kind == 0);
+        } catch (...) { // Out of memory for the line: the counts move on.
+        }
+    }
 }
 void Processor::hold_fault_signal() const noexcept {
     if (host())
         host()->hold_fault_signal(filter_.failure_shown());
 }
 void Processor::write_log() noexcept {
-    std::vector<std::pair<std::string, bool>> lines;
-    {
-        const Locked lock(*this);
-        lines.swap(unlogged_);
+    try {
+        // CI-87: until the lines taken are written. Otherwise the estimator's
+        // thread could take a line setActive() queued, and setActive()'s own
+        // call, finding the queue empty, return before the line was written.
+        if (writing_log_for_tests)
+            writing_log_for_tests(0);
+        const std::lock_guard writing(log_writing_);
+        std::vector<std::pair<std::string, bool>> lines;
+        {
+            const Locked lock(*this);
+            lines.swap(unlogged_);
+        }
+        if (writing_log_for_tests)
+            writing_log_for_tests(1);
+        for (const auto& [line, problem] : lines)
+            host_log(tag_.c_str(), line, problem);
+    } catch (...) { // A lock failed: the lines stay queued for the next call.
     }
-    for (const auto& [line, problem] : lines)
-        host_log(tag_.c_str(), line, problem);
 }
 bool Processor::chooses_files() const noexcept {
     return files_ != nullptr && has_editor();
@@ -618,11 +694,13 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown, LoadA
             } catch (...) { // Out of memory: the refusal's advice stays.
             }
         // On an ordinary timer tick this is the single control-lock acquisition.
-        if (list.empty() && !observe_faults_if_due(true))
+        // ROBUST-16: lines about skipped blocks are written too.
+        if (list.empty() && !observe_faults_if_due(true) && unlogged_.empty())
             return view_locked(report_shown);
     }
     if (list.empty()) {
-        write_log(); // A processing fault. Its report includes whether the log was written.
+        write_log(); // A processing fault or skipped blocks. The report says whether the log was
+                     // written.
     } else {
         retried = load_chosen(list);
         if (retried.accepted)
@@ -657,12 +735,13 @@ bool Processor::observe_faults_if_due(bool only_if_due) {
     return observe_faults();
 }
 void Processor::explain_faults(bool only_if_due) {
-    bool faulted;
+    bool queued = false;
     {
         const Locked lock(*this);
-        faulted = observe_faults_if_due(only_if_due);
+        const bool faulted = observe_faults_if_due(only_if_due);
+        queued = faulted || !unlogged_.empty(); // Skipped blocks too (ROBUST-16).
     }
-    if (faulted)
+    if (queued)
         write_log();
 }
 // VST3-16: while active, the new Latency plays at once, before the
@@ -761,7 +840,10 @@ void Processor::estimate_ready(const HostEstimateFound& found, const std::string
         changed = !change.line.empty();
         log(change.line, change.problem); // An empty line logs nothing.
     }
-    write_log();
+    // CI-87: only its own line; the control call that queued any other
+    // writes it.
+    if (changed)
+        write_log();
     // Not signal_change(): a message sent from this thread could reach the
     // controller off the UI thread. Marked, the Bridge is read again at the
     // controller's next call there (the window asks twice a second).
@@ -1012,13 +1094,14 @@ HostSnapshot Processor::saved_state() const {
     return state;
 }
 tresult PLUGIN_API Processor::getState(IBStream* stream) {
-    bool faulted = false;
+    bool faulted = false, queued = false;
     tresult result = kResultFalse;
     std::optional<HostSnapshot> state;
     {
         const Locked lock(*this);
         // Hosts save often (autosave too): faults are explained here as well.
         faulted = observe_faults();
+        queued = faulted || !unlogged_.empty(); // Skipped blocks too (ROBUST-16).
         try {
             state = saved_state();
             if (host())
@@ -1043,7 +1126,7 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
         } catch (...) { // Out of memory for the message.
         }
     }
-    if (faulted || result != kResultOk)
+    if (queued || result != kResultOk)
         write_log();
     if (faulted)
         signal_change();
@@ -1053,10 +1136,16 @@ template <class T>
 bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 count) noexcept {
     std::array<const T*, max_bus_channels> in{};
     std::array<T*, max_bus_channels> out{};
+    // ROBUST-16: a bus with other channels than arranged is refused and
+    // counted as a fault (refuse_block()).
+    const auto wrong_channels = [&]() noexcept {
+        refuse_block(&host, d, refused_channels);
+        return false;
+    };
     if (d.numInputs && d.inputs && getAudioInput(0)->isActive()) {
         auto& bus = d.inputs[0];
         if (bus.numChannels != inputs_)
-            return false;
+            return wrong_channels();
         // Input silence flags are not trusted: a flagged buffer must hold
         // zeros, so reading it costs nothing, and a host that flags audio by
         // mistake (the SDK validator's tail test does) is not silenced (VST3-8).
@@ -1073,7 +1162,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     if (d.numOutputs && d.outputs && getAudioOutput(0)->isActive()) {
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
-            return false;
+            return wrong_channels();
         for (int c = 0; c < outputs_; ++c) {
             if constexpr (std::is_same_v<T, float>) {
                 if (bus.channelBuffers32 && bus.channelBuffers32[c])
@@ -1091,17 +1180,19 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     return host.process(std::span(in).first(inputs_), std::span(out).first(outputs_), count);
 }
 tresult PLUGIN_API Processor::process(ProcessData& d) {
-    if (d.numSamples < 0 || d.numSamples > processSetup.maxSamplesPerBlock || d.numInputs < 0 ||
-        d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
-        return kInvalidArgument;
     // VST3-16: the processor this call plays, which a new Latency may
-    // replace on another thread meanwhile (choose_latency()).
+    // replace on another thread meanwhile (choose_latency()). Held before
+    // the call is checked, so that a refusal is counted as one while active
+    // or not (ROBUST-16).
     const auto held = playing_.hold<processing_reader>();
     auto* host = held.get();
+    if (d.numSamples < 0 || d.numSamples > processSetup.maxSamplesPerBlock || d.numInputs < 0 ||
+        d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
+        return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (holding_for_tests)
         holding_for_tests();
     if (d.numSamples && (!host || canProcessSampleSize(d.symbolicSampleSize) != kResultOk))
-        return kInvalidArgument;
+        return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (d.numSamples) // Restored state is now checked against the host (install()).
         settling_.played();
     if (d.numOutputs && d.outputs)
@@ -1162,10 +1253,47 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         }
     }
     const bool rendered = render(position, d.numSamples - position);
-    if (rendered)
+    if (rendered) {
         mark_silence(d);
+        if (d.numSamples) // ROBUST-16: a refused call is counted as a fault instead.
+            count_missing_buffers(d);
+    }
     signal_faults(host, d);
     return rendered ? kResultOk : kInvalidArgument;
+}
+void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {
+    if (!host) { // Not running (inactive or failed start): not a fault, a skipped block.
+        Skipped::count(skipped_.inactive);
+        return;
+    }
+    constexpr auto relaxed = std::memory_order_relaxed;
+    refused_frames_.store(d.numSamples, relaxed);
+    refused_largest_.store(processSetup.maxSamplesPerBlock, relaxed);
+    refused_inputs_.store(d.numInputs > 0 && d.inputs ? d.inputs[0].numChannels : 0, relaxed);
+    refused_outputs_.store(d.numOutputs > 0 && d.outputs ? d.outputs[0].numChannels : 0, relaxed);
+    refusal_.store(why, std::memory_order_release); // Last: observe_faults() reads it first.
+    host->refuse_call();
+}
+void Processor::count_missing_buffers(const ProcessData& d) noexcept {
+    // Whether bus 0 of `buses` is active and has a buffer for each of its
+    // first `channels` channels (fewer if the bus has fewer: segment()
+    // refuses those calls and counts them).
+    const auto present = [&](int32 count, const AudioBusBuffers* buses, const AudioBus* bus,
+                             int channels) noexcept {
+        if (!count || !buses || !bus || !bus->isActive())
+            return false;
+        const auto& b = buses[0];
+        const auto n = std::min(channels, static_cast<int>(b.numChannels));
+        for (int c = 0; c < n; ++c)
+            if (d.symbolicSampleSize == kSample32 ? !b.channelBuffers32 || !b.channelBuffers32[c]
+                                                  : !b.channelBuffers64 || !b.channelBuffers64[c])
+                return false;
+        return true;
+    };
+    if (!present(d.numInputs, d.inputs, getAudioInput(0), inputs_))
+        Skipped::count(skipped_.no_input);
+    if (!present(d.numOutputs, d.outputs, getAudioOutput(0), outputs_))
+        Skipped::count(skipped_.no_output);
 }
 // VST3-10: flag each output channel that this call left all zero, so a host
 // can skip work downstream. Input flags are never copied: a filter's tail and

@@ -70,6 +70,10 @@ inline void (*holding_for_tests)() = nullptr;
 // PERF-26, for tests: getState() calls it after taking its snapshot and
 // releasing the lock, before encoding.
 inline void (*saving_for_tests)() = nullptr;
+// CI-87, for tests: write_log() calls it with 0 before it waits for another
+// thread's write_log() to finish, and with 1 once it has taken the queued
+// lines, before writing them.
+inline void (*writing_log_for_tests)(int stage) = nullptr;
 // VST3-4: PLUG-10's settings as parameters, with the Audio Unit's IDs
 // (docs/develop/plugin-contract.md#settings). Gain in dB (min_gain_db to
 // max_gain_db, linear in decibels) and Mix in percent are automatable; the
@@ -204,13 +208,24 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Queues a line for the Convolver log under control_, skipping a repeat
     // of the line this instance queued last, as hosts restart plug-ins often;
     // write_log() writes the queue (host_log) after control_ is released, so
-    // file access never holds up the host's other control calls.
+    // file access never holds up the host's other control calls. CI-87:
+    // one write_log() at a time (log_writing_), from taking the queue to
+    // writing its last line, so a call that returns has every line queued
+    // before it in the file, also when another thread (the estimator's) took
+    // the queue first.
     void log(const std::string&, bool problem = true) noexcept;
     void write_log() noexcept;
     // DIAG-1, under control_: takes the processor's fault counts into
-    // filter_ and queues their explanation for the log. True if there were
-    // new ones, so the status has changed.
+    // filter_ and queues their explanation for the log, with what the last
+    // refused call held (ROBUST-16) and any skipped blocks
+    // (observe_skipped()). True if there were new faults, so the status has
+    // changed; a caller that writes the log only then also checks unlogged_.
     bool observe_faults() noexcept;
+    // ROBUST-16, under control_: queues a line for each kind of skipped
+    // block (skipped_) not yet logged: at once the first time, then at most
+    // every skipped_log_interval, or whenever `now` (activation and
+    // deactivation), so a lasting condition cannot fill the log.
+    void observe_skipped(bool now) noexcept;
     // Under control_, after every load, rejection and activation: the audio
     // thread must not show Fault over a load failure (failure_shown()).
     void hold_fault_signal() const noexcept;
@@ -347,6 +362,42 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
     std::atomic<double> host_rate_{0};
+    // ROBUST-16: calls process() answered without playing the filter. A
+    // call refused for not matching the host's setup is a fault
+    // (HostProcessor::refuse_call()), shown as Audio fault; `refusal` keeps
+    // what the last one held, for the log. The rest are skipped blocks no
+    // fault counts, which otherwise left Status and the log as in a good
+    // run. Written by the audio thread (relaxed, never reset), read on the
+    // control side.
+    struct Skipped {
+        // Refused with no processor to count it: audio while inactive.
+        std::atomic<std::uint64_t> inactive{0};
+        // Played: no input (the bus switched off, absent or a channel
+        // without a buffer), so the filter heard silence there.
+        std::atomic<std::uint64_t> no_input{0};
+        // Played: nowhere to write some or all of the output.
+        std::atomic<std::uint64_t> no_output{0};
+        static void count(std::atomic<std::uint64_t>& n) noexcept {
+            n.fetch_add(1, std::memory_order_relaxed);
+        }
+    };
+    Skipped skipped_;
+    // The last refused call: why (refused_shape or refused_channels; 0
+    // before one), its frames and the largest block set up then, and its
+    // buses' channels.
+    enum Refusal : std::int32_t { refused_shape = 1, refused_channels = 2 };
+    std::atomic<std::int32_t> refusal_{0}, refused_frames_{0}, refused_largest_{0},
+        refused_inputs_{0}, refused_outputs_{0};
+    // Under control_: skipped_'s counts as last logged, and when.
+    std::array<std::uint64_t, 3> skipped_logged_{};
+    std::array<std::chrono::steady_clock::time_point, 3> skipped_logged_at_{};
+    static constexpr std::chrono::minutes skipped_log_interval{5};
+    // Audio thread: counts a call refused before it played, as a fault
+    // with a processor and as a skipped block without one.
+    void refuse_block(HostProcessor*, const Steinberg::Vst::ProcessData&,
+                      Refusal = refused_shape) noexcept;
+    // Audio thread: counts a call with no input or nowhere for its output.
+    void count_missing_buffers(const Steinberg::Vst::ProcessData&) noexcept;
     int inputs_ = 2, outputs_ = 2;
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
@@ -370,6 +421,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool layout_refusal_logged_ = false; // Declined layouts are logged once per instance.
     std::string logged_;                 // The last line log() queued.
     std::vector<std::pair<std::string, bool>> unlogged_; // Lines and whether each is a problem.
+    // CI-87: held by write_log() alone, never with control_ held nor on the
+    // audio thread; it takes control_ inside, only to take the queue.
+    std::mutex log_writing_;
     const std::string tag_; // "VST3 #n": this instance in the Convolver log.
     // PLUG-74: Estimated's noise estimate, found on a thread of its own
     // after a restore or a Gain-mode choice (search_estimate()), so neither

@@ -505,7 +505,9 @@ struct HostFaults {
     // process() returns false.
     std::uint64_t processing_failure = 0;
     // The host passed more frames or channels than were set up: the call is
-    // refused (false), its output not written.
+    // refused (false), its output not written. An adapter that refuses a
+    // call before process() for not matching the host's setup counts it
+    // here too (refuse_call(); VST3, ROBUST-16).
     std::uint64_t invalid_call = 0;
     std::uint64_t total() const noexcept {
         return rejected_input + output_overflow + processing_failure + invalid_call;
@@ -1273,6 +1275,10 @@ class HostProcessor {
     // so each clear shows Fault at most once.
     bool fault_to_signal() const noexcept;
     void fault_signalled() noexcept;
+    // Audio thread: counts a call the adapter refused before process()
+    // because it does not match the host's setup (HostFaults::invalid_call),
+    // so that it shows as a fault like one process() refuses.
+    void refuse_call() noexcept;
     // Missing input channels mean silence; null output channels are discarded.
     // In-place input/output is supported. Nonfinite input/output is silenced.
     // False means invalid dimensions, with no state advance or output guarantee,
