@@ -110,7 +110,9 @@ The 0.22.27 installer offered only the all-users location.
    name matches, then **Run anyway**.
 4. Choose the folder for the tools, examples and guides. Windows installs
    the plug-in separately, in the shared VST3 folder for your host.
-5. Open your host, rescan its plug-ins and add **Convolver** as a VST3 effect.
+5. Open your host and add **Convolver** as a VST3 effect. See the
+   [steps for your host](add-to-a-track.md#in-some-common-hosts) to rescan
+   or select the plug-in file in VSTHost.
 
 ### Where the Windows installer puts the files
 

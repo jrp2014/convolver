@@ -10,4 +10,4 @@
 ## Done
 
 - [x] **DOC-76 — Show where the Windows installer puts each component.**
-  6 December 2026 ([installation guide](../docs/use/install.md#where-the-windows-installer-puts-the-files)).
+  6 December 2026, PR #566 ([installation guide](../docs/use/install.md#where-the-windows-installer-puts-the-files)).
