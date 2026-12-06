@@ -41,7 +41,7 @@ Contents: [make the export](#make-the-export) · [install it on Windows](#instal
 
 ## Make the export
 
-Preview packages for every system have `convolver-equalizer-apo` in `bin/`. A
+Packages for every system have `convolver-equalizer-apo` in `bin/`. A
 source build makes it beside `convolver` (`build/convolver-equalizer-apo`, or
 in `build/Release/` with Visual Studio). It runs on any
 platform, so you can make the export on a Mac or Linux machine and copy it to

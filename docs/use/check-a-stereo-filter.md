@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md) · [Your first sound in a host](first-sound-in-a-host.md)
 
-For anyone who has downloaded a preview package and wants to see, from start to
+For anyone who has downloaded a package and wants to see, from start to
 finish, that the Convolver plug-in filters exactly as it should in their host.
 You will install Convolver, render the stereo example through the plug-in,
 check the result with a command, save and reopen the project, and see what
@@ -18,7 +18,7 @@ through it, and run
 It should print `Match`. The filter must survive saving and reopening, and a
 filter for another rate or channel count must leave it playing.
 
-**Status:** Convolver is a developer preview. These steps have been followed
+**Status:** these steps have been followed
 from start to finish once, in REAPER on macOS from the ZIP archive,
 loading the filter as a preset, and gave the expected result; other hosts are not yet checked. Menu names and what a host
 shows may differ from what is written here; the
@@ -43,7 +43,7 @@ folder:
 | --- | --- |
 | On a Mac, for all users | `/Library/Application Support/Convolver/` |
 | On a Mac, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
-| On Windows | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
+| On Windows | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 
 The commands below write files, and that folder belongs to the installer
 (after an installation for all users you cannot write in it), so work in a
@@ -60,9 +60,8 @@ After one for you only:
 cp -R "$HOME/Library/Application Support/Convolver/bin" "$HOME/Library/Application Support/Convolver/examples" .
 ```
 
-On Windows, in PowerShell, with your folder (or
-`C:\Program Files (x86)\Convolver` for the 32-bit package) in place of
-`C:\Program Files\Convolver` if they differ:
+On Windows, use PowerShell. If your tools folder differs from
+`C:\Program Files\Convolver`, substitute its path in this command:
 
 ```powershell
 Copy-Item -Recurse "C:\Program Files\Convolver\bin", "C:\Program Files\Convolver\examples" .
@@ -94,7 +93,7 @@ not, download again.
 
 Extract the archive into a new folder, your working folder, and open
 Terminal there. For an unsigned Mac download, follow the
-[quarantine instructions](install.md#unsigned-previews) for the tools and any
+[quarantine instructions](install.md#unsigned-downloads) for the tools and any
 plug-in you install. Then check the version:
 
 ```sh
@@ -116,7 +115,7 @@ cp -R VST3/Convolver.vst3 ~/Library/Audio/Plug-Ins/VST3/
 Hosts look in your own plug-in folder first, so this copy hides one an
 installer put in the folder for all users: remove it again when you go back
 to the installed one. For unsigned Mac downloads, follow the
-[bundle quarantine instructions](install.md#unsigned-previews)
+[bundle quarantine instructions](install.md#unsigned-downloads)
 after copying the plug-in. [Copy a plug-in by hand](install.md#copy-a-plug-in-by-hand)
 gives the folders for Windows and Linux. Open the host and rescan its
 plug-ins (REAPER: *Settings › Plug-ins › VST*, **Re-scan**). Convolver is

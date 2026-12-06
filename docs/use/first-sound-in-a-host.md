@@ -39,7 +39,7 @@ as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
 | --- | --- |
 | With the Mac installer, for all users | `/Library/Application Support/Convolver/` |
 | With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
-| With the Windows installer | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
+| With the Windows installer | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 | From a ZIP archive | The folder you extracted it to |
 
 A Mac file dialog hides the Library folders: press **Command-Shift-G**,

@@ -9,11 +9,13 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published seventeen developer previews. The latest,
-[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87)
-(5 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
-([decision](docs/project/decisions.md#releases)). The next milestone is an
-independent user running a published preview (REL-3).
+**In short:** jrp has published eighteen developer previews. The latest,
+[0.23.2](https://github.com/jrp2014/convolver/releases/tag/v0.23.2)
+(6 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
+([decision](docs/project/decisions.md#releases)). The next milestone is 1.0,
+treated as a beta: CI, signing, clean installations and a short Mac smoke
+test on its files gate it, and the independent walkthrough (REL-3) and the
+checks left follow (jrp, 5 December 2026).
 [Status](docs/project/status.md) shows what users can run now and the checks
 left, and [decisions](docs/project/decisions.md) what jrp has decided. The
 [limitations table](#documented-limitations) lists current constraints.
@@ -43,8 +45,9 @@ optimisation are parked until after it (jrp, 4 December 2026,
 9 November 2026 was lifted on 10 November, but what jrp parked by name stays
 parked ([decisions](docs/project/decisions.md#releases)).
 
-**Next milestone** (jrp's [guidance](docs/review-2026-10/release-readiness-guidance-2026-10-22.md),
-22 October 2026): an independent user installs and uses an exact preview
+**After 1.0** (jrp's [guidance](docs/review-2026-10/release-readiness-guidance-2026-10-22.md),
+22 October 2026, which 1.0 no longer waits for since jrp's decision of
+5 December 2026): an independent user installs and uses an exact
 package, following only the documentation (REL-3). The
 [walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
 starts with the newest published package. The outstanding host checks use
@@ -64,13 +67,15 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **ROBUST-16** | Find why one reopened render of 1.0's VST3 in REAPER was silent: read the restore-to-`process()` handover for a race that plays zeros, and have `reaper_check.py` record the meter during the reopened playback | Seen once in four runs on 6 December 2026 ([record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)); named in 1.0's release notes |
+| **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
-| **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses |
-| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session on 0.22.87 |
+| **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
+| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -92,7 +97,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | A production candidate and its evidence file, verified minimum versions and the final licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were built from their tags |
+| **REL-1**, **PLUG-20** | The production draft of 1.0 from its signed candidate and evidence (authorized by jrp, 6 December 2026), then publishing it; the VST logo in the window (optional) | jrp publishes the draft |
 
 ### Parked
 
@@ -127,20 +132,22 @@ Foundation items are parked by owner decision instead.
   [review of 0.22.87](docs/archive/reviews/2026-12-05-licence-review.md),
   5 December 2026, found libsndfile's ALAC code and jrp chose
   GPL-3.0-or-later for the programs that contain it; jrp signed it off the
-  same day; **remains** confirming that the 1.0 candidate's packages hold
-  the same dependencies, or reviewing any that changed). The pipeline's production path exists and
-  refuses while `production_enabled` is false. The published 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
-  from their tags on both Mac architectures; **remains** a production
-  candidate and its evidence file. The 1.0 release notes repeat,
-  under What changed, the C++ interfaces preview users of the library lose
-  (REL-19's changelog entry lists them), since a later preview's notes
-  replace that section. Before tagging 1.0, every packaged guide drops its
-  developer-preview notices and preview wording (the README's and
-  `docs/use/README.md`'s notices; in `docs/use/`, `install.md`'s preview
-  sections and anchors, and the pages that say "preview package" or
-  "previews"; `git grep -n -i preview -- README.md docs/use` lists them), and
-  `inspection.hpp` drops "Before 1.0 a code may be corrected"; the generated
+  same day; the 1.0 candidate's packages hold the same dependencies,
+  [rechecked](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#dependency-recheck)
+  on 6 December 2026). jrp authorized 1.0 on 6 December 2026, so
+  `production_enabled` is true. The published 0.22.27,
+  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
+  from their tags on both Mac architectures. The signed 1.0.0 candidate
+  ([run 47655565537](https://github.com/jrp2014/convolver/actions/runs/47655565537))
+  has its evidence file, `packaging/evidence/1.0.0.json`, whose host evidence is the short Mac
+  smoke test on its files, one test for each installer (which counts for
+  its ZIP too; jrp, 6 December 2026), format and architecture, with the
+  rates and layouts it covered (jrp, 5 December 2026: 1.0 is treated as a
+  beta). After 1.0, jrp decides
+  whether later releases go back to REL-15's 44.1, 48 and 96 kHz, mono
+  and stereo. The 1.0 wording (no developer-preview notices in the README
+  and guides; no compatibility promise yet for saved state, presets or
+  diagnostic codes) is ready to merge with the candidate; the generated
   release text already follows the release (REL-21).
   **Done when** one candidate run gives signed, notarized macOS packages and
   the Windows and Linux packages, each gate recorded as passed in its
@@ -378,6 +385,18 @@ upstream, or state support in FFmpeg's `lv2` filter
 
 ## Compatibility and robustness
 
+- [ ] **ROBUST-16 — A silent render after reopening, once.** In jrp's
+  smoke test of the signed 1.0.0 (6 December 2026,
+  [record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)), the first of
+  four `reaper_check.py` runs with the Apple silicon VST3 rendered the
+  reopened project as exact zeros, though Status read "Filter loaded" on
+  reopening and while playing, and Convolver's log and saved state matched
+  the passing runs'; the run overlapped `auval` in another process.
+  Zeros rather than the dry signal point at the plug-in holding back its
+  output, or at REAPER feeding it nothing. **Done when** a cause is found
+  and fixed with a regression test, or `reaper_check.py`, recording the
+  meter during the reopened playback, has passed repeated runs under the
+  same load and jrp closes it.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
@@ -398,9 +417,10 @@ upstream, or state support in FFmpeg's `lv2` filter
   needs jrp's decision before any syntax changes. After 1.0. **Done when**
   jrp has chosen whether to add one, and which, from a short comparison of
   the candidates against the current format.
-- [ ] **COMPAT-1 — Files from released builds.** Fourteen previews' files are
+- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
+  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87
+  and 0.23.2
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.
@@ -806,6 +826,23 @@ and the owner's decision its row names, and keeps its
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
 
+- [ ] **CI-87 — Read the activation log reliably in `estimate_waits`.**
+  `vst3 (windows-latest, AUTO)` failed once on pull request #559
+  (6 December 2026, run 47595752476, a change to CI alone) with
+  `FAILED estimate_waits: an activation in Estimated does not name the
+  estimate it plays (" Settings: gain 10.1 dB (Estimated),"):` and nothing
+  after the colon: the log text the case captured was empty, and the re-run
+  passed. The case in `tests/vst3/adapter_tests.cpp` reads the plug-in log
+  straight after activation with `LogSince::text()`
+  (`tests/plugins/test_log.hpp`), which returns an empty string when the
+  file cannot be opened at that moment, as Windows can refuse while
+  another handle renames or writes it. **Done when** the cause is found
+  (a refused open, or a line written later than activation), the case
+  waits for or retries the read (`wait_for` in the same header polls for
+  a line the plug-in writes from its own thread), the other cases that read
+  a log once straight after an action are checked for the same race, and
+  `vst3.adapter` passes repeatedly on the Windows runner.
+
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
   `.github/actions/pluginval`; the test-evidence, compiler-cache and SDK
@@ -894,6 +931,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **CI-84 — Run fewer platforms on ready portable pull requests.**
+  6 December 2026, PR #559, at jrp's decision
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
 - [x] **DOC-75 — Show how to add Convolver to a track in each host.**
   6 December 2026, PR #555, at jrp's request
   ([add Convolver to a track](docs/use/add-to-a-track.md)).

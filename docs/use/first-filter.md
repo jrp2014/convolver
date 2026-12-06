@@ -7,7 +7,7 @@ For anyone trying the command-line tool for the first time. You will filter
 three example recordings that come with Convolver and check the results, then
 filter your own file.
 
-**In short:** download a preview package, run its `convolver` on `examples/first-use/stereo`, and
+**In short:** download a package, run its `convolver` on `examples/first-use/stereo`, and
 compare the output with the expected file. Then give it your own IR or `.cfg`
 and your own WAV file.
 
@@ -29,7 +29,7 @@ runs:
 ```
 
 It prints the version. On a Mac, clear an unsigned download's quarantine
-first ([unsigned previews](install.md#unsigned-previews)). To build the
+first ([unsigned downloads](install.md#unsigned-downloads)). To build the
 tool from source instead, see [build from source](../develop/build.md) and
 use `./build/convolver` in the commands below.
 
@@ -111,7 +111,7 @@ each candidate filter and what differs.
   ([gain](command-line.md#gain-and-attenuation)).
 - Anything else: [troubleshooting](troubleshooting.md).
 
-Next: to check a preview package's tool from download to output, see
+Next: to check a package's tool from download to output, see
 [check file rendering with the command line](check-files-with-the-command-line.md);
 every option is in the [command-line reference](command-line.md); to use
 the same filter in a DAW, see [install](install.md).

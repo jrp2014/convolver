@@ -150,13 +150,16 @@ class PolicyTests(unittest.TestCase):
     def test_production_rules(self):
         # REL-1, jrp's decision of 26 November 2026: macOS signed and
         # notarized, Windows unsigned, no named-host test on Windows and Linux.
+        # 6 December 2026: no upgrade test on Windows and Linux and no
+        # uninstall test of the ZIPs, which no check runs on the shipped files.
         rules = {p['id']: p['production'] for p in self.policy['platforms']}
-        self.assertEqual(rules['macos-arm64'], {'signed': True, 'unverified': []})
+        self.assertEqual(rules['macos-arm64'], {'signed': True, 'unverified': ['uninstall']})
         self.assertEqual(
-            rules['macos-x86_64'], {'signed': True, 'unverified': [], 'host_execution': ['native-intel', 'rosetta']}
+            rules['macos-x86_64'],
+            {'signed': True, 'unverified': ['uninstall'], 'host_execution': ['native-intel', 'rosetta']},
         )
-        self.assertEqual(rules['windows-x86_64'], {'signed': False, 'unverified': ['host']})
-        self.assertEqual(rules['linux-x86_64'], {'signed': False, 'unverified': ['host']})
+        for unsigned in ('windows-x86_64', 'windows-x86', 'linux-x86_64'):
+            self.assertEqual(rules[unsigned], {'signed': False, 'unverified': ['host', 'upgrade', 'uninstall']})
         # A tag's policy from before these rules has none, and still loads.
         policy = copy.deepcopy(self.policy)
         del policy['platforms'][0]['production']

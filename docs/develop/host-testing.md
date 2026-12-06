@@ -211,9 +211,11 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    the download’s SHA-256 in `assets`. For a signed run, the ZIP’s `signed`
    and `notarized` flags are in `platform` and the installer’s are under its
    filename in `platform.installer_evidence`. Open a signed and notarized
-   installer normally or copy the signed ZIP’s bundles with quarantine intact. If Gatekeeper blocks either, record the warning before
+   installer normally or copy the signed ZIP’s bundles with quarantine intact;
+   for a full release use the installer, whose test also counts for the ZIP
+   ([production gates](releasing.md#production-gates)). If Gatekeeper blocks either, record the warning before
    changing anything. For an unsigned package, use the
-   [unsigned preview instructions](../use/install.md#unsigned-previews).
+   [unsigned download instructions](../use/install.md#unsigned-downloads).
    Record the installation route, the macOS version, the exact text of each warning, and
    whether the installed bundles still carry a quarantine flag
    (`xattr -l /Library/Audio/Plug-Ins/VST3/Convolver.vst3` lists
@@ -240,6 +242,9 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    examples, which are clearly audible and show on a level meter, and check
    that they sound and meter as the clip's page describes.
 5. Save the project, close and reopen it, and check that the filter is restored.
+   For a full release, also reopen a project saved with the previous release
+   before installing this one, and check that its filter and settings are
+   restored.
 6. Try a preset with the wrong rate or channel count while a working filter is
    running. The working filter must keep running, the plug-in's Status
    parameter must say why (`Load failed, previous filter kept: ...`), and the
@@ -812,6 +817,13 @@ Latency); see the [finished items](../archive/todo/README.md) and the
 
 ## Production qualification
 
+1.0 does not need this list: its host evidence is the short
+[smoke test](#smoke-test-for-a-preview) on the exact files in each macOS
+format, with the Intel package [under Rosetta](#intel-mac-host-under-rosetta)
+(jrp, 5 December 2026: 1.0 is treated as a beta;
+[production gates](releasing.md#production-gates)). The list is the fuller
+qualification for a later release.
+
 1. Download through the actual user-facing route, retaining quarantine metadata.
    Install the signed package and scan without disabling security. Check
    `convolver-preset` operation too.
@@ -839,7 +851,8 @@ cases; no measured DAW deadline envelope is advertised.
 1. On an Apple silicon Mac with Rosetta installed, use a separate test account
    or machine for the signed `macos-x86_64` candidate. Record the downloaded
    ZIP or installer name and SHA-256, macOS version and build (`sw_vers`),
-   Apple silicon model and host version. Test the ZIP and installer separately.
+   Apple silicon model and host version. A test of the installer counts for
+   the ZIP too ([production gates](releasing.md#production-gates)).
 2. Quit the host. In Finder, select a universal host such as REAPER, open
    **Get Info**, select **Open using Rosetta** and reopen it. In Activity
    Monitor's CPU view, confirm the host process shows **Intel** in the **Kind**
@@ -847,9 +860,11 @@ cases; no measured DAW deadline envelope is advertised.
    process actually loading the plug-in runs as Intel too.
 3. Rescan, load the candidate and record the installed bundle path and version.
    Check its executable with `lipo -archs` and record `x86_64`. Run the
-   [production qualification](#production-qualification) for each format
-   (VST3 and Audio Unit), including the three rates, mono and stereo, and
-   save/reopen. Record failures or any untested case in the report.
+   [smoke test](#smoke-test-for-a-preview) for each format (VST3 and Audio
+   Unit), or after 1.0 the [production qualification](#production-qualification),
+   and record the rates and channel counts covered, failures and any
+   untested case in the report. REAPER can also be started under Rosetta
+   from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
 4. Attach the [host evidence](releasing.md#production-gates) for each tested
    file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
    instead records `native-intel`. Native Intel CI continues to check AVX2
