@@ -8,7 +8,8 @@ hear it work. You will choose an example filter in Convolver's window, check
 that it fits the track, play, and save the project.
 
 **In short:** on macOS or Windows, on a stereo track at 48000 Hz, add
-Convolver, choose **Choose Filter** > **Choose File…** in its window and pick
+Convolver as an effect ([in your host](add-to-a-track.md)), choose
+**Choose Filter** > **Choose File…** in its window and pick
 `examples/identity-48000-stereo/filter.cfg` from the
 [installed or extracted package](#where-the-examples-are). The
 window shows 48000 Hz and `2 in → 2 out`, and you hear no change. Choose `echo-48000-stereo/filter.cfg` (each sound
@@ -48,7 +49,8 @@ paste the folder's path and press Return.
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
-2. Add Convolver to the track as an effect. Its window opens from the
+2. Add Convolver to the track as an effect
+   ([in your host](add-to-a-track.md)). Its window opens from the
    plug-in's slot: in GarageBand, from the plug-in's button in the track's
    Plug-ins area.
 
