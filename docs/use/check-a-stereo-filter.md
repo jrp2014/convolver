@@ -43,7 +43,7 @@ folder:
 | --- | --- |
 | On a Mac, for all users | `/Library/Application Support/Convolver/` |
 | On a Mac, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
-| On Windows | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
+| On Windows | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 
 The commands below write files, and that folder belongs to the installer
 (after an installation for all users you cannot write in it), so work in a
@@ -60,9 +60,8 @@ After one for you only:
 cp -R "$HOME/Library/Application Support/Convolver/bin" "$HOME/Library/Application Support/Convolver/examples" .
 ```
 
-On Windows, in PowerShell, with your folder (or
-`C:\Program Files (x86)\Convolver` for the 32-bit package) in place of
-`C:\Program Files\Convolver` if they differ:
+On Windows, use PowerShell. If your tools folder differs from
+`C:\Program Files\Convolver`, substitute its path in this command:
 
 ```powershell
 Copy-Item -Recurse "C:\Program Files\Convolver\bin", "C:\Program Files\Convolver\examples" .
