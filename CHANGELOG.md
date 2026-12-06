@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-06
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) keeps its example filters in an `examples/` folder that the window points to, ships the listening clip in every package, keeps a focused Mix or Gain box in step with a preset, needs macOS 15 on a Mac, ships GPL-3.0-or-later where Apple's ALAC decoder is included, and has its guides as a website. Version numbers 0.23.0 and 0.23.1 were tagged but not published.
+
 ### Added
 
 - Documentation (DOC-64): the user guides as a website, at
@@ -7145,7 +7149,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.87...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.23.2...HEAD
+[0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
 [0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87
 [0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
 [0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68
