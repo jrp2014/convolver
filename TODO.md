@@ -115,7 +115,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **PLUG-81**, **ROBUST-15**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
 | **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
@@ -572,17 +572,6 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
   Remove a copy only where a profiler shows it in preparation time or peak
   memory.
-- [ ] **PERF-67 — Smaller load and window costs.** The engineering audit
-  of 0.22.80 (4 December 2026), beyond PERF-7, PERF-8, PERF-34 and
-  PERF-66: `plays_silence` scans every tap once more after `filter_key()`
-  has; `kernel_sums()` (`attenuation.cpp`) scans every route for every
-  output and input pair; `HostFilter::touch()` runs on some calls that
-  change nothing, which defeats PERF-64's report cache; VST3 `process()`
-  walks the input parameter changes twice; the macOS window rebuilds its
-  audio facts when they are unchanged, and the Windows window makes its
-  pens and brushes at every paint. After 1.0, each measured first.
-  **Done when** each kept change shows a measured gain with output
-  unchanged.
 - [ ] **PERF-8 — Split spectra straight from the FFT.** Skip the
   interleave and deinterleave kernels where the backend works in split form,
   within the divergence gates. The pre-1.0 review of 0.19.21 (§4.1) found
