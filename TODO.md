@@ -64,6 +64,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
 
@@ -805,6 +806,23 @@ and the owner's decision its row names, and keeps its
   runs before CI-84, the platform failures first found on `main` after
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
+
+- [ ] **CI-87 — Read the activation log reliably in `estimate_waits`.**
+  `vst3 (windows-latest, AUTO)` failed once on pull request #559
+  (6 December 2026, run 47595752476, a change to CI alone) with
+  `FAILED estimate_waits: an activation in Estimated does not name the
+  estimate it plays (" Settings: gain 10.1 dB (Estimated),"):` and nothing
+  after the colon: the log text the case captured was empty, and the re-run
+  passed. The case in `tests/vst3/adapter_tests.cpp` reads the plug-in log
+  straight after activation with `LogSince::text()`
+  (`tests/plugins/test_log.hpp`), which returns an empty string when the
+  file cannot be opened at that moment, as Windows can refuse while
+  another handle renames or writes it. **Done when** the cause is found
+  (a refused open, or a line written later than activation), the case
+  waits for or retries the read (`wait_for` in the same header polls for
+  a line the plug-in writes from its own thread), the other cases that read
+  a log once straight after an action are checked for the same race, and
+  `vst3.adapter` passes repeatedly on the Windows runner.
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
