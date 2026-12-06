@@ -137,8 +137,8 @@ Foundation items are parked by owner decision instead.
   0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
   from their tags on both Mac architectures; **remains** a production
   candidate and its evidence file, whose host evidence is the short Mac
-  smoke test on its files, one test for each file (ZIP and installer),
-  format and architecture, with the rates and layouts it covered (jrp,
+  smoke test on its files, one test for each installer (which counts for
+  its ZIP too; jrp, 6 December 2026), format and architecture, with the rates and layouts it covered (jrp,
   5 December 2026: 1.0 is treated as a beta). After 1.0, jrp decides
   whether later releases go back to REL-15's 44.1, 48 and 96 kHz, mono
   and stereo. The 1.0 release notes repeat,

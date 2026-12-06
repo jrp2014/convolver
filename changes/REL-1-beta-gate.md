@@ -11,7 +11,10 @@
   `coverage()` in `scripts/release/prepare_release.py`). The
   [production gates](../docs/develop/releasing.md#production-gates) take
   the short [smoke test](../docs/develop/host-testing.md#smoke-test-for-a-preview)
-  on the exact files as 1.0's host evidence.
+  on the exact files as 1.0's host evidence. On macOS an installer's host
+  test also counts for its ZIP where the ZIP has none of its own
+  (`counted_host_tests()`), so 1.0 needs four Mac host tests rather than
+  eight.
 
 ## Decisions: Releases
 
@@ -28,3 +31,11 @@
   44.1, 48 and 96 kHz, mono and stereo for each host test, for later
   releases too until jrp decides otherwise. See
   [production gates](../docs/develop/releasing.md#production-gates).
+
+- **6 December 2026.** For 1.0, a host test of each Mac installer also
+  counts for that platform's ZIP, since the installer installs the ZIP's
+  files byte for byte and `macos_installer.py` checks that on every
+  candidate. 1.0 then needs four Mac host results, VST3 and the Audio Unit
+  on Apple silicon and under Rosetta, rather than eight. A failed test of
+  the ZIP's own is never replaced. jrp chose "Installer test covers the
+  ZIP". See [production gates](../docs/develop/releasing.md#production-gates).

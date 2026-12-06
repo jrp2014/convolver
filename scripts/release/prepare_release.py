@@ -30,11 +30,10 @@ from pathlib import Path
 from contract import load_policy, platform_policy, sha256
 from promotion_gate import (
     check,
+    counted_host_tests,
     evidence_holds,
     host_covered,
     host_rates_and_channels,
-    host_tests,
-    passed,
     platform_files,
     production_problems,
     with_evidence,
@@ -164,12 +163,9 @@ def verification_facts(policy, candidate):
         rules = platform.get('production', {'signed': False, 'unverified': []})
         files = []
         found = platform_files(record, assets) if record else []
-        for index, (name, evidence, digest) in enumerate(found):
-            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest)]
-            tests = host_tests(evidence.get('evidence', {}))
-            held = [
-                f for f in platform['formats'] if passed(tests.get(f, {}), digest) and host_covered(tests[f], platform)
-            ]
+        for index, ((name, evidence, digest), tests) in enumerate(zip(found, counted_host_tests(platform, found))):
+            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest, tests)]
+            held = [f for f in platform['formats'] if f in tests and host_covered(tests[f], platform)]
             hosts = [
                 dict(
                     {

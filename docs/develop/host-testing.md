@@ -849,7 +849,8 @@ cases; no measured DAW deadline envelope is advertised.
 1. On an Apple silicon Mac with Rosetta installed, use a separate test account
    or machine for the signed `macos-x86_64` candidate. Record the downloaded
    ZIP or installer name and SHA-256, macOS version and build (`sw_vers`),
-   Apple silicon model and host version. Test the ZIP and installer separately.
+   Apple silicon model and host version. A test of the installer counts for
+   the ZIP too ([production gates](releasing.md#production-gates)).
 2. Quit the host. In Finder, select a universal host such as REAPER, open
    **Get Info**, select **Open using Rosetta** and reopen it. In Activity
    Monitor's CPU view, confirm the host process shows **Intel** in the **Kind**
