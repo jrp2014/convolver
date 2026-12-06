@@ -9,13 +9,13 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md), and finished
 items are listed under [done](#done).
 
-**In short:** jrp has published eighteen developer previews. The latest,
-[0.23.2](https://github.com/jrp2014/convolver/releases/tag/v0.23.2)
-(6 December 2026), has signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
-([decision](docs/project/decisions.md#releases)). The next milestone is 1.0,
-treated as a beta: CI, signing, clean installations and a short Mac smoke
-test on its files gate it, and the independent walkthrough (REL-3) and the
-checks left follow (jrp, 5 December 2026).
+**In short:** after eighteen developer previews, jrp published
+[1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0)
+on 6 December 2026, treated as a beta, with signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
+([decision](docs/project/decisions.md#releases)). Next come the
+independent walkthrough (REL-3) and the checks left, which 1.0 shipped
+without (jrp, 5 December 2026), and the silent render after reopening that
+its smoke test found once (ROBUST-16).
 [Status](docs/project/status.md) shows what users can run now and the checks
 left, and [decisions](docs/project/decisions.md) what jrp has decided. The
 [limitations table](#documented-limitations) lists current constraints.
@@ -97,7 +97,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | The production draft of 1.0 from its signed candidate and evidence (authorized by jrp, 6 December 2026), then publishing it; the VST logo in the window (optional) | jrp publishes the draft |
+| **PLUG-20** | The VST logo in the window (optional) | Whether to show it |
 
 ### Parked
 
@@ -124,35 +124,6 @@ Foundation items are parked by owner decision instead.
 
 ## User experience and distribution
 
-- [ ] **REL-1 — Production release checklist.** The
-  [production gates](docs/develop/releasing.md#production-gates) for 1.0:
-  Developer ID signing and notarization on macOS
-  ([macOS signing](docs/develop/macos-signing.md)), the
-  Windows packages unsigned, verified minimum versions, dependency closure and
-  the final licence review (the
-  [review of 0.22.87](docs/archive/reviews/2026-12-05-licence-review.md),
-  5 December 2026, found libsndfile's ALAC code and jrp chose
-  GPL-3.0-or-later for the programs that contain it; jrp signed it off the
-  same day; the 1.0 candidate's packages hold the same dependencies,
-  [rechecked](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#dependency-recheck)
-  on 6 December 2026). jrp authorized 1.0 on 6 December 2026, so
-  `production_enabled` is true. The published 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
-  from their tags on both Mac architectures. The signed 1.0.0 candidate
-  ([run 47655565537](https://github.com/jrp2014/convolver/actions/runs/47655565537))
-  has its evidence file, `packaging/evidence/1.0.0.json`, whose host evidence is the short Mac
-  smoke test on its files, one test for each installer (which counts for
-  its ZIP too; jrp, 6 December 2026), format and architecture, with the
-  rates and layouts it covered (jrp, 5 December 2026: 1.0 is treated as a
-  beta). After 1.0, jrp decides
-  whether later releases go back to REL-15's 44.1, 48 and 96 kHz, mono
-  and stereo. The 1.0 wording (no developer-preview notices in the README
-  and guides; no compatibility promise yet for saved state, presets or
-  diagnostic codes) is ready to merge with the candidate; the generated
-  release text already follows the release (REL-21).
-  **Done when** one candidate run gives signed, notarized macOS packages and
-  the Windows and Linux packages, each gate recorded as passed in its
-  evidence file, and jrp publishes them as 1.0.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
   wrote neither the code nor the guides follows the REL-2 journeys on their own
   machine with the newest package published when they start, using only its
@@ -917,7 +888,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Output writes are not transactional | None | [Output safety](docs/use/command-line.md#output-safety) |
 | Gain estimation is not a limiter | EDGE-15 | [Gain](docs/use/command-line.md#gain-and-attenuation) |
 | Dither, shaping and valid bits apply to integer file output only | None | [Integer output](docs/use/command-line.md#integer-formats-dither-and-noise-shaping) |
-| C++ packages are static development libraries without a stable ABI | REL-1 | [Package guide](docs/develop/library.md) |
+| C++ packages are static development libraries without a stable ABI | None | [Package guide](docs/develop/library.md) |
 | Source tags and configured CI do not prove a release is qualified | None | [Versioning](docs/develop/versioning.md) |
 | Subnormal numbers are flushed to zero while processing on x86 (64-bit, and 32-bit with SSE2) and AArch64 | None | [Subnormal numbers](docs/develop/architecture.md#subnormal-numbers) |
 | The 32-bit Windows package is VST3 for 32-bit hosts only, without the AVX2 kernels, and pluginval cannot test it | None | [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) |
