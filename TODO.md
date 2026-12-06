@@ -115,7 +115,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
 | **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
@@ -857,16 +857,6 @@ and the owner's decision its row names, and keeps its
   linter's reach; links into `testing.md`'s moved-sections anchors could
   point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
   one home and lint and CI run as before.
-- [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
-  `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
-  most cases and copies `view_host.hpp`'s `Handler`; tests write WAV files
-  with their own code beside `tests/native/riff_wave.hpp` and
-  `tests/plugins/fixtures.py`, and define `require`, allocation counters and
-  temporary folders file by file; several test sources are compiled for
-  three or four targets where a small static library would do, and the
-  warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
-  **Done when** the shared helpers exist, the same tests run, and no test
-  is retired without its surviving case named.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

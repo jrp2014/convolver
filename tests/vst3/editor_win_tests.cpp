@@ -616,7 +616,7 @@ void window(const fs::path& picture) {
                         ("convolver-vst3-editor-" + std::to_string(std::random_device{}()));
     fs::create_directories(folder);
     const auto file = folder / "room.wav";
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     drop(shown, file);
     require(handler.dirty == 1, "dropped file not loaded");
     require(text(item(shown, win::status)) == L"Active" &&

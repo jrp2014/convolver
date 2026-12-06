@@ -51,14 +51,32 @@ MARKER = '<!-- first-use-example -->'
 # --- WAV files -----------------------------------------------------------------
 
 
+def wav_header(rate, channels, *, tag, bits, data_size):
+    """RIFF header for packed PCM or IEEE-float fixtures with a 16-byte format chunk."""
+    block = channels * (bits // 8)
+    return struct.pack(
+        '<4sI4s4sIHHIIHH4sI',
+        b'RIFF',
+        36 + data_size,
+        b'WAVE',
+        b'fmt ',
+        16,
+        tag,
+        channels,
+        rate,
+        rate * block,
+        block,
+        bits,
+        b'data',
+        data_size,
+    )
+
+
 def float_wav_bytes(rate, channels):
     """A canonical 32-bit IEEE float WAV (tag 3, 16-byte fmt chunk); planar input."""
     frames = len(channels[0]) if channels else 0
     data = b''.join(struct.pack(f'<{len(channels)}f', *(c[i] for c in channels)) for i in range(frames))
-    fmt = struct.pack('<HHIIHH', 3, len(channels), rate, rate * 4 * len(channels), 4 * len(channels), 32)
-    body = b'WAVE' + b'fmt ' + struct.pack('<I', len(fmt)) + fmt
-    body += b'data' + struct.pack('<I', len(data)) + data
-    return b'RIFF' + struct.pack('<I', len(body)) + body
+    return wav_header(rate, len(channels), tag=3, bits=32, data_size=len(data)) + data
 
 
 def write_float_wav(path, rate, channels):

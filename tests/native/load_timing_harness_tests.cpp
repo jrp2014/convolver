@@ -7,6 +7,7 @@
 // (PERF-10).
 #include "../plugins/load_timing.hpp"
 #include "convolver/host.hpp"
+#include "temp_path.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -477,9 +478,7 @@ class Mock final : public lc::Driver {
 
 // A folder of its own, so that builds testing at once do not share one.
 std::filesystem::path scratch() {
-    return std::filesystem::temp_directory_path() /
-           ("convolver-load-timing-harness-" +
-            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    return ::convolver::test::private_temp("convolver-load-timing-harness");
 }
 
 timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false) {

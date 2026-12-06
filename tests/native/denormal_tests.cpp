@@ -17,6 +17,7 @@
 #include "convolver/host.hpp"
 #include "denormals.hpp"
 #include "oracle.hpp"
+#include "require.hpp"
 #include <algorithm>
 #include <bit>
 #include <cfenv>
@@ -38,10 +39,7 @@ using detail::ScopedFlushDenormals;
 using detail::set_denormals_flushed;
 using test::oracle;
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 constexpr float smallest_normal = std::numeric_limits<float>::min();
 
 // Arithmetic on the current thread: does a result below the normal range

@@ -13,6 +13,9 @@ import tempfile
 import wave
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import wav_header
+
 EXE = str(Path(sys.argv[1]).resolve())
 
 
@@ -142,9 +145,7 @@ def wave_fields(path):
 def float_wave(path, frames, channels=1, rate=48000):
     """A 32-bit float WAV of `frames` (tuples of `channels` samples), NaN and infinity kept."""
     data = b''.join(struct.pack(f'<{channels}f', *frame) for frame in frames)
-    fmt = struct.pack('<HHIIHH', 3, channels, rate, rate * 4 * channels, 4 * channels, 32)
-    body = b'WAVEfmt ' + struct.pack('<I', 16) + fmt + b'data' + struct.pack('<I', len(data)) + data
-    Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
+    Path(path).write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
 
 
 def failure_message_tests(d):

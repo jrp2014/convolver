@@ -268,7 +268,7 @@ void window() {
                         ("convolver-vst3-editor-" + std::to_string(std::random_device{}()));
     std::filesystem::create_directories(folder);
     const auto file = folder / "room.wav";
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     require([shown loadFile:@(file.c_str())] && handler.dirty == 1, "file not loaded");
     require(
         [shown.statusField.stringValue isEqualToString:@"Active"] &&
@@ -364,7 +364,7 @@ void window() {
 
     // A list whose unused entry names a filter that is not installed (jrp's
     // review of fb0f549): a change to the entry that plays still reloads it.
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     {
         std::ofstream slow(folder / "slow.cfg");
         slow << "44100 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n";
@@ -387,7 +387,7 @@ void window() {
     // restored while the window was covered): a change to the file the
     // window loaded does not bring that file back.
     const auto other = folder / "other.wav";
-    write_wav(other);
+    write_impulse_wav(other, 48000, 1, 8);
     require(c.load_file(other.string()), "other.wav not loaded");
     const int replaced = handler.dirty;
     require([files

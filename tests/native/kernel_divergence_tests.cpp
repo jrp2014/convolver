@@ -42,6 +42,7 @@
 #include "convolver/engine.hpp"
 #include "denormals.hpp"
 #include "kernels.hpp"
+#include "require.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -57,10 +58,7 @@
 
 using namespace convolver;
 namespace {
-void require(bool b, const std::string& message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 // A room-correction filter: a main peak in the middle (as from linear-phase
 // tools) with exponentially decaying noise around it.
 std::vector<float> room_filter(std::size_t length, std::uint32_t seed) {

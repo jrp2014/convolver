@@ -11,6 +11,7 @@
 // silence in host blocks of irregular sizes, drops the latency the plug-in
 // reports and writes FRAMES interleaved output frames to OUT.f32. It prints
 // the reported latency on stdout.
+#include "../native/require.hpp"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "public.sdk/source/common/memorystream.h"
@@ -31,10 +32,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 
 namespace {
-void require(bool ok, const std::string& message) {
-    if (!ok)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 std::vector<char> read_file(const std::string& path) {
     std::ifstream file(path, std::ios::binary);

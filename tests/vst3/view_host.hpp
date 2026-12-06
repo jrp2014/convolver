@@ -4,6 +4,8 @@
 // that records the edits, a frame that records resize requests, and a
 // filter file to load, and the plug-in set up as the Mix-note cases need.
 #pragma once
+#include "../native/require.hpp"
+#include "../native/riff_wave.hpp"
 #include "component_handler.hpp"
 #include "pluginterfaces/gui/iplugview.h"
 #include "processor.hpp"
@@ -20,10 +22,7 @@ namespace convolver::vst3::test {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-inline void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 // The host's window frame: records the sizes the view asks for and, as hosts
 // do, gives the view its new size (onSize).
@@ -97,29 +96,5 @@ struct SurroundCrossover {
     Controller c;
 };
 
-// A 16-bit mono WAV at 48 kHz with an impulse of one half.
-inline void write_wav(const std::filesystem::path& path) {
-    std::ofstream out(path, std::ios::binary);
-    const auto put = [&](std::uint32_t value, int bytes) {
-        for (int i = 0; i < bytes; ++i)
-            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    constexpr std::uint32_t frames = 8, data = frames * 2;
-    out.write("RIFF", 4);
-    put(36 + data, 4);
-    out.write("WAVEfmt ", 8);
-    put(16, 4);
-    put(1, 2);
-    put(1, 2);
-    put(48000, 4);
-    put(96000, 4);
-    put(2, 2);
-    put(16, 2);
-    out.write("data", 4);
-    put(data, 4);
-    for (std::uint32_t f = 0; f < frames; ++f)
-        put(f == 0 ? 16384 : 0, 2);
-    if (!out)
-        throw std::runtime_error("could not write " + path.string());
-}
+using ::convolver::test::write_impulse_wav;
 } // namespace convolver::vst3::test

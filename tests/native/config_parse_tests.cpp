@@ -2,6 +2,7 @@
 // Parser-only tests: physical locations, original tokens and effective values.
 #include "advice.hpp"
 #include "config_parse.hpp"
+#include "require.hpp"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -9,10 +10,7 @@
 
 using namespace convolver::detail;
 namespace {
-void require(bool b, const char* message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 // Returns the error, or fails if parsing succeeds.
 ConfigurationError rejected(std::string_view text) {
     try {

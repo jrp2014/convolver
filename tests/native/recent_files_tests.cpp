@@ -3,7 +3,8 @@
 // beside the log, newest first, without repeats, at most ten, and none when
 // the log is turned off.
 #include "recent_files.hpp"
-#include <chrono>
+#include "require.hpp"
+#include "temp_path.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -15,10 +16,7 @@
 namespace fs = std::filesystem;
 using namespace convolver;
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 void set_log_variable(const std::string& value) {
 #ifdef _WIN32
     _putenv_s("CONVOLVER_LOG", value.c_str());
@@ -84,12 +82,10 @@ void run(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-recent-files-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     int status = 0;
     try {
-        fs::create_directories(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-recent-files");
         run(dir);
         std::cout << "recent files checks passed\n";
     } catch (const std::exception& e) {

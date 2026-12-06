@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-3: the SDK-free .vstpreset writer and reader (portable/presets.cpp)
 // against Steinberg's own PresetFile, in both directions.
+#include "../native/require.hpp"
 #include "presets.hpp"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
@@ -13,10 +14,7 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 namespace {
-void require(bool v, const std::string& m) {
-    if (!v)
-        throw std::runtime_error(m);
-}
+using ::convolver::test::require;
 std::vector<std::byte> contents(MemoryStream& stream) {
     const auto* data = reinterpret_cast<const std::byte*>(stream.getData());
     return {data, data + stream.getSize()};

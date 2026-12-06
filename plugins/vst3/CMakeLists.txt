@@ -345,9 +345,8 @@ if(CONVOLVER_BUILD_IO)
         # that examples.first_use leaves behind.
         if(TARGET convolver_cli AND CONVOLVER_BUILD_NATIVE)
             convolver_vst3_test_program(convolver_vst3_harness
-                "${PROJECT_SOURCE_DIR}/tests/vst3/harness_tests.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/harness.cpp")
-            target_link_libraries(convolver_vst3_harness PRIVATE Convolver::io sdk_hosting)
+                "${PROJECT_SOURCE_DIR}/tests/vst3/harness_tests.cpp")
+            target_link_libraries(convolver_vst3_harness PRIVATE convolver_test_harness Convolver::io sdk_hosting)
             add_test(NAME vst3.harness COMMAND convolver_vst3_harness
                 "${PROJECT_BINARY_DIR}/first-use/fixtures.txt")
             set_tests_properties(vst3.harness PROPERTIES LABELS "vst3;real-libraries;plug2"
@@ -355,11 +354,9 @@ if(CONVOLVER_BUILD_IO)
             add_dependencies(check convolver_vst3_harness)
             # PLUG-7: lifecycle sequences against the reference model.
             convolver_vst3_test_program(convolver_vst3_lifecycle
-                "${PROJECT_SOURCE_DIR}/tests/vst3/lifecycle_tests.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/lifecycle.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/load_timing.cpp"
-                "${PROJECT_SOURCE_DIR}/tests/plugins/audio_guard.cpp")
-            target_link_libraries(convolver_vst3_lifecycle PRIVATE sdk_hosting ${CMAKE_DL_LIBS})
+                "${PROJECT_SOURCE_DIR}/tests/vst3/lifecycle_tests.cpp")
+            target_link_libraries(convolver_vst3_lifecycle PRIVATE convolver_test_lifecycle convolver_test_load_timing
+            sdk_hosting ${CMAKE_DL_LIBS})
             add_test(NAME vst3.lifecycle COMMAND convolver_vst3_lifecycle ${CONVOLVER_LIFECYCLE_LENGTH})
             # COST: about 100 s on Windows CI, so ctest --parallel starts it first (CI-9).
             # TIMEOUT as au.lifecycle and lv2.lifecycle have: the Intel macOS candidate
@@ -486,11 +483,7 @@ foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst
         convolver_vst3_editor_tests convolver_vst3_restore_benchmark convolver_vst3_moduleinfo_reader)
     if(TARGET ${target})
         target_include_directories(${target} SYSTEM PRIVATE "${SDK_ROOT}")
-        if(MSVC)
-            target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
-        else()
-            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
+        convolver_warnings(${target})
     endif()
 endforeach()
 

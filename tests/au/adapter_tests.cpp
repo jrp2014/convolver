@@ -5,6 +5,9 @@
 // malformed presets, bypass as a property, the output silence flag, and no
 // allocation while rendering.
 #include "../native/cases.hpp"
+#include "../native/require.hpp"
+#include "../native/riff_wave.hpp"
+#include "../native/temp_path.hpp"
 #include "au/au_host.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
@@ -31,7 +34,6 @@
 #include <pthread.h>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -86,10 +88,7 @@ void set_parameter(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue 
 std::string status_text(Unit& unit);
 
 namespace {
-void require(bool condition, const std::string& message) {
-    if (!condition)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 // Two inputs to six outputs, a distinct response on every route, as a crossover.
 Configuration crossover(int rate) {
@@ -1575,43 +1574,16 @@ void wider_inputs() {
     }
 }
 
-// A 16-bit PCM WAV with two channels at `rate`: an impulse and seven zeros.
-void write_impulse_wav(const std::string& path, std::uint32_t rate) {
-    std::ofstream out(path, std::ios::binary);
-    const auto put = [&](std::uint32_t value, int bytes) {
-        for (int i = 0; i < bytes; ++i)
-            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const std::uint32_t frames = 8, channels = 2, data = frames * channels * 2;
-    out.write("RIFF", 4);
-    put(36 + data, 4);
-    out.write("WAVEfmt ", 8);
-    put(16, 4);
-    put(1, 2);
-    put(channels, 2);
-    put(rate, 4);
-    put(rate * channels * 2, 4);
-    put(channels * 2, 2);
-    put(16, 2);
-    out.write("data", 4);
-    put(data, 4);
-    for (std::uint32_t f = 0; f < frames; ++f)
-        for (std::uint32_t c = 0; c < channels; ++c)
-            put(f == 0 ? 16384 : 0, 2);
-    require(static_cast<bool>(out), "could not write the WAV " + path);
-}
+using ::convolver::test::write_impulse_wav;
 
 // PLUG-42, jrp's review of #258: an IR file chosen in the window while the
 // host renders, with no filter that suits it playing, is kept as a preset
 // is (it was refused and saved as a failed load); one chosen while a
 // suiting filter plays is still refused, and that filter stays.
 void chosen_file_kept() {
-    const auto folder = std::filesystem::temp_directory_path() /
-                        ("convolver-au-chosen-kept-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(folder);
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-kept");
     const auto wav = (folder / "slow.wav").string();
-    write_impulse_wav(wav, 44100);
+    write_impulse_wav(wav, 44100, 2, 8);
     const auto choose = [](Unit& unit, const std::string& path) {
         const auto value = CFStringCreateWithBytes(
             nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
@@ -1652,12 +1624,9 @@ void chosen_file_kept() {
 // thread (AU-17), as the unit's other notices are; chosen on the main
 // thread, they arrive at once.
 void chosen_file_notices() {
-    const auto folder = std::filesystem::temp_directory_path() /
-                        ("convolver-au-chosen-notices-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(folder);
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-notices");
     const auto wav = (folder / "room.wav").string();
-    write_impulse_wav(wav, 48000);
+    write_impulse_wav(wav, 48000, 2, 8);
     const auto choose = [](Unit& unit, const std::string& path) {
         const auto value = CFStringCreateWithBytes(
             nullptr, reinterpret_cast<const UInt8*>(path.data()), static_cast<CFIndex>(path.size()),
@@ -1705,10 +1674,7 @@ void chosen_file_notices() {
 // convolver-preset) leaves them; another plug-in's preset, a damaged one and
 // one with no filter are refused, saying what to do, and change nothing.
 void chosen_preset() {
-    const auto folder = std::filesystem::temp_directory_path() /
-                        ("convolver-au-chosen-preset-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(folder);
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-preset");
     const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
         const auto path = folder / name;
         std::ofstream out(path, std::ios::binary);
@@ -1824,10 +1790,7 @@ void report_count() {
 // details. An older preset still shows the name saved with it, and a filter
 // file chosen directly shows its own name and clears the preset's.
 void preset_name_heading() {
-    const auto folder = std::filesystem::temp_directory_path() /
-                        ("convolver-au-preset-name-" + std::to_string(::getpid()));
-    std::filesystem::remove_all(folder);
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-preset-name");
     const auto names = [](Unit& unit) {
         CFTypeRef value = nullptr;
         UInt32 size = sizeof value;
@@ -1903,7 +1866,7 @@ void preset_name_heading() {
 
     // A filter file chosen directly clears the preset's name.
     const auto wav = (folder / "room.wav").string();
-    write_impulse_wav(wav, 48000);
+    write_impulse_wav(wav, 48000, 2, 8);
     require(choose(reopened, wav), "a WAV chosen after a named preset was refused");
     expect(reopened, "room.wav", "room.wav", "a WAV chosen after a named preset");
     require(reopened.saved().preset_name.empty(), "a chosen WAV kept the preset's name");

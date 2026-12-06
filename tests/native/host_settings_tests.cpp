@@ -2,12 +2,14 @@
 // PLUG-10: HostProcessor's settings (gain and mix), checked against the
 // direct double-precision oracle, sample by sample through their ramps, and
 // without allocation on the audio thread.
+#include "audio_thread_allocation.hpp"
 #include "cases.hpp"
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
 #include "host_activation.hpp"
 #include "host_log.hpp"
 #include "oracle.hpp"
+#include "require.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -21,36 +23,9 @@
 #include <string>
 #include <vector>
 
-thread_local bool audio_thread = false;
-void* operator new(std::size_t n) {
-    if (audio_thread)
-        std::abort();
-    if (auto p = std::malloc(n ? n : 1))
-        return p;
-    throw std::bad_alloc();
-}
-// GCC warns that free() here mismatches the operator new above once this
-// delete is inlined; both use malloc's heap, so the pair matches.
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
-#endif
-void operator delete(void* p) noexcept {
-    if (audio_thread && p)
-        std::abort();
-    std::free(p);
-}
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
-#include "replaced_allocation.hpp"
-
 using namespace convolver;
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 double worst_relative = 0; // The worst oracle error, relative to the case's output peak.
 std::string worst_case;
 double worst_mode_relative = 0; // The same for the Estimated and Clip-safe cases.
