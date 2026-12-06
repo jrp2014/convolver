@@ -855,7 +855,8 @@ It uses `clang++` by default; `CXX` may name a Clang executable (not a command
 with flags). For documentation only, run
 `python3 tests/regression/documentation_regressions.py`; no compiler is needed.
 
-The GitHub Actions workflow runs the CMake/CTest entry point on macOS and Linux.
+The native workflow's Linux Clang job runs the CMake/CTest entry point; the
+macOS job leaves it out, as the suites test only `historical/` (CI-86).
 Adding a workflow file does not establish that its remote jobs have passed.
 
 ## Historical coverage

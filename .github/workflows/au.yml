@@ -343,10 +343,12 @@ jobs:
       # FFT-7: PFFFT is a Mac build option beside Accelerate, the default.
       # The component built with it, its in-process tests and au.bundle,
       # which checks that PFFFT's and Ooura's notices are inside and that
-      # the executable exports only the factory.
+      # the executable exports only the factory. Pull requests skip it, as
+      # the Mac ships Accelerate (CI-86); pushes to main, the weekly run and
+      # the release tag's dispatch build it.
       - name: Configure the PFFFT build (Release)
         id: pffft-configure
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
         run: >-
           cmake -S . -B build-au-pffft -DCMAKE_BUILD_TYPE=Release
           -DCONVOLVER_BUILD_AU=ON "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK"
