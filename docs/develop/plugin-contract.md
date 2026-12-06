@@ -1042,12 +1042,13 @@ A new Latency while active (the Audio Unit, VST3 since VST3-16, and LV2
 with a worker) replaces the whole `HostProcessor`, since the block size
 changes. The adapter builds it on the control side and offers it to the
 audio side. Who may use a processor, and when a replaced one is freed
-(PLUG-39 step 3, under jrp's conditions of 13 November 2026), as VST3 and
-the Audio Unit do it with `PlayingProcessor` ([implementation map](architecture.md)):
+(PLUG-39 step 3, under jrp's conditions of 13 November 2026), as every
+format does it with `PlayingProcessor` (LV2 since LV2-10;
+[implementation map](architecture.md)):
 
 - **Every reader is protected.** Each call that uses the processor (VST3's
   `process()` and `setProcessing()`, which hosts may call on different
-  threads; the Audio Unit's `Render`) adopts the newest offer when it
+  threads; the Audio Unit's `Render`; LV2's `run()`) adopts the newest offer when it
   starts and holds it, in a mark of its own, until it returns. Nothing a
   mark holds is freed.
 - **The host reads the new latency at once.** The offered processor's
@@ -1071,10 +1072,11 @@ the Audio Unit do it with `PlayingProcessor` ([implementation map](architecture.
   processor rather than wait under its control lock, since a render's
   input callback may call into the unit.
 
-LV2 offers the new processor through `handover`, which `run()` takes
-at the start of its next call; the control side frees the one before
-(`retiring`) once `run()` has taken it (`retire()`), and the latency port
-follows from that call, since only `run()` writes ports.
+In LV2, `run()` adopts the new processor at the start of its next call,
+and the latency port follows from that call, since only `run()` writes
+ports. LV2 forbids `run()` during `deactivate()` and `cleanup()`; a host
+that overlaps them anyway has the call it is in waited for before its
+processor is freed.
 
 The new processor starts with empty history, so the sound pauses for the
 new latency and a sounding tail is cut.

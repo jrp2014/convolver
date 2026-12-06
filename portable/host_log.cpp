@@ -372,6 +372,46 @@ GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,
     return change;
 }
 
+LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
+                             const HostSettings& chosen, bool bypassed, std::size_t before,
+                             void (*prepare)(), ProcessorOffer offer,
+                             const void* context) noexcept {
+    LatencyChange change;
+    std::string why;
+    try {
+        if (prepare)
+            prepare();
+        // Nothing after start() can fail. The audio side plays the new
+        // processor from its next call; the one it replaces is freed once
+        // the audio side has let it go.
+        offer(context, filter.start(host, max_frames, chosen, bypassed));
+        change.changed = true;
+    } catch (const std::exception& e) {
+        try {
+            why = detail::advice_line(detail::advice_of(e));
+        } catch (...) {
+        }
+    } catch (...) {
+    }
+    // If it failed, the processor playing keeps its latency, and the
+    // window's report says the chosen one is not in use.
+    change.problem = !change.changed;
+    try { // Best effort: out of memory for the line changes nothing else.
+        const auto frames = chosen.latency;
+        change.line = change.changed
+                          ? "Latency changed from " + std::to_string(before) + " to " +
+                                std::to_string(frames) +
+                                " frames; the sound paused briefly while the filter engine "
+                                "restarted."
+                          : "Latency " + std::to_string(frames) +
+                                " frames could not be applied, so the plug-in keeps " +
+                                std::to_string(before) + " frames" +
+                                (why.empty() ? std::string(".") : ": " + why);
+    } catch (...) {
+    }
+    return change;
+}
+
 std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     if (s.gain_mode == GainMode::set)
         return {};

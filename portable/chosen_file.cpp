@@ -90,4 +90,40 @@ read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
         *filter_name = std::move(kept_name);
     return state;
 }
+
+ChosenFileCheck chosen_file_check(const HostFilter& filter, HostLoadCheck check,
+                                  std::optional<HostLayout> host) noexcept {
+    ChosenFileCheck c;
+    c.host = host;
+    c.settled = check != HostLoadCheck::keep_until_suited;
+    c.keep_unsuited = c.settled && !filter.plays_suiting();
+    return c;
+}
+
+HostRequest chosen_file_request(const std::string& path) {
+    HostRequest request{HostFilterSource::file, path, 0};
+    request.kind = HostRequestKind::chosen_file;
+    return request;
+}
+
+ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& check,
+                               const detail::SoundFiles& reader) {
+    ChosenFile chosen{chosen_file_request(path), std::nullopt, {}};
+    auto& r = chosen.request;
+    // The files it was read from, so the window can reload it (VST3-11).
+    chosen.state = read_chosen_file(path, check.host, reader, chosen.failure, &r.files,
+                                    &r.wider_entry, check.settled, check.keep_unsuited, &r.name);
+    return chosen;
+}
+
+std::string retaken_list(HostFilter& filter, bool playing) noexcept {
+    if (!playing)
+        return {};
+    try {
+        return filter.take_unsettled_list();
+    } catch (...) { // Out of memory: the refusal's advice stays.
+        return {};
+    }
+}
+
 } // namespace convolver

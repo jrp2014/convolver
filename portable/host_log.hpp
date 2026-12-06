@@ -4,7 +4,9 @@
 #include "convolver/host.hpp"
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <type_traits>
 
 // DIAG-1: the Convolver log, where plug-ins without a host log interface (VST3,
 // Audio Unit) write what they load and start with, and why a filter was refused
@@ -154,6 +156,40 @@ GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,
     return change_gain_mode(
         filter, chosen, [](const void* p) { return (*static_cast<const Playing*>(p))(); },
         &playing);
+}
+// PLUG-71: a new Latency while a processor plays, the same in every format.
+// After `prepare` (the adapter's test hook, which may throw; null for none),
+// builds the processor for `host` with `chosen`, whose latency is the new
+// one, as an activation builds it (HostFilter::start()), and hands it to
+// `offer`, which must not fail, so that what plays, the latency the host
+// reads and the status change together (ROBUST-8). If it cannot be built,
+// the processor playing keeps playing at `before` frames. Then the line to
+// log, and whether it reports a problem (the Latency could not be applied).
+// Never throws: out of memory for the line leaves it empty. Each adapter
+// keeps its own scheduling, fault reports, status and host notifications
+// around it. `offer` is any callable taking the processor, declared
+// noexcept; it is passed by address, as change_gain_mode()'s lookup is.
+struct LatencyChange {
+    bool changed = false;
+    std::string line;
+    bool problem = false;
+};
+using ProcessorOffer = void (*)(const void* offer, std::unique_ptr<HostProcessor>) noexcept;
+LatencyChange change_latency(HostFilter&, const HostLayout& host, std::size_t max_frames,
+                             const HostSettings& chosen, bool bypassed, std::size_t before,
+                             void (*prepare)(), ProcessorOffer, const void* offer) noexcept;
+template <class Offer>
+LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::size_t max_frames,
+                             const HostSettings& chosen, bool bypassed, std::size_t before,
+                             void (*prepare)(), const Offer& offer) noexcept {
+    static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>>,
+                  "handing the processor over must not fail (ROBUST-8)");
+    return change_latency(
+        filter, host, max_frames, chosen, bypassed, before, prepare,
+        [](const void* o, std::unique_ptr<HostProcessor> next) noexcept {
+            (*static_cast<const Offer*>(o))(std::move(next));
+        },
+        &offer);
 }
 // PLUG-50: under the window's Gain row in Estimated and Clip-safe, what the
 // gain box (gain_played()) cannot say: that each filter plays at its own

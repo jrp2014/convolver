@@ -607,9 +607,9 @@ HostRequest HostFilter::numbered(HostRequest request) {
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
     touch();
-    if (current_.filter)
+    if (state_.holds() == State::Holds::filter)
         return;
-    failed_ = true;
+    state_.fail_request();
     // Silencing again, after an earlier failed request, changes nothing.
     if (playing)
         playing->silence();
@@ -870,8 +870,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             const bool dry_before =
                 current_.filter && !plays_suiting() &&
                 unplayed_dry(&*current_.filter, true, *host) == HostDrySignal::present;
-            const bool heard_before =
-                plays_suiting() || (!current_.filter && !failed_) || (dry_before && !kept_dry);
+            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing ||
+                                      (dry_before && !kept_dry);
             const auto before = counting ? counting->publications() : 0;
             try {
                 if (accepted.filter && !kept_failure) {
@@ -883,8 +883,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // (no failure found at activation keeps it silent), and
                     // equal in full, not by name or identity alone. A
                     // session the host is opening keeps nothing from before.
-                    playback.playing = same && !failed_ && !activation_failure_ &&
-                                       request.kind != HostRequestKind::session;
+                    playback.playing =
+                        same && plays_suiting() && request.kind != HostRequestKind::session;
                     install(playback);
                 } else {
                     install(unfiltered);
@@ -918,16 +918,18 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
                   std::is_nothrow_move_assignable_v<Advice>);
+    // PLUG-72: what is kept and how it plays, as one value; kept_failure is
+    // built only from a filter.
+    state_ = State(accepted.filter != nullptr, state.failed, kept_failure.has_value(),
+                   request.kind == HostRequestKind::chosen_file &&
+                       check == HostLoadCheck::keep_until_suited);
     current_ = std::move(accepted);
     estimating_ = estimating;
-    failed_ = state.failed;
-    awaiting_ =
-        request.kind == HostRequestKind::chosen_file && check == HostLoadCheck::keep_until_suited;
     accepted_ = std::move(request);
     if (offered)
         offered_name_ = std::move(offered);
     load_failure_ = std::move(saved_failure);
-    activation_failure_ = std::move(kept_failure);
+    start_failure_ = std::move(kept_failure);
     notice_ = std::move(notice);
     // A new filter, or a new start for the same one: Fault clears. One
     // snapshot of the processor's counts is the baseline of both the audio
@@ -960,7 +962,7 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
     HostActivation a;
     const auto& filter = current_.filter;
     if (!filter) {
-        a.playback = unfiltered_playback(host, failed_, !failed_);
+        a.playback = unfiltered_playback(host, failed(), !failed());
         return a;
     }
     if (auto m = mismatch(*filter, host, "the saved filter")) {
@@ -982,7 +984,8 @@ static_assert(std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
 
 void HostFilter::activate(HostActivation&& a) noexcept {
     touch();
-    activation_failure_ = std::move(a.failure);
+    state_.started(a.failure.has_value());
+    start_failure_ = std::move(a.failure);
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
     changed_ = false;
@@ -1018,7 +1021,7 @@ bool HostFilter::estimate(bool on, const std::function<void(const FilterGains&)>
 bool HostFilter::take_estimate(const FilterGains& gains,
                                const std::function<void(const FilterGains&)>& apply) {
     touch(); // A new figure also changes the report while playback is waiting.
-    if (activation_failure_ || failed_) {
+    if (!plays_suiting()) {
         current_.gains = gains;
         return false; // It does not suit the host, or failed: silence plays.
     }
@@ -1101,7 +1104,8 @@ void HostFilter::fail_activation_unexplained() noexcept {
     notice_ = {};
     faults_ = cleared_ = observed_ = {};
     changed_ = false;
-    HostFailure& f = activation_failure_.emplace(); // Empty strings: nothing allocated.
+    HostFailure& f = start_failure_.emplace(); // Empty strings: nothing allocated.
+    state_.not_started();
     f.kind = HostFailureKind::activation;
     f.request.source = accepted_.source;
     f.request.number = accepted_.number;
@@ -1114,7 +1118,7 @@ void HostFilter::fail_activation_unexplained() noexcept {
 }
 
 void HostFilter::explain_activation(std::string why) {
-    auto& f = *activation_failure_;
+    auto& f = *start_failure_;
     Advice message{"the filter could not be started when the host started the plug-in" +
                        (why.empty() ? std::string() : ": " + why),
                    why.empty() ? "Memory may have run out."

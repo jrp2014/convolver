@@ -3949,9 +3949,27 @@ void long_callbacks_chunked() {
                 "the six-input filter after the crossfade, frame " + std::to_string(i));
 }
 
+// LV2-10: a processor's serial is new to the process, also for one built
+// after another was freed, so LV2's run() tells a new processor from the one
+// it played even when the new one occupies the freed one's memory.
+void processor_serials_are_new() {
+    const HostLayout stereo{48000, 2, 2};
+    const auto build = [&] {
+        return std::make_unique<HostProcessor>(unfiltered_playback(stereo, false, true), 64);
+    };
+    auto first = build();
+    const auto one = first->serial();
+    first.reset();
+    const auto second = build();
+    const auto third = build();
+    require(one != 0 && second->serial() > one && third->serial() > second->serial(),
+            "each processor's serial is new and larger than the ones before");
+}
+
 int main() {
     const auto failed = convolver::test::run_cases(
         {
+            {"processor_serials_are_new", processor_serials_are_new},
             {"numeric<float>", numeric<float>},
             {"numeric<double>", numeric<double>},
             {"lifecycle", lifecycle},

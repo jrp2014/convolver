@@ -302,8 +302,7 @@ uint32 PLUGIN_API Processor::getTailSamples() {
 }
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
-    tail_.store({static_cast<std::uint32_t>(p ? p->tail_frames() : filter_.filter_tail()),
-                 !p && filter_.filter() ? filter_.filter()->sample_rate : 0});
+    tail_.store(published_tail(p, filter_)); // PLUG-71: as the Audio Unit publishes it.
     active_latency_.store(p ? p->latency_frames() : inactive);
 }
 HostSettings Processor::settings() const noexcept {
@@ -688,11 +687,7 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown, LoadA
         // read again once the window sees the host playing audio, as if
         // chosen again; the window's read comes on the UI thread, as a
         // chosen file does.
-        if (settling_.playing())
-            try {
-                list = filter_.take_unsettled_list();
-            } catch (...) { // Out of memory: the refusal's advice stays.
-            }
+        list = retaken_list(filter_, settling_.playing());
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
         if (list.empty() && !observe_faults_if_due(true) && unlogged_.empty())
@@ -769,39 +764,15 @@ void Processor::choose_latency(std::size_t frames) noexcept {
         return;
     }
     observe_faults(); // Before the processor that counted them goes.
-    bool changed = false;
-    std::string why;
-    try {
-        if (latency_preparation_for_tests)
-            latency_preparation_for_tests();
-        // Nothing after start() can fail: what plays, what the host reads
-        // and what the status says change together (ROBUST-8). process()
-        // plays it from its next block; the one it replaces is freed by a
-        // later control call once process() has let it go.
-        playing_.offer(
-            filter_.start(*started, processSetup.maxSamplesPerBlock, settings(), bypass_.load()));
-        publish_timing();
-        changed = true;
-    } catch (const std::exception& e) {
-        try {
-            why = detail::advice_line(detail::advice_of(e));
-        } catch (...) {
-        }
-    } catch (...) {
-    }
-    // If it failed, the running processor keeps playing at its latency, and
-    // the window's report says the chosen one is not in use.
-    try { // Best effort: out of memory for the line changes nothing else.
-        log(changed ? "Latency changed from " + std::to_string(before) + " to " +
-                          std::to_string(frames) +
-                          " frames; the sound paused briefly while the filter engine restarted."
-                    : "Latency " + std::to_string(frames) +
-                          " frames could not be applied, so the plug-in keeps " +
-                          std::to_string(before) + " frames" +
-                          (why.empty() ? std::string(".") : ": " + why),
-            !changed);
-    } catch (...) {
-    }
+    // PLUG-71: the same change in every format. process() plays the new
+    // processor from its next block.
+    const auto change = change_latency(
+        filter_, *started, processSetup.maxSamplesPerBlock, settings(), bypass_.load(), before,
+        latency_preparation_for_tests, [this](std::unique_ptr<HostProcessor> next) noexcept {
+            playing_.offer(std::move(next));
+            publish_timing();
+        });
+    log(change.line, change.problem); // An empty line (out of memory) logs nothing.
 }
 void Processor::choose_gain_mode(GainMode mode) noexcept {
     const bool estimate = mode == GainMode::estimate;
@@ -1027,20 +998,17 @@ bool Processor::load_file(std::string_view chosen, std::optional<HostSettings>& 
     return true;
 }
 bool Processor::install_chosen(const std::string& path, std::optional<HostSettings>& settings) {
-    HostRequest request{HostFilterSource::file, path, 0};
-    request.kind = HostRequestKind::chosen_file;
     // PLUG-27: a file that does not suit the host is refused only while the
     // host plays audio through the plug-in. Otherwise its rate and channels
     // may be a placeholder (Audacity sets its window's copy up at 44.1 kHz
     // whatever the project's rate), so a single filter is read as it is and
     // kept, checked when the host starts the plug-in; a list chooses its
     // entry for the configuration the host last started with, or waits for
-    // one (read_filter_file()).
-    const bool settled = load_check(request.kind) != HostLoadCheck::keep_until_suited;
-    // PLUG-42: settled, with nothing suiting playing, a single filter that
-    // does not suit is kept as a preset would be, not refused.
-    const bool keep_unsuited = settled && !filter_.plays_suiting();
-    const auto host = known_layout();
+    // one (read_filter_file()). PLUG-42: settled, with nothing suiting
+    // playing, a single filter that does not suit is kept as a preset would
+    // be, not refused. PLUG-71: read as the Audio Unit reads it.
+    const auto check =
+        chosen_file_check(filter_, load_check(HostRequestKind::chosen_file), known_layout());
     const auto* reader = files_;
     if (!reader) {
         filter_.reject(HostFailureKind::filter_file,
@@ -1050,21 +1018,19 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
                         "Make a preset from it with convolver-preset, and load the preset "
                         "instead.",
                         {}},
-                       request);
+                       chosen_file_request(path));
         return false;
     }
-    FilterFileFailure why;
-    // The files it was read from, so the window can reload it (VST3-11).
-    // PLUG-26: a Convolver .vstpreset too.
-    // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
-    // preset's own name (HostState::preset_name).
-    auto next = read_chosen_file(path, host, *reader, why, &request.files, &request.wider_entry,
-                                 settled, keep_unsuited, &request.name);
-    if (!next) {
-        filter_.reject(why.kind, why.message, request, why.filter());
+    // PLUG-26: a Convolver .vstpreset too. PLUG-53: a chosen .vstpreset's
+    // filter file name, shown beside the preset's own name
+    // (HostState::preset_name).
+    auto chosen = read_chosen_request(path, check, *reader);
+    if (!chosen.state) {
+        const auto& why = chosen.failure;
+        filter_.reject(why.kind, why.message, chosen.request, why.filter());
         return false;
     }
-    settings = install(std::move(*next), request);
+    settings = install(std::move(*chosen.state), chosen.request);
     return true;
 }
 Advice Processor::notice() {

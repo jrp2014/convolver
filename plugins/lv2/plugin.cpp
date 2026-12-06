@@ -15,8 +15,8 @@
 //   restore() are never called at the same time as run() (the plug-in does not
 //   declare state:threadSafeRestore). They take the control lock.
 // - save() may run at the same time as run(). It takes the control lock and
-//   touches no port, and nothing run() writes except atomics (retire()
-//   reads `handover`).
+//   touches no port, and nothing run() writes except atomics (freeing a
+//   replaced processor reads run()'s mark in `processors`).
 //
 // Filters arrive two ways:
 // - Through state: the encoded host state under <base>state (convolver-preset
@@ -34,10 +34,12 @@
 // Settings (LV2-7, PLUG-10): run() hands the Gain and Mix ports to the
 // processor on every call, as the VST3 adapter does. A processor's latency
 // is fixed, so a new Latency while active asks the worker for a processor
-// built with it; work() builds it under the control lock and hands it over
-// through `handover`, which run() takes at the start of its next call. The
-// control side keeps the processor run() may still be using (`retiring`)
-// until run() has taken the new one. Without a worker, a new Latency plays
+// built with it; work() builds it under the control lock and offers it
+// through `processors` (PlayingProcessor, LV2-10, as VST3 and the Audio
+// Unit hand theirs over), which run() adopts at the start of its next call.
+// A replaced processor is freed by a later control call once run() no
+// longer holds it, and deactivate() and cleanup() wait for a run() still
+// holding one, should a host overlap them. Without a worker, a new Latency plays
 // from the next activation. One Latency request waits at a time, and work()
 // builds the newest Latency, so automating it does not flood the worker.
 //
@@ -61,6 +63,7 @@
 #include "filter_file.hpp"
 #include "host_estimator.hpp"
 #include "host_log.hpp"
+#include "playing_processor.hpp"
 #include "presets.hpp"
 #include <algorithm>
 #include <array>
@@ -169,12 +172,10 @@ struct Instance {
     // Control side, under `control`.
     std::mutex control;
     HostFilter filter{max_channels};
-    // Exists while active: the newest processor, which control calls use.
-    // After a new Latency it may not play yet (run() has not taken it).
-    std::unique_ptr<HostProcessor> host;
-    // The processor before `host`, which run() may still play until it takes
-    // `handover`; freed once it has (retire()).
-    std::unique_ptr<HostProcessor> retiring;
+    // LV2-10: the processors run() plays. The newest exists while active,
+    // and control calls use it (host()); after a new Latency it may not play
+    // yet (run() has not adopted it). One reader: run().
+    PlayingProcessor<HostProcessor, 1> processors;
     // The filter that plays: the request that installed it and its file
     // (empty when it came from state alone). Generations only increase.
     std::uint64_t installed = 0;
@@ -191,9 +192,6 @@ struct Instance {
     // starts with. The latency is the chosen one, which may not play yet.
     std::atomic<double> gain_db{0}, mix{1};
     std::atomic<std::size_t> latency_wanted{default_host_latency};
-    // A processor work() built for a new Latency, for run() to take (null
-    // once taken). Owned by `host` meanwhile.
-    std::atomic<HostProcessor*> handover{nullptr};
     // The Latency the newest processor was built with, or last failed to be
     // (not asked for again unless chosen again), and whether a Latency
     // request waits for the worker (one at a time). work() sets the first
@@ -233,10 +231,14 @@ struct Instance {
 
     // Audio side: run() and work_response(), and restore(), which never
     // runs at the same time as them.
-    HostProcessor* playing = nullptr; // What run() plays: `host` or `retiring`.
-    std::uint64_t answered = 0;       // The newest request answered.
-    std::uint64_t refused_here = 0;   // A request run() answered itself with "load failed".
-    std::uint64_t reported = 0;       // The installed generation the notify port last named.
+    // What run() plays, adopted from `processors`: set only inside run(),
+    // which holds it, and cleared before run() returns, as a control call
+    // may free it then.
+    HostProcessor* playing = nullptr;
+    std::uint64_t played = 0;       // Its HostProcessor::serial(), 0 for none.
+    std::uint64_t answered = 0;     // The newest request answered.
+    std::uint64_t refused_here = 0; // A request run() answered itself with "load failed".
+    std::uint64_t reported = 0;     // The installed generation the notify port last named.
     std::array<char, max_path_bytes> reported_path{};
     std::size_t reported_length = 0;
     bool notify = false; // Send patch:Set with the reported path at the end of run().
@@ -260,30 +262,26 @@ struct Instance {
         s.gain_mode = gain_mode.load(std::memory_order_relaxed);
         return s;
     }
-    // Control side: frees the processor run() played before `host`, once
-    // run() has taken `host` (so run() no longer uses it and never will).
+    // Control side: the newest processor, null while inactive.
+    HostProcessor* host() const noexcept {
+        return processors.newest();
+    }
+    // Control side: frees the processors run() no longer holds.
     void retire() noexcept {
-        if (retiring && !handover.load(std::memory_order_acquire))
-            retiring.reset();
+        processors.reclaim();
     }
-    // Control side: makes `next` the newest processor and offers it to run().
+    // Control side: makes `next` the newest processor, which run() adopts
+    // at its next call.
     void stage(std::unique_ptr<HostProcessor> next) noexcept {
-        if (handover.exchange(next.get(), std::memory_order_acq_rel)) {
-            // run() never took the previous one, `host`, so it never played;
-            // run() still plays `retiring`.
-            host = std::move(next);
-        } else {
-            // run() plays `host`: the one before it is no longer used.
-            retiring = std::move(host);
-            host = std::move(next);
-        }
+        processors.offer(std::move(next));
     }
-    // Not at the same time as run(): no processor is offered or kept any more.
+    // Deactivation and cleanup, when LV2 forbids run() (if a host runs it
+    // anyway, the call it is in is waited for): no processor is offered or
+    // kept any more.
     void drop_processors() noexcept {
-        handover.store(nullptr, std::memory_order_relaxed);
+        processors.clear();
         playing = nullptr;
-        retiring.reset();
-        host.reset();
+        played = 0;
     }
     // PLUG-39 step 4: the record's status in the shared order, mapped to the
     // port's values (port_status(), which shows Mismatch as Load failed).
@@ -297,9 +295,10 @@ struct Instance {
     // earlier call explained.
     // Returns the processor's fault total it explained up to.
     std::uint64_t log_faults() noexcept {
-        if (!host)
+        const auto* const newest = host();
+        if (!newest)
             return 0;
-        const auto totals = host->faults();
+        const auto totals = newest->faults();
         try {
             if (const auto fresh = filter.observe(totals); fresh.any())
                 log_error(fault_message(fresh));
@@ -311,8 +310,8 @@ struct Instance {
     void log_rejection() noexcept {
         try {
             if (filter.rejection())
-                log_error(
-                    rejected_line(filter, host != nullptr, bypass.load(std::memory_order_relaxed)));
+                log_error(rejected_line(filter, host() != nullptr,
+                                        bypass.load(std::memory_order_relaxed)));
         } catch (...) { // Out of memory for the line: the status port still shows it.
         }
     }
@@ -350,8 +349,7 @@ struct Instance {
     // the accepted filter wants in Estimated, if any; says why it could not
     // be found when no thread could start and finding it in place failed.
     void search_estimate() noexcept {
-        const auto why =
-            convolver::search_estimate(estimator, filter, [this] { return host.get(); });
+        const auto why = convolver::search_estimate(estimator, filter, [this] { return host(); });
         if (!why.empty())
             try {
                 log_error(estimate_not_found_line(why));
@@ -367,7 +365,7 @@ struct Instance {
             if (closing)
                 return;
             const auto change = convolver::estimate_ready(filter, settings(), found, why,
-                                                          [this] { return host.get(); });
+                                                          [this] { return host(); });
             if (change.line.empty())
                 return;
             update_status();
@@ -382,7 +380,7 @@ struct Instance {
     // (memory ran out building the message) still fails a first load, which
     // plays silence rather than the unfiltered input.
     void fail_unrecorded() noexcept {
-        filter.fail_request(host.get());
+        filter.fail_request(host());
         update_status();
     }
     // Records a request run() could not hand to the worker, unless a newer
@@ -410,7 +408,7 @@ struct Instance {
                 {HostFilterSource::file, "", generation});
         } catch (...) { // Out of memory for the message: failed all the same, below.
         }
-        filter.fail_request(host.get()); // A failed first load plays silence.
+        filter.fail_request(host()); // A failed first load plays silence.
         update_status();
         log_rejection();
     }
@@ -597,7 +595,7 @@ GainModeChange choose_gain_mode(Instance& p) noexcept {
     // happening, as the other formats' Status text does. Only while a
     // processor plays (not in activate(), which finds it before building
     // one) and when there is an estimate to look for.
-    if (estimate && p.host && p.filter.filter() && !p.filter.gains().estimate_db &&
+    if (estimate && p.host() && p.filter.filter() && !p.filter.gains().estimate_db &&
         !p.filter.gains().estimate_failed) {
         try { // Best effort: out of memory for the line changes nothing else.
             p.log_note("Finding the filter's estimate for Estimated; the filter plays at "
@@ -609,7 +607,7 @@ GainModeChange choose_gain_mode(Instance& p) noexcept {
     auto chosen = p.settings();
     chosen.gain_mode = mode;
     // PLUG-64: the same change in every format.
-    auto change = change_gain_mode(p.filter, chosen, [&p] { return p.host.get(); });
+    auto change = change_gain_mode(p.filter, chosen, [&p] { return p.host(); });
     p.update_status();
     return change;
 }
@@ -673,25 +671,26 @@ void activate_locked(Instance& p) {
     // PLUG-10: Estimated's figure before the processor is built, so a restored
     // session plays it from the first frame (activate() is not real-time).
     activate_gain_mode(p);
+    std::unique_ptr<HostProcessor> next;
     try {
         // A fresh processor: the filter plays from the first frame, its tail
         // and history start afresh, and LV2's activate() is also its reset.
-        p.host = p.filter.start(p.layout, p.max_block, settings,
-                                p.bypass.load(std::memory_order_relaxed));
+        next = p.filter.start(p.layout, p.max_block, settings,
+                              p.bypass.load(std::memory_order_relaxed));
     } catch (const std::exception& e) {
         record_activation_failure(p, &e);
     } catch (...) {
         record_activation_failure(p, nullptr);
     }
-    if (!p.host) {
+    if (!next) {
         try {
             // LV2's activate() cannot fail, so the host runs it anyway: nothing
             // plays, not even a dry signal, as host_status() says of a filter
             // that could not be started (the other formats refuse the start).
-            p.host = std::make_unique<HostProcessor>(unfiltered_playback(p.layout, true, false),
-                                                     p.max_block, settings, p.layout.inputs);
-            p.host->set_bypass(p.bypass.load(std::memory_order_relaxed));
-            p.host->reset(); // Fully bypassed or silent, without a ramp.
+            next = std::make_unique<HostProcessor>(unfiltered_playback(p.layout, true, false),
+                                                   p.max_block, settings, p.layout.inputs);
+            next->set_bypass(p.bypass.load(std::memory_order_relaxed));
+            next->reset(); // Fully bypassed or silent, without a ramp.
         } catch (...) {
         }
         try { // The line needs memory (ROBUST-7).
@@ -700,7 +699,11 @@ void activate_locked(Instance& p) {
         } catch (...) {
         }
     }
-    p.playing = p.host.get();
+    p.stage(std::move(next));
+    // run() never runs during activate(), so the audio side is ours here:
+    // run() plays this processor from its first call, as one it has adopted
+    // already rather than one built for a new Latency.
+    p.played = p.host() ? p.host()->serial() : 0;
     p.refused_mute = false;
     // Not asked for again unless chosen again, even if it could not be built.
     p.latency_settled.store(settings.latency, std::memory_order_relaxed);
@@ -749,7 +752,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     p.log_faults(); // Explained under the filter that played; a load clears them.
     const auto failed = [&] {
         p.handled = std::max(p.handled, r.generation);
-        p.filter.fail_request(p.host.get());
+        p.filter.fail_request(p.host());
         p.update_status();
         p.log_rejection();
         return Outcome::failed;
@@ -792,14 +795,14 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
         p.filter.load(
             std::move(*next), p.layout,
             [&](const HostPlayback& c) {
-                if (!p.host) { // Inactive: the next activation installs it.
+                if (!p.host()) { // Inactive: the next activation installs it.
                     if (r.generation != newest())
                         throw SupersededRequest();
                     return;
                 }
                 const auto prepare = [&] {
                     try {
-                        return p.host->prepare(c);
+                        return p.host()->prepare(c);
                     } catch (...) { // Out of memory: no failure for an overtaken request.
                         if (r.generation != newest())
                             throw SupersededRequest();
@@ -819,7 +822,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
                     throw SupersededRequest();
                 pause_at(p, WorkerPoint::checked);
                 if (!prepared) {
-                    if (p.host->keep(c))
+                    if (p.host()->keep(c))
                         return;
                     // Its processor met a fault, so it starts afresh, as
                     // before PLUG-38.
@@ -830,9 +833,9 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
                 // 3. Publish. From here on run() must not mute: the filter is
                 // accepted (HostFilter::load commits without throwing).
                 p.unfiltered.store(false, std::memory_order_release);
-                p.host->publish(std::move(*prepared));
+                p.host()->publish(std::move(*prepared));
             },
-            request, p.host.get()); // run() goes on during preparation: one fault snapshot.
+            request, p.host()); // run() goes on during preparation: one fault snapshot.
     } catch (const SupersededRequest&) {
         return Outcome::superseded;
     } catch (...) {
@@ -856,10 +859,10 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
 void apply_latency(Instance& p) noexcept {
     p.record_dropped();
     const auto frames = p.latency_wanted.load(std::memory_order_relaxed);
-    if (!p.host) // Inactive: the next activation builds it.
+    if (!p.host()) // Inactive: the next activation builds it.
         return;
     p.latency_settled.store(frames, std::memory_order_relaxed);
-    const auto before = p.host->latency_frames();
+    const auto before = p.host()->latency_frames();
     if (before == frames)
         return;
     p.log_faults(); // Before the processor that counted them goes.
@@ -870,36 +873,19 @@ void apply_latency(Instance& p) noexcept {
                    std::to_string(before) + " frames while a processor for it is built.");
     } catch (...) {
     }
-    std::string why;
-    bool changed = false;
-    try {
-        auto settings = p.settings();
-        settings.latency = frames;
-        auto next = p.filter.start(p.layout, p.max_block, settings,
-                                   p.bypass.load(std::memory_order_relaxed));
-        pause_at(p, WorkerPoint::latency_built);
-        p.stage(std::move(next)); // Cannot fail (ROBUST-8).
-        changed = true;
-    } catch (const std::exception& e) {
-        try {
-            why = detail::advice_line(detail::advice_of(e));
-        } catch (...) {
-        }
-    } catch (...) {
-    }
+    // PLUG-71: the same change in every format; run() takes the new
+    // processor at the start of its next call.
+    auto settings = p.settings();
+    settings.latency = frames;
+    const auto change = change_latency(p.filter, p.layout, p.max_block, settings,
+                                       p.bypass.load(std::memory_order_relaxed), before, nullptr,
+                                       [&p](std::unique_ptr<HostProcessor> next) noexcept {
+                                           pause_at(p, WorkerPoint::latency_built);
+                                           p.stage(std::move(next));
+                                       });
     p.update_status();
-    try { // Best effort: out of memory for the line changes nothing else.
-        if (changed)
-            p.log_note("Latency changed from " + std::to_string(before) + " to " +
-                       std::to_string(frames) +
-                       " frames; the sound paused briefly while the filter engine restarted.");
-        else
-            p.log_error("Latency " + std::to_string(frames) +
-                        " frames could not be applied, so the plug-in keeps " +
-                        std::to_string(before) + " frames" +
-                        (why.empty() ? std::string(".") : ": " + why));
-    } catch (...) {
-    }
+    if (!change.line.empty()) // Empty when memory ran out for it.
+        change.problem ? p.log_error(change.line) : p.log_note(change.line);
 }
 
 // PLUG-74, under the control lock in work(): Estimated's estimate is found
@@ -1003,8 +989,8 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
                         : std::string(static_cast<const char*>(data) + sizeof r, r.length);
             p.record_dropped();
             answer.outcome = load_request(p, r, path, damaged);
-            if (p.host)
-                p.host->collect();
+            if (p.host())
+                p.host()->collect();
             answer.installed = p.installed;
             answer.length =
                 static_cast<std::uint32_t>(std::min(p.installed_path.size(), max_path_bytes));
@@ -1236,8 +1222,11 @@ void request_gain_mode(Instance& p) {
 void run(LV2_Handle handle, std::uint32_t frames) {
     auto& p = *static_cast<Instance*>(handle);
     const auto ni = p.layout.inputs, no = p.layout.outputs;
-    // LV2-7: a processor built for a new Latency plays from this call on.
-    if (auto* next = p.handover.exchange(nullptr, std::memory_order_acq_rel)) {
+    // LV2-7, LV2-10: a processor built for a new Latency plays from this
+    // call on. Held until run() returns, so the control side never frees it
+    // meanwhile.
+    const auto held = p.processors.hold<0>();
+    if (auto* next = held.get(); next && next->serial() != p.played) {
         // Built before a first load this callback's predecessors refused:
         // silent like the one it replaces. The count first, then the flag,
         // as in refuse_request: a filter the worker publishes into it is
@@ -1247,11 +1236,12 @@ void run(LV2_Handle handle, std::uint32_t frames) {
             if (p.unfiltered.load(std::memory_order_acquire))
                 next->mute(published);
         }
-        p.playing = next;
+        p.played = next->serial();
         // Its fault count starts at 0; a report already queued counts from it.
         if (!p.fault_report_queued.load(std::memory_order_acquire))
             p.faults_reported.store(0, std::memory_order_relaxed);
     }
+    p.playing = held.get();
     read_messages(p);
     read_settings(p);
     request_latency(p);
@@ -1291,6 +1281,7 @@ void run(LV2_Handle handle, std::uint32_t frames) {
         *p.status = static_cast<float>(shown_status(p));
     report_faults(p);
     write_notification(p);
+    p.playing = nullptr; // `held` lets it go now.
 }
 
 void deactivate(LV2_Handle handle) {
@@ -1418,8 +1409,8 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
             // which the host saves itself.
             saved = p.filter.snapshot();
             source = p.installed_path;
-            if (p.host)
-                p.host->collect();
+            if (p.host())
+                p.host()->collect();
         }
         pause_at(p, WorkerPoint::saving);
         const auto bytes = encode_host_state(saved.view());
@@ -1548,8 +1539,8 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
     // recorded, and such a restore keeps the silence instead of retrying;
     // the next activation retries.
     const auto install = [&](const HostPlayback& c) {
-        if (p.host)
-            p.host->play(c);
+        if (p.host())
+            p.host()->play(c);
     };
     // The path that plays if a load succeeds, copied before anything is
     // published so that recording it cannot run out of memory. Running out
@@ -1562,7 +1553,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         // this returns to an empty instance, clears any failure and path, and
         // supersedes loads still outstanding.
         try {
-            p.filter.load(HostState{}, p.layout, install, from_state, p.host.get());
+            p.filter.load(HostState{}, p.layout, install, from_state, p.host());
             loaded = true;
         } catch (...) {
         }
@@ -1572,7 +1563,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
             try {
                 // Bypass is the lv2:enabled port, which the host restores
                 // itself; the state's bypass flag is ignored.
-                p.filter.load(std::move(*next), p.layout, install, from_state, p.host.get());
+                p.filter.load(std::move(*next), p.layout, install, from_state, p.host());
                 loaded = true;
             } catch (...) {
                 status = LV2_STATE_ERR_UNKNOWN;
@@ -1587,7 +1578,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         if (auto next = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
                                          &from_file.wider_entry)) {
             try {
-                p.filter.load(std::move(*next), p.layout, install, from_file, p.host.get());
+                p.filter.load(std::move(*next), p.layout, install, from_file, p.host());
                 loaded = true;
                 p.note_wider_entry();
             } catch (...) {
@@ -1604,7 +1595,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         status = LV2_STATE_SUCCESS;
         p.search_estimate(); // PLUG-74: in Estimated, off restore()'s thread.
     } else {
-        p.filter.fail_request(p.host.get());
+        p.filter.fail_request(p.host());
         if (status == LV2_STATE_SUCCESS)
             status = LV2_STATE_ERR_UNKNOWN;
     }
