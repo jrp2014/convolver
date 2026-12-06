@@ -32,11 +32,12 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/lock"
-          deps="vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk"
+          deps=(vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk)
           python scripts/release/resolve.py dependencies --cache "$RUNNER_TEMP/downloads" \
-            --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" $deps
+            --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" "${deps[@]}"
           python scripts/release/sources.py --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" --fetch \
-            --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources" --github-output "$GITHUB_OUTPUT" $deps
+            --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources" \
+            --github-output "$GITHUB_OUTPUT" "${deps[@]}"
       - name: Build the unchanged adapter test
         shell: pwsh
         run: |
