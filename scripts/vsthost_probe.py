@@ -115,8 +115,15 @@ def audio(app, main):
     time.sleep(7)
     command(main, rec + 'Stop')
     snapshot(app, 'recorder stop')
-    if dialog(app).exists(timeout=2):
-        choose(app, EVIDENCE / 'echo.wav')
+    confirm = app.window(title='vsthost', class_name='#32770')
+    if confirm.exists(timeout=3) and 'save the recording' in str(
+        [c.window_text().lower() for c in confirm.descendants()]
+    ):
+        confirm.child_window(title='&Yes').post_message(0xF5)
+        time.sleep(0.7)
+    choose(app, EVIDENCE / 'echo.wav')
+    if not (EVIDENCE / 'echo.wav').is_file():
+        raise RuntimeError('VSTHost did not save the Wave recording')
     for f in HOST.parent.rglob('*.wav'):
         print('RECORDER WAV', f, f.stat().st_size)
 
@@ -161,6 +168,10 @@ def main():
     snapshot(app, 'after preset import and editor open')
     attempt('wave recording', lambda: audio(app, window))
     attempt('editor checks', lambda: editor_checks(app, window, rate))
+    for menu in ('Performance->Autosave PlugIn Banks', 'PlugIn->Autosave Bank', 'PlugIn->Reload Bank'):
+        if not window.menu_item(menu).is_checked():
+            command(window, menu)
+        print('BANK OPTION', menu, window.menu_item(menu).is_checked())
     command(window, 'Performance->Export')
     choose(app, EVIDENCE / 'echo.vsthostperf')
     command(window, 'Performance->Save')
@@ -188,6 +199,8 @@ def main():
     attempt('reopen editor', lambda: command(window, 'PlugIn->Window->Edit'))
     snapshot(app, 'reopened editor')
     print(LOG.read_text(errors='replace')[-6000:])
+    if not (EVIDENCE / 'echo.wav').is_file():
+        raise RuntimeError('No recorded audio for verification')
 
 
 if __name__ == '__main__':
