@@ -118,6 +118,7 @@ Foundation items are parked by owner decision instead.
 | **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
 | **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
+| **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -874,6 +875,14 @@ and the owner's decision its row names, and keeps its
   After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
   measured before and after with the same test cases, FFT backends and
   sanitizers, and coverage is unchanged.
+
+- [ ] **CI-88 — Test Windows release packages on current and older Windows.**
+  After 1.0, test the same x86 and x64 release packages on `windows-latest`
+  and a representative older supported image. Choose the older image then
+  (Windows Server 2022 is a candidate). **Done when** each package installs
+  on both images and its plug-in loads and processes the smoke-test signal
+  in a host of matching architecture. Record the exact image, Microsoft C++
+  runtime version, package hash and result for each of the four cases.
 
 ## Documented limitations
 
