@@ -34,7 +34,14 @@ jobs:
         run: |
           vcpkg install fftw3:x64-windows-static-md 'libsndfile[core]:x64-windows-static-md'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S . -B build -A x64 -DCONVOLVER_BUILD_VST3=ON "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+          $options = @(
+            '-DCONVOLVER_BUILD_VST3=ON'
+            "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}"
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+            '-DVCPKG_TARGET_TRIPLET=x64-windows-static-md'
+            '-DCONVOLVER_LEGACY_TESTS=OFF'
+          )
+          cmake -S . -B build -A x64 @options
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config Release --target convolver_vst3_tests
       - name: Reproduce the original failure and check the named report
