@@ -38,11 +38,6 @@ def start(module=None):
     print('TOP WINDOWS', [(w.class_name(), w.window_text()) for w in windows])
     main = candidates[0]
     time.sleep(4)
-    welcome = app.window(title='Please contribute!', class_name='#32770')
-    if welcome.exists(timeout=1):
-        print('DISMISSING', welcome.window_text())
-        welcome.child_window(title='OK', class_name='Button').post_message(0xF5)
-        time.sleep(2)
     print('MAIN', main.handle, main.window_text(), main.is_enabled(), 'exit', proc.poll())
     return app, main, proc
 
@@ -150,30 +145,8 @@ def editor_checks(app, window, rate):
     print('COPY DIAGNOSTICS', clipboard.GetData())
 
 
-def prepare_wave_device():
-    if ctypes.windll.winmm.waveOutGetNumDevs():
-        return
-    setup = Path('cable/VBCABLE_Setup_x64.exe').resolve()
-    driver = Application(backend='win32').start(str(setup), work_dir=str(setup.parent))
-    for _ in range(15):
-        for window in driver.windows():
-            for button in window.descendants(class_name='Button'):
-                if button.window_text().replace('&', '').lower().strip() == 'install driver':
-                    print('Installing virtual output with vendor setup')
-                    button.post_message(0xF5)
-                    for _ in range(20):
-                        time.sleep(1)
-                        if ctypes.windll.winmm.waveOutGetNumDevs():
-                            return
-                    snapshot(driver, 'driver installer')
-                    return
-        time.sleep(1)
-    snapshot(driver, 'driver selection')
-
-
 def main():
     EVIDENCE.mkdir(exist_ok=True)
-    attempt('virtual Wave device', prepare_wave_device)
     module = Path(os.environ['COMMONPROGRAMFILES(X86)']) / 'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3'
     print('Wave device counts', ctypes.windll.winmm.waveInGetNumDevs(), ctypes.windll.winmm.waveOutGetNumDevs())
     app, window, proc = start(module)

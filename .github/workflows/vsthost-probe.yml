@@ -48,12 +48,17 @@ jobs:
           Expand-Archive cable.zip cable
           Set-Service Audiosrv -StartupType Manual
           Start-Service Audiosrv
-          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\Tools"
-          $dev = Get-ChildItem $kit -Filter devcon.exe -Recurse -ErrorAction SilentlyContinue |
-            Where-Object FullName -Match '\bx64\b' | Select-Object -First 1
-          if ($dev) {
-            & $dev.FullName install "$PWD\cable\vbMmeCable64_win10.inf" VBAudioVACWDM
-          }
+          $nuget = 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584'
+          curl.exe -fsSL --retry 3 "$nuget/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg" -o wdk.zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead("$PWD/wdk.zip")
+          $entry = $archive.Entries | Where-Object FullName -Like '*/x64/devcon.exe' | Select-Object -First 1
+          [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$PWD/devcon.exe")
+          $archive.Dispose()
+          & .\devcon.exe install "$PWD\cable\vbMmeCable64_win10.inf" VBAudioVACWDM
+          Write-Output "Device install exit $LASTEXITCODE"
+          Get-PnpDevice -Class MEDIA | Select Status, FriendlyName
+          Start-Sleep -Seconds 4
           python -u scripts/vsthost_probe.py
       - name: Collect Convolver log and check uninstall
         if: always()
