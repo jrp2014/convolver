@@ -2168,12 +2168,13 @@ void revision_moves() {
     });
     moves("start() again", [&] { static_cast<void>(f.start(stereo, 512, {}, false)); });
     moves("estimate()", [&] { static_cast<void>(f.estimate(true)); });
-    moves("estimate_found()", [&] { static_cast<void>(f.estimate_found()); });
-    moves("estimate_found(found)", [&] {
+    stays("cached estimate_found()", [&] { static_cast<void>(f.estimate_found()); });
+    stays("stale estimate_found(found)", [&] {
         static_cast<void>(f.estimate_found(HostEstimateFound{f.filter_identity(), 0, -3.0}));
     });
-    moves("find_estimates_later()", [&] { f.find_estimates_later(true); });
+    stays("find_estimates_later()", [&] { f.find_estimates_later(true); });
     moves("estimate(false)", [&] { static_cast<void>(f.estimate(false)); });
+    stays("estimate(false) again", [&] { static_cast<void>(f.estimate(false)); });
     moves("offer_name()", [&] { f.offer_name("Hall", f.filter_identity()); });
     moves("next_request()", [&] { static_cast<void>(f.next_request()); });
     moves("load()",

@@ -668,8 +668,7 @@ class HostFilter {
     // estimate, so Estimated plays the Clip-safe figure. Off (the default),
     // they find it in place. Every in-tree adapter turns it on.
     void find_estimates_later(bool on) noexcept {
-        touch();
-        later_ = on;
+        later_ = on; // Search policy alone changes no report field.
     }
     // PLUG-74: what a search for filter()'s estimate needs, while
     // estimating() and filter() has neither an estimate nor a failed one;
