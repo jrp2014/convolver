@@ -157,6 +157,8 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
         run: gh run download "$RUN_ID" -R "$REPO" -n complete-preview-candidate -D build/candidate
+      - name: TEMPORARY (REL-1 evidence, to be reverted) print the hashes
+        run: cat build/candidate/SHA256SUMS
       - name: Check the candidate and write the release notes
         env:
           REPO: ${{ github.repository }}
