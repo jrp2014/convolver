@@ -107,8 +107,10 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   commit aed67550, #515), with the same largest difference and state
   matching 0.22.68's byte for byte, and 0.22.87's (run 47553061810, commit
   89aa2016, #539) likewise, matching 0.22.79's, and 0.23.2's (run
-  47640702187, commit 7efc11b4, #564) likewise, matching 0.22.87's, and
-  1.0.0's (run 47693191048, commit 51713259, #571) likewise, matching 0.23.2's.
+  47640702187, commit 7efc11b4, #564) likewise, matching 0.22.87's.
+  1.0.0's were made the same way (run 47693191048, commit 51713259, #571),
+  with the same largest difference and state matching 0.23.2's byte for
+  byte.
 
 ## The checks
 
@@ -207,8 +209,7 @@ release's; the message says so.
   stays within the bound (an optimisation, say) needs neither: later versions
   are held to the bound.
 - From 1.0, capture each formal release, and each preview that changes the
-  saved state, once, after publication; every preview before 1.0 was
-  captured, and every folder stays (jrp, 4 December 2026,
+  saved state, once, after publication; every folder stays (jrp, 4 December 2026,
   [decision](../../docs/project/decisions.md#releases)). Capture with
   [`capture.py`](capture.py) on Linux x86-64 from that release's Linux ZIP
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)),

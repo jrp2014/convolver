@@ -543,9 +543,9 @@ full releases only. Its merge makes the tag.
    run 46613911730; 0.22.68's at commit ca977d06, #506, run 47224824832;
    0.22.79's at commit aed67550, #515, run 47429736385; 0.22.87's at commit
    89aa2016, #539, run 47553061810; 0.23.2's at commit 7efc11b4, #564,
-   run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048; a base64 archive
-   printed in the log, as for 0.18.29, can be too long to copy back from
-   it). On a draft, start the
+   run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048; a
+   base64 archive printed in the log, as for 0.18.29, can be too long to
+   copy back from it). On a draft, start the
    workflow by hand ("Run workflow" on the branch), remove the job before
    the pull request is marked ready, and leave the scratch branches for the
    fortnightly deletion of merged branches.
