@@ -47,8 +47,7 @@ NSString* ns(const std::string& text) {
 // default from the controller's parameter, the value read from the
 // controller and changed as the SDK asks of an editor, with a drag as one
 // edit (begin and end).
-NSDictionary<NSString*, id>* setting(const SharedLink& link, ParamID tag, NSString* name,
-                                     NSString* unit) {
+CONVOLVER_SETTING* setting(const SharedLink& link, ParamID tag, ConvolverSettingKind kind) {
     Controller* controller = link->controller;
     Parameter* parameter = controller ? controller->getParameterObject(tag) : nullptr;
     if (!parameter)
@@ -76,23 +75,22 @@ NSDictionary<NSString*, id>* setting(const SharedLink& link, ParamID tag, NSStri
       if (Controller* c = held->controller)
           c->endEdit(tag);
     };
-    return @{
-        @"name" : name,
-        @"minimum" : @(parameter->toPlain(0)),
-        @"maximum" : @(parameter->toPlain(1)),
-        @"default" : @(parameter->toPlain(parameter->getInfo().defaultNormalizedValue)),
-        @"unit" : unit,
-        @"get" : [get copy],
-        @"set" : [set copy],
-        @"begin" : [begin copy],
-        @"end" : [end copy]
-    };
+    CONVOLVER_SETTING* entry = [CONVOLVER_SETTING new];
+    entry.kind = kind;
+    entry.minimum = parameter->toPlain(0);
+    entry.maximum = parameter->toPlain(1);
+    entry.initialValue = parameter->toPlain(parameter->getInfo().defaultNormalizedValue);
+    entry.readValue = get;
+    entry.writeValue = set;
+    entry.beginEdit = begin;
+    entry.endEdit = end;
+    return entry;
 }
 
 // A setting chosen from a list (Gain mode, Latency) as the window's menu: the item
 // names the controller gives, the value an item's index.
-NSDictionary<NSString*, id>* choice(const SharedLink& link, ParamID tag, NSString* name) {
-    NSMutableDictionary<NSString*, id>* entry = [setting(link, tag, name, @"") mutableCopy];
+CONVOLVER_SETTING* choice(const SharedLink& link, ParamID tag, ConvolverSettingKind kind) {
+    CONVOLVER_SETTING* entry = setting(link, tag, kind);
     Parameter* parameter = link->controller ? link->controller->getParameterObject(tag) : nullptr;
     if (!entry || !parameter)
         return nil;
@@ -107,7 +105,7 @@ NSDictionary<NSString*, id>* choice(const SharedLink& link, ParamID tag, NSStrin
         [titles addObject:[NSString stringWithCharacters:reinterpret_cast<const unichar*>(text)
                                                   length:length]];
     }
-    entry[@"choices"] = titles;
+    entry.choices = titles;
     return entry;
 }
 
@@ -146,30 +144,18 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
       const std::string text = c ? c->diagnostics() : std::string();
       return text.empty() ? nil : ns(text);
     };
-    NSMutableArray<NSDictionary<NSString*, id>*>* settings = [NSMutableArray array];
-    if (NSDictionary<NSString*, id>* gain = setting(link_, gain_id, @"Gain", @" dB")) {
-        // PLUG-52: the slider's taper (window_model.hpp, gain_position()).
-        NSMutableDictionary<NSString*, id>* tapered = [gain mutableCopy];
-        tapered[@"taper"] = @"gain";
-        [settings addObject:tapered];
-    }
-    // PLUG-50: the menu leads the Gain row, whose box shows the gain the mode plays.
-    if (NSDictionary<NSString*, id>* mode = choice(link_, gain_mode_id, @"Gain mode")) {
-        NSMutableDictionary<NSString*, id>* noted = [mode mutableCopy];
-        noted[@"note"] = @"gain";
-        [settings addObject:noted];
-    }
-    if (NSDictionary<NSString*, id>* mix = setting(link_, mix_id, @"Mix", @"% wet")) {
-        NSMutableDictionary<NSString*, id>* ends = [mix mutableCopy];
-        ends[@"low"] = @"Dry"; // As reverbs label a wet/dry slider.
-        ends[@"high"] = @"Wet";
-        [settings addObject:ends];
-    }
-    if (NSDictionary<NSString*, id>* latency = choice(link_, latency_id, @"Latency"))
+    NSMutableArray<CONVOLVER_SETTING*>* settings = [NSMutableArray array];
+    if (CONVOLVER_SETTING* gain = setting(link_, gain_id, ConvolverSettingKind::gain))
+        [settings addObject:gain];
+    if (CONVOLVER_SETTING* mode = choice(link_, gain_mode_id, ConvolverSettingKind::gainMode))
+        [settings addObject:mode];
+    if (CONVOLVER_SETTING* mix = setting(link_, mix_id, ConvolverSettingKind::mix))
+        [settings addObject:mix];
+    if (CONVOLVER_SETTING* latency = choice(link_, latency_id, ConvolverSettingKind::latency))
         [settings addObject:latency];
     // Bypass: the plug-in's bypass parameter, edited as the settings are, so
     // the host's own bypass button, automation and undo follow it.
-    NSDictionary<NSString*, id>* bypass = setting(link_, bypass_id, @"Bypass", @"");
+    CONVOLVER_SETTING* bypass = setting(link_, bypass_id, ConvolverSettingKind::bypass);
     // A chosen or dropped file goes to the processor by path, in a message:
     // the processor reads it, as for a state the host restores.
     ConvolverFileLoader loader = ^BOOL(NSString* path) {

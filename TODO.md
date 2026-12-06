@@ -343,24 +343,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   concurrency code and guard against a host that overlaps `deactivate()` or
   `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
   the LV2 lifecycle, adapter and sanitizer tests pass.
-- [ ] **PLUG-81 — Code the adapters and windows repeat.** The engineering
-  audit of 0.22.80 (4 December 2026), beyond PLUG-71, LV2-10 and VST3-35:
-  the Estimated search's error text and `estimate_ready()` written out in
-  all three adapters; VST3's own messages without
-  `ComponentBase::sendMessageID`, and Bypass registered as a plain
-  `Parameter`; VST3's report naming "libsndfile" without the version the
-  Audio Unit's fallback gives; the controller taking the control lock three
-  or four times per window refresh where the Audio Unit polls once. In
-  the Windows window (`editor_win.cpp`): `CoInitializeEx` and
-  `CoCreateInstance` for every screen-reader update, a slider drag's every
-  step included, where one `IAccPropServices` could be kept; hand-written
-  GUIDs `<oleacc.h>` declares; an unused `background_` brush; each control
-  moved by its own `SetWindowPos` rather than `DeferWindowPos`. In both
-  windows, the Latency note reads the frames back from the menu item's
-  text rather than from the list of latencies. In the macOS window, every
-  setting passed as an untyped `NSDictionary`. After 1.0. **Done when**
-  each is shared or replaced with the adapter, editor and window tests
-  unchanged.
 
 ## FFmpeg integration
 

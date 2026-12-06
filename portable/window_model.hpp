@@ -8,6 +8,7 @@
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
 #include "host_report.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -135,6 +136,8 @@ WindowContent window_content(const HostReport* report, bool can_load);
 // stopped, AU-19); "No added delay" for none (PLUG-52); empty when there is nothing to say (no rate
 // yet and neither).
 std::string latency_note(double frames, int sample_rate, bool waits, bool next_start);
+// The note for a window menu item, in the host's published latency order.
+std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits, bool next_start);
 
 // PLUG-52: the window's Gain slider has a taper, so most of its travel is
 // between -30 and +12 dB where Gain is set, and the rest of min_gain_db to

@@ -27,32 +27,24 @@ typedef void (^ConvolverSettingSetter)(double value);
 // The start or end of one edit (VST3's beginEdit and endEdit), so a host
 // records a drag as one gesture.
 typedef void (^ConvolverSettingGesture)(void);
-// One setting the window shows as a slider is a dictionary with the keys
-// @"name" (NSString), @"minimum", @"maximum" and @"default" (NSNumber),
-// @"unit" (NSString, as @" dB") for writing its value, @"get"
-// (ConvolverSettingGetter) and @"set" (ConvolverSettingSetter); optionally
-// @"low" and @"high" (NSString), words under the slider's ends (Mix: Dry and
-// Wet). With @"choices" (NSArray<NSString*>) it is a menu instead, whose value
-// is the chosen item's index (Gain mode, Latency); beside it, the time a
-// Latency choice adds. With @"note" @"gain" (Gain mode) the menu leads the
-// slider row before it (PLUG-50): in any mode but Manual that slider dims and
-// its box shows the gain the mode plays, and a note under the row says what
-// the box cannot. With @"taper" @"gain" (Gain, PLUG-52) the slider runs from
-// 0 to 1 along gain_position() in window_model.hpp, so most of its travel is
-// where gains are set; the value, its box and VoiceOver stay in the setting's
-// own unit. A menu's tooltip is choice_help() of its name (PLUG-65); a slider
-// with a @"default" gets slider_help() (PLUG-52), or "Option-click to reset."
-// when that has nothing (both in window_model.hpp, as the Windows window uses
-// them). Optionally @"begin" and @"end" (ConvolverSettingGesture) bracket each
-// edit: a slider calls begin when the mouse goes down and end when it comes up,
-// and every other change (typing, a menu choice, Option-click, a key) calls
-// begin, set and end, as the VST3 SDK asks of an editor. Without them, changes
-// are only set.
+// Host parameter metadata and edit callbacks for one control in the window.
+// Each format names this Objective-C class separately, like the view itself.
+enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
+@interface CONVOLVER_SETTING : NSObject
+@property(nonatomic) ConvolverSettingKind kind;
+@property(readonly, nonatomic) NSString* name;
+@property(readonly, nonatomic) NSString* unit;
+@property(nonatomic) double minimum, maximum, initialValue;
+@property(copy, nonatomic, nullable) NSArray<NSString*>* choices;
+@property(copy, nonatomic) ConvolverSettingGetter readValue;
+@property(copy, nonatomic) ConvolverSettingSetter writeValue;
+@property(copy, nonatomic) ConvolverSettingGesture beginEdit, endEdit;
+@end
 
 @interface CONVOLVER_SETTING_ROWS : NSObject
 // `chosen` runs after the user chooses from a menu, so the window can read
 // the report again (it says when a new Latency takes effect).
-- (instancetype)initWithSettings:(NSArray<NSDictionary<NSString*, id>*>*)settings
+- (instancetype)initWithSettings:(NSArray<CONVOLVER_SETTING*>*)settings
                           chosen:(void (^)(void))chosen NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 // Shows the settings as the host has them now (automation, its own

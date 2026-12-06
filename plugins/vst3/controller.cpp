@@ -22,6 +22,43 @@ using namespace Steinberg::Vst;
 namespace {
 constexpr std::size_t max_controller_state = 4096; // Name, identity and headers fit easily.
 
+// A one-step SDK parameter keeps the published normalized/plain conversion
+// and Off/On display. Hosts can also enter those words or the digits 0 and 1.
+class BypassParameter final : public Parameter {
+  public:
+    BypassParameter()
+        : Parameter(STR16("Bypass"), bypass_id, nullptr, 0, 1,
+                    ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass, kRootUnitId,
+                    STR16("Bypass")) {}
+    bool fromString(const TChar* string, ParamValue& value) const override {
+        if (!string)
+            return false;
+        // Case-insensitive ASCII comparison of the host's UTF-16 text.
+        auto is = [string](const char* word) {
+            std::size_t i = 0;
+            for (; word[i]; ++i) {
+                auto c = string[i];
+                if (c >= u'A' && c <= u'Z')
+                    c = static_cast<TChar>(c - u'A' + u'a');
+                if (c != static_cast<TChar>(word[i]))
+                    return false;
+            }
+            return string[i] == 0;
+        };
+        if (is("off") || is("0")) {
+            value = 0;
+            return true;
+        }
+        if (is("on") || is("1")) {
+            value = 1;
+            return true;
+        }
+        // Not the SDK's conversion: it reads any text as 0 on macOS and
+        // leaves the value unset on Windows.
+        return false;
+    }
+};
+
 } // namespace
 tresult PLUGIN_API Controller::setState(IBStream* stream) {
     take_restore_from_other_thread(Announce::everything);
@@ -115,9 +152,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
         latency->setNormalized(normalized_latency(default_host_latency));
         latency->getInfo().defaultNormalizedValue = latency->getNormalized();
         parameters.addParameter(latency);
-        parameters.addParameter(STR16("Bypass"), nullptr, 1, 0,
-                                ParameterInfo::kCanAutomate | ParameterInfo::kIsBypass, bypass_id,
-                                kRootUnitId, STR16("Bypass"));
+        parameters.addParameter(new BypassParameter);
         auto* status = new StringListParameter(STR16("Status"), status_id, nullptr,
                                                ParameterInfo::kIsReadOnly | ParameterInfo::kIsList,
                                                kRootUnitId, STR16("Status"));
@@ -350,15 +385,18 @@ ParamValue PLUGIN_API Controller::getParamNormalized(ParamID id) {
     take_restore_from_other_thread(Announce::nothing);
     return EditController::getParamNormalized(id);
 }
+std::uint64_t Controller::shown_report_count() {
+    std::lock_guard lock(status_lock_);
+    return report_ ? report_count_ : 0;
+}
 void Controller::refresh(bool adopt_all, Announce announce) {
-    std::uint64_t shown = 0;
-    {
-        std::lock_guard lock(status_lock_);
-        shown = report_ ? report_count_ : 0;
-    }
+    const auto shown = shown_report_count();
     PairView view;
     if (!with_processor([&](ProcessorLink& p) { view = p.view(shown); }))
         return;
+    apply_view(std::move(view), adopt_all, announce);
+}
+void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     if (const auto bridge = this->bridge(); bridge && on_ui_thread())
         bridge->take_changed(); // Read now; off it, read again on it.
     auto* status = getParameterObject(status_id);
@@ -577,31 +615,6 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
 tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string, ParamValue& value) {
     if (!string)
         return kInvalidArgument;
-    if (id == bypass_id) {
-        // Case-insensitive ASCII comparison of the host's UTF-16 text.
-        auto is = [string](const char* word) {
-            std::size_t i = 0;
-            for (; word[i]; ++i) {
-                auto c = string[i];
-                if (c >= u'A' && c <= u'Z')
-                    c = static_cast<TChar>(c - u'A' + u'a');
-                if (c != static_cast<TChar>(word[i]))
-                    return false;
-            }
-            return string[i] == 0;
-        };
-        if (is("off") || is("0")) {
-            value = 0;
-            return kResultOk;
-        }
-        if (is("on") || is("1")) {
-            value = 1;
-            return kResultOk;
-        }
-        // Not the SDK's conversion: it reads any text as 0 on macOS and
-        // leaves the value unset on Windows.
-        return kResultFalse;
-    }
     if (id == latency_id) {
         // PLUG-44: the text names the time too, so read the frames that
         // start it; only a value in the menu counts.
@@ -700,16 +713,19 @@ std::optional<HostReport> Controller::report() {
     // First what the processor changed before (accepted_file reports
     // edits against the values the controller shows).
     refresh_if_changed();
+    const auto shown = shown_report_count();
     LoadAnswer retried;
-    with_processor([&](ProcessorLink& p) {
-        retried = p.read_waiting_list();
-        p.explain_faults(true);
-    });
-    if (retried.tried && retried.accepted)
+    std::optional<PairView> view;
+    with_processor([&](ProcessorLink& p) { view = p.poll_window(shown, retried); });
+    if (retried.accepted)
         accepted_file(retried);
     // Gain and Mix change in process(), which says nothing: always read.
-    if (on_ui_thread())
-        refresh(false);
+    if (on_ui_thread()) {
+        if (view)
+            apply_view(std::move(*view), false, Announce::everything);
+        else
+            refresh(false); // A list load, host callback or fault log may have changed the report.
+    }
     std::lock_guard lock(status_lock_);
     return report_;
 }

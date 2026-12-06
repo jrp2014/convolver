@@ -53,16 +53,13 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 // `settings` (Gain, Mix and Latency, described in setting_rows.h) appear
 // as rows of the form under the file buttons: a host that shows this window
 // shows it instead of its generic controls. `bypass`, when a format gives
-// it, is a Bypass checkbox at the end of the title line, for the format's own bypass:
-// a dictionary with @"get" (ConvolverSettingGetter: 1 bypassed, 0 not, NAN
-// when unknown) and @"set" (ConvolverSettingSetter), and optionally
-// @"begin" and @"end" (ConvolverSettingGesture) around each click, so the
-// host records it as one change.
+// it, is a Bypass checkbox at the end of the title line, for the format's own bypass. Its
+// callbacks bracket each click so the host records it as one change.
 - (instancetype)initWithFrame:(NSRect)frame
                        report:(ConvolverReportSource)report
                   diagnostics:(ConvolverDiagnosticsSource)diagnostics
-                     settings:(NSArray<NSDictionary<NSString*, id>*>*)settings
-                       bypass:(nullable NSDictionary<NSString*, id>*)bypass
+                     settings:(NSArray<CONVOLVER_SETTING*>*)settings
+                       bypass:(nullable CONVOLVER_SETTING*)bypass
                        loader:(nullable ConvolverFileLoader)loader;
 // What Choose File… and a drop do with the file: loads it and rereads the
 // report. Returns whether the plug-in accepted it.
