@@ -194,7 +194,7 @@ pre-commit runs it whenever the file changes.
   package under Rosetta, reopened a project saved with 0.22.87 at its saved
   Gain, and showed a preset's value in a focused Mix box; GarageBand
   10.4.15 (Audio Unit) exported three echoes 0.3 s apart, and none when
-  bypassed, and showed a preset's value in a focused Mix box; Apple's
+  bypassed, and showed a preset's value in the Mix box; Apple's
   auval passed on both architectures. That build lacked the window's
   examples-folder hint, which this version adds. On the signed 0.22.87 Apple silicon
   packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its

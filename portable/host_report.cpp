@@ -61,8 +61,8 @@ std::string short_paths(std::string text, const HostFailure& failure) {
         text.replace(at, path.size(), name);
     return text;
 }
-// What the window says to do with no filter loaded; REL-32 names the
-// package's examples folder.
+// What to do with no filter loaded; REL-32 names the package's examples
+// folder. A window that chooses files shows only that last sentence.
 std::string load_fix(bool chooses_files) {
     return chooses_files
                ? std::string("Choose an IR file, .cfg, configuration list or Convolver .vstpreset "

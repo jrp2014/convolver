@@ -211,8 +211,8 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         for (const auto& file : r.filter_files)
             c.filter_files += file + "\n";
     }
-    // PLUG-44: no drop hint under the name. With no filter the Fix names
-    // dropping a file; otherwise Choose Filter's tooltip does.
+    // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
+    // dropping a file; so does the Fix in a window that cannot choose files.
     return c;
 }
 
