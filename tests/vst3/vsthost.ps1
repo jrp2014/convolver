@@ -1,21 +1,61 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Run the just-built Win32 module in VSTHost's own process on the Windows runner.
+#
+# The archive comes from -Cache when a copy with the recorded SHA-256 is there.
+# Otherwise it is downloaded and, if its SHA-256 matches, copied into -Cache,
+# and the step output stored=true asks the workflow to keep it. A failed download or a changed archive is not a defect
+# in the change under test: the check then warns, naming the new SHA-256 for
+# someone to verify, and is skipped. A copy that matches always runs the check,
+# and any failure of Convolver in VSTHost fails the step.
 param(
     [Parameter(Mandatory)][string] $Module,
-    [Parameter(Mandatory)][string] $WorkDirectory
+    [Parameter(Mandatory)][string] $WorkDirectory,
+    [Parameter(Mandatory)][string] $Cache
 )
 $ErrorActionPreference = 'Stop'
 $modulePath = (Resolve-Path -LiteralPath $Module).Path
 # Refuse an old work directory so neither an earlier log nor VSTHost preferences can pass the test.
 $work = New-Item -ItemType Directory -Path $WorkDirectory
-$archive = Join-Path $work.FullName 'vsthostx86.zip'
 $url = 'https://www.hermannseib.com/programs/vsthostx86.zip'
-curl.exe --fail --location --silent --show-error --retry 3 --max-time 90 $url --output $archive
-if ($LASTEXITCODE -ne 0) { throw "Could not download x86 VSTHost from $url" }
-# The publisher updates this URL in place. Verify a new version before changing the digest.
+# The publisher updates this URL in place. Verify a new version before changing
+# the digest; the workflow's cache key follows this file, so a new digest
+# starts a new cache.
 $expected = '41e9f570f8f7286114c4429721cb6741da59534ccac1c8dd184ad2213a74bb7e'
-$digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
-if ($digest -ne $expected) { throw "VSTHost archive SHA-256 changed: $digest (expected $expected)" }
+$cached = Join-Path $Cache 'vsthostx86.zip'
+
+function Skip([string] $reason) {
+    Write-Output "::warning title=x86 VSTHost check skipped::$reason"
+    exit 0
+}
+
+$archive = $null
+if (Test-Path -LiteralPath $cached) {
+    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $cached).Hash
+    if ($digest -eq $expected) {
+        $archive = $cached
+        Write-Output "Using the cached x86 VSTHost archive ($digest)"
+    } else {
+        Write-Output "The cached x86 VSTHost archive has SHA-256 $digest, not $expected; downloading it again"
+    }
+}
+if (-not $archive) {
+    $download = Join-Path $work.FullName 'vsthostx86.zip'
+    curl.exe --fail --location --silent --show-error --retry 3 --max-time 90 $url --output $download
+    if ($LASTEXITCODE -ne 0) {
+        Skip "Could not download $url (curl exit $LASTEXITCODE) and no cached copy with SHA-256 $expected."
+    }
+    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
+    if ($digest -ne $expected) {
+        Skip ("$url now has SHA-256 $digest, not $expected. Check the new VSTHost release, " +
+            'then record its digest in tests/vst3/vsthost.ps1.')
+    }
+    New-Item -ItemType Directory -Force -Path $Cache | Out-Null
+    Copy-Item -LiteralPath $download -Destination $cached -Force
+    # Tells the workflow's next step to save the cache.
+    if ($env:GITHUB_OUTPUT) { Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'stored=true' }
+    $archive = $download
+}
+
 Expand-Archive -LiteralPath $archive -DestinationPath $work.FullName
 $exe = Get-Item -LiteralPath (Join-Path $work.FullName 'vsthost.exe')
 $log = Join-Path $work.FullName 'Convolver.log'

@@ -496,10 +496,15 @@ pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
 without pluginval, whose Windows release is a 64-bit program that cannot
 load a 32-bit plug-in. The Win32 job also opens the module it just built in
 [VSTHost 1.58 x86](https://www.hermannseib.com/english/vsthost.htm)
-(CI-82). It requires a fresh Convolver log from that VSTHost process showing
+(CI-83). It requires a fresh Convolver log from that VSTHost process showing
 stereo input and output, a positive sample rate and a positive block size.
 The job retains the log for 14 days. This check covers loading and audio
-setup. The
+setup. VSTHost comes from an Actions cache of the archive whose SHA-256
+`tests/vst3/vsthost.ps1` records, downloaded only when the cache is empty.
+If that download fails, or the publisher's archive has a different SHA-256,
+the step warns, names the new digest and skips the check rather than fail a
+change it does not concern; after checking the new release, record its
+digest in the script. The
 workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
 Linux side by side: every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an

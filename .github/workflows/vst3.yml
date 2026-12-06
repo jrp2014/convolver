@@ -230,13 +230,32 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
           ${{ matrix.tests }}
+      # CI-83: a copy of the VSTHost archive whose SHA-256 the script records,
+      # so a new upstream build or an unreachable site skips the check with a
+      # warning instead of failing the change under test. The key follows the
+      # script, which holds the digest.
+      - name: Restore the x86 VSTHost archive
+        id: vsthost-cache
+        if: matrix.arch == 'Win32'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.ps1') }}
       - name: Start the current Win32 build in x86 VSTHost
+        id: vsthost
         if: matrix.arch == 'Win32'
         shell: pwsh
         run: >-
           ./tests/vst3/vsthost.ps1
           -Module build-vst3/VST3/Release/Convolver.vst3/Contents/x86-win/Convolver.vst3
           -WorkDirectory "$env:RUNNER_TEMP/vsthost-x86"
+          -Cache "$env:RUNNER_TEMP/vsthost-cache"
+      - name: Keep the x86 VSTHost archive
+        if: always() && steps.vsthost.outputs.stored == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: ${{ steps.vsthost-cache.outputs.cache-primary-key }}
       - name: Keep the VSTHost session log
         if: always() && matrix.arch == 'Win32'
         uses: actions/upload-artifact@v7
