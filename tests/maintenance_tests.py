@@ -263,6 +263,36 @@ class DeleteMergedBranches(Repositories):
             self.remote_heads(), {'main', 'open'}, '--closed adds the closed, unmerged branch, nothing else'
         )
 
+    def test_warns_before_deleting_a_checked_out_upstream(self):
+        sha = self.commit('finished', 'a')
+        self.push('finished')
+        self.git(self.clone, 'switch', 'finished')
+        other = self.root / 'linked checkout'
+        self.git(self.clone, 'worktree', 'add', '--track', '-b', 'different-name', str(other), 'origin/finished')
+        (other / 'unfinished').write_text('local work', encoding='utf-8')
+        pulls = [pull(1, 'finished', sha, merged=False)]
+
+        self.assertNotIn('Warning:', self.run_script(pulls))
+        for flags in (('--closed',), ('--closed', '--apply')):
+            out = self.run_script(pulls, *flags)
+            for name, path in (('finished', self.clone), ('different-name', other)):
+                self.assertIn(f'Warning: {name} in {path.resolve()} tracks origin/finished.', out)
+                self.assertEqual(self.git(path, 'branch', '--show-current').stdout.strip(), name)
+            self.assertIn('git pull there will fail', out)
+            if '--apply' in flags:
+                self.assertLess(out.index('Warning:'), out.index('  deleted finished'))
+            else:
+                self.assertIn('finished', self.remote_heads())
+        self.assertNotIn('finished', self.remote_heads())
+        self.assertEqual((other / 'unfinished').read_text(encoding='utf-8'), 'local work')
+
+    def test_same_name_with_a_different_upstream_does_not_warn(self):
+        sha = self.commit('finished', 'a')
+        self.push('finished')
+        self.git(self.clone, 'switch', 'finished')
+        self.git(self.clone, 'branch', '--set-upstream-to=origin/main')
+        self.assertNotIn('Warning:', self.run_script([pull(1, 'finished', sha)]))
+
     def test_a_branch_that_moved_after_the_check_is_kept(self):
         checked = self.commit('moved', 'a')
         self.push('moved')
