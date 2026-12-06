@@ -6,7 +6,8 @@
 # installed for the user, checked by auval and pluginval (AU-3), and played
 # through AVAudioEngine (AU-15). Debug builds run the AU tests under ASan and
 # UBSan, and the adapter test under ThreadSanitizer (AU-3); a last Release
-# build runs the AU tests with PFFFT, the Mac's alternative FFT (FFT-7).
+# build runs the AU tests with PFFFT, the Mac's alternative FFT (FFT-7),
+# except on pull requests (CI-86).
 name: Audio Unit
 
 'on':
@@ -97,8 +98,8 @@ jobs:
     # its Xcode and macOS point releases, so the versions are logged for each
     # run.
     runs-on: macos-26
-    # The Release build, both sanitizer builds and the PFFFT build, one after
-    # the other (CI-51, FFT-7).
+    # The Release build, both sanitizer builds and the PFFFT build (not on
+    # pull requests, CI-86), one after the other (CI-51, FFT-7).
     timeout-minutes: 45
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
@@ -151,12 +152,14 @@ jobs:
           "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK" -DCONVOLVER_LEGACY_TESTS=OFF
       - name: Build the component, CLI and tests
         run: cmake --build build-au
-      - name: Core, CLI, AU adapter and PLUG-2 harness
-        # The repository checks and package consumers run in the native jobs
-        # (docs/develop/testing.md#which-configurations-run-which-tests).
+      - name: AU adapter and PLUG-2 harness
+        # CI-86: the core and CLI suite runs in the VST3 workflow's macOS job,
+        # Release with Accelerate on the same image; the repository checks
+        # and package consumers run in the native jobs
+        # (docs/develop/ci.md#which-configurations-run-which-tests).
         run: >-
           ctest --test-dir build-au --output-on-failure --output-junit junit.xml
-          -LE 'repository|consumer'
+          --no-tests=error -L au
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/testing.md#load-timing-perf-9).
@@ -341,10 +344,12 @@ jobs:
       # FFT-7: PFFFT is a Mac build option beside Accelerate, the default.
       # The component built with it, its in-process tests and au.bundle,
       # which checks that PFFFT's and Ooura's notices are inside and that
-      # the executable exports only the factory.
+      # the executable exports only the factory. Pull requests skip it, as
+      # the Mac ships Accelerate (CI-86); pushes to main, the weekly run and
+      # the release tag's dispatch build it.
       - name: Configure the PFFFT build (Release)
         id: pffft-configure
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
         run: >-
           cmake -S . -B build-au-pffft -DCMAKE_BUILD_TYPE=Release
           -DCONVOLVER_BUILD_AU=ON "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK"
