@@ -245,7 +245,8 @@ On the Mac, PFFFT is a build option beside Accelerate, the default (FFT-7):
 `-DCONVOLVER_FFT_BACKEND=PFFFT` builds it into the CLI and every plug-in,
 NEON on Apple silicon and SSE on Intel, and the Audio Unit carries its
 notices inside the component as well as in `licenses/`. The Audio Unit
-workflow builds and tests the component that way; the Mac packages stay on
+workflow builds and tests the component that way, except on pull requests
+(CI-86); the Mac packages stay on
 Accelerate (`packaging/release-policy.json`), which jrp kept after FFT-6
 measured PFFFT as the cheaper of the two
 ([Accelerate by default](#accelerate-by-default-on-macos)).

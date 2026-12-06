@@ -59,8 +59,14 @@ jobs:
               # AUTO is Accelerate on macOS (FFT-3), which the step below
               # builds, so the main macOS build names FFTW to keep testing it
               # (wisdom and measured plans) and to compare the backends.
+              # CI-86: the Mac ships neither PFFFT nor Ooura, and the Linux
+              # Clang job runs both under ASan and UBSan, so on macOS they
+              # are Release builds without sanitizers (about 9 times faster
+              # there); Accelerate stays Debug with sanitizers. The historical
+              # extraction tests (regression.*) test only historical/, which
+              # the Linux Clang job compiles under the same sanitizers.
               {"os": "macos-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
-               "fft": "FFTW"}
+               "fft": "FFTW", "backend_build": "Release", "backend_sanitizers": "OFF", "legacy": "OFF"}
             ]
         run: >-
           python3 scripts/ci_scope.py --workflow regression --github-output "$GITHUB_OUTPUT" --matrix unix=UNIX
@@ -115,6 +121,7 @@ jobs:
           cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }}
           -DCONVOLVER_FFT_BACKEND=${{ matrix.fft || 'AUTO' }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          ${{ matrix.legacy && format('-DCONVOLVER_LEGACY_TESTS={0}', matrix.legacy) || '' }}
       - name: Build production targets and tests
         run: cmake --build build
       - name: Test
@@ -145,11 +152,10 @@ jobs:
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
           cmake --build --preset core-only --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
-          # CI-41: g++'s full build is Release like this one, so it leaves out
-          # the backend-independent label; the Clang jobs' full builds are
-          # Debug with sanitizers, so their core-only Release build keeps it.
+          # CI-41, CI-86: the backend-independent label runs once in each
+          # job, in its full build above.
           ctest --preset core-only --output-junit junit.xml --parallel "$CTEST_PARALLEL_LEVEL" \
-            ${{ matrix.cxx == 'g++' && '-LE backend-independent' || '' }}
+            -LE backend-independent
       # The default macOS build: AUTO must choose Accelerate and need no FFTW.
       - name: Configure Accelerate
         if: runner.os == 'macOS'
@@ -170,12 +176,14 @@ jobs:
         if: runner.os == 'macOS'
         run: python tests/native/backend_equivalence.py build/convolver build-accelerate/convolver
       # FFT-2: PFFFT is what AUTO builds into the Linux and Windows plug-ins;
-      # this step is its core suite with the same compiler and flags as each
-      # native job (SSE on Linux, NEON on macOS, which ships Accelerate).
+      # this step is its core suite with the compiler of each native job
+      # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
+      # which ships Accelerate, Release without sanitizers since CI-86).
       - name: Build and test the built-in PFFFT backend
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
+            -DCONVOLVER_SANITIZERS=${{ matrix.backend_sanitizers || matrix.sanitizers }} \
             -DCONVOLVER_FFT_BACKEND=PFFFT -DCONVOLVER_LEGACY_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-pffft
@@ -190,7 +198,8 @@ jobs:
       - name: Build and test the dependency-free Ooura backend
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
+            -DCONVOLVER_SANITIZERS=${{ matrix.backend_sanitizers || matrix.sanitizers }} \
             -DCONVOLVER_FFT_BACKEND=OOURA -DCONVOLVER_LEGACY_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-ooura
@@ -282,23 +291,13 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure --output-junit junit.xml
       - name: Linked versions
         run: ./build/Release/convolver.exe --version
-      # CI-39: these steps run several commands in one PowerShell script,
+      # CI-39: this step runs several commands in one PowerShell script,
       # which by itself goes on after a command fails, leaving the step
       # CTest's result; a failed configure or build now stops the step
       # (with the runner's $ErrorActionPreference = 'stop').
-      - name: Core-only MSVC build and consumer tests
-        run: >-
-          $PSNativeCommandUseErrorActionPreference = $true
-
-          cmake -S . -B build-core -A x64
-          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
-          -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
-          -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
-
-          cmake --build build-core --config Release
-
-          ctest --test-dir build-core -C Release --output-on-failure --output-junit junit.xml
-          -LE backend-independent
+      # CI-86: the one core-only MSVC build. The full build above tests the
+      # package's FFTW dependency through vcpkg (packaging.consumer.*), so a
+      # second core-only build with FFTW repeated it.
       - name: Core-only MSVC build with the Ooura backend
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
@@ -316,7 +315,7 @@ jobs:
       # lifecycle reproductions included), JUnit results and build identity.
       - name: Collect test evidence
         if: failure()
-        run: python scripts/ci_evidence.py test-evidence build build-core build-ooura
+        run: python scripts/ci_evidence.py test-evidence build build-ooura
       - name: Keep test evidence
         if: failure()
         uses: actions/upload-artifact@v7
