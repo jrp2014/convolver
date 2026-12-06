@@ -7,7 +7,7 @@ to request a signed candidate and check the downloads.
 
 **In short:** the workflow uses two Developer ID identities and an App Store
 Connect team API key in the protected `macos-signing` environment. The
-published previews 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87 were signed and notarized this way on
+published previews 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 were signed and notarized this way on
 both Mac architectures.
 
 Contents: [what users get](#what-users-get), [what is signed](#what-is-signed),
@@ -28,7 +28,7 @@ and GitHub's
 
 ## What users get
 
-For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-previews).
+For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-downloads).
 The release notes identify the signing status of each download.
 
 After signing and notarization:

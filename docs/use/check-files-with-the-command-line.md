@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md) · [Your first filter](first-filter.md)
 
-For anyone who has downloaded a preview package and wants to see, from start to
+For anyone who has downloaded a package and wants to see, from start to
 finish, that the `convolver` command-line tool filters files exactly as it
 should. You will check the package, filter the three example recordings, check
 each result with a command, and see what Convolver says when a filter does not
@@ -16,7 +16,7 @@ result: every comparison prints `Match`. A filter made for another sample rate
 or channel count is refused with a message that says what differs, and no
 output file is written.
 
-**Status:** Convolver is a developer preview. These steps run automatically on
+**Status:** these steps run automatically on
 every package, but nobody outside the project has yet followed them from start
 to finish; the [status page](../project/status.md) says what is ready.
 
@@ -40,7 +40,7 @@ The 64 characters printed must equal the published checksum; if they do
 not, download again.
 
 Extract the archive into a new folder and open Terminal there. For an unsigned
-Mac download, follow the [quarantine instructions](install.md#unsigned-previews)
+Mac download, follow the [quarantine instructions](install.md#unsigned-downloads)
 for the tools and any plug-in you install. Then check the version:
 
 ```sh

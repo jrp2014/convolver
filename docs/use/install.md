@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md)
 
-For anyone putting a Convolver plug-in where a host can find it, from a preview
+For anyone putting a Convolver plug-in where a host can find it, from a
 package or from your own build. Afterwards, follow
 [your first sound in a host](first-sound-in-a-host.md).
 
@@ -31,12 +31,12 @@ computer; the [status page](../project/status.md) says what has.
 
 1. Download the installer for your Mac's processor from the release page:
    the file ending `macos-arm64.pkg` for Apple silicon, `macos-x86_64.pkg`
-   for Intel (`…-unsigned.pkg` for an unsigned preview), and
+   for Intel (`…-unsigned.pkg` for an unsigned download), and
    [check the download](#check-the-download) if you wish. **Apple menu > About This Mac** shows **Chip** (such as Apple
    M1) on Apple silicon and **Processor** on Intel.
 2. Open it. A signed and notarized installer opens normally; the release
    notes say whether yours is. For an unsigned one, see
-   [unsigned previews](#unsigned-previews).
+   [unsigned downloads](#unsigned-downloads).
 3. In **Destination Select**, choose **Install for me only** for your home
    folder's `~/Library` or **Install for all users of this computer** for
    `/Library`. If Convolver is already installed, a warning when the
@@ -108,18 +108,47 @@ The 0.22.27 installer offered only the all-users location.
 3. Open it. Windows may say "Windows protected your PC": choose **More
    info**, check that the publisher is "Unknown publisher" and that the file
    name matches, then **Run anyway**.
-4. Choose the folder for the tools, examples and guides (`C:\Program
-   Files\Convolver` by default). The plug-in goes in the all-users VST3
-   folder, `C:\Program Files\Common Files\VST3`. Upgrading removes the
-   previous version's files first, and a Convolver bundle copied there by
-   hand is replaced whole. If the `Convolver.vst3` there is another
-   product's, cannot be identified, or also holds the plug-in for the other
-   kind of Windows host (32-bit or 64-bit), the installer leaves it alone
-   and stops before changing anything, naming the bundle (a silent
-   installation ends with exit code 1): move it out of that folder and run
-   the installer again. What an upgrade interrupted by an open host leaves
-   behind is still replaced.
-5. Open your host and let it rescan its plug-ins.
+4. Choose the folder for the tools, examples and guides. Windows installs
+   the plug-in separately, in the shared VST3 folder for your host.
+5. Open your host and add **Convolver** as a VST3 effect. See the
+   [steps for your host](add-to-a-track.md#in-some-common-hosts) to rescan
+   or select the plug-in file in VSTHost.
+
+### Where the Windows installer puts the files
+
+| Package and system | Shared folder the host scans | Default folder for tools, examples and guides |
+| --- | --- | --- |
+| x64 host on 64-bit Windows | `C:\Program Files\Common Files\VST3` | `C:\Program Files\Convolver` |
+| x86 (32-bit) host on 64-bit Windows | `C:\Program Files (x86)\Common Files\VST3` | `C:\Program Files (x86)\Convolver` |
+| x86 host on 32-bit Windows | `C:\Program Files\Common Files\VST3` | `C:\Program Files\Convolver` |
+
+In the shared folder, `Convolver.vst3` is a folder that contains the
+plug-in and its resources. The 32-bit plug-in file inside it is
+`Contents\x86-win\Convolver.vst3`. The x64 file is
+`Contents\x86_64-win\Convolver.vst3`. Keep the whole folder together.
+If you used the [2006 Convolver](#from-the-2006-windows-convolver),
+`convolverVST.dll` belongs to that earlier version.
+
+The folder you chose at installation contains the following files.
+
+- `bin\` holds three command-line programs. Run `convolver.exe` to filter
+  audio files, `convolver-preset.exe` to make presets, or
+  `convolver-equalizer-apo.exe` to export an Equalizer APO configuration.
+- `examples\` holds filters, presets and audio to try in the host. Start
+  with [your first sound](first-sound-in-a-host.md).
+- `docs\use\` holds the user guides. `licenses\` holds the licence notices.
+
+### Upgrading on Windows
+
+The installer removes the previous version's files first. It replaces a
+Convolver bundle copied by hand into the shared VST3 folder as a whole.
+If the `Convolver.vst3` there is another
+product's, cannot be identified, or also holds the plug-in for the other
+kind of Windows host (32-bit or 64-bit), the installer leaves it alone
+and stops before changing anything, naming the bundle (a silent
+installation ends with exit code 1): move it out of that folder and run
+the installer again. What an upgrade interrupted by an open host leaves
+behind is still replaced.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder
@@ -184,12 +213,12 @@ computer plays, continue with [PipeWire](pipewire.md).
 
 On any system you can copy a bundle from the ZIP archive instead of using
 the installer. For an unsigned Mac ZIP, also clear the quarantine
-([unsigned previews](#unsigned-previews)). Close the host first. Copy the complete bundle; keep the tools, examples and
+([unsigned downloads](#unsigned-downloads)). Close the host first. Copy the complete bundle; keep the tools, examples and
 these pages together in a separate folder.
 
 | Plug-in | System | Folder for your account | For all accounts |
 | --- | --- | --- | --- |
-| VST3 (`Convolver.vst3`) | Windows | `%LOCALAPPDATA%\Programs\Common\VST3\` | `%COMMONPROGRAMFILES%\VST3\` (administrator) |
+| VST3 (`Convolver.vst3`) | Windows | `%LOCALAPPDATA%\Programs\Common\VST3\` | [Shared VST3 folder for your host](#where-the-windows-installer-puts-the-files) (administrator) |
 | VST3 | macOS | `~/Library/Audio/Plug-Ins/VST3/` | `/Library/Audio/Plug-Ins/VST3/` |
 | VST3 | Linux | `~/.vst3/` | `/usr/lib/vst3/` |
 | Audio Unit (`Convolver.component`) | macOS | `~/Library/Audio/Plug-Ins/Components/` | `/Library/Audio/Plug-Ins/Components/` |
@@ -220,10 +249,10 @@ name of a 32-bit program.
 - It needs the Microsoft Visual C++ 2015–2022 **x86** runtime
   (`vc_redist.x86.exe` from [Microsoft](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)), even on a computer that already has
   the x64 one.
-- Copy `VST3\Convolver.vst3` from the ZIP to
-  `%CommonProgramFiles(x86)%\VST3\` (`C:\Program Files (x86)\Common Files\VST3`),
-  where 32-bit hosts look. The installer puts it there and the tools in
-  `C:\Program Files (x86)\Convolver`. Windows lists it as
+- For a manual installation, copy the whole `VST3\Convolver.vst3` folder
+  from the ZIP to the x86 host's shared folder in the
+  [Windows locations table](#where-the-windows-installer-puts-the-files).
+  Windows lists the installed package as
   **Convolver (32-bit)**, apart from the x64 installation, so both can be
   installed at once; each installer upgrades and removes only its own, and
   refuses the other's tools folder.
@@ -241,7 +270,9 @@ name of a 32-bit program.
   when they would load in a 64-bit host.
 - It has been checked only automatically, on GitHub's Windows test machines, so far.
 
-## What a preview package contains
+<a id="what-a-preview-package-contains"></a>
+
+## What a package contains
 
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
@@ -303,7 +334,9 @@ if you pass on a changed plug-in.
   `Contents/Resources/licenses/`).
 - `DEPENDENCIES.json`: each library's release, source address and licence.
 
-## Unsigned previews
+<a id="unsigned-previews"></a>
+
+## Unsigned downloads
 
 Use these steps when the release notes identify your download as unsigned.
 

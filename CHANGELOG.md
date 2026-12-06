@@ -24,6 +24,69 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Documentation (REL-1): the README and the user guides no longer call
+  Convolver a developer preview. Their preview notices are gone, "preview
+  package" is now "package", and three headings are renamed, keeping their
+  old anchors: [what a package contains](docs/use/install.md#what-a-package-contains),
+  [unsigned downloads](docs/use/install.md#unsigned-downloads) and
+  [projects from earlier versions](docs/use/plugins.md#projects-from-earlier-versions).
+  The issue form for what worked and what did not is now **Feedback**.
+- Packages (REL-1): 1.0 is built on the release policy's `release`
+  channel, so each package's `VERSION.txt` says "Release." rather than
+  "Developer preview; production qualification incomplete." See
+  [what a package holds](docs/develop/releasing.md#what-a-package-holds).
+
+### For contributors
+
+- Release (REL-1): a production host test needs to name at least one sample
+  rate and one channel count it covered, rather than 44.1, 48 and 96 kHz,
+  mono and stereo (REL-15), and a full release's notes give each host
+  test's own rates and layouts (`host_covered()` and
+  `host_rates_and_channels()` in `scripts/release/promotion_gate.py`,
+  `coverage()` in `scripts/release/prepare_release.py`). The
+  [production gates](docs/develop/releasing.md#production-gates) take
+  the short [smoke test](docs/develop/host-testing.md#smoke-test-for-a-preview)
+  on the exact files as 1.0's host evidence. On macOS an installer's host
+  test also counts for its ZIP where the ZIP has none of its own
+  (`counted_host_tests()`), so 1.0 needs four Mac host tests rather than
+  eight.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  0.23.2: its examples, the audio its own command-line tool and VST3
+  plug-in rendered, its LV2 state and its macOS arm64 Audio Unit state.
+  Every render and state matches 0.22.87's byte for byte; only the
+  examples' folder (`examples/`, not `presets/`) and a paragraph added to
+  their README differ.
+  See [upgrade tests](tests/upgrade/README.md).
+- TODO: CI-87 is to make `vst3.adapter`'s `estimate_waits` case read the
+  plug-in log reliably on Windows, after it captured an empty log once in
+  CI on 6 December 2026; until then its signature is a recognised flake
+  ([full CI runs](docs/develop/workflow.md#full-ci-runs)).
+- A ready pull request that changes only portable code (`portable/`,
+  `include/`, the VST3 and LV2 adapters and the tests beside them) now runs
+  the Linux jobs and one Mac, the Apple silicon VST3 job with `AUTO`,
+  instead of every platform; `main`'s post-merge run and the release tag
+  still run everything. Changes to files one platform alone builds, to the
+  build configuration, the toolchain or CI keep the full matrix; a change
+  inside a platform branch of a portable file (`#ifdef _WIN32`,
+  `__APPLE__`) is not detected, so its author starts that platform's
+  workflows by hand before marking the pull request ready
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+  Record the local sanitizer run in the pull request: the command, the
+  CTest result and, for a DSP change, the worst oracle error
+  ([full CI runs](docs/develop/workflow.md#full-ci-runs)).
+- A guide that only shows an image another guide already shows, such as
+  the VST logo, no longer builds the candidates; a changed marked command
+  or an image of its own still does
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
+- TODO: CI-85 is to compare, after a few weeks, these pull requests' macOS
+  runner-minutes and the platform failures first found on `main`.
+
+## [0.23.2] - 2026-12-06
+
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) keeps its example filters in an `examples/` folder that the window points to, ships the listening clip in every package, keeps a focused Mix or Gain box in step with a preset, needs macOS 15 on a Mac, ships GPL-3.0-or-later where Apple's ALAC code is included, and has its guides as a website. Version numbers 0.23.0 and 0.23.1 were tagged but not published.
+
 ### Added
 
 - Documentation (DOC-64): the user guides as a website, at
@@ -7145,7 +7208,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.22.87...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.23.2...HEAD
+[0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
 [0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87
 [0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
 [0.22.68]: https://github.com/jrp2014/convolver/compare/v0.22.41...v0.22.68

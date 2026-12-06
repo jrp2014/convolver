@@ -51,33 +51,40 @@ def passed(entry, digest):
     return entry.get('result') == 'passed' and entry.get('artifact_sha256') == digest and link(entry.get('record'))
 
 
-REQUIRED_SAMPLE_RATES = {44100, 48000, 96000}
-REQUIRED_CHANNELS = {1, 2}
+def _counts(value, least):
+    """The sorted whole numbers of a list in which every item is a whole
+    number of at least `least`; nothing for any other value, so a field
+    with a stray or impossible item (kHz for Hz, 0, a negative, a
+    boolean) covers nothing rather than being read in part."""
+    if not isinstance(value, list) or not all(
+        isinstance(item, int) and not isinstance(item, bool) and item >= least for item in value
+    ):
+        return ()
+    return tuple(sorted(set(value)))
 
 
-def _whole_numbers(value):
-    """The whole numbers a list holds; nothing for anything else, so evidence
-    of the wrong shape is refused rather than failing the gate."""
-    if not isinstance(value, list):
-        return set()
-    return {item for item in value if isinstance(item, int) and not isinstance(item, bool)}
+def host_rates_and_channels(host):
+    """The sample rates and channel counts a host test covered, each sorted;
+    the release notes name them with the test."""
+    return _counts(host.get('sample_rates'), 8000), _counts(host.get('channels'), 1)
 
 
 def host_covered(host, platform):
     """Whether host evidence names its host, version and system build, each
-    as text, and covers the platform's architecture, 44.1, 48 and 96 kHz,
-    mono and stereo. The release notes name only tests this accepts, so the
-    gate and the notes read the same validated record (REL-20).
-    REL-15 (jrp's first-pass review of 0.18.27 to 0.18.34): evidence that
-    also covers other rates or layouts (192 kHz, a 6-channel crossover)
-    covers these too."""
+    as text, covers the platform's architecture, and lists at least one
+    sample rate (in Hz, 8000 or more) and one channel count it covered,
+    every item a whole number. The
+    release notes name only tests this accepts, with the rates and layouts
+    each covered, so the gate and the notes read the same validated record
+    (REL-20). Since 1.0 is treated as a beta, a short smoke test in each
+    format is enough (jrp, 5 December 2026, until he decides otherwise);
+    REL-15 asked for 44.1, 48 and 96 kHz, mono and stereo, in every test."""
     modes = platform.get('production', {}).get('host_execution')
     return (
         all(text(host.get(key)) for key in HOST_FIELDS)
         and host.get('architecture') == platform['architecture']
         and (host.get('host_execution') in modes if modes else 'host_execution' not in host)
-        and _whole_numbers(host.get('sample_rates')) >= REQUIRED_SAMPLE_RATES
-        and _whole_numbers(host.get('channels')) >= REQUIRED_CHANNELS
+        and all(host_rates_and_channels(host))
     )
 
 
@@ -100,18 +107,43 @@ def host_formats(platform, rules, tests):
     return list(platform['formats'])
 
 
-def evidence_holds(kind, record, platform, digest):
+def counted_host_tests(platform, files):
+    """For each of a platform's files, as `platform_files` lists them, the
+    host tests that count for it, by format: its own, where they passed on
+    its bytes. On macOS an installer's passed test also counts for the
+    platform's ZIP where the ZIP has no test of that format of its own (a
+    failed one is never replaced), since the installer
+    installs the ZIP's files byte for byte, as `macos_installer.py` checks on
+    every candidate (jrp, 6 December 2026, for 1.0)."""
+    counted = []
+    for index, (_, record, digest) in enumerate(files):
+        tests = host_tests(record.get('evidence', {}))
+        own = {f: tests[f] for f in platform['formats'] if passed(tests.get(f, {}), digest)}
+        malformed = not isinstance(record.get('evidence', {}).get('host', {}), dict)
+        if index == 0 and platform['os'] == 'Darwin' and not malformed:
+            for _, installer, installer_digest in files[1:]:
+                installed = host_tests(installer.get('evidence', {}))
+                for f in platform['formats']:
+                    if f not in tests and f not in own and passed(installed.get(f, {}), installer_digest):
+                        own[f] = installed[f]
+        counted.append(own)
+    return counted
+
+
+def evidence_holds(kind, record, platform, digest, counted=None):
     """Whether a ZIP's or installer's evidence of `kind` is what the gate
     accepts: passed, on these bytes, recorded, and for host tests one for
     every format the platform ships, each with the coverage it needs. The
-    release notes say only what holds (REL-12)."""
+    host tests are the file's own unless `counted` (`counted_host_tests`)
+    gives those that count for it. The release notes say only what holds
+    (REL-12)."""
     evidence = record.get('evidence', {})
     if kind != 'host':
         return passed(evidence.get(kind, {}), digest)
-    tests = host_tests(evidence)
-    return all(
-        f in tests and passed(tests[f], digest) and host_covered(tests[f], platform) for f in platform['formats']
-    )
+    if counted is None:
+        tests = host_tests(evidence)
+        counted = {f: tests[f] for f in platform['formats'] if passed(tests.get(f, {}), digest)}
+    return all(f in counted and host_covered(counted[f], platform) for f in platform['formats'])
 
 
 def platform_files(record, assets):
@@ -151,8 +183,10 @@ def macos_signing_team(name, record, *, expected_team):
     return team
 
 
-def qualification_problems(label, record, platform, policy, digest):
-    """What one ZIP or installer lacks for production, under its platform's rules."""
+def qualification_problems(label, record, platform, policy, digest, counted=None):
+    """What one ZIP or installer lacks for production, under its platform's
+    rules; its host tests are those `counted` (`counted_host_tests`) gives,
+    or its own."""
     rules = platform.get('production')
     if rules is None:
         return [f'{label}: the release policy gives no production rules for {platform["id"]}']
@@ -168,7 +202,9 @@ def qualification_problems(label, record, platform, policy, digest):
             problems.append(str(error))
     evidence = record.get('evidence', {})
     tests = host_tests(evidence)
-    formats = host_formats(platform, rules, tests)
+    if counted is None:
+        counted = {f: tests[f] for f in platform['formats'] if passed(tests.get(f, {}), digest)}
+    formats = host_formats(platform, rules, {**tests, **counted})
     # An unverified kind is not required, but a result given for it must
     # still have passed, on these bytes: a failed test is never ignored.
     required = [
@@ -182,7 +218,7 @@ def qualification_problems(label, record, platform, policy, digest):
             continue
         # REL-17 (pre-1.0 review of 0.19.21): one host test per format, so
         # a REAPER VST3 run no longer stands for an untested Audio Unit.
-        absent = [f for f in formats if not passed(tests.get(f, {}), digest)]
+        absent = [f for f in formats if f not in counted]
         if absent or not formats:
             missing.append(f'host ({", ".join(absent or platform["formats"])})')
     if missing:
@@ -196,7 +232,7 @@ def qualification_problems(label, record, platform, policy, digest):
                 else ''
             )
             for f in formats
-            if not host_covered(tests[f], platform)
+            if not host_covered(counted[f], platform)
         )
     return problems
 
@@ -226,7 +262,9 @@ def production_problems(candidate, policy):
                 else f'{record["id"]}: its candidate record names no channel (made before REL-23); build it again'
             )
         name = record['artifact']
-        problems += qualification_problems(name, record, platform, policy, assets[name]['sha256'])
+        files = platform_files(record, assets)
+        counted = dict(zip((file for file, _, _ in files), counted_host_tests(platform, files)))
+        problems += qualification_problems(name, record, platform, policy, assets[name]['sha256'], counted.get(name))
         installers = record.get('installers', [])
         if platform['os'] in ('Windows', 'Darwin') and not installers:
             problems.append(f'{record["id"]}: missing production installer')
@@ -240,6 +278,7 @@ def production_problems(candidate, policy):
                 platform,
                 policy,
                 assets[installer]['sha256'],
+                counted.get(installer),
             )
             qualified_installers.add(installer)
         # A full release's files must not call themselves a preview, nor

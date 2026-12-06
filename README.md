@@ -14,21 +14,21 @@ or design them. It runs on macOS, Linux and Windows as:
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
 
-**Download:** [Convolver 0.22.87 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.22.87),
-the latest developer preview ([every release](https://github.com/jrp2014/convolver/releases)).
+**Download:** [Convolver 0.23.2 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v0.23.2),
+the latest release ([every release](https://github.com/jrp2014/convolver/releases)).
 
 ## Quick start
 
 1. **Download** the file for your computer from the
-   [release page](https://github.com/jrp2014/convolver/releases/tag/v0.22.87):
+   [release page](https://github.com/jrp2014/convolver/releases/tag/v0.23.2):
    - a Mac with Apple silicon (**Apple menu > About This Mac** shows
      **Chip**, such as Apple M1): the file ending `macos-arm64.pkg`; an
      Intel Mac (it shows **Processor**): `macos-x86_64.pkg`;
    - Windows: the file ending `windows-x86_64-unsigned-setup.exe`, unless
-     your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v0.22.87/docs/use/install.md#32-bit-windows-hosts), which needs
+     your host is a [32-bit program](https://github.com/jrp2014/convolver/blob/v0.23.2/docs/use/install.md#32-bit-windows-hosts), which needs
      the file ending `windows-x86-unsigned-setup.exe`;
    - Linux: the file ending `linux-x86_64.zip`, which has no installer
-     ([install on Linux](https://github.com/jrp2014/convolver/blob/v0.22.87/docs/use/install.md#linux)).
+     ([install on Linux](https://github.com/jrp2014/convolver/blob/v0.23.2/docs/use/install.md#linux)).
 2. **Install.** On Windows, first install the
    [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
    that matches the download, which many computers already have:
@@ -38,7 +38,7 @@ the latest developer preview ([every release](https://github.com/jrp2014/convolv
    keep its choices. The Mac installers are signed and notarized. The
    Windows installer is unsigned, so Windows may say it protected your PC:
    choose **More info**, then **Run anyway**
-   ([install the plug-ins](https://github.com/jrp2014/convolver/blob/v0.22.87/docs/use/install.md), the guide for this download).
+   ([install the plug-ins](https://github.com/jrp2014/convolver/blob/v0.23.2/docs/use/install.md), the guide for this download).
 3. **Play an example.** Open your plug-in host, such as REAPER or
    GarageBand, let it find new plug-ins, and add Convolver to a stereo
    track. In Convolver's window choose **Choose Filter** > **Choose File…**
@@ -57,7 +57,7 @@ or the LV2 plug-in's file chooser instead.
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Download | Apple silicon and Intel. The linked preview targets macOS 14. New candidates require macOS 15 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
+| Download | Apple silicon and Intel. The linked release targets macOS 14. New candidates require macOS 15 or later | x64, Windows 11, and a [32-bit package](docs/use/install.md#32-bit-windows-hosts) for 32-bit hosts; needs the [Microsoft Visual C++ v14 (2015–2022) Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | x86-64, glibc 2.35 or later (Ubuntu 22.04 or later) |
 | Plug-ins | VST3 and Audio Unit | VST3 | VST3 and LV2 |
 | Plug-in window | Yes, in both | Yes | No: the host's own controls |
 | Command-line tools | Yes | Yes | Yes |
@@ -66,14 +66,14 @@ or the LV2 plug-in's file chooser instead.
 
 <img src="docs/use/images/window-reaper-stereo.jpg" alt="Convolver's window in REAPER on macOS playing the stereo echo example: echo-48000-stereo, Active, Sample rate 48000 Hz, Channels 2 in to 2 out, and Host audio settings 48000 Hz, 2 in to 2 out, matching the filter" width="560">
 
-The screenshot shows the 0.22.87 preview in REAPER.
+The screenshot shows 0.22.87 in REAPER.
 
 ## Start here
 
 | I want to… | Read |
 | --- | --- |
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md); every guide is also on the [user-guide website](https://jrp2014.github.io/convolver/), with search |
-| Download the preview (macOS, Windows, Linux) | [0.22.87 pre-release](https://github.com/jrp2014/convolver/releases/tag/v0.22.87), or [every release](https://github.com/jrp2014/convolver/releases) |
+| Download Convolver (macOS, Windows, Linux) | [0.23.2 release](https://github.com/jrp2014/convolver/releases/tag/v0.23.2), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Ask a question about setting up or using it | [Q&A in Discussions](https://github.com/jrp2014/convolver/discussions/categories/q-a) |
@@ -111,7 +111,7 @@ the result:
 The second command prints `Match`. On Windows the tools need the same
 Visual C++ runtime as the installer (step 2 of the quick start). If macOS refuses to run the tool from
 a download its release notes call unsigned, see
-[unsigned previews](docs/use/install.md#unsigned-previews).
+[unsigned downloads](docs/use/install.md#unsigned-downloads).
 [Your first filter](docs/use/first-filter.md) continues from here, and
 [your first sound in a host](docs/use/first-sound-in-a-host.md) puts the
 plug-in in a host.
@@ -146,7 +146,7 @@ rounding: a room correction, a crossover or a reverb's impulse response,
 with no colouring of its own. Convolution itself is a well-known technique;
 the effort here has gone into making it accurate, light on the system,
 robust and unsurprising. Each point links to the guide, test or measurement
-behind it, and [preview status](#preview-status) says what has not yet been
+behind it, and [status](#status) says what has not yet been
 tried.
 
 - **Accurate.** Automated tests on Linux, macOS and Windows compare the
@@ -328,20 +328,24 @@ playing for hours with the window closed. Convolver is built for that:
   can include it; with LV2, export with some silence after the audio
   ([latency and tail](docs/use/plugins.md#latency-and-tail)).
 
-## Preview status
+<a id="preview-status"></a>
 
-[0.22.87](https://github.com/jrp2014/convolver/releases/tag/v0.22.87) is the latest developer preview.
-Its signed Mac VST3 passed render, project-reopen and refused-filter
-checks in REAPER on Apple silicon, measured rather than listened to, and in
-GarageBand the Audio Unit's window and GarageBand's own controls each
-showed changes made in the other. Earlier previews have
+## Status
+
+[0.23.2](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) is the latest release.
+Before its Mac packages were signed, the same source passed render and
+project-reopen checks in REAPER on Apple silicon, also under Rosetta, and
+echo and bypass exports in GarageBand, measured rather than listened to;
+the signed packages were checked automatically. The signed 0.22.87 also kept
+the playing filter when refusing a replacement in REAPER, and its Audio
+Unit's window and GarageBand's own controls agreed both ways. Earlier previews have
 also been tried in Audacity.
 Nobody has yet
 tried the Windows window, the 32-bit Windows package or the packaged LV2
 plug-in in a host, listened
 for clicks during live changes, or followed these guides as an independent
 user. The [status page](docs/project/status.md) says what each check found
-and on which version, and the [changelog](CHANGELOG.md) what each preview
+and on which version, and the [changelog](CHANGELOG.md) what each version
 changed. Processing is single precision; [limits](docs/use/limits.md)
 lists what Convolver does not do.
 

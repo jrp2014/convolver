@@ -11,6 +11,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
+import prepare_release  # noqa: E402
 from contract import load_policy, sha256  # noqa: E402
 
 
@@ -258,7 +259,10 @@ class GateTests(Fixture):
         self.gate.check(self.candidate, self.policy, self.root, production=True)
 
     def test_macos_still_needs_its_host_test(self):
-        del self.record('macos-arm64')['evidence']['host']
+        record = self.record('macos-arm64')
+        del record['evidence']['host']
+        for qualification in record['installer_evidence'].values():
+            del qualification['evidence']['host']
         with self.assertRaisesRegex(
             ValueError, r'macos-arm64.zip: missing, failed or stale production evidence: host \(vst3, au\)'
         ):
@@ -272,6 +276,8 @@ class GateTests(Fixture):
             candidate = copy.deepcopy(self.candidate)
             record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')
             del record['evidence']['host'][format_name]
+            for qualification in record['installer_evidence'].values():
+                del qualification['evidence']['host'][format_name]
             with self.subTest(missing=format_name):
                 problems = self.gate.production_problems(candidate, self.policy)
                 self.assertIn(
@@ -287,6 +293,67 @@ class GateTests(Fixture):
         linux['evidence']['host']['vst3']['result'] = 'failed'
         with self.assertRaisesRegex(ValueError, r'linux-x86_64.zip: .*: host \(vst3\)'):
             self.gate.check(self.candidate, self.policy, self.root, production=True)
+
+    def test_a_macos_installer_test_counts_for_its_zip(self):
+        # jrp, 6 December 2026, for 1.0: the installer installs the ZIP's
+        # files byte for byte (macos_installer.py), so its host test counts
+        # for the ZIP too, format by format.
+        zip_name = f'Convolver-{self.version}-macos-arm64.zip'
+        # Not the other way round: a ZIP's test does not count for the installer.
+        candidate = copy.deepcopy(self.candidate)
+        record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')
+        for qualification in record['installer_evidence'].values():
+            del qualification['evidence']['host']['au']
+        self.assertIn(
+            f'{zip_name}.pkg: missing, failed or stale production evidence: host (au)',
+            self.gate.production_problems(candidate, self.policy),
+        )
+        # A failed test of the ZIP's own is never replaced by the installer's.
+        candidate = copy.deepcopy(self.candidate)
+        record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')
+        record['evidence']['host']['au']['result'] = 'failed'
+        self.assertIn(
+            f'{zip_name}: missing, failed or stale production evidence: host (au)',
+            self.gate.production_problems(candidate, self.policy),
+        )
+        # Nor a stale one (passed on other bytes), nor malformed evidence; and
+        # an installer's failed test is not borrowed.
+        for spoil in ('stale', 'malformed', 'installer failed'):
+            candidate = copy.deepcopy(self.candidate)
+            record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')
+            if spoil == 'stale':
+                record['evidence']['host']['au']['artifact_sha256'] = '0' * 64
+            elif spoil == 'malformed':
+                record['evidence']['host'] = list(record['evidence']['host'].values())
+            else:
+                del record['evidence']['host']['au']
+                for qualification in record['installer_evidence'].values():
+                    qualification['evidence']['host']['au']['result'] = 'failed'
+            with self.subTest(spoil=spoil):
+                self.assertTrue(
+                    [p for p in self.gate.production_problems(candidate, self.policy) if p.startswith(f'{zip_name}:')]
+                )
+        # With no test of its own, the installer's counts, and the notes say so.
+        del self.record('macos-arm64')['evidence']['host']
+        self.gate.check(self.candidate, self.policy, self.root, production=True)
+        facts = prepare_release.verification_facts(self.policy, self.candidate)
+        files = next(f for f in facts if f['platform'] == 'macos-arm64')['files']
+        self.assertEqual(files[0]['name'], zip_name)
+        self.assertEqual([h['format'] for h in files[0]['hosts']], ['vst3', 'au'])
+        self.assertIn('host', files[0]['verified'])
+        # A Windows installer's test does not count for its ZIP.
+        windows = self.record('windows-x86_64')
+        installer = windows['installer_evidence'][windows['installers'][0]]
+        self.assertEqual(
+            self.gate.counted_host_tests(
+                {'os': 'Windows', 'formats': ['vst3']},
+                [
+                    ('w.zip', {'evidence': {}}, 'z'),
+                    ('w.exe', installer, installer['evidence']['host']['vst3']['artifact_sha256']),
+                ],
+            ),
+            [{}, {'vst3': installer['evidence']['host']['vst3']}],
+        )
 
     def test_every_other_kind_is_still_required(self):
         # Only the unverified kinds may be left out.
@@ -371,14 +438,27 @@ class GateTests(Fixture):
         host.update(sample_rates=[44100, 48000, 96000, 192000], channels=[1, 2, 6])
         self.gate.check(self.candidate, self.policy, self.root, production=True)
 
+    def test_a_short_smoke_test_is_host_evidence(self):
+        # REL-1's beta gate (jrp, 5 December 2026): one rate and one layout,
+        # as a short smoke test covers, are enough; the notes name them.
+        host = self.record('macos-arm64')['evidence']['host']['vst3']
+        host.update(sample_rates=[48000], channels=[2])
+        self.gate.check(self.candidate, self.policy, self.root, production=True)
+
     def test_host_evidence_missing_a_rate_or_layout(self):
         for field, value in [
-            ('sample_rates', [44100, 48000]),
-            ('channels', [2, 6]),
+            ('sample_rates', []),
+            ('channels', []),
             ('sample_rates', None),
             ('channels', 'mono and stereo'),
+            ('sample_rates', [{'rate': 44100}]),
+            ('channels', [True]),
             ('sample_rates', [{'rate': 44100}, 48000, 96000]),
             ('channels', [True, 2]),
+            ('sample_rates', [48]),
+            ('sample_rates', [-48000]),
+            ('channels', [0]),
+            ('channels', [-1, 2]),
         ]:
             candidate = copy.deepcopy(self.candidate)
             record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')

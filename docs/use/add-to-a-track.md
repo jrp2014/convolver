@@ -16,14 +16,22 @@ list below is for anyone who does not.
 
 ## In some common hosts
 
-The REAPER (VST3), Audacity and GarageBand steps are the ones Convolver's
-own host checks follow. The others follow each host's own manual as of
+Convolver's own host checks cover the REAPER (VST3), VSTHost, Audacity
+and GarageBand steps. The others follow each host's own manual as of
 December 2026, and menu names change between versions.
 
 - **REAPER:** *Settings* (*Preferences* in older versions) › *Plug-ins ›
   VST*, then **Re-scan** if Convolver is missing. Click the track's **FX**
   button and choose *VST3: Convolver (Convolver)*. On macOS the Audio Unit
   is listed as *AU: Convolver (Convolver)*.
+- **VSTHost 1.58 (32-bit):** choose *File › New PlugIn…* (**Ctrl+N**).
+  In **File name**, enter the full path to the plug-in file and click **Open**.
+  For a default installation on 32-bit Windows the path is
+  `C:\Program Files\Common Files\VST3\Convolver.vst3\Contents\x86-win\Convolver.vst3`.
+  On 64-bit Windows substitute `Program Files (x86)` for `Program Files`.
+  The [VSTHost check on 64-bit Windows Server 2025](https://github.com/jrp2014/convolver/actions/runs/47656971102)
+  opened the released 32-bit plug-in this way and loaded a stereo filter.
+  Use **Choose Filter** in Convolver's editor to load a matching-rate WAV.
 - **Audacity 4:** accept when Audacity offers to validate new plug-ins at
   start, or use *Effect › Plugin manager › Rescan plugins*. Open the
   track's real-time effects (its **Effects** button, or **E**) and add
