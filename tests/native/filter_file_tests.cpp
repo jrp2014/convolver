@@ -13,12 +13,13 @@
 #include "filter_file.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "require.hpp"
 #include "sound_files.hpp"
+#include "temp_path.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -37,10 +38,7 @@ namespace fs = std::filesystem;
 using namespace convolver;
 using convolver::test::b_format_wave;
 namespace {
-void require(bool b, const std::string& message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 bool has(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
 }
@@ -881,11 +879,9 @@ void plugin_raw_filter(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-filter-file-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     try {
-        fs::create_directory(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-filter-file");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

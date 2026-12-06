@@ -21,6 +21,9 @@ import tempfile
 from array import array
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import wav_header
+
 RATE = 48000
 FLT_MIN = 2.0**-126  # The smallest normal float.
 
@@ -31,9 +34,7 @@ def float_wave(path, samples, channels=1, rate=RATE):
     if sys.byteorder != 'little':
         data.byteswap()
     payload = data.tobytes()
-    fmt = struct.pack('<HHIIHH', 3, channels, rate, rate * 4 * channels, 4 * channels, 32)
-    body = b'WAVEfmt ' + struct.pack('<I', 16) + fmt + b'data' + struct.pack('<I', len(payload)) + payload
-    Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
+    Path(path).write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(payload)) + payload)
     return path
 
 
@@ -41,9 +42,8 @@ def pcm_wave(path, values, bits, channels=1, rate=RATE):
     """An integer PCM WAV of interleaved `values`, written byte by byte."""
     width = bits // 8
     payload = b''.join(v.to_bytes(width, 'little', signed=True) for v in values)
-    fmt = struct.pack('<HHIIHH', 1, channels, rate, rate * width * channels, width * channels, bits)
-    body = b'WAVEfmt ' + struct.pack('<I', 16) + fmt + b'data' + struct.pack('<I', len(payload)) + payload
-    Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body + (b'\0' if len(payload) & 1 else b''))
+    header = wav_header(rate, channels, tag=1, bits=bits, data_size=len(payload))
+    Path(path).write_bytes(header + payload + (b'\0' if len(payload) & 1 else b''))
     return path
 
 

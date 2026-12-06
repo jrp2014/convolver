@@ -25,6 +25,7 @@
 // irregular sizes, drops the latency the plug-in reports on its latency port
 // and writes FRAMES interleaved output frames to OUT.f32. It prints the
 // reported latency on stdout.
+#include "../native/require.hpp"
 #include "host.hpp"
 
 #include <algorithm>
@@ -45,10 +46,7 @@ namespace fs = std::filesystem;
 namespace host = convolver::lv2_test;
 
 namespace {
-void require(bool ok, const std::string& message) {
-    if (!ok)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 // The subject lilv gives the saved state; any URI works, so long as capture
 // and render agree.

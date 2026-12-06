@@ -7,12 +7,13 @@
 #include "b_format.hpp"
 #include "config_parse.hpp"
 #include "convolver/io.hpp"
+#include "require.hpp"
 #include "riff_wave.hpp"
 #include "sound_files.hpp"
+#include "temp_path.hpp"
 #include "wave64.hpp"
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -30,10 +31,7 @@ namespace {
 const detail::SoundFiles& under_test() {
     return detail::audio_toolbox_files();
 }
-void require(bool b, const std::string& message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 void text_file(const fs::path& p, const std::string& s) {
     std::ofstream f(p, std::ios::binary);
     f << s;
@@ -500,11 +498,9 @@ void run(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-audio-toolbox-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     try {
-        fs::create_directory(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-audio-toolbox");
         run(dir);
         fs::remove_all(dir);
         std::cout << "sound-file reader tests passed\n";
