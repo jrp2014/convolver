@@ -311,9 +311,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   freeze before 1.0, measured on the same runners before and after with the
   same checks made (jrp, from the engineering audit of 0.22.80). See
   [CI triggers](../develop/ci.md#ci-triggers).
+- **5 December 2026.** jrp, asking "why do we need full ci for a
+  documentation change??" after one-sentence edits to `plugins.md` and
+  `install.md` built every candidate package, chose to narrow the
+  8 November rule now: a guide builds the candidates only when its marked
+  commands or images change. See
+  [when pull requests build the candidates](../develop/ci.md#when-pull-requests-build-the-candidates).
 
 ## Releases
 
+- **5 December 2026.** jrp approved moving the outstanding host checks'
+  baseline from the signed 0.22.33 to the signed 0.22.87, run in one
+  combined Mac session. See
+  [checks left](status.md#checks-left-before-publication).
 - **4 December 2026.** The engineering audit of 0.22.80 proposed sharing
   the upgrade folders' identical files; every folder stays whole, as
   COMPAT-2 decided, since Git stores the 159 MiB checkout as 25.4 MiB of
@@ -1814,6 +1824,25 @@ were recorded in the repository; this log is their first written record.
 - **4 December 2026.** The scripts keep Python 3.8 as their minimum (jrp,
   from the engineering audit of 0.22.80). See
   [compilers and CI machines](../develop/build.md#compilers-and-ci-machines).
+- **5 December 2026.** libsndfile's Apple ALAC code is Apache-2.0, which is
+  compatible with version 3 of the GPL but not version 2. jrp: "Keep
+  Convolver's own source under GPL-2.0-or-later. Distribute the CLI tools on
+  all platforms, the Linux and Windows VST3, and the Linux LV2 under
+  GPL-3.0-or-later when they include libsndfile's Apple ALAC code. Include
+  the GPLv3 and Apache-2.0 texts and Apple's attribution alongside the
+  existing libsndfile licence and corresponding source. Have the release
+  check verify those materials in both ZIPs and installers." See
+  [licences](../use/install.md#licences) and the
+  [review](../archive/reviews/2026-12-05-licence-review.md).
+- **5 December 2026.** jrp signed off the
+  [licence review of 0.22.87](../archive/reviews/2026-12-05-licence-review.md)
+  ("OK. Let's go with that."), having confirmed that it states facts and
+  complies with the existing licences: Convolver's own source stays
+  GPL-2.0-or-later, and the programs that contain libsndfile's ALAC code
+  are distributed under GPL-3.0-or-later with the Apache-2.0 text and
+  Apple's attribution. The 1.0 candidate needs only a check that its
+  packages hold the same dependencies. See
+  [licences](../use/install.md#licences).
 
 ## Documentation
 
@@ -1930,3 +1959,11 @@ were recorded in the repository; this log is their first written record.
   each entry is recorded in the changelog or the decisions log (jrp, from
   the engineering audit of 0.22.80). See
   [clearing processed records](../develop/workflow.md#clearing-processed-records).
+- **5 December 2026.** The user-guide website is built with MkDocs NG, the
+  maintained continuation of MkDocs 1.x, rather than the unmaintained
+  MkDocs 1.6.1 or Zensical, which is not yet at 1.0. jrp: "Build the
+  user-guide site with MkDocs NG from the existing docs/use pages, with
+  search, a sidebar and per-system tabs that still read properly on
+  GitHub", with `install.md`'s macOS, Windows and Linux sections as the
+  first check. See
+  [the user-guide website](../develop/documentation.md#the-user-guide-website).

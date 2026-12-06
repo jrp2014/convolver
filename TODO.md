@@ -849,3 +849,40 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
+
+- [x] **REL-39 — Name the C++ inspection option for its engine latency.** 5 December 2026, PR #536 ([library guide](docs/develop/library.md#inspecting-configurations)).
+- [x] **CI-81 — Build the candidates only when a guide's checked content
+  changes.** 5 December 2026, PR #551, at jrp's request
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
+- [x] **DOC-74 — Tell users of the 2006 Windows Convolver which plug-in to
+  load.** 5 December 2026, PR #550, at jrp's request
+  ([from the 2006 Windows Convolver](docs/use/install.md#from-the-2006-windows-convolver)).
+- [x] **REL-40 — The systems 1.0 claims, with evidence.** 5 December 2026,
+  PR #537. The [candidate minimums](docs/develop/releasing.md#candidates),
+  [Intel host procedure](docs/develop/host-testing.md#intel-mac-host-under-rosetta)
+  and [production gates](docs/develop/releasing.md#production-gates)
+  agree. Qualification of the 1.0 candidate is pending.
+- [x] **LV2-11 — Report different render lengths in the restored-state test.** 5 December 2026, PR #534 ([LV2 tests](docs/develop/plugin-testing.md#lv2-tests)).
+- [x] **DOC-73 — Say what configuration lists are for.** 5 December 2026,
+  PR #549, at jrp's request: mention it where the guides describe IR and `.cfg`
+  files, without more prominence elsewhere
+  ([paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists)).
+- [x] **PLUG-82 — A focused value field shows a preset's value.** 5 December
+  2026, PR #535 ([plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **PERF-66 — Stop waiting for an Estimated search slot at once.** 5 December 2026, PR #533 ([Estimated gain](docs/develop/plugin-contract.md)).
+- [x] **DOC-64 — A website for the user guides at 1.0.** 5 December 2026,
+  PR #542; first published from `main` the same day
+  ([the user-guide website](docs/develop/documentation.md#the-user-guide-website)).
+- [x] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
+  5 December 2026, PR #538 ([troubleshooting](docs/use/troubleshooting.md)).
+- [x] **DIAG-22 — Recognise an `.aupreset` given as a filter.** 5 December
+  2026, PR #538 ([presets](docs/use/presets.md#messages)).
+- [x] **REL-41 — Ship the listening clip in the binary packages.** 5 December
+  2026, PR #525 ([smoke test](docs/develop/host-testing.md#smoke-test-for-a-preview)).
+- [x] **REL-32 — Name the package's example folder for what it holds.**
+  5 December 2026, PR #525 ([where the examples are](docs/use/first-sound-in-a-host.md#where-the-examples-are)).
+- [x] **DOC-67 — Start the checking guides from the installers.** 5 December
+  2026, PR #525 ([check a stereo filter in a host](docs/use/check-a-stereo-filter.md#1-install-convolver)).
+- [x] **DOC-72 — Mac screenshots in the user guides.** 5 December 2026,
+  PR #524 ([Convolver's window](docs/use/plugin-window.md)), from jrp's
+  offer of screenshots and his 0.22.87 smoke-test captures.
