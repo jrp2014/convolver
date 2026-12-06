@@ -156,6 +156,10 @@ guides and TODO.
   in 0.13.12; its host checks and the Linux window remain.
 - [Portable filter lists](project/plans/2026-12-05-edge-1-portable-filter-lists.md)
   covers host rate and channel changes, project handoff and diagnostics for multiple formats.
+- [Check that each host and plug-in state is needed](project/plans/2026-12-06-plug-83-host-state-review.md):
+  every state between the hosts and the adapters, why it exists, a first
+  verdict, a comparison with open-source convolvers, and the follow-up
+  items in order beside the work on filter lists that follow the host's format.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
   how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP and X-MCFX,
   the edges it already has, the ranked edges to build after the first
