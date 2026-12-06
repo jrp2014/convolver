@@ -107,7 +107,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   commit aed67550, #515), with the same largest difference and state
   matching 0.22.68's byte for byte, and 0.22.87's (run 47553061810, commit
   89aa2016, #539) likewise, matching 0.22.79's, and 0.23.2's (run
-  47640702187, commit 7efc11b4, #COMPATPR) likewise, matching 0.22.87's.
+  47640702187, commit 7efc11b4, #564) likewise, matching 0.22.87's.
 
 ## The checks
 
