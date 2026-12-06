@@ -8,15 +8,23 @@ struct Facts {
 
 struct Report : Facts {
     inline static bool alive;
-    Report() { alive = true; }
-    ~Report() { alive = false; }
+    Report() {
+        alive = true;
+    }
+    ~Report() {
+        alive = false;
+    }
 };
 
 struct OldReport {
     inline static bool alive;
     std::vector<int> reference{1, 2, 3};
-    OldReport() { alive = true; }
-    ~OldReport() { alive = false; }
+    OldReport() {
+        alive = true;
+    }
+    ~OldReport() {
+        alive = false;
+    }
 };
 
 int main() {
