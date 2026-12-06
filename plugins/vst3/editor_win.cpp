@@ -55,6 +55,8 @@
 #include <windows.h>
 
 #include <commctrl.h>
+// Instantiate the property GUIDs declared with DEFINE_GUID in oleacc.h.
+#include <initguid.h>
 #include <oleacc.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -84,22 +86,6 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
 
-// oleacc.h declares these four but the Windows SDK's import libraries do not
-// define them (MinGW's do), so the window carries its own copies.
-constexpr CLSID access_services = {
-    0xb5f8350b, 0x0548, 0x48b1, {0xa6, 0xee, 0x88, 0xbd, 0x00, 0xb4, 0xa5, 0xe7}};
-constexpr MSAAPROPID accessible_name = {
-    0x608d3df8, 0x8128, 0x4aa7, {0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91}};
-constexpr MSAAPROPID accessible_value = {// PROPID_ACC_VALUE
-                                         0x123fe443,
-                                         0x211a,
-                                         0x4615,
-                                         {0x95, 0x27, 0xc4, 0x5a, 0x7e, 0x93, 0x71, 0x7a}};
-constexpr MSAAPROPID accessible_description = {// PROPID_ACC_DESCRIPTION
-                                               0x4d48dfe4,
-                                               0xbd3f,
-                                               0x491f,
-                                               {0xa6, 0x48, 0x49, 0x2d, 0x6f, 0x20, 0xc5, 0x88}};
 // IAccPropServices takes the object and child IDs as DWORD, while winuser.h
 // defines OBJID_CLIENT as a (negative) LONG: the same 32 bits, as the DWORD
 // the interface expects.
@@ -336,6 +322,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void create_controls();
     HWND make(const wchar_t* type, const std::wstring& text, DWORD style, int id,
               DWORD extended = 0);
+    IAccPropServices* accessibility_service();
     void name_for_screen_readers(HWND control, const std::wstring& name);
     void describe_for_screen_readers(HWND control, const std::wstring& description);
     void tell_screen_readers(HWND control, const MSAAPROPID& property, const std::wstring& text);
@@ -358,8 +345,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     };
     Extent extent(HFONT font, const std::wstring& text) const;
     int wrapped_height(HFONT font, const std::wstring& text, int wide) const;
-    int arrange(bool place);
-    void place(HWND control, int x, int y, int w, int h, bool shown = true);
+    int arrange(bool place, bool defer = true);
     void follow_size();
 
     // Reading the report and the settings.
@@ -415,6 +401,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
     std::vector<AudioRow> audio_;
+    // Owned by the HWND's UI thread from attachment through WM_DESTROY or removal.
+    std::optional<Com> accessibility_com_;
+    IAccPropServices* accessibility_ = nullptr;
     std::vector<HWND> named_; // Controls with a name for screen readers, cleared on close.
 
     WindowContent content_; // What the window shows.
@@ -559,6 +548,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
+    accessibility_com_.emplace();
     create_controls();
     // Read before scale_to() lays it out, so the initial size matches what
     // the window shows now.
@@ -611,21 +601,17 @@ void Editor::forget_controls() {
         KillTimer(hwnd_, win::files_timer);
         KillTimer(hwnd_, win::copied_timer);
     }
-    if (!named_.empty()) {
-        Com com;
-        IAccPropServices* services = nullptr;
-        if (SUCCEEDED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
-                                       IID_IAccPropServices,
-                                       reinterpret_cast<void**>(&services)))) {
-            std::array<MSAAPROPID, 3> props{accessible_name, accessible_value,
-                                            accessible_description};
-            for (HWND control : named_)
-                services->ClearHwndProps(control, client_object, self_child, props.data(),
-                                         static_cast<int>(props.size()));
-            services->Release();
-        }
-        named_.clear();
+    if (accessibility_) {
+        const std::array<MSAAPROPID, 3> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
+                                              PROPID_ACC_DESCRIPTION};
+        for (HWND control : named_)
+            accessibility_->ClearHwndProps(control, client_object, self_child, props.data(),
+                                           static_cast<int>(props.size()));
+        accessibility_->Release();
+        accessibility_ = nullptr;
     }
+    named_.clear();
+    accessibility_com_.reset();
     for (auto& s : settings_)
         s.spoken.clear(); // The next window's trackbars have no value yet.
     shown_bypass_help_.clear();
@@ -871,34 +857,40 @@ HWND Editor::make(const wchar_t* type, const std::wstring& text, DWORD style, in
     return control;
 }
 
+// An attachment reuses one COM service. If creation failed, the next
+// annotation can try again on the same window thread.
+IAccPropServices* Editor::accessibility_service() {
+    if (!accessibility_ && accessibility_com_)
+        CoCreateInstance(__uuidof(CAccPropServices), nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(&accessibility_));
+    return accessibility_;
+}
+
 // The name Narrator and NVDA read for a control whose own text is not its
 // name (a trackbar, a box, a list), through UI Automation's MSAA bridge.
 void Editor::name_for_screen_readers(HWND control, const std::wstring& name) {
-    tell_screen_readers(control, accessible_name, name);
+    tell_screen_readers(control, PROPID_ACC_NAME, name);
 }
 
 // DIAG-30: what a control does, read after its name, where a tooltip alone
 // says it (Bypass, whose help changes with what bypass plays).
 void Editor::describe_for_screen_readers(HWND control, const std::wstring& description) {
-    tell_screen_readers(control, accessible_description, description);
+    tell_screen_readers(control, PROPID_ACC_DESCRIPTION, description);
 }
 
 void Editor::tell_screen_readers(HWND control, const MSAAPROPID& property,
                                  const std::wstring& text) {
     if (!control)
         return;
-    Com com;
-    IAccPropServices* services = nullptr;
-    if (FAILED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_IAccPropServices, reinterpret_cast<void**>(&services))))
+    auto* service = accessibility_service();
+    if (!service)
         return;
     // Some of these change while the window is open (the filter facts, the
     // bypass help), so a control is recorded once, to be cleared with the rest.
     if (SUCCEEDED(
-            services->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
+            service->SetHwndPropStr(control, client_object, self_child, property, text.c_str())) &&
         std::find(named_.begin(), named_.end(), control) == named_.end())
         named_.push_back(control);
-    services->Release();
 }
 
 // VST3-33: the value Narrator and NVDA read for the Gain or Mix trackbar, its
@@ -913,17 +905,14 @@ void Editor::value_for_screen_readers(Setting& s, const std::string& text) {
     const std::wstring spoken = wide(text);
     if (spoken == s.spoken)
         return;
-    Com com;
-    IAccPropServices* services = nullptr;
-    if (FAILED(CoCreateInstance(access_services, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_IAccPropServices, reinterpret_cast<void**>(&services))))
+    auto* service = accessibility_service();
+    if (!service)
         return;
-    const MSAAPROPID value = accessible_value;
+    const MSAAPROPID value = PROPID_ACC_VALUE;
     const HRESULT set =
         spoken.empty()
-            ? services->ClearHwndProps(s.control, client_object, self_child, &value, 1)
-            : services->SetHwndPropStr(s.control, client_object, self_child, value, spoken.c_str());
-    services->Release();
+            ? service->ClearHwndProps(s.control, client_object, self_child, &value, 1)
+            : service->SetHwndPropStr(s.control, client_object, self_child, value, spoken.c_str());
     if (FAILED(set))
         return;
     s.spoken = spoken;
@@ -1223,20 +1212,22 @@ int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const
     return r.bottom - r.top;
 }
 
-void Editor::place(HWND control, int x, int y, int w, int h, bool shown) {
-    if (!control)
-        return;
-    SetWindowPos(control, nullptr, x, y, std::max(w, 0), std::max(h, 0),
-                 SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-}
-
 // Lays out the controls for content_ from the top, as the macOS window's
 // stack does, and returns the height the content takes. Without `place`
 // it only measures (for getSize before the host attaches the view).
-int Editor::arrange(bool place_controls) {
+int Editor::arrange(bool place_controls, bool defer) {
+    HDWP batch = place_controls && defer ? BeginDeferWindowPos(0) : nullptr;
+    const bool batching = batch != nullptr;
     const auto put = [&](HWND control, int x, int y, int w, int h, bool shown = true) {
-        if (place_controls)
-            place(control, x, y, w, h, shown);
+        if (!place_controls || !control)
+            return;
+        const UINT flags =
+            SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
+        if (batch)
+            batch = DeferWindowPos(batch, control, nullptr, x, y, std::max(w, 0), std::max(h, 0),
+                                   flags);
+        else if (!batching)
+            SetWindowPos(control, nullptr, x, y, std::max(w, 0), std::max(h, 0), flags);
     };
     const WindowContent& c = content_;
     const int left = px(margin), full = px(inner);
@@ -1484,6 +1475,10 @@ int Editor::arrange(bool place_controls) {
         y += h;
     }
     y += px(margin);
+    // A failed DeferWindowPos discards every queued move. Repeat the layout
+    // with immediate positioning so every child still gets its intended bounds.
+    if (batching && (!batch || !EndDeferWindowPos(batch)))
+        return arrange(true, false);
     if (place_controls && hwnd_)
         SetWindowPos(hwnd_, nullptr, 0, 0, px(width), y,
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1744,15 +1739,9 @@ void Editor::read_settings() {
                 set_text(s.value, wide(content_.gain_note));
                 continue;
             }
-            // The time the choice adds at the host's rate; the items begin
-            // with the frames ("256 frames").
-            const double frames =
-                index >= 0 && static_cast<std::size_t>(index) < s.choices.size()
-                    ? std::wcstod(s.choices[static_cast<std::size_t>(index)].c_str(), nullptr)
-                    : 0;
             set_text(s.value,
-                     wide(latency_note(frames, content_.sample_rate, content_.latency_waits,
-                                       content_.latency_next_start)));
+                     wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
+                                              content_.latency_next_start)));
             continue;
         }
         if (static_cast<int>(i) != gesture_)

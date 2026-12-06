@@ -216,6 +216,13 @@ WindowContent window_content(const HostReport* report, bool can_load) {
     return c;
 }
 
+std::string latency_choice_note(std::ptrdiff_t index, int sample_rate, bool waits,
+                                bool next_start) {
+    const auto at = static_cast<std::size_t>(index);
+    const auto frames = at < host_latencies.size() ? host_latencies[at] : 0;
+    return latency_note(static_cast<double>(frames), sample_rate, waits, next_start);
+}
+
 std::string latency_note(double frames, int sample_rate, bool waits, bool next_start) {
     std::string time;
     // PLUG-52 (jrp, 26 November 2026): said even for none, so the host's

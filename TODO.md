@@ -115,7 +115,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
 | **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
@@ -349,24 +349,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   concurrency code and guard against a host that overlaps `deactivate()` or
   `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
   the LV2 lifecycle, adapter and sanitizer tests pass.
-- [ ] **PLUG-81 — Code the adapters and windows repeat.** The engineering
-  audit of 0.22.80 (4 December 2026), beyond PLUG-71, LV2-10 and VST3-35:
-  the Estimated search's error text and `estimate_ready()` written out in
-  all three adapters; VST3's own messages without
-  `ComponentBase::sendMessageID`, and Bypass registered as a plain
-  `Parameter`; VST3's report naming "libsndfile" without the version the
-  Audio Unit's fallback gives; the controller taking the control lock three
-  or four times per window refresh where the Audio Unit polls once. In
-  the Windows window (`editor_win.cpp`): `CoInitializeEx` and
-  `CoCreateInstance` for every screen-reader update, a slider drag's every
-  step included, where one `IAccPropServices` could be kept; hand-written
-  GUIDs `<oleacc.h>` declares; an unused `background_` brush; each control
-  moved by its own `SetWindowPos` rather than `DeferWindowPos`. In both
-  windows, the Latency note reads the frames back from the menu item's
-  text rather than from the list of latencies. In the macOS window, every
-  setting passed as an untyped `NSDictionary`. After 1.0. **Done when**
-  each is shared or replaced with the adapter, editor and window tests
-  unchanged.
 
 ## FFmpeg integration
 

@@ -194,7 +194,7 @@ before they set the sample rate and channel layout (VST3 `setState` before
   when the window reads its report while the host plays audio through the
   plug-in (`HostSettling::playing()`, `HostFilter::take_unsettled_list()`),
   on the window's thread: VST3's controller in its `report()`
-  (`read_waiting_list()`), marking the project changed as for a chosen
+  (`poll_window()`), marking the project changed as for a chosen
   file (setDirty, or VST3-17's Latency edit), and the Audio Unit in
   its `report()`, through `load_file()`. An accepted list joins the
   windows' recent files there, as a chosen file does, so it does not matter

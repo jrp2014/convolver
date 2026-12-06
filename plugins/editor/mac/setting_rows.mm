@@ -13,12 +13,36 @@ constexpr CGFloat value_field = layout::value_box; // A setting's typed value.
 constexpr CGFloat unit_field = layout::unit_width;
 } // namespace
 
+@implementation CONVOLVER_SETTING
+- (NSString*)name {
+    switch (_kind) {
+    case ConvolverSettingKind::gain:
+        return @"Gain";
+    case ConvolverSettingKind::gainMode:
+        return @"Gain mode";
+    case ConvolverSettingKind::mix:
+        return @"Mix";
+    case ConvolverSettingKind::latency:
+        return @"Latency";
+    case ConvolverSettingKind::bypass:
+        return @"Bypass";
+    }
+}
+- (NSString*)unit {
+    if (_kind == ConvolverSettingKind::gain)
+        return @" dB";
+    if (_kind == ConvolverSettingKind::mix)
+        return @"% wet";
+    return @"";
+}
+@end
+
 // The typed boxes tell the rows when the user first changes their text.
 @interface CONVOLVER_SETTING_ROWS () <NSTextFieldDelegate>
 @end
 
 @implementation CONVOLVER_SETTING_ROWS {
-    NSArray<NSDictionary<NSString*, id>*>* settings_;
+    NSArray<CONVOLVER_SETTING*>* settings_;
     NSArray<NSControl*>* controls_; // Each setting's slider or menu, in settings_ order.
     void (^chosen_)(void);
     NSInteger dragging_;    // The slider the user is dragging, or -1.
@@ -31,10 +55,9 @@ constexpr CGFloat unit_field = layout::unit_width;
     NSString* gainNote_;    // PLUG-50: what the Gain row's box cannot say (the gain note).
     NSString* gainPlayed_;  // PLUG-50: the gain Estimated or Clip-safe plays, for the box.
     NSUInteger joined_;     // PLUG-50: the Gain mode menu, in the row before it (or NSNotFound).
-    NSMutableIndexSet* tapered_; // PLUG-52: the sliders with Gain's taper (0 to 1 on the track).
 }
 
-- (instancetype)initWithSettings:(NSArray<NSDictionary<NSString*, id>*>*)settings
+- (instancetype)initWithSettings:(NSArray<CONVOLVER_SETTING*>*)settings
                           chosen:(void (^)(void))chosen {
     self = [super init];
     if (!self)
@@ -46,19 +69,18 @@ constexpr CGFloat unit_field = layout::unit_width;
     gesture_ = -1;
     resetting_ = -1;
     joined_ = NSNotFound;
-    tapered_ = [NSMutableIndexSet indexSet];
     NSMutableArray<NSView*>* rows = [NSMutableArray array];
     NSMutableArray<NSControl*>* controls = [NSMutableArray array];
     NSMutableArray<NSSlider*>* sliders = [NSMutableArray array];
     NSMutableArray<NSPopUpButton*>* menus = [NSMutableArray array];
     NSMutableArray<NSTextField*>* values = [NSMutableArray array];
     for (NSUInteger i = 0; i < settings_.count; ++i) {
-        NSDictionary<NSString*, id>* setting = settings_[i];
+        CONVOLVER_SETTING* setting = settings_[i];
         NSView* content = nil;
         NSControl* control = nil;
         NSTextField* value = nil;
-        NSArray<NSString*>* choices = setting[@"choices"];
-        if ([choices isKindOfClass:[NSArray class]]) {
+        NSArray<NSString*>* choices = setting.choices;
+        if (choices) {
             // A choice from a list (Gain mode, Latency): the item's index is the value.
             NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
             [menu addItemsWithTitles:choices];
@@ -70,7 +92,7 @@ constexpr CGFloat unit_field = layout::unit_width;
             auto* before = i > 0 && [controls.lastObject isKindOfClass:[NSSlider class]]
                                ? static_cast<NSStackView*>(rows.lastObject)
                                : nil;
-            if ([setting[@"note"] isEqual:@"gain"] && before) {
+            if (setting.kind == ConvolverSettingKind::gainMode && before) {
                 // PLUG-50: the Gain mode menu leads the Gain row, so one row
                 // says which gain plays and no "Gain mode:" label is cut
                 // short (jrp's run of 0.18.10). What the box cannot say
@@ -105,29 +127,24 @@ constexpr CGFloat unit_field = layout::unit_width;
         } else {
             // PLUG-52: Gain's slider runs from 0 to 1 along its taper
             // (gain_position()); the setting itself stays in decibels.
-            const BOOL taper = [setting[@"taper"] isEqual:@"gain"];
-            if (taper)
-                [tapered_ addIndex:i];
-            NSSlider* slider =
-                [NSSlider sliderWithValue:taper ? 0.0 : [setting[@"minimum"] doubleValue]
-                                 minValue:taper ? 0.0 : [setting[@"minimum"] doubleValue]
-                                 maxValue:taper ? 1.0 : [setting[@"maximum"] doubleValue]
-                                   target:self
-                                   action:@selector(settingChanged:)];
+            const BOOL taper = setting.kind == ConvolverSettingKind::gain;
+            NSSlider* slider = [NSSlider sliderWithValue:taper ? 0.0 : setting.minimum
+                                                minValue:taper ? 0.0 : setting.minimum
+                                                maxValue:taper ? 1.0 : setting.maximum
+                                                  target:self
+                                                  action:@selector(settingChanged:)];
             slider.continuous = YES;
             slider.translatesAutoresizingMaskIntoConstraints = NO;
             stretches(slider);
             control = slider;
             [sliders addObject:slider];
             NSView* track = slider;
-            NSString* low = setting[@"low"];
-            NSString* high = setting[@"high"];
-            if ([low isKindOfClass:[NSString class]] && [high isKindOfClass:[NSString class]]) {
+            if (setting.kind == ConvolverSettingKind::mix) {
                 // Words under the ends (Mix: Dry and Wet, as reverbs label it).
                 NSTextField* left = label([NSFont systemFontOfSize:10], secondary_text());
                 NSTextField* right = label([NSFont systemFontOfSize:10], secondary_text());
-                left.stringValue = low;
-                right.stringValue = high;
+                left.stringValue = @"Dry";
+                right.stringValue = @"Wet";
                 right.alignment = NSTextAlignmentRight;
                 left.selectable = right.selectable = NO;
                 NSStackView* ends =
@@ -154,16 +171,15 @@ constexpr CGFloat unit_field = layout::unit_width;
             value.tag = static_cast<NSInteger>(i);
             // DIAG-30: not the slider's name alone, and with its unit, which
             // the field leaves to the label after it ("Gain (dB)").
-            NSString* unit_name = [setting[@"unit"]
+            NSString* unit_name = [setting.unit
                 stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
             value.accessibilityLabel =
-                unit_name.length
-                    ? [NSString stringWithFormat:@"%@ (%@)", setting[@"name"], unit_name]
-                    : setting[@"name"];
+                unit_name.length ? [NSString stringWithFormat:@"%@ (%@)", setting.name, unit_name]
+                                 : setting.name;
             value.toolTip = @(value_box_help); // PLUG-52.
             fixed_width(value, value_field);
             NSTextField* unit = label(body_font(), secondary_text());
-            unit.stringValue = [setting[@"unit"]
+            unit.stringValue = [setting.unit
                 stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
             unit.selectable = NO;
             fixed_width(unit, unit_field);
@@ -173,15 +189,15 @@ constexpr CGFloat unit_field = layout::unit_width;
             content = row;
         }
         control.tag = static_cast<NSInteger>(i);
-        control.accessibilityLabel = setting[@"name"];
-        NSString* name = setting[@"name"];
+        control.accessibilityLabel = setting.name;
+        NSString* name = setting.name;
         const char* utf8_name = name.length ? name.UTF8String : "";
-        if ([choices isKindOfClass:[NSArray class]]) {
+        if (choices) {
             // PLUG-65: Gain mode's and Latency's, shared with the Windows window.
             const auto help = choice_help(utf8_name);
             if (!help.empty())
                 control.toolTip = @(help.c_str());
-        } else if (setting[@"default"]) {
+        } else {
             // PLUG-52: what the slider does, then how to reset it.
             const auto help = slider_help(utf8_name, "Option-click");
             control.toolTip = help.empty() ? @"Option-click to reset." : @(help.c_str());
@@ -205,27 +221,28 @@ constexpr CGFloat unit_field = layout::unit_width;
 // PLUG-52: where slider `i` sits for a setting's `value`, and the value at
 // the slider's position: through Gain's taper, or the value itself.
 - (double)position:(double)value at:(NSUInteger)i {
-    return [tapered_ containsIndex:i] ? convolver::view::gain_position(value) : value;
+    return settings_[i].kind == ConvolverSettingKind::gain ? convolver::view::gain_position(value)
+                                                           : value;
 }
 - (double)sliderValue:(NSUInteger)i {
     const double at = controls_[i].doubleValue;
-    return [tapered_ containsIndex:i] ? convolver::view::gain_at_position(at) : at;
+    return settings_[i].kind == ConvolverSettingKind::gain ? convolver::view::gain_at_position(at)
+                                                           : at;
 }
 
 // A setting's value as the window writes it ("-12", "50"): the same text as
 // the report's settings and the log (convolver::setting_text).
-- (NSString*)number:(double)value of:(NSDictionary<NSString*, id>*)setting {
-    const auto text = convolver::setting_text(value, [setting[@"minimum"] doubleValue],
-                                              [setting[@"maximum"] doubleValue]);
+- (NSString*)number:(double)value of:(CONVOLVER_SETTING*)setting {
+    const auto text = convolver::setting_text(value, setting.minimum, setting.maximum);
     return @(text.c_str());
 }
 
 // The time a Latency choice adds at the host's rate ("Adds 5.3 ms"), and
-// whether it is pending or applies at the next start; the item titles begin with the frames ("256
-// frames"). The Audio section does not repeat it (PLUG-22).
+// whether it is pending or applies at the next start. The Audio section does not repeat it
+// (PLUG-22).
 - (NSString*)latencyNote:(NSPopUpButton*)menu {
-    const auto note = convolver::view::latency_note(menu.titleOfSelectedItem.doubleValue,
-                                                    sampleRate_, latencyWaits_, latencyNextStart_);
+    const auto note = latency_choice_note(menu.indexOfSelectedItem, sampleRate_, latencyWaits_,
+                                          latencyNextStart_);
     return @(note.c_str());
 }
 
@@ -255,8 +272,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         typed_ = -1; // AppKit can abort the edit without sending the field's action.
     if (typed_ != static_cast<NSInteger>(i) && ![field.stringValue isEqualToString:number])
         field.stringValue = number;
-    controls_[i].accessibilityValueDescription =
-        [number stringByAppendingString:settings_[i][@"unit"]];
+    controls_[i].accessibilityValueDescription = [number stringByAppendingString:settings_[i].unit];
 }
 
 // Opens an edit of setting `i` (ending any other), and ends the open one.
@@ -265,7 +281,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         return;
     [self endGesture];
     gesture_ = static_cast<NSInteger>(i);
-    ConvolverSettingGesture begin = settings_[i][@"begin"];
+    ConvolverSettingGesture begin = settings_[i].beginEdit;
     if (begin)
         begin();
 }
@@ -275,7 +291,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         return;
     const auto i = static_cast<NSUInteger>(gesture_);
     gesture_ = -1;
-    ConvolverSettingGesture end = settings_[i][@"end"];
+    ConvolverSettingGesture end = settings_[i].endEdit;
     if (end)
         end();
 }
@@ -290,7 +306,7 @@ constexpr CGFloat unit_field = layout::unit_width;
     const BOOL own = gesture_ != static_cast<NSInteger>(i);
     if (own)
         [self beginGesture:i];
-    ConvolverSettingSetter set = settings_[i][@"set"];
+    ConvolverSettingSetter set = settings_[i].writeValue;
     if (set)
         set(value);
     if (own)
@@ -313,12 +329,10 @@ constexpr CGFloat unit_field = layout::unit_width;
 - (void)resetSetting:(NSUInteger)i {
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;
-    NSNumber* initial = settings_[i][@"default"];
-    if (![initial isKindOfClass:[NSNumber class]])
-        return;
+    const double initial = settings_[i].initialValue;
     [self dropTyping:i];
-    controls_[i].doubleValue = [self position:initial.doubleValue at:i];
-    [self set:initial.doubleValue at:i];
+    controls_[i].doubleValue = [self position:initial at:i];
+    [self set:initial at:i];
 }
 
 // The user chose from a menu: the format passes the item's index to the host.
@@ -367,9 +381,7 @@ constexpr CGFloat unit_field = layout::unit_width;
     }
     if (mouse && resetting_ == slider.tag) {
         // The rest of the resetting click: the knob goes back to the default.
-        NSNumber* initial = settings_[i][@"default"];
-        if ([initial isKindOfClass:[NSNumber class]])
-            slider.doubleValue = [self position:initial.doubleValue at:i];
+        slider.doubleValue = [self position:settings_[i].initialValue at:i];
         if (type == NSEventTypeLeftMouseUp)
             resetting_ = -1;
         return;
@@ -402,8 +414,8 @@ constexpr CGFloat unit_field = layout::unit_width;
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;
     auto* slider = static_cast<NSSlider*>(controls_[i]);
-    const double minimum = [settings_[i][@"minimum"] doubleValue];
-    const double maximum = [settings_[i][@"maximum"] doubleValue];
+    const double minimum = settings_[i].minimum;
+    const double maximum = settings_[i].maximum;
     if (typed_ == value.tag) {
         typed_ = -1;
         // A decimal comma reads as a point ("-6,5") and a unit typed after the
@@ -438,7 +450,7 @@ constexpr CGFloat unit_field = layout::unit_width;
     // The Gain mode chosen now: anything but Manual (0) plays its own gain.
     BOOL moded = NO;
     if (joined_ != NSNotFound) {
-        ConvolverSettingGetter mode = settings_[joined_][@"get"];
+        ConvolverSettingGetter mode = settings_[joined_].readValue;
         // Only once the report says what the mode plays: until the plug-in
         // has applied a new mode, Gain stays as it was (gain_moded() in
         // window_model.hpp, PLUG-73).
@@ -454,7 +466,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         resetting_ = -1; // So did the resetting click.
     for (NSUInteger i = 0; i < settings_.count; ++i) {
         const BOOL dragging = dragging_ == static_cast<NSInteger>(i);
-        ConvolverSettingGetter get = settings_[i][@"get"];
+        ConvolverSettingGetter get = settings_[i].readValue;
         const double value = get ? get() : NAN;
         if (std::isnan(value)) {
             if (typed_ == static_cast<NSInteger>(i))
@@ -481,7 +493,7 @@ constexpr CGFloat unit_field = layout::unit_width;
             if (!std::isnan(gainPlayedDb))
                 controls_[i].doubleValue = [self position:gainPlayedDb at:i];
             controls_[i].accessibilityValueDescription =
-                gainPlayed_.length ? [gainPlayed_ stringByAppendingString:settings_[i][@"unit"]]
+                gainPlayed_.length ? [gainPlayed_ stringByAppendingString:settings_[i].unit]
                                    : gainNote_;
             continue;
         }
