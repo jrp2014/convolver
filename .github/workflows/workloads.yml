@@ -17,6 +17,14 @@ jobs:
         with:
           triplet: x64-windows-static-md
           workflow: .github/workflows/vst3.yml
+      - name: Compare MSVC direct and inherited temporary member lifetimes
+        shell: pwsh
+        run: |
+          cmake -S tests/vst3/report_lifetime -B lifetime -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build lifetime --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./lifetime/Release/report_lifetime.exe
       - name: Resolve VST3 SDK
         id: sdk
         shell: bash

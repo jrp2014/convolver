@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 test = ['ctest', '--test-dir', 'build', '-C', 'Release', '-V', '-R', '^vst3\\.adapter$']
-before = subprocess.run(test, capture_output=True, text=True, errors="replace", check=False)
+before = subprocess.run(test, capture_output=True, text=True, errors='replace', check=False)
 print(before.stdout, flush=True)
 assert (
     before.returncode != 0
@@ -23,6 +23,6 @@ new = """    const auto report = c.report();
 assert s.count(old) == 1
 p.write_text(s.replace(old, new))
 subprocess.run(['cmake', '--build', 'build', '--config', 'Release', '--target', 'convolver_vst3_tests'], check=True)
-after = subprocess.run(test, capture_output=True, text=True, errors="replace", check=False)
+after = subprocess.run(test, capture_output=True, text=True, errors='replace', check=False)
 print(after.stdout, flush=True)
 assert after.returncode == 0 and 'reference: List entry: ' in after.stdout
