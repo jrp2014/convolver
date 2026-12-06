@@ -605,7 +605,10 @@ is 1.0: signed with an Apple Developer ID and notarized on macOS, and tested
 in CI elsewhere. The Windows packages stay unsigned, so Windows shows a
 SmartScreen warning, and the Windows and Linux plug-ins may ship without
 named-host tests, which the notes then list as not verified
-([decisions](../project/decisions.md#releases)).
+([decisions](../project/decisions.md#releases)). Since 1.0 the Windows and
+Linux files may also ship without an upgrade test and the ZIPs without an
+uninstall test, which no check runs on the shipped files; the notes list
+those as not verified too (jrp, 6 December 2026).
 `production_enabled` in the [release policy](../../packaging/release-policy.json)
 stays false until jrp authorizes production releases, as he did for 1.0 on
 6 December 2026; only the JSON value `true` turns it on

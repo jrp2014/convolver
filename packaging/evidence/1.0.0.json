@@ -157,15 +157,10 @@
       "result": "passed",
       "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#installation-upgrade-uninstall-and-download",
       "files": {
-        "Convolver-1.0.0-linux-x86_64.zip": "d75a1c96552eb3148c1f973e8cae49e295fb1fd5a085d60d192cbd42cc0b461f",
         "Convolver-1.0.0-macos-arm64.pkg": "4444738d3aa503dd2ef74e09fba37aa5d64ae310ec991e724aee50ef6a1557fa",
         "Convolver-1.0.0-macos-arm64.zip": "edfaaeb32fb89017dec629810bd21ec761197268eb206ec6eb685a2f60e5ee6b",
         "Convolver-1.0.0-macos-x86_64.pkg": "600b68266cf00793540ba1652b2ed6a5c1531e6e8496cc03eb6b5750d884cbe3",
-        "Convolver-1.0.0-macos-x86_64.zip": "b511f337d3ccd301a54633689ab8a2884be7241eadf327aa6f3898c71639a5cf",
-        "Convolver-1.0.0-windows-x86-unsigned-setup.exe": "4b030bd112f8a4702b6ff116ea795bf2e4f21a7fd3f23a3053a74d4f984597eb",
-        "Convolver-1.0.0-windows-x86.zip": "11c13c33e6b44161f5d67f3652580b9c5f6d21e46fe3ac45d9b48eeb26bb4e8b",
-        "Convolver-1.0.0-windows-x86_64-unsigned-setup.exe": "01b4cdd4be0e94abe30438606ab0210ef0a44b8a3937624bc84119b5e4872d61",
-        "Convolver-1.0.0-windows-x86_64.zip": "ec4e212fcf0d9953679fc642af260524aa6b953e14a08d6bc83102ea95ea696b"
+        "Convolver-1.0.0-macos-x86_64.zip": "b511f337d3ccd301a54633689ab8a2884be7241eadf327aa6f3898c71639a5cf"
       }
     },
     {
@@ -173,15 +168,10 @@
       "result": "passed",
       "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#installation-upgrade-uninstall-and-download",
       "files": {
-        "Convolver-1.0.0-linux-x86_64.zip": "d75a1c96552eb3148c1f973e8cae49e295fb1fd5a085d60d192cbd42cc0b461f",
         "Convolver-1.0.0-macos-arm64.pkg": "4444738d3aa503dd2ef74e09fba37aa5d64ae310ec991e724aee50ef6a1557fa",
-        "Convolver-1.0.0-macos-arm64.zip": "edfaaeb32fb89017dec629810bd21ec761197268eb206ec6eb685a2f60e5ee6b",
         "Convolver-1.0.0-macos-x86_64.pkg": "600b68266cf00793540ba1652b2ed6a5c1531e6e8496cc03eb6b5750d884cbe3",
-        "Convolver-1.0.0-macos-x86_64.zip": "b511f337d3ccd301a54633689ab8a2884be7241eadf327aa6f3898c71639a5cf",
         "Convolver-1.0.0-windows-x86-unsigned-setup.exe": "4b030bd112f8a4702b6ff116ea795bf2e4f21a7fd3f23a3053a74d4f984597eb",
-        "Convolver-1.0.0-windows-x86.zip": "11c13c33e6b44161f5d67f3652580b9c5f6d21e46fe3ac45d9b48eeb26bb4e8b",
-        "Convolver-1.0.0-windows-x86_64-unsigned-setup.exe": "01b4cdd4be0e94abe30438606ab0210ef0a44b8a3937624bc84119b5e4872d61",
-        "Convolver-1.0.0-windows-x86_64.zip": "ec4e212fcf0d9953679fc642af260524aa6b953e14a08d6bc83102ea95ea696b"
+        "Convolver-1.0.0-windows-x86_64-unsigned-setup.exe": "01b4cdd4be0e94abe30438606ab0210ef0a44b8a3937624bc84119b5e4872d61"
       }
     },
     {

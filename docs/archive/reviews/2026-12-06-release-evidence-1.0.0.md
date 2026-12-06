@@ -104,17 +104,18 @@ downloaded the files and checked them against `SHA256SUMS`.
   host loads it; each installer installed exactly the ZIP's files.
 - **Uninstall.** The Windows uninstallers removed every file and registry
   key they installed, and on macOS the shipped `uninstall.sh` ran after the
-  installer. Files copied from a ZIP, the only way on Linux, are removed by
-  deleting them by hand, as the install guide says; no check covers that,
-  so for the ZIPs the uninstall evidence is the clean installation's
-  unpacked folder, which holds nothing outside it.
-- **Upgrade.** The installers' upgrades over an older installation ran in
-  the tag's release run: the Windows installers in the candidates jobs, the
-  signed Mac installers in the `check-signed` jobs, and jrp's Apple silicon
-  installer over the published 0.23.2 above. A ZIP is upgraded by copying
-  its files over the old ones by hand, as the install guide says; no check
-  copied a ZIP over an older copy, so for the ZIPs the upgrade evidence is
-  the clean installation of the same files.
+  installer. Files copied by hand from a ZIP, the only way on Linux, are
+  removed by hand; no check covers that, so the ZIPs have no uninstall
+  evidence, and the notes say so (jrp, 6 December 2026).
+- **Upgrade.** The signed Mac installers upgraded seeded older
+  installations in the tag's `check-signed` jobs, and jrp's Apple silicon
+  installer upgraded the published 0.23.2 above; each Mac ZIP holds its
+  installer's files byte for byte, so the installer's upgrade counts for
+  it. The Windows installers' upgrade logic is tested in the candidates
+  jobs on installers built from the same `installer.nsi` with placeholder
+  files, not on the shipped installers, and no check copied a ZIP over an
+  older copy, so the Windows and Linux files have no upgrade evidence, and
+  the notes say so (jrp, 6 December 2026).
 - **Download.** Besides the checksums, jrp's smoke test had Gatekeeper
   accept both Mac installers marked as Safari downloads.
 

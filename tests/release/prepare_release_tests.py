@@ -1117,7 +1117,7 @@ class ProductionTests(Fixture):
         self.assertEqual(facts['macos-x86_64']['zip']['outstanding'], ['host:vst3', 'host:au', 'upgrade'])
         _, limitations = self.lines(evidence, unverified)
         self.assertEqual(self.hostless(limitations), ('VST3 and the Audio Unit on macOS (x86_64)', True))
-        self.assertIn('- Not verified on macOS: upgrade.', limitations)
+        self.assertIn('- Not verified on macOS: installing over an earlier version.', limitations)
         # Without an accepted automatic check of those files, the notes do not claim one.
         for entry in evidence['evidence']:
             if entry['kind'] == 'clean_install' and any('macos-x86_64' in name for name in entry['files']):
