@@ -142,15 +142,9 @@ Foundation items are parked by owner decision instead.
   rates and layouts it covered (jrp, 5 December 2026: 1.0 is treated as a
   beta). After 1.0, jrp decides
   whether later releases go back to REL-15's 44.1, 48 and 96 kHz, mono
-  and stereo. The 1.0 release notes repeat,
-  under What changed, the C++ interfaces preview users of the library lose
-  (REL-19's changelog entry lists them), since a later preview's notes
-  replace that section. Before tagging 1.0, every packaged guide drops its
-  developer-preview notices and preview wording (the README's and
-  `docs/use/README.md`'s notices; in `docs/use/`, `install.md`'s preview
-  sections and anchors, and the pages that say "preview package" or
-  "previews"; `git grep -n -i preview -- README.md docs/use` lists them), and
-  `inspection.hpp` drops "Before 1.0 a code may be corrected"; the generated
+  and stereo. The 1.0 wording (no developer-preview notices in the README
+  and guides; no compatibility promise yet for saved state, presets or
+  diagnostic codes) is ready to merge with the candidate; the generated
   release text already follows the release (REL-21).
   **Done when** one candidate run gives signed, notarized macOS packages and
   the Windows and Linux packages, each gate recorded as passed in its

@@ -50,7 +50,7 @@ Contents: [formats](#formats) · [channels](#channels) ·
 [replacing a filter](#replacing-a-filter) · [audio](#audio) ·
 [host notes](#host-notes) · [LV2 channel layouts](#lv2-channel-layouts) · [LV2 ports](#lv2-ports) ·
 [LV2 filter files](#lv2-filter-files) ·
-[projects from earlier previews](#projects-from-earlier-previews) ·
+[projects from earlier versions](#projects-from-earlier-versions) ·
 [identities](#identities)
 
 ## Formats
@@ -58,7 +58,7 @@ Contents: [formats](#formats) · [channels](#channels) ·
 | | VST3 | Audio Unit (AU) | LV2 |
 | --- | --- | --- | --- |
 | Systems | Windows, macOS, Linux | macOS | Linux |
-| How to get it | Preview package, or build | Preview package (macOS), or build | Preview package (Linux), or build |
+| How to get it | Package, or build | Package (macOS), or build | Package (Linux), or build |
 | Channel counts | Any pairing of 1 to 8 in and out | Any pairing of 1 to 8 in and out | [Fixed layouts](#lv2-channel-layouts) |
 | Preset file | `.vstpreset` | `.aupreset` | A `NAME.preset.lv2` folder |
 | Libraries it needs on macOS | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | Not on macOS |
@@ -259,7 +259,7 @@ settings and a preset name: just under 16,776,192 samples counting every
 impulse response in the filter together: a stereo filter with one impulse
 response per channel can be about 2.9 minutes long at 48 kHz (for a
 project saved by a preview up to 0.19 near its own limit, see
-[projects from earlier previews](#projects-from-earlier-previews)). A larger filter is refused when it is loaded,
+[projects from earlier versions](#projects-from-earlier-versions)). A larger filter is refused when it is loaded,
 with the reason in Status and the log, so a project never plays a filter it
 could not save. Shorten the impulse responses (the end of a long one is
 usually near silence), or use the [command-line renderer](command-line.md),
@@ -606,7 +606,7 @@ Which Gain mode to choose:
   hosts, GarageBand among them, start the plug-in before restoring the
   project).
 - **Projects from earlier versions** can open at another Latency than
-  they were saved with ([projects from earlier previews](#projects-from-earlier-previews)).
+  they were saved with ([projects from earlier versions](#projects-from-earlier-versions)).
 - **Settings and other formats.** Each format saves its settings its own
   way. A `.vstpreset` opened in the Audio Unit's window applies its
   settings, as in the VST3 plug-in ([a preset in the window](#a-preset-in-the-window)).
@@ -947,10 +947,12 @@ only if the saved filter cannot be used does it load the file again.
 with a file path alone, which is how to filter everything a Linux computer
 plays ([system-wide filtering with PipeWire](pipewire.md)).
 
-## Projects from earlier previews
+<a id="projects-from-earlier-previews"></a>
 
-Before 1.0, nothing promises that a project or preset saved by one preview
-opens in another ([old and new versions](presets.md#old-and-new-versions)).
+## Projects from earlier versions
+
+Nothing yet promises that a project or preset saved by one version opens
+in another ([old and new versions](presets.md#old-and-new-versions)).
 So far every published preview's projects open in this one, with the
 differences and the one exception below:
 

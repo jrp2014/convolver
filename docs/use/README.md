@@ -25,8 +25,7 @@ helps you choose how to run it and points to the page for each step.
 - The filter must be made for the audio's sample rate and channel counts.
   Convolver never resamples or adapts a filter's channels.
 
-**Status:** Convolver is a developer preview. The release notes identify signed Mac
-downloads. The project has tried the plug-ins in only a few hosts. The
+**Status:** the release notes identify signed Mac downloads. The project has tried the plug-ins in only a few hosts. The
 [status page](../project/status.md) says which, and what is ready.
 
 ## Choose how to run it
@@ -68,7 +67,7 @@ you need that proof.
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |
 | [Check a crossover in a host](check-a-crossover-in-a-host.md) | Tutorial | The same for a filter with 2 inputs and 6 outputs |
 | [Check file rendering with the command line](check-files-with-the-command-line.md) | Tutorial | From download to rendered files checked against the expected output, and a filter that does not fit |
-| [Install](install.md) | How-to | A preview package or your own build, for every plug-in format and system |
+| [Install](install.md) | How-to | A package or your own build, for every plug-in format and system |
 | [Add Convolver to a track](add-to-a-track.md) | How-to | Getting a host to list the plug-in and adding it as an effect, with steps for common hosts |
 | [Use Convolver in Audacity](audacity.md) | How-to | Audacity's rate, choosing a filter or preset there, and checking the export |
 | [Plug-in presets](presets.md) | How-to | Optional: turning a filter into a preset, and where hosts look for presets |
@@ -77,7 +76,7 @@ you need that proof.
 | [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
-| [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how a preview went |
+| [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
 | [Command-line reference](command-line.md) | Reference | Every option of `convolver` |
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
 | [How the plug-ins behave](plugins.md) | Reference | Channels, latency, bypass, loading and failures, for VST® 3, Audio Unit and LV2 |
@@ -86,9 +85,11 @@ you need that proof.
 
 To build Convolver yourself, see [build from source](../develop/build.md).
 
-## Tools in a preview package
+<a id="tools-in-a-preview-package"></a>
 
-A preview package holds the VST3 plug-in, on macOS the Audio Unit too, on
+## Tools in a package
+
+A package holds the VST3 plug-in, on macOS the Audio Unit too, on
 Linux the LV2 plug-in too, three tools in `bin/`, example filters and their presets in
 `examples/`, with the [first-use examples](first-filter.md#2-filter-the-examples)
 and presets made from them in `examples/first-use/`, these pages in

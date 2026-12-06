@@ -51,7 +51,7 @@ Contents: [make a preset](#make-a-preset) · [convert a VST3 preset](#convert-a-
 
 ## Make a preset
 
-Preview packages have `convolver-preset` in `bin/`. A source build makes it
+Packages have `convolver-preset` in `bin/`. A source build makes it
 beside `convolver` (`build/convolver-preset`, or in `build/Release/` with Visual
 Studio).
 
@@ -274,8 +274,8 @@ give the same explanations as `convolver`; see
 
 ## Old and new versions
 
-- Before 1.0, nothing promises that a preset keeps loading in later
-  versions; a preview that drops old presets says so in its release notes.
+- Nothing yet promises that a preset keeps loading in later versions; a
+  version that drops old presets says so in its release notes.
   So far, presets made by every published preview keep loading in later
   versions of every plug-in, on any arrangement with matching sample rate
   and channel counts. The one exception: a preset or project an earlier
