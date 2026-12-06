@@ -63,8 +63,12 @@ December 2026, and menu names change between versions.
 
 Other hosts work the same way: a plug-in manager or scan setting that looks
 in the [plug-in folders](install.md#where-each-plug-in-goes), and effect
-slots on each track or mixer channel. Convolver's window opens from its
-slot; then [choose a filter](first-sound-in-a-host.md#1-choose-a-filter).
+slots on each track or mixer channel. On macOS and Windows, Convolver's
+window opens from its slot; then
+[choose a filter](first-sound-in-a-host.md#1-choose-a-filter). On Linux
+the plug-ins have no window: choose the filter with the LV2 plug-in's
+**Filter** parameter, or load a preset in the VST3 plug-in
+([on Linux](first-sound-in-a-host.md#on-linux)).
 
 **Check it worked:** Convolver's window, or the host's generic controls
 with a **Status** parameter, opens from the track's slot, and its status
