@@ -192,6 +192,8 @@ def build(archive, identifier, work, cmake, jobs=None):
     # workflow (docs/develop/testing.md#which-configurations-run-which-tests).
     # The load timings (label timing) judge a quiet machine, not one running
     # the other tests alongside: they run in the VST3 and Audio Unit workflows.
+    # The versioning tests build disposable Git repositories, which nothing
+    # in the source archive changes: the native jobs and pre-commit run them (CI-86).
     run(
         [
             ctest,
@@ -202,7 +204,7 @@ def build(archive, identifier, work, cmake, jobs=None):
             '--output-on-failure',
             *parallel(jobs),
             '-LE',
-            'consumer|timing',
+            'consumer|timing|versioning',
         ]
     )
     stage = work / 'stage'

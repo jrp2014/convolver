@@ -228,10 +228,11 @@ FORMAT_WORKFLOWS = {
 # (tests/upgrade/lv2_render.cpp). The native workflow runs upgrade.cli in
 # every job, the VST3 workflow runs it and vst3.upgrade, and the LV2
 # workflow's sanitizer job runs lv2.upgrade. The Audio Unit workflow's
-# Release job runs upgrade.cli in its suite and restores the Audio Unit state
-# (run_upgrade.py --au-render) through AVAudioEngine (COMPAT-1). Since CI-43 the VST3 macOS job's
-# suite runs upgrade.cli with the same compiler (the newest Xcode on macos-26, which
-# macos-latest also is today), and every macOS run checks the same bound.
+# Release job reads the files only to restore the Audio Unit state
+# (run_upgrade.py --au-render) through AVAudioEngine (COMPAT-1); since CI-86
+# it runs only the Audio Unit tests, and upgrade.cli runs on macOS in the
+# native job and the VST3 macOS job (the newest Xcode on macos-latest), and
+# every macOS run checks the same bound.
 UPGRADE = ('tests/upgrade/',)
 UPGRADE_WORKFLOWS = {'regression', 'vst3', 'lv2', 'au'}
 # The headless Ardour test (HOST-9), which only the VST3 and LV2 workflows
