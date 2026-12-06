@@ -246,6 +246,35 @@ COLORREF blend(COLORREF over, COLORREF under, double alpha) {
                mix(GetBValue(over), GetBValue(under)));
 }
 
+// The status ring can be wider than a stock DC pen. Keep the most recent
+// pen for this editor; its key includes both the DPI-scaled width and the
+// actual colour, including system colours used in high contrast.
+class StatusPen {
+  public:
+    StatusPen() = default;
+    StatusPen(const StatusPen&) = delete;
+    StatusPen& operator=(const StatusPen&) = delete;
+    ~StatusPen() {
+        if (pen_)
+            DeleteObject(pen_);
+    }
+    HPEN get(int width, COLORREF colour) {
+        if (!pen_ || width != width_ || colour != colour_) {
+            if (pen_)
+                DeleteObject(pen_);
+            pen_ = CreatePen(PS_SOLID, width, colour);
+            width_ = width;
+            colour_ = colour;
+        }
+        return pen_;
+    }
+
+  private:
+    HPEN pen_ = nullptr;
+    int width_ = 0;
+    COLORREF colour_ = 0;
+};
+
 // DIAG-2's message as the window's text: the problem and what plays, then
 // the cause and the fix on lines of their own.
 std::wstring message_text(const WindowContent& c) {
@@ -430,6 +459,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // Where the window paints: the status's dot, the message's box and the
     // separators.
     RECT dot_{}, box_{};
+    StatusPen status_pen_;
     std::vector<int> separators_;
     HWND tips_ = nullptr; // The tooltips, made with the controls.
     // The status's colour, for its dot and the message's box; the word
@@ -741,8 +771,8 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         PAINTSTRUCT paint;
         const HDC dc = BeginPaint(hwnd_, &paint);
         // The separators.
-        const HPEN line = CreatePen(PS_SOLID, 1, GetSysColor(COLOR_3DSHADOW));
-        const auto old_pen = SelectObject(dc, line);
+        const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
+        const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
         for (const int y : separators_) {
             MoveToEx(dc, px(margin), y, nullptr);
             LineTo(dc, px(margin + inner), y);
@@ -752,13 +782,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             const COLORREF edge = contrast_ ? GetSysColor(COLOR_WINDOWTEXT)
                                             : blend(tone_colour(content_.message_tone()),
                                                     GetSysColor(COLOR_WINDOW), 0.4);
-            const HPEN border = CreatePen(PS_SOLID, 1, edge);
-            SelectObject(dc, border);
+            SetDCPenColor(dc, edge);
             const auto old_brush = SelectObject(dc, tint_);
             RoundRect(dc, box_.left, box_.top, box_.right, box_.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
-            SelectObject(dc, line);
-            DeleteObject(border);
         }
         // The status's dot, filled in its colour where macOS draws a filled
         // symbol (Active, Load failed, Audio fault) and a ring where it draws
@@ -770,21 +797,20 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             const COLORREF colour = contrast_          ? GetSysColor(COLOR_WINDOWTEXT)
                                     : status_coloured_ ? status_colour_
                                                        : grey_;
-            const HPEN ring = CreatePen(PS_SOLID, std::max(1, px(1.5)), colour);
-            const HBRUSH fill = CreateSolidBrush(colour);
-            SelectObject(dc, ring);
+            SelectObject(dc, status_pen_.get(std::max(1, px(1.5)), colour));
             const bool filled = content_.symbol == StatusSymbol::active ||
                                 content_.symbol == StatusSymbol::failed ||
                                 content_.symbol == StatusSymbol::fault;
-            const auto old_brush = SelectObject(dc, filled ? fill : GetStockObject(HOLLOW_BRUSH));
+            const auto old_brush =
+                SelectObject(dc, GetStockObject(filled ? DC_BRUSH : HOLLOW_BRUSH));
+            const auto old_brush_colour = filled ? SetDCBrushColor(dc, colour) : CLR_INVALID;
             Ellipse(dc, dot_.left, dot_.top, dot_.right, dot_.bottom);
             SelectObject(dc, old_brush);
-            SelectObject(dc, line);
-            DeleteObject(fill);
-            DeleteObject(ring);
+            if (filled)
+                SetDCBrushColor(dc, old_brush_colour);
         }
         SelectObject(dc, old_pen);
-        DeleteObject(line);
+        SetDCPenColor(dc, old_pen_colour);
         EndPaint(hwnd_, &paint);
         return 0;
     }

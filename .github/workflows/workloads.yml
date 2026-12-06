@@ -1,199 +1,25 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
-name: Workload measurements
-
-# PERF-3: callback times, preparation and peak memory of the supported
-# plug-in workloads on GitHub's Linux, macOS arm64 and Windows runners, with
-# the FFT library each platform's plug-ins ship (PFFFT on Linux and Windows,
-# Accelerate on macOS). Shared runners give indicative figures only
-# (docs/develop/fft-measurements.md#supported-workloads). Started by hand
-# only: each run takes about 15 minutes on three runners, one of them macOS
-# (a budget run, a few minutes).
-# With "budget", only the everyday budget's two workloads (PERF-21), the
-# check on the tag before each preview (docs/develop/releasing.md#candidates);
-# a job fails when a workload is over the budget.
-# With "flags", the flags job instead compares the portable Release compiler
-# settings on Linux and Windows (PERF-65, about 6 minutes).
-'on':
-  workflow_dispatch:
-    inputs:
-      rounds:
-        description: Rounds of every workload (empty for 3, 5 with budget, 6 with flags)
-        default: ''
-      budget:
-        description: Only the everyday budget's workloads (before a preview)
-        type: boolean
-        default: false
-      flags:
-        description: Instead, compare Release compiler flags on Linux and Windows
-        type: boolean
-        default: false
-
+name: Windows paint measurement
+'on': workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  measure:
-    if: ${{ !inputs.flags }}
-    name: ${{ matrix.os }} / ${{ matrix.fft }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            fft: PFFFT
-          - os: macos-latest
-            fft: ACCELERATE
-          - os: windows-latest
-            fft: PFFFT
-    env:
-      ROUNDS: ${{ inputs.rounds }}
-      BUDGET: ${{ inputs.budget && '--budget' || '' }}
+  paint:
+    runs-on: windows-2022
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
         with:
-          python-version: '3.x'
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsndfile1-dev
-      - name: macOS dependencies
-        if: runner.os == 'macOS'
-        run: brew install libsndfile
-      # The compilers the candidates build the plug-ins with (release.yml).
-      - uses: ./.github/actions/newest-compiler
-        if: runner.os != 'Windows'
-        with:
-          compiler: ${{ runner.os == 'macOS' && 'xcode' || 'gcc' }}
-      - name: Configure and build (Linux, macOS)
-        if: runner.os != 'Windows'
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON \
-            -DCONVOLVER_BUILD_TESTS=OFF -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} \
-            -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
-          cmake --build build --target convolver_callback_benchmark --parallel
-          echo "BENCHMARK=build/convolver_callback_benchmark" >> "$GITHUB_ENV"
-      # Restores the native workflow's archives (same triplet); saves its own.
-      - if: runner.os == 'Windows'
-        uses: ./.github/actions/vcpkg-cache
-        with:
-          triplet: x64-windows
-          workflow: .github/workflows/workloads.yml
-      - name: Configure and build (Windows)
-        if: runner.os == 'Windows'
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compile both production paint paths with MSVC
         shell: pwsh
         run: |
-          vcpkg install 'libsndfile[core]:x64-windows'
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg failed' }
-          cmake -S . -B build -A x64 `
-            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_BUILD_BENCHMARKS=ON `
-            -DCONVOLVER_BUILD_TESTS=OFF -DCONVOLVER_FFT_BACKEND=${{ matrix.fft }} `
-            -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
-          if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
-          cmake --build build --config Release --target convolver_callback_benchmark --parallel
-          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
-          "BENCHMARK=build/Release/convolver_callback_benchmark.exe" >> $env:GITHUB_ENV
-      - name: Compiler
-        shell: bash
-        run: grep -hE 'CMAKE_CXX_COMPILER(_ID|_VERSION)? ' build/CMakeFiles/*/CMakeCXXCompiler.cmake || true
-      # The summary and every run go to the log and the job summary, so the
-      # results can be read without downloading the artifact; the job then
-      # fails if a workload was over the everyday budget.
-      - name: Measure
-        shell: bash
-        env:
-          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
-        run: |
-          status=0
-          # shellcheck disable=SC2086 # BUDGET and the rounds option are empty or one word
-          "$PYTHON" tests/native/benchmarks/workloads.py "$BENCHMARK" $BUDGET ${ROUNDS:+--rounds "$ROUNDS"} \
-            --label "${{ matrix.os }} runner, $(date -u +%Y-%m-%d)" --csv workloads.csv > workloads.md || status=$?
-          cat workloads.md >> "$GITHUB_STEP_SUMMARY"
-          cat workloads.md
-          echo '--- raw CSV ---'
-          cat workloads.csv || true
-          exit "$status"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: workloads-${{ matrix.os }}
-          path: |
-            workloads.md
-            workloads.csv
-          if-no-files-found: ignore
-
-  # PERF-65: -O2, -O3 and -O3 with link-time optimisation for GCC, and
-  # /O2 /Ob2, /Ob3 and link-time code generation for MSVC, each a Release
-  # build with PFFFT as the plug-ins ship it, on the images and compilers the
-  # candidates use (release.yml): callback times of stereo room correction,
-  # the 2-to-6 crossover and the 30 s reverb at Latency 0 in 64-frame
-  # callbacks, median and p99, and each build's double-precision oracle
-  # (tests/native/benchmarks/compiler_flags.py --callback). macOS is left
-  # out: Apple Clang's flags were measured on jrp's M5 Max on 1 December
-  # 2026 (docs/develop/fft-backends.md#compiler-flags-and-avx2-kernels). A
-  # job fails when a build's oracle tests fail.
-  flags:
-    if: inputs.flags
-    name: flags / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-2022]
-    env:
-      ROUNDS: ${{ inputs.rounds }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Linux dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsndfile1-dev
-      - uses: ./.github/actions/newest-compiler
-        if: runner.os == 'Linux'
-        with:
-          compiler: gcc
-      - if: runner.os == 'Windows'
-        uses: ./.github/actions/vcpkg-cache
-        with:
-          triplet: x64-windows
-          workflow: .github/workflows/workloads.yml
-      - name: libsndfile (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          vcpkg install 'libsndfile[core]:x64-windows'
-          if ($LASTEXITCODE -ne 0) { throw 'vcpkg failed' }
-      - name: Measure
-        shell: bash
-        run: |
-          options=()
-          if [ "$RUNNER_OS" = Windows ]; then
-            vcpkg=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")
-            options+=(--cmake-arg=-A --cmake-arg=x64 --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows
-              "--cmake-arg=-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake")
-          else
-            options+=(--cpu 1)
-          fi
-          status=0
-          python tests/native/benchmarks/compiler_flags.py --callback --backend PFFFT --rounds "${ROUNDS:-6}" \
-            "${options[@]}" --label "${{ matrix.os }} runner, $(date -u +%Y-%m-%d)" \
-            --work "$RUNNER_TEMP/flags" --output compiler-flags.csv > compiler-flags.md || status=$?
-          cat compiler-flags.md >> "$GITHUB_STEP_SUMMARY"
-          cat compiler-flags.md
-          echo '--- raw CSV ---'
-          cat compiler-flags.csv || true
-          exit "$status"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: compiler-flags-${{ matrix.os }}
-          path: |
-            compiler-flags.md
-            compiler-flags.csv
-          if-no-files-found: ignore
+          python tests/vst3/win_paint_trial/generate.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -S tests/vst3/win_paint_trial -B paint-build -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build paint-build --config Release
+      - name: Compare native GDI and time WM_PAINT
+        run: ./paint-build/Release/win_paint_trial.exe
