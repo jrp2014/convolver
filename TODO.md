@@ -117,6 +117,11 @@ step. A correctness regression still goes first whenever one is found.
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
+| **PLUG-84** | Keep the request and judge it at each start ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1)) | EDGE-1 part 1, with which it is done, and jrp's choice of order for PLUG-83 |
+| **PLUG-85**, **PLUG-86** | One ordering for the newest request; the status from one derivation | EDGE-1 part 1 |
+| **PLUG-89** | The adapters' own flags against the shared records | EDGE-1 part 2 |
+| **PLUG-87** | A simpler search for Estimated's figure | Measurements, with the performance step |
+| **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
 
 ### Needs a decision
 
@@ -128,6 +133,7 @@ step. A correctness regression still goes first whenever one is found.
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
+| **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
 
@@ -290,6 +296,49 @@ done once for all three formats:
 - [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
   each platform's application-support folder, reading the old file once.
   **Done when** the tests cover both paths and the guide names the folder.
+- [ ] **PLUG-83 — Check that each host and plug-in state is needed.** jrp,
+  6 December 2026. The [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md)
+  lists every state and transition between the hosts and the adapters,
+  why each exists, a first verdict and the follow-up items PLUG-84 to
+  PLUG-89 in order. **Done when** each follow-up is done or decided, and
+  the plan is archived.
+- [ ] **PLUG-84 — Keep the request and judge it at each start.** With
+  EDGE-1 part 1: a single file and restored state follow the list's
+  model (kept, then judged at each start), PLUG-40's list retry goes, and
+  `HostLoadCheck`'s three answers, PLUG-27's awaiting state, `HostSettling`'s
+  two played flags and the `HostBinding` difference are each kept with a
+  reason or removed ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#2-when-the-host-counts-as-settled)).
+  **Done when** the contract's state table says which stayed and why, each
+  retired test names its surviving case, and jrp has decided any change
+  to Status wording or to LV2's refusal.
+- [ ] **PLUG-85 — One ordering for the newest request.** `HostRequest`
+  numbers, `SupersededRequest`, LV2's generations, `HostProcessor`'s
+  publication count and VST3's generation and stamps; remove the unused
+  `HostFilter::next_request()`. **Done when** one counter serves, or the
+  code says why each that stays is needed, and the adapter tests pass
+  unchanged.
+- [ ] **PLUG-86 — The status, log and audio side from one derivation.**
+  `failure()`, `shown_failure()`, `rejection()`, `failure_shown()`, the
+  fault report's `held` and `waits`, and the value passed to
+  `hold_fault_signal()` after every load; LV2's status port for Mismatch.
+  **Done when** they derive from `host_status_value()` and one failure
+  accessor, and `native.host` `status_lines` passes unchanged.
+- [ ] **PLUG-87 — A simpler search for Estimated's figure, if measurements
+  allow.** One queue per plug-in binary, keyed by the filter, in place of
+  a thread per instance, the cross-instance claim and the slot limit.
+  **Done when** measurements show it keeps PLUG-74's and PERF-54's results
+  and it is adopted, or they show it does not and the plan records why.
+- [ ] **PLUG-88 — Whether VST3 could be a single component.** Which hosts
+  accept a single-component VST3, what happens to 1.0 projects that saved
+  a controller class and its state, and how JUCE's VST3 wrapper pairs its
+  halves. **Done when** jrp has the report and has decided; a plug-in
+  identity or saved state changes only by his decision.
+- [ ] **PLUG-89 — The adapters' own flags against the shared records.**
+  VST3's `active_`, the Audio Unit's `reset_requested_` and
+  `applied_gain_mode_`, LV2's queued and settled pairs, `working` and
+  `closing`, against `HostSettling` and `PlayingProcessor`. **Done when**
+  duplicates are merged, each that stays says why, and the adapter tests
+  pass unchanged.
 
 LV2 (Linux first; also PipeWire system audio):
 
