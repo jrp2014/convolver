@@ -924,7 +924,7 @@ class ProductionTests(Fixture):
         self.assertNotIn('Nobody has tried it in a Windows host', text)
         self.assertNotIn('nobody has used it in a desktop host', text)
         self.assertIn('a test in a desktop host, when the release has one, is named above', text)
-        self.assertIn('The Windows window has not been tried with a screen reader yet.', text)
+        self.assertIn('VoiceOver on macOS and a screen reader on Windows', text)
         self.assertIn('It was checked automatically, with lilv', text)
 
     def test_policy_decides_which_missing_host_tests_may_ship(self):

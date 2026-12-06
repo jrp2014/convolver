@@ -34,14 +34,10 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
-- Convolver 1.0 is the first full release, treated as a beta: its macOS
-  packages are signed and notarized and were tried in REAPER and GarageBand
-  on Apple silicon and, for the Intel package, under Rosetta; every package
-  is checked automatically on macOS, Windows and Linux. An independent
-  walkthrough of the guides, listening in a host and the other hosts follow
-  ([status]({base}/blob/{tag}/docs/project/status.md)). Saved projects,
-  presets and diagnostic codes may still change in a later release, which
-  will say so.
+- Convolver 1.0 is the first full release, treated as a beta: what was
+  checked on its files is above, and what was not is under Known
+  limitations. Saved projects, presets and diagnostic codes may still change
+  in a later release, which will say so.
 - Each package's `VERSION.txt` says Release. The guides no longer call the
   packages previews, and the issue form for what worked and what did not is
   called Feedback.
@@ -82,8 +78,12 @@ pre-commit runs it whenever the file changes.
 - <!-- previews --> The Windows window has been checked only automatically,
   on GitHub's Windows test machines: it opens, and the plug-in validator's window tests
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
-- <!-- full releases --> The Windows window has not been tried with a screen
-  reader yet.
+- <!-- full releases --> Not verified on this release's files, and to follow
+  it: an independent walkthrough of the guides by someone outside the
+  project; listening in any host; the loading-responsiveness qualification;
+  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
+  and GarageBand's Latency changes and recent files ([checks
+  left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
 - <!-- generated -->
 - <!-- previews --> A developer preview. The project has tried previews in
   REAPER, GarageBand and Audacity on one Mac and checks every package
@@ -148,7 +148,7 @@ pre-commit runs it whenever the file changes.
   only by automated tests.
 - Checks of the changes since 0.23.2 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux, of each package's
-  `VERSION.txt` and of the release's notes. Those of 0.23.2's changes
+  `VERSION.txt`, and, on Linux, of the release's notes. Those of 0.23.2's changes
   included automated tests of the examples folder in
   every package, the Mac installer's removal of unchanged examples from
   `presets/` (on a simulated earlier installation), the new messages, on
