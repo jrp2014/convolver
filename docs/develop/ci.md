@@ -181,7 +181,8 @@ manual runs are never cancelled this way. Re-run only the latest commit's runs:
 re-running an older commit's run cancels the current one.
 
 This keeps the queue short. On the owner's Free plan GitHub runs at most 20
-jobs at once across the account's repositories, and only 5 on macOS, and one
+jobs at once across the account's repositories, and only 5 on macOS (the
+Pro plan keeps the same five-macOS limit), and one
 commit starts 28 jobs, 6 of them on macOS (27 October 2026). So more macOS
 jobs do not shorten the wait, and the native macOS job's FFT backends stay in
 one job: splitting them (CI-11, not done) would only make the candidates queue
@@ -221,7 +222,7 @@ workflow (by the same rules as below), its jobs are skipped, and the
 `scope` job's log and summary name the run whose result stands. A page
 whose first-use commands a test runs counts as code here, whatever changed
 in it. A guide in `docs/use/` changed since then needs the candidates when
-it has a marked command or shows an image now or at the commits whose
+its marked commands or images differ between now and the commits whose
 results stand (that run's commit, and on a pull request the `main` commit
 it was merged into), read from GitHub because CI checks out only the last
 two commits; when those texts cannot be read, the candidates run (CI-69).
@@ -294,11 +295,14 @@ except:
   `examples/plugin-presets/README.md` and the Ooura `README.md` (PFFFT's
   `NOTICE.txt` is shipped too, and any change under `portable/third_party/`
   builds the candidates). A page in
-  `docs/use/` runs it only when it has a command marked
-  `<!-- executable-example -->` or `<!-- refused-example -->`, or shows an
-  image, before or after the change: the candidates run those commands from a
-  package and check where its images come from. A change to a guide with
-  neither is left to Lint
+  `docs/use/` runs it only when the change alters a command marked
+  `<!-- executable-example -->` or `<!-- refused-example -->` (with a refused
+  example's quoted message), adds or removes such a marker, or changes which
+  image files the page shows: the candidates run those commands from a
+  package and check where its images come from (CI-81). A page that is new,
+  removed or unreadable runs it when any version has a marked command or an
+  image. Other edits to a guide, even beside its commands and images, are
+  left to Lint
   ([below](#when-pull-requests-build-the-candidates)).
 
 When a test starts reading another page, or the packages gain one, add it to
@@ -392,8 +396,8 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   lint and the publish workflow's dry run only, and one to the script's
   tests alone runs lint only, whose pre-commit runs them;
 - packaged pages ([above](#documentation-only-pull-requests); a guide in
-  `docs/use/` only when it has a marked command or shows an image, before or
-  after the change, as jrp chose on 8 November 2026) and the rest of the
+  `docs/use/` only when its marked commands or image files change, as jrp
+  chose on 8 November 2026 and narrowed on 5 December 2026) and the rest of the
   package: `examples/`, `COPYING`, the bundles' `Info.plist.in` and
   notices, `plugins/identities.json`, `tests/plugins/fixtures.py` (it writes
   the packaged examples' audio) and `.gitattributes` (the source archive is

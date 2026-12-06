@@ -161,6 +161,28 @@ run on the commit you intend to merge.
    not a new scheduler or CI gate. Count the pull requests actually needing
    the full matrix, that is the ready ones whose macOS or Windows jobs are
    queued or running; a pull request that runs only Lint needn't wait.
+   **Before marking one ready, count the macOS jobs too**, not only the
+   pull requests: `main`'s post-merge runs, release and tag runs and other
+   pull requests all draw on the same five macOS runners. A pull request
+   asks, for example, for none when it runs only Lint, one for a VST3- or
+   Audio Unit-only change, two when only the candidates build (a packaged
+   guide), three when it changes the core, and five with the candidates,
+   so one candidate-building pull request can take every Mac
+   ([CI triggers](ci.md#ci-triggers) has the full list). Mark a pull request that needs few macOS jobs ready while a slot is
+   spare, and hold back one that needs five until the Macs are nearly free:
+   that chooses which pull request finishes next. To list this
+   repository's macOS jobs waiting or running, with the branch each is for
+   (jobs in the account's other repositories take slots too):
+
+   ```sh
+   for s in queued in_progress; do
+     gh api "repos/jrp2014/convolver/actions/runs?status=$s&per_page=100" --jq '.workflow_runs[].id'
+   done | while read -r id; do
+     gh api "repos/jrp2014/convolver/actions/runs/$id/jobs?per_page=100" \
+       --jq '.jobs[] | select(.status != "completed") | select(any(.labels[]; startswith("macos"))) | "\(.status) \(.head_branch) \(.name)"'
+   done
+   ```
+
 3. **Group fixes when they belong in the same review**, as a
    [tightly coupled group](#kinds-of-task). A shared code path or regression
    test is a good reason to group; a shared pre-1.0 deadline alone isn't.
@@ -176,6 +198,11 @@ run on the commit you intend to merge.
    [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format)).
    For a script, that path should still run its focused tests: give a new
    hand-run script's tests a hook in Lint's pre-commit.
+
+The project keeps the free runners: the Pro plan keeps the same five-macOS
+limit ([CI triggers](ci.md#ci-triggers)). After 1.0 it aims to spend fewer
+macOS runner-minutes instead (CI-82;
+[the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 
 CI-59 checks whether the rules help by the macOS runner-minutes spent on
 cancelled full runs, not by the number of red or cancelled entries: a
@@ -235,7 +262,7 @@ the pull request which rows you followed and what you ran.
 | What changed | Run before pushing | Not needed |
 | --- | --- | --- |
 | **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | `pre-commit run --all-files`: Markdown lint, links and anchors, the repository rules | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
-| **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates for any edit to a `docs/use/` page with marked commands | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
+| **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates when an edit to a `docs/use/` page changes its marked commands or images | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
 | **Tooling:** Python under `scripts/` or `tests/` that CTest does not run, `.pre-commit-config.yaml`, `.github/`, `.claude/hooks/` | pre-commit (ruff, actionlint, and the checkers' own tests); the script's own tests, such as `python3 tests/repository_checks_tests.py`; for a workflow, the CI run on the draft pull request | A native build, unless the script is run by CTest or builds something |
 | **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration; clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
 | **DSP:** convolution, routes, delays, FFT backends, kernels, dither | As for code, and report the worst error of the direct double-precision oracle tests in `tests/native/engine_tests.cpp`; measure any speed claim in a separate Release build ([how to measure](fft-measurements.md#reproduce)) | |

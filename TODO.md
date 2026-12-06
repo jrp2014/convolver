@@ -64,7 +64,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
-| **REL-39** | Rename `InspectionOptions::block_frames` to `latency_frames` | Before the 1.0 tag; a `version:minor` pull request |
 
 ### Depends on
 
@@ -111,6 +110,8 @@ Foundation items are parked by owner decision instead.
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
 | **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
+| **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -149,13 +150,6 @@ Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
-- [ ] **REL-39 — Settle the installed C++ interface before 1.0.** jrp
-  chose on 4 December 2026 what `engine.hpp`, `io.hpp` and
-  `inspection.hpp` hold at 1.0 ([decisions](docs/project/decisions.md#releases)).
-  **Remains** renaming `InspectionOptions::block_frames` to
-  `latency_frames`, for what it has meant since PERF-2, in a pull request
-  labelled `version:minor`. **Done when** that is on `main` before the 1.0
-  tag.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4) on the signed 0.22.87 files, with REAPER step 11's check that a file
@@ -386,6 +380,17 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
   CamillaDSP, each refusing what it cannot represent; after CFG-1.
+- [ ] **CFG-4 — Consider a structured configuration format.** Think
+  about YAML or another structured format for configurations, beside or in
+  place of the `.cfg` text format (jrp, 6 December 2026). Any choice must
+  keep reading existing `.cfg` files and lists unchanged, since Roon,
+  JRiver and Audiolense use them
+  ([configuration files](docs/use/configuration.md)), stay within the
+  UTF-8-only decision for configurations
+  ([decisions](docs/project/decisions.md#configuration-and-sound)), and
+  needs jrp's decision before any syntax changes. After 1.0. **Done when**
+  jrp has chosen whether to add one, and which, from a short comparison of
+  the candidates against the current format.
 - [ ] **COMPAT-1 — Files from released builds.** Fourteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
   0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
@@ -780,7 +785,7 @@ and the owner's decision its row names, and keeps its
   jrp has the result to keep, change or drop the
   [rules](docs/develop/workflow.md#full-ci-runs). Count minutes, not red
   or cancelled entries: a superseded draft costs little, a nearly finished
-  macOS matrix a lot.
+  macOS matrix a lot. The [5 December queue and run time baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) records feedback time on five release PRs.
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
@@ -801,6 +806,18 @@ and the owner's decision its row names, and keeps its
   warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
   **Done when** the shared helpers exist, the same tests run, and no test
   is retired without its surviving case named.
+
+- [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
+  macOS runners, not Linux, set how long two full pull requests take: in
+  the [Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md)
+  of 5 December 2026 all five Macs were busy for most of the last macOS
+  job's wait, and the baseline pair spent 95:03 of macOS time, 57:26 (60%)
+  of it in the native macOS jobs and the Intel package builds. CTest took
+  about 86% of each native macOS job, so profile its numerical stress
+  tests first ([CI-32](#developer-tooling) is one way to act on them).
+  After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
+  measured before and after with the same test cases, FFT backends and
+  sanitizers, and coverage is unchanged.
 
 ## Documented limitations
 
@@ -851,3 +868,40 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
+
+- [x] **REL-39 — Name the C++ inspection option for its engine latency.** 5 December 2026, PR #536 ([library guide](docs/develop/library.md#inspecting-configurations)).
+- [x] **CI-81 — Build the candidates only when a guide's checked content
+  changes.** 5 December 2026, PR #551, at jrp's request
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
+- [x] **DOC-74 — Tell users of the 2006 Windows Convolver which plug-in to
+  load.** 5 December 2026, PR #550, at jrp's request
+  ([from the 2006 Windows Convolver](docs/use/install.md#from-the-2006-windows-convolver)).
+- [x] **REL-40 — The systems 1.0 claims, with evidence.** 5 December 2026,
+  PR #537. The [candidate minimums](docs/develop/releasing.md#candidates),
+  [Intel host procedure](docs/develop/host-testing.md#intel-mac-host-under-rosetta)
+  and [production gates](docs/develop/releasing.md#production-gates)
+  agree. Qualification of the 1.0 candidate is pending.
+- [x] **LV2-11 — Report different render lengths in the restored-state test.** 5 December 2026, PR #534 ([LV2 tests](docs/develop/plugin-testing.md#lv2-tests)).
+- [x] **DOC-73 — Say what configuration lists are for.** 5 December 2026,
+  PR #549, at jrp's request: mention it where the guides describe IR and `.cfg`
+  files, without more prominence elsewhere
+  ([paths and configuration lists](docs/use/configuration.md#paths-and-configuration-lists)).
+- [x] **PLUG-82 — A focused value field shows a preset's value.** 5 December
+  2026, PR #535 ([plug-in window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **PERF-66 — Stop waiting for an Estimated search slot at once.** 5 December 2026, PR #533 ([Estimated gain](docs/develop/plugin-contract.md)).
+- [x] **DOC-64 — A website for the user guides at 1.0.** 5 December 2026,
+  PR #542; first published from `main` the same day
+  ([the user-guide website](docs/develop/documentation.md#the-user-guide-website)).
+- [x] **DIAG-29 — Cause and Fix for the macOS reader and saved-state errors.**
+  5 December 2026, PR #538 ([troubleshooting](docs/use/troubleshooting.md)).
+- [x] **DIAG-22 — Recognise an `.aupreset` given as a filter.** 5 December
+  2026, PR #538 ([presets](docs/use/presets.md#messages)).
+- [x] **REL-41 — Ship the listening clip in the binary packages.** 5 December
+  2026, PR #525 ([smoke test](docs/develop/host-testing.md#smoke-test-for-a-preview)).
+- [x] **REL-32 — Name the package's example folder for what it holds.**
+  5 December 2026, PR #525 ([where the examples are](docs/use/first-sound-in-a-host.md#where-the-examples-are)).
+- [x] **DOC-67 — Start the checking guides from the installers.** 5 December
+  2026, PR #525 ([check a stereo filter in a host](docs/use/check-a-stereo-filter.md#1-install-convolver)).
+- [x] **DOC-72 — Mac screenshots in the user guides.** 5 December 2026,
+  PR #524 ([Convolver's window](docs/use/plugin-window.md)), from jrp's
+  offer of screenshots and his 0.22.87 smoke-test captures.

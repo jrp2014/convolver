@@ -37,6 +37,7 @@ not run it to try it out.
 | Script | What it does | Test |
 | --- | --- | --- |
 | [`reaper_check.py`](reaper_check.py) | Runs the REAPER checks on a Mac against an unzipped preview package ([host testing](../docs/develop/host-testing.md)) | `tests/reaper_check_tests.py` |
+| [`benchmarks/compare_reaverb.py`](benchmarks/compare_reaverb.py) | Compares the published macOS plug-in with bundled ReaVerb in a private REAPER session ([method](../docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)) | `tests/compare_reaverb_tests.py` |
 
 ## Releases
 
