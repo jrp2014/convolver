@@ -494,7 +494,12 @@ Release builds on Linux (PFFFT), macOS and Windows, with the validator and
 pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
 (`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the same tests
 without pluginval, whose Windows release is a 64-bit program that cannot
-load a 32-bit plug-in; no package is built for 32-bit Windows. The
+load a 32-bit plug-in. The Win32 job also opens the module it just built in
+[VSTHost 1.58 x86](https://www.hermannseib.com/english/vsthost.htm)
+(CI-82). It requires a fresh Convolver log from that VSTHost process showing
+stereo input and output, a positive sample rate and a positive block size.
+The job retains the log for 14 days. This check covers loading and audio
+setup. The
 workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
 Linux side by side: every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an

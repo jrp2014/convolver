@@ -226,6 +226,21 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
           ${{ matrix.tests }}
+      - name: Start the current Win32 build in x86 VSTHost
+        if: matrix.arch == 'Win32'
+        shell: pwsh
+        run: >-
+          ./tests/vst3/vsthost.ps1
+          -Module build-vst3/VST3/Release/Convolver.vst3/Contents/x86-win/Convolver.vst3
+          -WorkDirectory "$env:RUNNER_TEMP/vsthost-x86"
+      - name: Keep the VSTHost session log
+        if: always() && matrix.arch == 'Win32'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsthost-x86-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vsthost-x86/Convolver.log
+          retention-days: 14
+          if-no-files-found: ignore
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/testing.md#load-timing-perf-9).
