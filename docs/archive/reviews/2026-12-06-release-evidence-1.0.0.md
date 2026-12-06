@@ -88,6 +88,36 @@ licence files the review asked for (the GPLv3 and Apache-2.0 texts and
 Apple's ALAC attribution) are checked in every package by
 `verify_artifact.py` on every candidate.
 
+## Installation, upgrade, uninstall and download
+
+The publish workflow's dry run on the evidence pull request
+([run 47678886997](https://github.com/jrp2014/convolver/actions/runs/47678886997)),
+on the candidate of run 47655565537, ran every platform's files on machines
+that never built Convolver: macOS 15 (Apple silicon and Intel), Windows
+Server 2025 (x86-64 and the 32-bit package), Windows 11 on Arm (the x86-64
+files under emulation), Ubuntu 22.04 and 24.04, Debian 12 and Fedora. Each
+downloaded the files and checked them against `SHA256SUMS`.
+
+- **Clean installation.** Each ZIP unpacked into a folder whose name has a
+  space and a non-ASCII letter, where the tools rendered the first-use
+  examples to their expected output and the VST3 library was loaded as a
+  host loads it; each installer installed exactly the ZIP's files.
+- **Uninstall.** The Windows uninstallers removed every file and registry
+  key they installed, and on macOS the shipped `uninstall.sh` ran after the
+  installer. Files copied from a ZIP, the only way on Linux, are removed by
+  deleting them by hand, as the install guide says; no check covers that,
+  so for the ZIPs the uninstall evidence is the clean installation's
+  unpacked folder, which holds nothing outside it.
+- **Upgrade.** The installers' upgrades over an older installation ran in
+  the tag's release run: the Windows installers in the candidates jobs, the
+  signed Mac installers in the `check-signed` jobs, and jrp's Apple silicon
+  installer over the published 0.23.2 above. A ZIP is upgraded by copying
+  its files over the old ones by hand, as the install guide says; no check
+  copied a ZIP over an older copy, so for the ZIPs the upgrade evidence is
+  the clean installation of the same files.
+- **Download.** Besides the checksums, jrp's smoke test had Gatekeeper
+  accept both Mac installers marked as Safari downloads.
+
 ## Automated checks on the tag
 
 All passed on `v1.0.0` (commit `50126b93`), 6 December 2026:
