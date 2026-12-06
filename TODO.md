@@ -299,16 +299,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
-- [ ] **PLUG-71 — One live Latency change for every format.** VST3
-  (`Processor`'s latency change in `processor.cpp`), AU (`effect.cpp`) and
-  LV2 (`plugin.cpp`) each rebuild the processor for a new Latency and
-  format the same log line, about 100 lines in all; one shared helper, as
-  PLUG-64 made for the Gain mode, would replace them. VST3 and AU also
-  duplicate the published tail and the reload of a chosen file or waiting
-  list, and VST3 holds its control lock across the file read in
-  `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
-  §3.2). **Done when** one helper serves all three formats, the log line is
-  the same in each, and the adapter tests pass unchanged.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

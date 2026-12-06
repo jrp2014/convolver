@@ -870,36 +870,19 @@ void apply_latency(Instance& p) noexcept {
                    std::to_string(before) + " frames while a processor for it is built.");
     } catch (...) {
     }
-    std::string why;
-    bool changed = false;
-    try {
-        auto settings = p.settings();
-        settings.latency = frames;
-        auto next = p.filter.start(p.layout, p.max_block, settings,
-                                   p.bypass.load(std::memory_order_relaxed));
-        pause_at(p, WorkerPoint::latency_built);
-        p.stage(std::move(next)); // Cannot fail (ROBUST-8).
-        changed = true;
-    } catch (const std::exception& e) {
-        try {
-            why = detail::advice_line(detail::advice_of(e));
-        } catch (...) {
-        }
-    } catch (...) {
-    }
+    // PLUG-71: the same change in every format; run() takes the new
+    // processor at the start of its next call.
+    auto settings = p.settings();
+    settings.latency = frames;
+    const auto change = change_latency(p.filter, p.layout, p.max_block, settings,
+                                       p.bypass.load(std::memory_order_relaxed), before, nullptr,
+                                       [&p](std::unique_ptr<HostProcessor> next) noexcept {
+                                           pause_at(p, WorkerPoint::latency_built);
+                                           p.stage(std::move(next));
+                                       });
     p.update_status();
-    try { // Best effort: out of memory for the line changes nothing else.
-        if (changed)
-            p.log_note("Latency changed from " + std::to_string(before) + " to " +
-                       std::to_string(frames) +
-                       " frames; the sound paused briefly while the filter engine restarted.");
-        else
-            p.log_error("Latency " + std::to_string(frames) +
-                        " frames could not be applied, so the plug-in keeps " +
-                        std::to_string(before) + " frames" +
-                        (why.empty() ? std::string(".") : ": " + why));
-    } catch (...) {
-    }
+    if (!change.line.empty()) // Empty when memory ran out for it.
+        change.problem ? p.log_error(change.line) : p.log_note(change.line);
 }
 
 // PLUG-74, under the control lock in work(): Estimated's estimate is found
