@@ -86,6 +86,7 @@ Check the open pull requests for an ID before starting anything.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
+| **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
 ### Needs a decision
 
@@ -792,6 +793,18 @@ and the owner's decision its row names, and keeps its
   [rules](docs/develop/workflow.md#full-ci-runs). Count minutes, not red
   or cancelled entries: a superseded draft costs little, a nearly finished
   macOS matrix a lot. The [5 December queue and run time baseline](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) records feedback time on five release PRs.
+
+- [ ] **CI-85 — Check what the portable pull request scope saves.** Since
+  CI-84 (6 December 2026) a ready pull request that changes only portable
+  code runs the Linux jobs and the Apple silicon VST3 job, and `main`'s
+  post-merge run tests the other platforms
+  ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).
+  The saving of about two thirds of a pull request's macOS runner-minutes
+  is an estimate. **Done when**, after a few weeks, the macOS
+  runner-minutes of such pull requests are compared with those of full
+  runs before CI-84, the platform failures first found on `main` after
+  such a merge are counted, and jrp has the result to keep, widen or drop
+  the scope.
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
