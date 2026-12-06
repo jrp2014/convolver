@@ -856,7 +856,8 @@ with flags). For documentation only, run
 `python3 tests/regression/documentation_regressions.py`; no compiler is needed.
 
 The native workflow's Linux Clang job runs the CMake/CTest entry point; the
-macOS job leaves it out, as the suites test only `historical/` (CI-86).
+macOS job leaves it out, as the suites test only `historical/` (CI-86), so
+only a local Mac build runs the harness's Xcode `SDKROOT` setting.
 Adding a workflow file does not establish that its remote jobs have passed.
 
 ## Historical coverage

@@ -6,7 +6,8 @@
 # installed for the user, checked by auval and pluginval (AU-3), and played
 # through AVAudioEngine (AU-15). Debug builds run the AU tests under ASan and
 # UBSan, and the adapter test under ThreadSanitizer (AU-3); a last Release
-# build runs the AU tests with PFFFT, the Mac's alternative FFT (FFT-7).
+# build runs the AU tests with PFFFT, the Mac's alternative FFT (FFT-7),
+# except on pull requests (CI-86).
 name: Audio Unit
 
 'on':
@@ -97,8 +98,8 @@ jobs:
     # its Xcode and macOS point releases, so the versions are logged for each
     # run.
     runs-on: macos-26
-    # The Release build, both sanitizer builds and the PFFFT build, one after
-    # the other (CI-51, FFT-7).
+    # The Release build, both sanitizer builds and the PFFFT build (not on
+    # pull requests, CI-86), one after the other (CI-51, FFT-7).
     timeout-minutes: 45
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
