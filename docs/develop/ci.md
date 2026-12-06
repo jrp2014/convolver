@@ -181,7 +181,8 @@ manual runs are never cancelled this way. Re-run only the latest commit's runs:
 re-running an older commit's run cancels the current one.
 
 This keeps the queue short. On the owner's Free plan GitHub runs at most 20
-jobs at once across the account's repositories, and only 5 on macOS, and one
+jobs at once across the account's repositories, and only 5 on macOS (the
+Pro plan keeps the same five-macOS limit), and one
 commit starts 28 jobs, 6 of them on macOS (27 October 2026). So more macOS
 jobs do not shorten the wait, and the native macOS job's FFT backends stay in
 one job: splitting them (CI-11, not done) would only make the candidates queue

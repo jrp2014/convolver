@@ -110,6 +110,8 @@ Foundation items are parked by owner decision instead.
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
 | **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
+| **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -384,6 +386,17 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
   CamillaDSP, each refusing what it cannot represent; after CFG-1.
+- [ ] **CFG-4 — Consider a structured configuration format.** Think
+  about YAML or another structured format for configurations, beside or in
+  place of the `.cfg` text format (jrp, 6 December 2026). Any choice must
+  keep reading existing `.cfg` files and lists unchanged, since Roon,
+  JRiver and Audiolense use them
+  ([configuration files](docs/use/configuration.md)), stay within the
+  UTF-8-only decision for configurations
+  ([decisions](docs/project/decisions.md#configuration-and-sound)), and
+  needs jrp's decision before any syntax changes. After 1.0. **Done when**
+  jrp has chosen whether to add one, and which, from a short comparison of
+  the candidates against the current format.
 - [ ] **COMPAT-1 — Files from released builds.** Fourteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
   0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79 and 0.22.87
@@ -799,6 +812,18 @@ and the owner's decision its row names, and keeps its
   warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
   **Done when** the shared helpers exist, the same tests run, and no test
   is retired without its surviving case named.
+
+- [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
+  macOS runners, not Linux, set how long two full pull requests take: in
+  the [Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md)
+  of 5 December 2026 all five Macs were busy for most of the last macOS
+  job's wait, and the baseline pair spent 95:03 of macOS time, 57:26 (60%)
+  of it in the native macOS jobs and the Intel package builds. CTest took
+  about 86% of each native macOS job, so profile its numerical stress
+  tests first ([CI-32](#developer-tooling) is one way to act on them).
+  After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
+  measured before and after with the same test cases, FFT backends and
+  sanitizers, and coverage is unchanged.
 
 ## Documented limitations
 
