@@ -47,7 +47,7 @@ Follow `docs/develop/workflow.md`. In short:
   at every stopping point: cloud sessions are discarded without warning.
   Push the final commit while still a draft and mark it ready once, and
   answer each review round on a ready pull request in one push; what to
-  push when, and the limit on pull requests in full CI, are in
+  push when, and when to mark ready, are in
   [while working](docs/develop/workflow.md#while-working) and
   [full CI runs](docs/develop/workflow.md#full-ci-runs).
 - Ask jrp before deciding anything permanent or user-facing (identities,

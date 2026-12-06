@@ -87,7 +87,7 @@ step. A correctness regression still goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **ROBUST-15**, **PLUG-81**, **PERF-67**, **CI-80** | Codex's pull requests #529, #527, #528 and #526, which Codex finishes; reviewed and merged two at a time in full CI | ROBUST-15 gives EDGE-1 the one list selector it reuses, and PLUG-81 settles the adapter code EDGE-1 changes |
+| 1 | **ROBUST-15**, **PLUG-81**, **PERF-67**, **CI-80** | Codex's pull requests #529, #527, #528 and #526, which Codex finishes; reviewed and merged as each passes CI | ROBUST-15 gives EDGE-1 the one list selector it reuses, and PLUG-81 settles the adapter code EDGE-1 changes |
 | 2 | **PLUG-72**, **PLUG-71**, **LV2-10** | `HostFilter`'s state as one value; one helper for the live Latency change and the reload of a chosen file or waiting list; LV2 on the shared handover. Behaviour unchanged | EDGE-1 adds a state (a list kept with no entry that fits) and replaces the reload VST3 and the Audio Unit repeat; doing these first keeps the riskiest pull request smaller |
 | 3 | **EDGE-1**, part 1 | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | 4 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
@@ -123,6 +123,7 @@ step. A correctness regression still goes first whenever one is found.
 | --- | --- | --- |
 | **PLUG-20** | The VST logo in the window (optional) | Whether to show it |
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
+| **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
 
@@ -842,6 +843,23 @@ and the owner's decision its row names, and keeps its
   on both images and its plug-in loads and processes the smoke-test signal
   in a host of matching architecture. Record the exact image, Microsoft C++
   runtime version, package hash and result for each of the four cases.
+
+- [ ] **CI-91 — Stop a documentation-only merge rerunning `main`'s
+  workflows.** `scripts/ci_scope.py` compares a push to `main` with the
+  newest run that passed in full, so a merge of documentation alone that
+  lands while the previous merge's run is still going counts that merge's
+  code as changed and runs every workflow again. Five of 25 merges did so
+  on 5 and 6 December 2026, for about 150 macOS runner-minutes
+  ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)).
+  One way: when everything changed since the first parent is documentation
+  and that commit's run of the workflow is still going or passed in full,
+  carry it, so that its result stands for both commits and a failure there
+  still stops the next carry. That would show a commit on `main` as
+  passed before the run it relies on has finished, so the design needs
+  jrp's agreement first. **Done when** such a merge runs Lint alone, a
+  later failure of the run it carried is visible on the carrying commit,
+  a merge after a failed or cancelled run still runs in full, and
+  `tests/ci_scope_tests.py` covers them.
 
 ## Documented limitations
 
