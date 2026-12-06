@@ -6,12 +6,11 @@
 #include "fft.hpp"
 #include "convolver/engine.hpp"
 #include "fft_ooura_transform.hpp"
+#include "fft_setup_cache.hpp"
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstdio>
 #include <memory>
-#include <mutex>
 #include <new>
 #include <optional>
 #include <pffft/pffft.h>
@@ -54,26 +53,6 @@ SharedSetup make_setup(std::size_t length) {
     return SharedSetup(raw, SetupFree{});
 }
 
-// PERF-43: PFFFT_Setup contains only read-only twiddle data and is thread-safe
-// to share across engines (pffft.h).
-SharedSetup shared_setup(std::size_t length) {
-    constexpr std::size_t max_cached_log2 = 20;
-    if (!std::has_single_bit(length))
-        return make_setup(length);
-    const auto log2 = static_cast<std::size_t>(std::bit_width(length) - 1);
-    if (log2 > max_cached_log2)
-        return make_setup(length);
-    struct Cache {
-        std::mutex mutex;
-        std::array<SharedSetup, max_cached_log2 + 1> entries;
-    };
-    static Cache cache;
-    std::lock_guard lock(cache.mutex);
-    auto& slot = cache.entries[log2];
-    if (!slot)
-        slot = make_setup(length);
-    return slot;
-}
 } // namespace
 std::size_t fft_storage(std::size_t n) noexcept {
     // time, shared spectrum (frequency/sum) and work; setup tables are shared (PERF-43).
@@ -104,7 +83,7 @@ struct RealFft::Impl {
         spectrum = active->spectrum();
         work = active->work();
         if (pffft_takes(length))
-            setup = shared_setup(length);
+            setup = shared_fft_setup<make_setup>(length);
         else
             ooura.emplace(length, work);
     }

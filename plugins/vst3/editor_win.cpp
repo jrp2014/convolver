@@ -245,10 +245,10 @@ std::wstring message_text(const WindowContent& c) {
     return text;
 }
 // The file, software and log lines, "Label: value" each.
-std::wstring reference_text(const std::vector<ReferenceLine>& lines) {
+std::wstring reference_text(const std::vector<convolver::HostReference>& lines) {
     std::wstring text;
-    for (const auto& line : lines)
-        text += wide(line.label.empty() ? line.value : line.label + ": " + line.value) + L"\r\n";
+    for (const auto& [label, value] : lines)
+        text += wide(label.empty() ? value : label + ": " + value) + L"\r\n";
     return text;
 }
 constexpr std::array<const wchar_t*, 4> fact_names{L"Sample rate", L"Channels", L"Length",
@@ -352,7 +352,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void refresh();
     WindowContent read_content();
     void show(const WindowContent& c);
-    void rebuild_audio(const std::vector<AudioFact>& facts);
+    void rebuild_audio(const std::vector<convolver::HostFact>& facts);
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -1626,7 +1626,7 @@ void Editor::make_tint() {
 }
 
 // The Audio rows, made again when the facts change.
-void Editor::rebuild_audio(const std::vector<AudioFact>& facts) {
+void Editor::rebuild_audio(const std::vector<convolver::HostFact>& facts) {
     while (audio_.size() > facts.size()) {
         for (HWND control : {audio_.back().label, audio_.back().value, audio_.back().note}) {
             colours_.erase(control);

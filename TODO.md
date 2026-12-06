@@ -413,21 +413,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
-- [ ] **ROBUST-15 — Core code written once.** The engineering audit of
-  0.22.80 (4 December 2026): the configuration list's two-pass selection
-  in `config.cpp` and again in `inspection.cpp`, which can drift apart;
-  `presets.cpp`'s own UTF-8 check, stricter than `utf8.hpp`'s because it
-  refuses XML noncharacters (check that each caller uses the one its output
-  needs); three bounded file readers (`config.cpp`, `presets.cpp`,
-  `main.cpp`) and three Windows `wmain` wrappers; `HostReport`'s facts
-  copied field by field into `WindowContent`, with the filter's files
-  joined into one string only to be split again; the FFT backends' own
-  power-of-two caches; numbers formatted by trial loops where
-  `std::to_chars` or `detail::fixed_text` would do; the unused
-  `cli::audibility_gain_db()`. One behaviour to settle with it: when
-  libsndfile refuses a speaker map, `AudioWriter` leaves the output file it
-  has already created. After 1.0. **Done when** each has one home and the
-  native, inspection and CLI tests pass unchanged.
 
 ## VST3 SDK features not yet used
 

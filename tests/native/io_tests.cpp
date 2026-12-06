@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "advice.hpp"
 #include "allocation_countdown.hpp"
+#include "audio_output.hpp"
 #include "b_format.hpp"
 #include "bytes.hpp"
 #include "cases.hpp"
@@ -324,6 +325,30 @@ void speaker_tests(const fs::path& dir) {
     };
     require(bytes(plain) == bytes(zero) && wave_format(zero).tag == 3 && !wave_format(zero).mask,
             "a zero mask writes the unchanged plain WAV");
+    // Exercise libsndfile's own rejection, after our WAVE mask validation.
+    // The released library accepts every WAVE speaker we expose, but rejects
+    // a map containing its INVALID channel. Use the writer's open path directly.
+    for (const bool existing : {false, true}) {
+        const auto out = dir / "speakers-lib-reject.wav";
+        if (existing)
+            std::ofstream(out, std::ios::binary) << "original";
+        SF_INFO info{};
+        info.samplerate = 48000;
+        info.channels = 1;
+        info.format = SF_FORMAT_WAVEX | SF_FORMAT_PCM_16;
+        std::array<int, 1> map{SF_CHANNEL_MAP_INVALID};
+        bool refused = false;
+        try {
+            sf_close(convolver::detail::open_audio_output(out, info, map));
+        } catch (const std::runtime_error& e) {
+            refused = std::string(e.what()) == std::string(sf_version_string()) +
+                                                   " cannot write this speaker map to " +
+                                                   convolver::detail::utf8_string(out);
+        }
+        require(refused, "libsndfile's speaker map rejection names the destination");
+        require(existing ? bytes(out) == "original" : !fs::exists(out),
+                "a rejected libsndfile speaker map preserves the destination");
+    }
     // Invalid explicit requests fail before the output exists.
     struct Bad {
         std::size_t channels;

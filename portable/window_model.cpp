@@ -50,19 +50,6 @@ StatusSymbol symbol_of(int status) {
     }
 }
 
-// The lines of a field, without empty ones.
-std::vector<std::string> lines(const std::string& text) {
-    std::vector<std::string> result;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        const auto end = std::min(text.find('\n', start), text.size());
-        if (end > start)
-            result.push_back(text.substr(start, end - start));
-        start = end + 1;
-    }
-    return result;
-}
-
 // PLUG-52: what each status word means and when it clears, in the order of
 // HostStatus. DIAG-17: what No filter and Bypassed play follows the report's
 // bypass_silence, as Status does, rather than naming both cases.
@@ -147,7 +134,7 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         const bool refused = !r.refusal_advice.empty();
         const auto status = refused ? r.playback_status : r.status.status;
         c.status = status_number(status);
-        c.title = r.title;
+        static_cast<HostWindowFacts&>(c) = r;
         // DIAG-28: a refusal that leaves nothing playing reads Load failed,
         // as the Status parameter does, not a word of the window's own.
         const bool silent = refused && status == HostStatus::load_failed;
@@ -168,7 +155,7 @@ WindowContent window_content(const HostReport* report, bool can_load) {
             // DIAG-28: why the file was refused and the quickest fix, in the
             // box; the whole explanation stays under the details.
             c.fix = r.refusal_advice;
-            c.reference.push_back({"Failed load details", r.explanation});
+            c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {
             c.cause = r.cause;
             c.fix = r.fix;
@@ -178,7 +165,6 @@ WindowContent window_content(const HostReport* report, bool can_load) {
             c.action = WindowAction::choose_filter;
         else if (r.action == "copy diagnostics")
             c.action = WindowAction::copy_diagnostics;
-        c.filter_name = r.filter_name;
         if (silent && r.filter_rate.empty())
             c.filter_name = "No filter loaded";
         if (status == HostStatus::no_filter && can_load) {
@@ -188,28 +174,7 @@ WindowContent window_content(const HostReport* report, bool can_load) {
             c.note = c.note.empty() ? std::string(host_examples_hint)
                                     : c.note + " " + host_examples_hint;
         }
-        c.filter_note = r.filter_note;
-        c.filter_rate = r.filter_rate;
-        c.filter_channels = r.filter_channels;
-        c.filter_length = r.filter_length;
-        c.filter_taps = r.filter_taps;
-        c.filter_speakers = r.filter_speakers;
         c.facts_shown = !c.filter_rate.empty();
-        for (const auto& f : r.audio)
-            c.audio.push_back({f.label, f.value, f.note, f.help, f.problem});
-        for (const auto& [label, value] : r.reference)
-            c.reference.push_back({label, value});
-        c.mix_note = r.mix_note;
-        c.gain_note = r.gain_note;
-        c.gain_played = r.gain_played;
-        c.gain_played_db = r.gain_played_db;
-        c.sample_rate = r.sample_rate;
-        c.latency_waits = r.latency_waits;
-        c.latency_next_start = r.latency_next_start;
-        c.log_path = r.log_path;
-        c.filter_path = r.filter_path;
-        for (const auto& file : r.filter_files)
-            c.filter_files += file + "\n";
     }
     // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
     // dropping a file; so does the Fix in a window that cannot choose files.
@@ -407,14 +372,15 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
     return entries;
 }
 
-void FileWatch::follow(std::string path, std::string files) {
+void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
     path_ = std::move(path);
-    if (files == text_)
+    if (files == files_)
         return;
-    text_ = std::move(files);
+    files_ = files;
     watched_.clear();
-    for (const auto& line : lines(text_))
-        watched_.push_back(detail::utf8_path(line));
+    for (const auto& file : files_)
+        if (!file.empty())
+            watched_.push_back(detail::utf8_path(file));
     settle();
 }
 
@@ -443,10 +409,11 @@ bool FileWatch::due() {
 std::optional<std::string> FileWatch::reload_due(const std::function<void()>& reread) {
     if (!due())
         return std::nullopt;
-    const std::string path = path_, files = text_;
+    const auto path = path_;
+    const auto files = files_;
     if (reread)
         reread();
-    if (path_ != path || text_ != files)
+    if (path_ != path || files_ != files)
         return std::nullopt;
     return path;
 }

@@ -3276,8 +3276,9 @@ void chosen_file_on_wider_bus() {
     std::ofstream(folder / "layouts.txt") << "mono.cfg\nfilter.cfg\n";
     require(c.load_file((folder / "layouts.txt").string()) && !p.failure(),
             "a list chosen on 6 inputs refused");
+    const auto report = shown(c.report());
     std::string reference;
-    for (const auto& [label, value] : shown(c.report()).reference)
+    for (const auto& [label, value] : report.reference)
         reference += label + ": " + value + "\n";
     require(reference.find("List entry: ") != std::string::npos &&
                 reference.find("filter.cfg (when the list was chosen, no entry had") !=
