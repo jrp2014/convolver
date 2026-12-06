@@ -7,7 +7,9 @@
 > replacement is in the log. The earlier baselines for the checks left
 > (0.13.2 to 0.14.0, and 0.18.29) gave way to the published 0.19.21 on
 > 28 November 2026, and 0.19.21 to the signed 0.22.33 on 30 November 2026;
-> their entries moved here then.
+> their entries moved here then. 0.22.33 gave way to the signed 0.22.87 on
+> 5 December 2026, and 0.22.87 to the published 1.0.0 on 6 December 2026;
+> both entries moved here on 6 December 2026.
 
 ## Direction
 
@@ -19,6 +21,8 @@
 
 | Date | Decision | Explained in |
 | --- | --- | --- |
+| 5 December 2026 | jrp approved moving the outstanding host checks' baseline from the signed 0.22.33 to the signed 0.22.87, run in one combined Mac session | [checks left](../../project/status.md#checks-left-before-publication) |
+| 30 November 2026 | The signed 0.22.33 replaces the published 0.19.21 as the baseline for the checks left and COMPAT-1's REAPER project: they run on its exact files (jrp: "yes"). Results recorded on earlier builds stay as records of those builds, and 0.13.2's to 0.22.10's kept files stay in COMPAT-1; this supersedes the 28 November choice of 0.19.21, which moved to the [superseded decisions](2026-11-20-superseded-decisions.md). REL-3's walkthrough already starts with the newest published package | [Status: checks left](../../project/status.md#checks-left-before-publication), [TODO](../../../TODO.md#execution-priorities) |
 | 28 November 2026 | The published 0.19.21 replaces 0.18.29 as the baseline for the checks left, REL-3's independent walkthrough and COMPAT-1's REAPER project: they run on its exact files, which hold the fix for a host's first read of the settings after it restores a project or preset (VST3-31), the macOS and Windows window fixes (PLUG-67) and the pipe and Wave64 fixes (IO-12, IO-16, IO-17) (jrp: "Yes, bring the baseline forward"). Results recorded on earlier builds stay as records of those builds, and 0.13.2's to 0.18.29's kept files stay in COMPAT-1; this supersedes the 26 November choice of 0.18.29 | [Status: checks left](../../project/status.md#checks-left-before-publication), [TODO](../../../TODO.md#execution-priorities) |
 | 26 November 2026 | The published 0.18.29 replaces 0.14.0 as the baseline for the checks left, REL-3's independent walkthrough and COMPAT-1's REAPER project: they run on its exact files, which hold the fixes for the refused preset that reset Latency (PLUG-48), the list that exported silence in Audacity (PLUG-49) and the VST3 window pairing with another instance (VST3-27, VST3-29). It is the first step on the path to a 1.0 release (jrp: "yes, move the baseline forward"). Results recorded on earlier builds stay as records of those builds, and 0.13.2's to 0.14.0's kept files stay in COMPAT-1; this supersedes the 19 November choice of 0.14.0 | [Status: checks left](../../project/status.md#checks-left-before-publication), [TODO](../../../TODO.md#execution-priorities) |
 | 19 November 2026 | The published 0.14.0 replaces 0.13.24 as the baseline for the checks left, REL-3's independent walkthrough and COMPAT-1's REAPER project: they run on its exact files, which hold the quicker restore of the playing filter (PLUG-39 step 1a) and the idle after the tail (EDGE-11), both new in the restore and processing paths those checks exercise. Results recorded on earlier builds stay as records of those builds; 0.13.2's to 0.13.24's kept presets and audio stay in COMPAT-1 (jrp chose "Move to 0.14.0" on a decision card after publishing 0.14.0); this supersedes the sixth-preview row's "the checks left stay on 0.13.24" | [Status: checks left](../../project/status.md#checks-left-before-publication), [TODO](../../../TODO.md#execution-priorities) |

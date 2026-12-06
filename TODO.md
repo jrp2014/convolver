@@ -57,7 +57,7 @@ parked ([decisions](docs/project/decisions.md#releases)).
 package, following only the documentation (REL-3). The
 [walkthrough](docs/project/status.md#next-milestone-an-independent-user-runs-a-preview)
 starts with the newest published package. The outstanding host checks use
-the signed 0.22.87 as their baseline. Finishing a dependable product matters more than
+the published 1.0.0's files. Finishing a dependable product matters more than
 another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
@@ -115,6 +115,7 @@ step. A correctness regression still goes first whenever one is found.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
+| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
 ### Needs a decision
@@ -126,6 +127,7 @@ step. A correctness regression still goes first whenever one is found.
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
+| **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 
 ### Parked
 
@@ -160,9 +162,22 @@ Media Foundation items are parked by owner decision instead.
   [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable)
   at each preview, and for 0.13.12, which added LV2, the community posts and
   the LV2 list proposal those steps name. Recurs with each preview.
+- [ ] **REL-42 — Decide Windows signing and Linux packaging after 1.0.**
+  1.0 ships unsigned Windows installers, so Windows shows a SmartScreen
+  warning, and a Linux ZIP whose plug-ins are copied by hand; jrp's decision
+  of 26 November 2026 covers 1.0 only
+  ([decisions](docs/project/decisions.md#releases)). Starting points for
+  Windows: Microsoft's Artifact Signing (formerly Trusted Signing), open
+  to individuals only in some countries, and the SignPath Foundation's
+  free signing for open-source projects; `git show
+  f4519022c:scripts/release/sign-windows.ps1` is the historical script.
+  For Linux: a `.deb`, a Flatpak extension for plug-in hosts, or the ZIP as
+  now. **Done when** jrp has chosen for each platform, recorded as a
+  decision, with any build work filed as its own item; or both are recorded
+  as out of scope until users ask.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the signed 0.22.87 files, with REAPER step 11's check that a file
+  4) on the published 1.0.0's files, with REAPER step 11's check that a file
   chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
   each check passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
@@ -292,7 +307,7 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 
 - [ ] **AU-4 — User guide and host matrix.** GarageBand, checks 5 and 8 in
   [checks left](docs/project/status.md#checks-left-before-publication), on
-  0.22.87's files; other hosts on request. **Done when** they pass or jrp
+  1.0.0's files; other hosts on request. **Done when** they pass or jrp
   narrows them.
 - [ ] **AU-6 — Editor window.** VoiceOver (check 5); the host's
   responsiveness while a long chosen filter loads; a host that runs the unit
@@ -411,6 +426,26 @@ upstream, or state support in FFmpeg's `lv2` filter
   operation tested for gain, delay, length and metadata, with a mismatch
   still refused by default; jrp decides whether Convolver resamples
   ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
+- [ ] **ROBUST-17 — Name the Audio Unit and LV2 calls that play no
+  filter.** The Audio Unit's `Render` returns an error to the host, with no
+  log line and no change to Status, when it has no processor
+  (`kAudioUnitErr_Uninitialized`), when its input is not connected
+  (`kAudioUnitErr_NoConnection`), when pulling the input fails (the
+  host's error passed on) and when a buffer list is missing or holds more
+  than 8 channels (`kAudio_ParamError`); the Audio Unit SDK's own
+  refusals before `Render`, such as more frames than the slice allows
+  (`kAudioUnitErr_TooManyFramesToProcess`), are not logged either. The LV2
+  plug-in's `run()` never refuses: it writes zeros without a log line when
+  no processor exists, because activation could not build even the
+  unfiltered one or because the host runs it before activating or after
+  deactivating it. A block the processor refuses counts a fault, which
+  Status shows, in both formats. These are the counterparts of the calls
+  #573 logs for VST3, where a refused call also shows Audio fault (jrp,
+  6 December 2026). **Done when** each is counted on the audio thread
+  and logged off it, as #573 does, with `au.adapter` and `lv2.adapter`
+  cases for each; the SDK's refusals where the adapter can see them; and
+  jrp has said whether a refused call shows Audio fault in these formats
+  too.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
