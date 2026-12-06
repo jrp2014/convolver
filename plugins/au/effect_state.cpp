@@ -379,24 +379,19 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
 OSStatus Effect::load_file(const std::string& path) {
-    HostRequest request{HostFilterSource::file, path, 0};
-    request.kind = HostRequestKind::chosen_file;
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
     // chooses its entry for the formats last rendered with, or waits for
-    // them (read_filter_file()), as in VST3.
-    std::optional<HostLayout> host;
-    bool settled = false, keep_unsuited = false;
+    // them (read_filter_file()), as in VST3. PLUG-42: settled, with nothing
+    // suiting playing, a single filter that does not suit is kept as a
+    // preset would be, not refused. PLUG-71: read as VST3 reads it.
+    ChosenFileCheck check;
     {
         const Locked lock(*this);
-        settled = settling_.check(request.kind) != HostLoadCheck::keep_until_suited;
-        // PLUG-42: settled, with nothing suiting playing, a single filter
-        // that does not suit is kept as a preset would be, not refused.
-        keep_unsuited = settled && !filter_.plays_suiting();
-        host = known_layout();
+        check = chosen_file_check(filter_, settling_.check(HostRequestKind::chosen_file),
+                                  known_layout());
     }
-    FilterFileFailure why;
     // macOS's reader, not libsndfile, so the component needs nothing beyond
     // macOS (jrp's decision, 30 October 2026); CONVOLVER_AU_FILE_READER=LIBSNDFILE
     // builds the fallback.
@@ -405,11 +400,12 @@ OSStatus Effect::load_file(const std::string& path) {
 #else
     const auto& reader = detail::audio_toolbox_files();
 #endif
-    // The files it was read from, so the window can reload it.
     // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
     // preset's own name (HostState::preset_name).
-    auto next = read_chosen_file(path, host, reader, why, &request.files, &request.wider_entry,
-                                 settled, keep_unsuited, &request.name);
+    auto chosen = read_chosen_request(path, check, reader);
+    auto& request = chosen.request;
+    auto& next = chosen.state;
+    const auto& why = chosen.failure;
     std::string preset_name;
     bool accepted = false;
     if (!next) {

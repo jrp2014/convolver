@@ -2,6 +2,7 @@
 // The Audio Unit's parameters and properties: Gain, Mix, Latency and Status, property
 // dispatch, the window's report and diagnostics, status notifications and
 // the Convolver log (see effect.cpp).
+#include "chosen_file.hpp"
 #include "convolver/io.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
@@ -351,11 +352,7 @@ std::uint64_t Effect::poll(HostReport* report) {
         // PLUG-40, as in VST3: a list refused before the host's formats
         // were known is read again, as if chosen, once the window sees the
         // host rendering.
-        if (settling_.playing())
-            try {
-                list = filter_.take_unsettled_list();
-            } catch (...) { // Out of memory: the refusal's advice stays.
-            }
+        list = retaken_list(filter_, settling_.playing());
         if (list.empty())
             count = publish(*report_locked(faults, confirmed), report);
     }

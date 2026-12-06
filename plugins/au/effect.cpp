@@ -369,12 +369,7 @@ UInt32 Effect::SupportedNumChannels(const AUChannelInfo** out) {
 
 bool Effect::publish_timing() noexcept {
     const auto* const p = host();
-    // The filter's own frames count at its rate, which can differ from the
-    // host's after a start at another rate (jrp's review, 21 November 2026).
-    const std::size_t frames = p ? p->tail_frames() : filter_.filter_tail();
-    tail_.store({static_cast<std::uint32_t>(
-                     std::min<std::size_t>(frames, std::numeric_limits<std::uint32_t>::max())),
-                 !p && filter_.filter() ? filter_.filter()->sample_rate : 0});
+    tail_.store(published_tail(p, filter_)); // PLUG-71: as VST3 publishes it.
     const auto latency = p ? p->latency_frames() : settings().latency;
     return latency_.exchange(latency) != latency;
 }
@@ -425,41 +420,17 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
                    host()->latency_frames() != chosen && started) {
             const auto before = host()->latency_frames();
             faults = observe_faults(); // Before the processor that counted them goes.
-            std::string why;
-            try {
-                if (const auto hook = latency_preparation_for_tests)
-                    hook();
-                // As Initialize starts it. Nothing after start() can fail:
-                // the audio, the reported latency and the status change
-                // together, from the processor that now plays (ROBUST-8).
-                // Render plays it from its next call; the one it replaces is
-                // freed by a later control call once Render has let it go.
-                playing_.offer(
-                    filter_.start(*started, GetMaxFramesPerSlice(), current, bypass_.load()));
-                (void)publish_timing();
-                changed = true;
-            } catch (const std::exception& e) {
-                try {
-                    why = detail::advice_line(detail::advice_of(e));
-                } catch (...) {
-                }
-            } catch (...) {
-            }
-            // If it failed, the previous processor keeps playing at its
-            // latency, and the window's report says the chosen one is not in
-            // use.
-            problem = !changed;
-            try { // Best effort: out of memory for the message changes nothing else.
-                message = changed ? "Latency changed from " + std::to_string(before) + " to " +
-                                        std::to_string(chosen) +
-                                        " frames; the sound paused briefly while the filter "
-                                        "engine restarted."
-                                  : "Latency " + std::to_string(chosen) +
-                                        " frames could not be applied, so the plug-in keeps " +
-                                        std::to_string(before) + " frames" +
-                                        (why.empty() ? std::string(".") : ": " + why);
-            } catch (...) {
-            }
+            // PLUG-71: the same change in every format, as Initialize starts
+            // a processor. Render plays the new one from its next call.
+            auto change = change_latency(filter_, *started, GetMaxFramesPerSlice(), current,
+                                         bypass_.load(), before, latency_preparation_for_tests,
+                                         [this](std::unique_ptr<HostProcessor> next) noexcept {
+                                             playing_.offer(std::move(next));
+                                             (void)publish_timing();
+                                         });
+            changed = change.changed;
+            problem = change.problem;
+            message = std::move(change.line);
             update_status();
         }
         // PLUG-10: a new Gain mode. Estimated's figure is found here, off the

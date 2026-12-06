@@ -9,8 +9,8 @@ changes no code. jrp asked for it on 6 December 2026 ("check that the
 complexity of the interactions between host and plug-in, the multiple
 states are really necessary"). The inventory is of `main` at `72b7d9c`
 (1.0.9) with pull request #576 (PLUG-72, PLUG-71, LV2-10) at `829d3f4`, which
-is in CI as this is written; where #576 changes a state, its version is the
-one described. An outside audit, which jrp pasted into the thread the
+merged as `e5ed8b9` while the plan was in review; where #576 changes a
+state, its version is the one described. An outside audit, which jrp pasted into the thread the
 same evening in two parts, is folded in where its points were confirmed in
 the code.
 

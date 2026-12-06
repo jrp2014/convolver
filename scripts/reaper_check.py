@@ -260,8 +260,12 @@ end
 -- Status would be read after the transport stopped (jrp's first run, 21
 -- November 2026). Repeat over the first seconds keeps it running until the
 -- reading; the project's own loop and repeat come back afterwards.
+-- ROBUST-16: the track's and the master's peak meters are read on every
+-- tick while it plays, so a silent reopened render can be told apart from
+-- silent playback.
 local function play_briefly(track, fx)
   local loop_start, loop_end, repeat_before
+  local peaks = {track = 0, master = 0}
   step(function()
     loop_start, loop_end = reaper.GetSet_LoopTimeRange2(project, false, true, 0, 0, false)
     repeat_before = reaper.GetSetRepeatEx(project, -1)
@@ -273,12 +277,24 @@ local function play_briefly(track, fx)
   end)
   step(function()
     record("play_started", (reaper.GetPlayState() & 1) == 1 and "yes" or "no")
-    return CONFIG.play_seconds
+    local master = reaper.GetMasterTrack(project)
+    local stop_at = reaper.time_precise() + CONFIG.play_seconds
+    return function()
+      local playing = track()
+      for channel = 0, 1 do
+        if playing then peaks.track = math.max(peaks.track, reaper.Track_GetPeakInfo(playing, channel)) end
+        peaks.master = math.max(peaks.master, reaper.Track_GetPeakInfo(master, channel))
+      end
+      return reaper.time_precise() >= stop_at
+    end, CONFIG.play_seconds + 5
   end)
   step(function()
+    record("peak_track_playing", string.format("%.6f", peaks.track))
+    record("peak_master_playing", string.format("%.6f", peaks.master))
     record("play_state", reaper.GetPlayState())
     record("play_position", string.format("%.3f", reaper.GetPlayPosition()))
     record("device_rate_playing", device_info("SRATE"))
+    record("device_block_playing", device_info("BSIZE"))
     record("status_playing", status(track(), fx()))
     reaper.OnStopButton()
     reaper.GetSet_LoopTimeRange2(project, true, true, loop_start, loop_end, false)
@@ -410,8 +426,35 @@ step(function()
   return settled(track, fx), 15
 end)
 
+-- ROBUST-16: what could leave the reopened render silent besides the
+-- plug-in: the device, a muted or offline effect, track or item, or a
+-- missing source.
 step(function()
   record("status_reopened", status(track, fx))
+  record("device_rate", device_info("SRATE"))
+  record("device_block", device_info("BSIZE"))
+  record("device_output", device_info("IDENT_OUT"))
+  record("project_rate", reaper.GetSetProjectInfo(project, "PROJECT_SRATE", 0, false))
+  record("fx_enabled", tostring(reaper.TrackFX_GetEnabled(track, fx)))
+  record("fx_offline", tostring(reaper.TrackFX_GetOffline(track, fx)))
+  record("track_mute", reaper.GetMediaTrackInfo_Value(track, "B_MUTE"))
+  record("track_channels", reaper.GetMediaTrackInfo_Value(track, "I_NCHAN"))
+  local item = reaper.GetTrackMediaItem(track, 0)
+  if not item then
+    record("item", "none")
+    return
+  end
+  record("item_mute", reaper.GetMediaItemInfo_Value(item, "B_MUTE"))
+  record("item_length", reaper.GetMediaItemInfo_Value(item, "D_LENGTH"))
+  local take = reaper.GetActiveTake(item)
+  local source = take and reaper.GetMediaItemTake_Source(take)
+  if not source then
+    record("item_source", "none")
+    return
+  end
+  record("item_source", reaper.GetMediaSourceFileName(source, ""))
+  local length = reaper.GetMediaSourceLength(source)
+  record("item_source_length", string.format("%.3f", length))
 end)
 
 play_briefly(function() return track end, function() return fx end)
@@ -906,7 +949,9 @@ def playing_text(results):
         when = 'transport stopped, so this is not a reading during playback'
     return (
         f'while playing: {results.get("status_playing", "(none)")} '
-        f'(play state {results["play_state"]}, {when}, at {results.get("play_position", "?")} s)'
+        f'(play state {results["play_state"]}, {when}, at {results.get("play_position", "?")} s; '
+        f'peak meters: track {results.get("peak_track_playing", "not read")}, '
+        f'master {results.get("peak_master_playing", "not read")})'
     )
 
 

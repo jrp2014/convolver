@@ -15,8 +15,9 @@ on 6 December 2026, treated as a beta, with signed and notarized Mac downloads a
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
 without (jrp, 5 December 2026); the silent render after reopening that
-its smoke test found once (ROBUST-16) is parked unless it is seen again
-(jrp, 6 December 2026). The main feature after 1.0 is a
+its smoke test found once (ROBUST-16) may now leave a trace: the VST3
+plug-in shows Audio fault for calls it refuses and logs calls with no
+input or output buffers, and `reaper_check.py` records REAPER's meters. The main feature after 1.0 is a
 configuration list that follows the host's sample rate and channels
 (EDGE-1); the [order after 1.0](#order-after-10) sets the work up to it and
 after it.
@@ -81,19 +82,19 @@ weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
-Steps 1 to 5 each start once the one before is merged; step 6 follows
-them, one item at a time, and step 7 fits into free CI slots beside any
+Steps 1 to 3 each start once the one before is merged; step 4 follows
+them, one item at a time, and step 5 fits into free CI slots beside any
 step. A correctness regression still goes first whenever one is found.
+The groundwork that came first is merged: Codex's four pull requests
+(ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **ROBUST-15**, **PLUG-81**, **PERF-67**, **CI-80** | Codex's pull requests #529, #527, #528 and #526, which Codex finishes; reviewed and merged as each passes CI | ROBUST-15 gives EDGE-1 the one list selector it reuses, and PLUG-81 settles the adapter code EDGE-1 changes |
-| 2 | **PLUG-72**, **PLUG-71**, **LV2-10** | `HostFilter`'s state as one value; one helper for the live Latency change and the reload of a chosen file or waiting list; LV2 on the shared handover. Behaviour unchanged | EDGE-1 adds a state (a list kept with no entry that fits) and replaces the reload VST3 and the Audio Unit repeat; doing these first keeps the riskiest pull request smaller |
-| 3 | **EDGE-1**, part 1, with **PLUG-84** | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)), with PLUG-84's two decisions (whether restored state is always kept and judged at a start, and whether a kept unsuited filter keeps its dry share; [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1)); PLUG-84's simplification as the branch's first commit (jrp, 6 December 2026); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
-| 4 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 5 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
-| 6 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 7 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 1 | **EDGE-1**, part 1, with **PLUG-84** | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)), with PLUG-84's two decisions (whether restored state is always kept and judged at a start, and whether a kept unsuited filter keeps its dry share; [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1)); PLUG-84's simplification as the branch's first commit (jrp, 6 December 2026); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
+| 2 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Then a first-use example (jrp, 6 December 2026): a configuration list holding filters for several rates and channels, with its fixtures, expected output and guide text. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 3 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
+| 4 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 5 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -101,6 +102,7 @@ step. A correctness regression still goes first whenever one is found.
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
+| **ROBUST-16** | Repeated `reaper_check.py` runs under the same load as the silent one (`auval` in another process), now that the plug-in's log and the script's meters show a cause | jrp's Mac session |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -130,7 +132,7 @@ step. A correctness regression still goes first whenever one is found.
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
-| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
+| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 2's documented route | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
@@ -146,8 +148,6 @@ Media Foundation items are parked by owner decision instead.
 | Items | Note |
 | --- | --- |
 | **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
-| **ROBUST-16** | The silent render after reopening, seen once; parked unless it is seen again (jrp, 6 December 2026) |
-| **CI-87** | `vst3.adapter`'s `estimate_waits` reading the activation log on Windows; failed once in CI on 6 December 2026 and stays a recognised flake while parked (jrp, 6 December 2026) |
 | **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
 | **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
@@ -363,26 +363,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
-- [ ] **PLUG-71 — One live Latency change for every format.** VST3
-  (`Processor`'s latency change in `processor.cpp`), AU (`effect.cpp`) and
-  LV2 (`plugin.cpp`) each rebuild the processor for a new Latency and
-  format the same log line, about 100 lines in all; one shared helper, as
-  PLUG-64 made for the Gain mode, would replace them. VST3 and AU also
-  duplicate the published tail and the reload of a chosen file or waiting
-  list, and VST3 holds its control lock across the file read in
-  `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
-  §3.2). **Done when** one helper serves all three formats, the log line is
-  the same in each, and the adapter tests pass unchanged.
-- [ ] **PLUG-72 — `HostFilter`'s state as one value.** Its state is read
-  from 14 flags and optionals through eight derived predicates
-  (`plays_suiting`, `kept_unsuited`, `waits_for_settings`, `awaiting`,
-  `waiting`, `failure_shown`, `failure`, `shown_failure`). One explicit
-  state (empty, failed first load, or loaded and playing, kept unsuited or
-  failed to activate) and a separate fault record would make impossible
-  states unrepresentable, and is free to change once `host.hpp` is no
-  longer installed (jrp's decision before 1.0). After 1.0 (§3.4). **Done
-  when** the predicates read one state value and the host and adapter tests
-  pass unchanged.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
@@ -400,13 +380,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   12 pt after Mix while its note is hidden, 4 pt above the note when shown.
   **Remains:** jrp's check. **Done when** a screenshot of each on jrp's Mac
   shows it.
-- [ ] **LV2-10 — The shared handover in LV2.** LV2 hand-rolls its
-  processor handover (`host`, `retiring`, `handover`, `playing` in
-  `plugin.cpp`) where VST3 and AU share `PlayingProcessor`; using
-  `PlayingProcessor<HostProcessor, 1>` would remove about 40 lines of
-  concurrency code and guard against a host that overlaps `deactivate()` or
-  `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
-  the LV2 lifecycle, adapter and sanitizer tests pass.
 
 ## FFmpeg integration
 
@@ -437,8 +410,16 @@ upstream, or state support in FFmpeg's `lv2` filter
   output, or at REAPER feeding it nothing. **Done when** a cause is found
   and fixed with a regression test, or `reaper_check.py`, recording the
   meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it. Parked unless it is seen again (jrp,
-  6 December 2026).
+  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in
+  accounts for the calls it answers without playing the filter, which left
+  Status and the log as in a good run: calls that do not match the host's
+  setup (more frames than its largest block, other channels than arranged)
+  show Audio fault, and audio while it is not running and calls with no
+  input or nowhere for the output are logged with how often; and
+  `reaper_check.py` records the peak meters while playing, the device's
+  block size, and on reopening whether Convolver is enabled or offline,
+  whether the track or item is muted, and the item's source. A repeat
+  should show which, if any, applied.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
@@ -751,7 +732,7 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
   Today the plug-in selects and saves one entry. Choose the original list
   again if the track needs another entry. The main feature after 1.0
-  (jrp, 6 December 2026), in steps 3 and 4 of the
+  (jrp, 6 December 2026), in steps 1 and 2 of the
   [order after 1.0](#order-after-10), for native-rate playlists and tracks
   whose input or output counts change.
   **Done when** one saved project plays the matching entries after rate and
@@ -763,7 +744,10 @@ and the owner's decision its row names, and keeps its
   leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
   covers the current journey test and the saved format still to review.
   With no match and a crossover in the list, even plug-in bypass stays
-  silent. Explain why and give a matching rate and channel setup. Effort M.
+  silent. Explain why and give a matching rate and channel setup. After
+  the rework, a first-use example shows one list holding filters for
+  several rates and channels, with its fixtures, expected output and guide
+  text (jrp, 6 December 2026). Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.
@@ -861,24 +845,6 @@ and the owner's decision its row names, and keeps its
   runs before CI-84, the platform failures first found on `main` after
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
-
-- [ ] **CI-87 — Read the activation log reliably in `estimate_waits`.**
-  `vst3 (windows-latest, AUTO)` failed once on pull request #559
-  (6 December 2026, run 47595752476, a change to CI alone) with
-  `FAILED estimate_waits: an activation in Estimated does not name the
-  estimate it plays (" Settings: gain 10.1 dB (Estimated),"):` and nothing
-  after the colon: the log text the case captured was empty, and the re-run
-  passed. The case in `tests/vst3/adapter_tests.cpp` reads the plug-in log
-  straight after activation with `LogSince::text()`
-  (`tests/plugins/test_log.hpp`), which returns an empty string when the
-  file cannot be opened at that moment, as Windows can refuse while
-  another handle renames or writes it. **Done when** the cause is found
-  (a refused open, or a line written later than activation), the case
-  waits for or retries the read (`wait_for` in the same header polls for
-  a line the plug-in writes from its own thread), the other cases that read
-  a log once straight after an action are checked for the same race, and
-  `vst3.adapter` passes repeatedly on the Windows runner. Parked for the
-  moment (jrp, 6 December 2026).
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using

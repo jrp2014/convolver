@@ -21,6 +21,14 @@
 #include <utility>
 
 namespace convolver {
+
+HostTail published_tail(const HostProcessor* playing, const HostFilter& filter) noexcept {
+    const std::size_t frames = playing ? playing->tail_frames() : filter.filter_tail();
+    const auto& accepted = filter.filter();
+    return {static_cast<std::uint32_t>(
+                std::min<std::size_t>(frames, std::numeric_limits<std::uint32_t>::max())),
+            !playing && accepted ? accepted->sample_rate : 0};
+}
 namespace {
 // A time for reading: "5.3 ms", "1.37 s"; empty without a rate.
 std::string duration(std::size_t frames, int rate) {

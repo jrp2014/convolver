@@ -39,6 +39,12 @@ struct HostTail {
     std::uint32_t frames = 0;
     std::int32_t rate = 0;
 };
+// PLUG-71: the tail VST3 and the Audio Unit publish for the host: the
+// processor's that plays (`playing`), at the host's rate, or with none the
+// accepted filter's, in its own frames and at its own rate (jrp's review,
+// 21 November 2026: the two rates can differ after a start at another
+// rate). At most the largest count HostTail holds.
+HostTail published_tail(const HostProcessor* playing, const HostFilter&) noexcept;
 
 struct HostReportFacts {
     std::string format;             // The log tag, such as "Audio Unit #2".

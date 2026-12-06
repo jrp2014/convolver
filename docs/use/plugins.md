@@ -384,10 +384,13 @@ filter at Mix
 **Audio fault** means something went wrong in the audio while it played, with or
 without a filter loaded: the output became too large to represent (an extreme
 input level or filter gain), the host sent invalid samples (not a number or
-infinite, usually from a plug-in before Convolver), or an Audio Unit host
-passed buffers that do not match its setup (a VST3 host gets an error back
-from the call instead). Convolver silences the affected audio rather than pass it on, and
-the log says what happened, how often and what to change. The status stays at
+infinite, usually from a plug-in before Convolver), or the host passed
+buffers that do not match its setup, such as more frames than its largest
+block or other channels. Convolver silences invalid samples and output too
+large to represent rather than pass them on. It refuses a call that does
+not match the setup, with an error, and writes no output for it, so the host
+may play whatever its buffers already held, such as the unfiltered input.
+The log says what happened, how often and what to change. The status stays at
 Audio fault until a filter loads or the host restarts the plug-in (stops
 and starts it, for example by changing the sample rate). A load that fails
 shows Load failed instead, as the more urgent message, and faults from before
@@ -471,7 +474,13 @@ channel layout while it plays. A channel layout it cannot take (no channels,
 more than 8, or more than one bus) is logged once for each instance as an
 offer it declined, not as a problem: hosts often offer several, and REAPER
 offers every instance 64 channels each way first. The `Started at` line
-after it gives the layout in use. A save that fails is logged in every format,
+after it gives the layout in use. It also logs, with how often, audio the
+host sent while Convolver was not running (as a problem) and audio calls
+that gave it no input or nowhere to write its output (as notes): each
+played no filter and leaves Status unchanged. The first of each kind is
+logged at the next save, start or stop, or within ten seconds while the
+window is open; later ones at most every five minutes, and at each start
+and stop. A save that fails is logged in every format,
 since some hosts do not say so: the project or preset saved then does not
 hold the filter. The first line each
 time a host starts Convolver says what is running: the version, the FFT
