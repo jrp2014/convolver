@@ -13,9 +13,9 @@ cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
 draft GitHub pre-release that jrp reads and publishes. The same workflow
-drafts a [production release](#production-gates), but refuses while
-production is disabled (`production_enabled` is false), until signing, clean
-installation and named-host qualification are done. The first preview, [0.12.12](https://github.com/jrp2014/convolver/releases/tag/v0.12.12),
+drafts a [production release](#production-gates), which refuses unless
+production is enabled (`production_enabled`, true since jrp authorized 1.0
+on 6 December 2026) and the release's evidence meets every gate. The first preview, [0.12.12](https://github.com/jrp2014/convolver/releases/tag/v0.12.12),
 was published on 8 November 2026. After
 publishing, jrp tells the people who already use the `.cfg` format where to
 find it.
@@ -559,7 +559,7 @@ with the candidate’s version tag, full source commit and run ID, using an auth
 A nonzero exit blocks the draft. Verify the candidate hashes and clean-machine
 results from step 4, then review and publish as in step 5.
 
-`production_enabled` stays false for a preview. Release notes identify which
+A preview is drafted as a pre-release whatever `production_enabled` says. Release notes identify which
 Mac downloads carry Developer ID signatures. Windows previews remain unsigned.
 
 ## After publishing: make it findable
@@ -606,8 +606,9 @@ in CI elsewhere. The Windows packages stay unsigned, so Windows shows a
 SmartScreen warning, and the Windows and Linux plug-ins may ship without
 named-host tests, which the notes then list as not verified
 ([decisions](../project/decisions.md#releases)).
-`production_enabled` is false in the [release policy](../../packaging/release-policy.json)
-until jrp authorizes the release; only the JSON value `true` turns it on
+`production_enabled` in the [release policy](../../packaging/release-policy.json)
+stays false until jrp authorizes production releases, as he did for 1.0 on
+6 December 2026; only the JSON value `true` turns it on
 (REL-15: the policy check refuses anything but `true` or `false`). A
 production release needs every one of these, with evidence bound to the
 final file hashes:
