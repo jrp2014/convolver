@@ -769,6 +769,7 @@ class Workflows(unittest.TestCase):
 # the weekly run and manual runs still do.
 FORMAT_REFERENCES = {
     'vst3': {
+        '.github/workflows/workloads.yml': 'manually dispatched ROBUST-15 VST3-only diagnostic branch',
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
         'CMakePresets.json': 'local presets; CI uses only core-only (checked below)',
         'cmake/ConvolverDebugSymbols.cmake': 'a comment',
