@@ -162,14 +162,39 @@ std::optional<ExtensibleFields> declared_extensible(const std::filesystem::path&
 // a caller gave.
 void validate_audio_info(AudioInfo);
 // The same for what a file's own header says, a data error: throws
-// std::runtime_error naming the file.
+// std::runtime_error naming the file, advised as unsupported_rate() or for
+// its channels.
 void validate_file_info(const std::filesystem::path&, AudioInfo);
+// DIAG-29: a sound file whose header gives a sample rate outside 1 to
+// max_sample_rate Hz, or one that is not a whole number of hertz.
+Advice unsupported_rate(const std::filesystem::path&, double rate);
+// DIAG-29: why a reader could not open a sound file, for open_refusal().
+enum class OpenRefusal {
+    missing,  // The path leads to no file that may be read: decided from the path.
+    access,   // The file is there, but the system did not let this program read it.
+    damaged,  // Damaged, incomplete, or not a sound file.
+    encoding, // A kind of file the reader knows, with an encoding it does not.
+    other,    // The system failed some other way.
+};
+// The message for a sound file that would not open: "cannot open sound file
+// <path>", then the cause, which ends with `reason` in parentheses when
+// there is one (the system's words, or its code), and the fix. `hint`, a
+// sentence, is the note for a refusal a sandboxed host can be the reason
+// for (missing and access).
+Advice open_refusal(const std::filesystem::path&, OpenRefusal, std::string_view reason = {},
+                    std::string_view hint = {});
+// DIAG-29: a file ("-": standard input) that failed while it was being
+// read, after it opened, or (`closing`) as it was closed; `reason` is the
+// system's or the library's words.
+Advice read_failure(const std::filesystem::path&, std::string_view reason, bool closing = false);
+// " (reason)" without its closing full stop, for a Cause; empty for none.
+std::string system_words(std::string_view reason);
 // Reads `samples` from `path` itself, needing no sound-file library: the
 // headerless files of the AudioToolbox reader, and the stored samples
 // inspect_header() finds, on both readers. `headerless` says the samples were read as the type
-// a .cfg gave (invalid_sample_message()); `hint` follows the reason a file
-// cannot be opened. Throws std::runtime_error for a rate or channel count
-// out of range (validate_file_info()).
+// a .cfg gave (invalid_sample_message()); `hint` is open_refusal()'s, for a
+// file that cannot be opened. Throws std::runtime_error for a rate or
+// channel count out of range (validate_file_info()).
 std::unique_ptr<SoundFile> open_stored_samples(const std::filesystem::path&,
                                                const StoredSamples& samples, bool headerless,
                                                std::string_view hint = {});

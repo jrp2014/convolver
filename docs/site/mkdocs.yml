@@ -1,0 +1,70 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The user-guide website (DOC-64), built by scripts/build_user_site.py from
+# the pages in docs/use/ with MkDocs NG (jrp, 5 December 2026). The script
+# copies the pages, turns links that leave docs/use/ into links to the
+# repository, shows each run of macOS, Windows and Linux sections as tabs
+# (platform-tabs.js and .css), draws Mermaid diagrams (diagrams.mjs),
+# adds docs_dir and site_dir, and checks that this nav lists every page.
+# docs/develop/documentation.md says how the site is kept.
+site_name: Convolver user guide
+site_description: >-
+  Multichannel FIR filters for audio: the command-line tool and the VST3,
+  Audio Unit and LV2 plug-ins
+site_url: https://jrp2014.github.io/convolver/
+repo_url: https://github.com/jrp2014/convolver
+repo_name: GitHub
+edit_uri: ''
+copyright: Convolver is free software under the GNU General Public License.
+strict: true
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+theme:
+  name: readthedocs
+  navigation_depth: 3
+  collapse_navigation: false
+  sticky_navigation: true
+extra_css:
+  - site-assets/platform-tabs.css
+extra_javascript:
+  - site-assets/platform-tabs.js
+  - path: site-assets/diagrams.mjs
+    type: module
+markdown_extensions:
+  - admonition
+  - attr_list
+  - fenced_code
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+nav:
+  - Using Convolver: index.md
+  - Concepts: concepts.md
+  - Get started:
+      - Install: install.md
+      - Your first filter: first-filter.md
+      - Your first sound in a host: first-sound-in-a-host.md
+  - Check a setup:
+      - Check a stereo filter in a host: check-a-stereo-filter.md
+      - Check a crossover in a host: check-a-crossover-in-a-host.md
+      - Check file rendering with the command line: check-files-with-the-command-line.md
+  - How-to:
+      - Add Convolver to a track: add-to-a-track.md
+      - Use Convolver in Audacity: audacity.md
+      - Plug-in presets: presets.md
+      - Equalizer APO export: equalizer-apo.md
+      - System-wide filtering with PipeWire: pipewire.md
+      - Other programs: other-programs.md
+      - Free impulse responses to try: free-impulse-responses.md
+      - Troubleshooting: troubleshooting.md
+      - Report a problem: report-a-problem.md
+  - Reference:
+      - Command-line reference: command-line.md
+      - Configuration files: configuration.md
+      - How the plug-ins behave: plugins.md
+      - Convolver's window: plugin-window.md
+      - Limits: limits.md

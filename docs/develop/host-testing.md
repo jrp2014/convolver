@@ -48,10 +48,10 @@ Record each result under HOST-1 (VST3 hosts) or AU-4 (GarageBand) in
 
 ### Apple silicon and macOS 26
 
-A host loads only plug-ins built for the architecture it is running as. On an
-Apple silicon Mac, run every host natively (arm64) with the `macos-arm64`
-Convolver; an Intel Mac uses `macos-x86_64`. The `macos-arm64` preview needs
-macOS 14 or later. Checked on 23 October 2026:
+A host loads only plug-ins built for the architecture it is running as. For the Apple silicon
+package run the host natively (arm64). Use the [Intel host steps](#intel-mac-host-under-rosetta)
+to test the Intel package on Apple silicon. Both packages require macOS 15
+or later. These host versions were checked on 23 October 2026:
 
 - **REAPER:** use the **macOS Universal** download (`reaper782_universal.dmg`
   for version 7.82): one app with arm64 and x86_64 code, which runs natively on
@@ -107,6 +107,10 @@ oracle where it renders
 less likely to find a defect, but do not replace them: none of them is a
 host that users run as they would, with windows, devices and saved
 projects of their own.
+
+The Win32 VST3 job also checks that x86 VSTHost loads the current module
+and starts it in stereo, skipping the check with a warning when no verified
+copy of VSTHost can be had ([VST3 tests](plugin-testing.md#vst3-tests)).
 
 ## Steinberg's SDK hosts
 
@@ -211,9 +215,11 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    the download’s SHA-256 in `assets`. For a signed run, the ZIP’s `signed`
    and `notarized` flags are in `platform` and the installer’s are under its
    filename in `platform.installer_evidence`. Open a signed and notarized
-   installer normally or copy the signed ZIP’s bundles with quarantine intact. If Gatekeeper blocks either, record the warning before
+   installer normally or copy the signed ZIP’s bundles with quarantine intact;
+   for a full release use the installer, whose test also counts for the ZIP
+   ([production gates](releasing.md#production-gates)). If Gatekeeper blocks either, record the warning before
    changing anything. For an unsigned package, use the
-   [unsigned preview instructions](../use/install.md#unsigned-previews).
+   [unsigned download instructions](../use/install.md#unsigned-downloads).
    Record the installation route, the macOS version, the exact text of each warning, and
    whether the installed bundles still carry a quarantine flag
    (`xattr -l /Library/Audio/Plug-Ins/VST3/Convolver.vst3` lists
@@ -233,11 +239,16 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    choose the output you will listen on, and record what was asked.
 4. Scan, insert Convolver, and load one example preset at 48 kHz in mono and
    stereo, where the host offers both ([first hosts](#first-hosts)), on the
-   [listening clip](../../examples/host-audio/README.md) (in the repository
-   and the source archive, not the binary package). Use the echo and repeat
+   [listening clip](../../examples/host-audio/README.md), from the package's
+   `examples/host-audio/` folder: `transients-48000-stereo.wav`, or
+   `transients-44100-stereo.wav` in a 44.1 kHz project such as GarageBand's.
+   Use the echo and repeat
    examples, which are clearly audible and show on a level meter, and check
    that they sound and meter as the clip's page describes.
 5. Save the project, close and reopen it, and check that the filter is restored.
+   For a full release, also reopen a project saved with the previous release
+   before installing this one, and check that its filter and settings are
+   restored.
 6. Try a preset with the wrong rate or channel count while a working filter is
    running. The working filter must keep running, the plug-in's Status
    parameter must say why (`Load failed, previous filter kept: ...`), and the
@@ -286,7 +297,7 @@ Do this once. Run the commands in the extracted preview package folder.
      for layout in mono stereo; do
        out=~/Library/Audio/Presets/Convolver/Convolver/$kind-44100-$layout.aupreset
        rm -f "$out"
-       ./bin/convolver-preset "presets/$kind-44100-$layout/$kind-44100-$layout.vstpreset" "$out"
+       ./bin/convolver-preset "examples/$kind-44100-$layout/$kind-44100-$layout.vstpreset" "$out"
      done
    done
    ```
@@ -296,7 +307,7 @@ Do this once. Run the commands in the extracted preview package folder.
 
    ```sh
    sudo mkdir -p /Library/Audio/Presets/Convolver/Convolver
-   sudo cp presets/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
+   sudo cp examples/*-stereo/*-stereo.vstpreset /Library/Audio/Presets/Convolver/Convolver/
    ```
 
    Audacity reads this folder once per session, so restart it if it was
@@ -304,7 +315,7 @@ Do this once. Run the commands in the extracted preview package folder.
    hold other presets):
 
    ```sh
-   for d in presets/*-stereo; do
+   for d in examples/*-stereo; do
      sudo rm -f "/Library/Audio/Presets/Convolver/Convolver/$(basename "$d").vstpreset"
    done
    sudo rmdir /Library/Audio/Presets/Convolver/Convolver /Library/Audio/Presets/Convolver 2>/dev/null || true
@@ -319,9 +330,10 @@ Do this once. Run the commands in the extracted preview package folder.
    ([record](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md)). Only
    step 10's preset route needs this folder.
 4. Have a stereo test file at 44.1 kHz and one at 48 kHz, with clear
-   transients (a click track or spoken word). For the 48 kHz checks, the
-   repository includes a [quiet stereo listening clip](../../examples/host-audio/README.md)
-   with clicks and sustained tones.
+   transients (a click track or spoken word). The package's
+   `examples/host-audio/` folder holds a
+   [quiet stereo listening clip](../../examples/host-audio/README.md) at
+   each rate, with clicks and sustained tones.
 5. Start each host's test with an empty
    [Convolver log](../use/plugins.md#status-and-the-convolver-log), and copy it
    into the report afterwards:
@@ -362,13 +374,13 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    unchanged. Choose a filter or load a Convolver preset.` (on Linux, with
    no window, `… Load a Convolver preset.`). Record what REAPER shows.
 4. From the **+** button beside the FX window's preset menu, import
-   `presets/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
+   `examples/identity-48000-stereo/identity-48000-stereo.vstpreset` (the import item for VST
    preset files). Play: the sound is unchanged. Import
-   `presets/echo-48000-stereo/echo-48000-stereo.vstpreset`: each sound comes
+   `examples/echo-48000-stereo/echo-48000-stereo.vstpreset`: each sound comes
    back three times, 0.3 s apart and fading, and the meters show each
    repeat. Status reads
    `Filter loaded: 48000 Hz, 2 in, 2 out.` Import
-   `presets/repeat-48000-stereo/repeat-48000-stereo.vstpreset`: each sound comes again,
+   `examples/repeat-48000-stereo/repeat-48000-stereo.vstpreset`: each sound comes again,
    quieter, a quarter of a second later. Import the echo preset again for the
    next steps.
 5. Toggle the plug-in's bypass (the checkbox beside its name) while playing.
@@ -378,7 +390,7 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    rather than that many samples late).
 7. Save the project, quit REAPER, reopen the project and play: the echo is
    still there.
-8. While the echo plays, import `presets/identity-44100-stereo/identity-44100-stereo.vstpreset`.
+8. While the echo plays, import `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`.
    The echo keeps playing. Status reads `Load failed, previous filter kept:
    the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.`, and the log has a line `Request N: Not loaded; the
@@ -390,8 +402,8 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    until a load is accepted)
    and a log line `Started at 44100 Hz, ...` explaining it. Set both back to
    48000 Hz: the echo returns. Copy the log into the report.
-10. Follow sections 4 to 6 of
-    [check a stereo filter in a host](../use/check-a-stereo-filter.md#4-render-the-example-in-the-host)
+10. Follow sections 3 to 5 of
+    [check a stereo filter in a host](../use/check-a-stereo-filter.md#3-render-the-example-in-the-host)
     in a new project: render the stereo example through its preset, save and
     reopen, and load the presets that do not fit. Record the output of each
     `convolver --compare` and every place the guide's menu names or results
@@ -441,8 +453,7 @@ render, and one save and reopen. Install the package's `Convolver.vst3` as in
 [prepare the Mac](#prepare-the-mac), set the audio device to 48 kHz (the
 script sets the project's rate but not the device's, and at another device
 rate Status reports the mismatch while REAPER plays), quit REAPER, and run
-from the unzipped package folder (the one with `bin/`, `examples/` and
-`presets/`):
+from the unzipped package folder (the one with `bin/` and `examples/`):
 
 ```sh
 python3 /path/to/convolver/scripts/reaper_check.py
@@ -474,7 +485,7 @@ works, as the script records nothing.
 
 It covers steps 2 (apart from the device rate, which you set), 3, 4 (load
 and Status only), 6 and 7 of [REAPER](#reaper-vst3), in the guide's
-[render and reopen](../use/check-a-stereo-filter.md#4-render-the-example-in-the-host)
+[render and reopen](../use/check-a-stereo-filter.md#3-render-the-example-in-the-host)
 form. Listening, bypass, the refused presets, the wrong host rate, the
 window, Latency and the crossover stay manual until the script grows to
 cover them, one addition per run (HOST-13 in [TODO](../../TODO.md)). jrp's first run, on
@@ -488,6 +499,46 @@ script reads Status after playing for 1.5 s (`--play-seconds`); the play
 position it records is REAPER's `GetPlayPosition`, which allows for the
 device's output latency, so it can read a little under that. Without REAPER, `tests/reaper_check_tests.py`
 checks the script in pre-commit against a stand-in REAPER.
+
+### Compare the published plug-in with ReaVerb
+
+On an Apple-silicon Mac, download the macOS arm64 ZIP from the published
+preview and copy its SHA-256 from the release asset. From the checkout, run:
+
+```sh
+python3 scripts/benchmarks/compare_reaverb.py \
+  --archive "$archive" --sha256 "$digest" --out "$new_results" \
+  --profile "$benchmark_profile" --seconds 20 --copies 8
+```
+
+Use a new results directory each time. Keep the same dedicated benchmark
+profile between runs. The first run creates it and selects the default CoreAudio
+devices at 48 kHz and 64 frames. REAPER may request initial device selection or ask on a later launch
+whether the user is still evaluating. The benchmark batches all jobs in one private
+instance. Add `--cold-recall` for one additional fresh process for the handoff.
+An unresponsive host ends the run and leaves the completed results on disk.
+The runner never drives an evaluation dialog.
+
+The stereo, six-output routing and IR-editing jobs render signed impulses.
+Their outputs must have the expected length and differ from the reference by
+at most 0.00001 per sample. For the revised crossover the second output drops
+by 6.02 dB and the fifth is delayed by 48 samples. The monitoring job brackets
+each filter with two sample counters on the same live track; bypass and a
+137-sample delay check their readings. Each monitored copy must return the
+known wet markers. The underrun observation compares REAPER's last-underrun
+timestamps over the measured playback interval.
+
+The handoff moves a saved session with its dry input and checks a collected
+copy. It withholds Convolver's source IR and preset. For ReaVerb it then puts a
+different, signed IR at the collected path and checks which impulse actually
+plays. This distinguishes an external file reference from embedded audio
+without triggering a missing-file chooser.
+
+`results.json` records the release digest, host observations and numerical
+comparisons. `measurements.csv` summarises the cases. Saved projects, WAV
+files and per-stage logs stay beside them. Retain the private profile locally.
+The host-reported Convolver bundle must match the files in the supplied ZIP,
+including when REAPER selects a system-wide installation with the same ID.
 
 ### A long REAPER soak
 
@@ -678,7 +729,7 @@ preparation and steps 2, 3 and 9 below include what it found.
     against the 44.1 kHz Audacity sets up before it first plays (PLUG-27,
     [record](../archive/reviews/2026-11-20-vst3-17-audacity.md)). Then
     check a configuration list: in a new project, choose a list (a text
-    file in the package folder naming `presets/echo-44100-stereo/filter.cfg`
+    file in the package folder naming `examples/echo-44100-stereo/filter.cfg`
     and then `examples/first-use/stereo/filter.cfg`) before playing; it must
     be refused with "Play audio once…". With the window still open, turn
     on looping and play for at least two seconds, then stop. The example
@@ -721,7 +772,7 @@ preparation and steps 2, 3 and 9 below include what it found.
    ```sh
    out=~/Library/Audio/Presets/Convolver/Convolver/echo-48000-stereo.aupreset
    rm -f "$out"
-   ./bin/convolver-preset presets/echo-48000-stereo/echo-48000-stereo.vstpreset "$out"
+   ./bin/convolver-preset examples/echo-48000-stereo/echo-48000-stereo.vstpreset "$out"
    ```
 
    Choose it while the 44.1 kHz echo plays. The echo keeps playing. Record
@@ -770,6 +821,13 @@ Latency); see the [finished items](../archive/todo/README.md) and the
 
 ## Production qualification
 
+1.0 does not need this list: its host evidence is the short
+[smoke test](#smoke-test-for-a-preview) on the exact files in each macOS
+format, with the Intel package [under Rosetta](#intel-mac-host-under-rosetta)
+(jrp, 5 December 2026: 1.0 is treated as a beta;
+[production gates](releasing.md#production-gates)). The list is the fuller
+qualification for a later release.
+
 1. Download through the actual user-facing route, retaining quarantine metadata.
    Install the signed package and scan without disabling security. Check
    `convolver-preset` operation too.
@@ -792,6 +850,31 @@ block qualification. Log each failure and add a deterministic regression when
 possible. The current automated tests cover allocation guards and finite numerical
 cases; no measured DAW deadline envelope is advertised.
 
+### Intel Mac host under Rosetta
+
+1. On an Apple silicon Mac with Rosetta installed, use a separate test account
+   or machine for the signed `macos-x86_64` candidate. Record the downloaded
+   ZIP or installer name and SHA-256, macOS version and build (`sw_vers`),
+   Apple silicon model and host version. A test of the installer counts for
+   the ZIP too ([production gates](releasing.md#production-gates)).
+2. Quit the host. In Finder, select a universal host such as REAPER, open
+   **Get Info**, select **Open using Rosetta** and reopen it. In Activity
+   Monitor's CPU view, confirm the host process shows **Intel** in the **Kind**
+   column. Record that observation. If the host bridges effects, confirm the
+   process actually loading the plug-in runs as Intel too.
+3. Rescan, load the candidate and record the installed bundle path and version.
+   Check its executable with `lipo -archs` and record `x86_64`. Run the
+   [smoke test](#smoke-test-for-a-preview) for each format (VST3 and Audio
+   Unit), or after 1.0 the [production qualification](#production-qualification),
+   and record the rates and channel counts covered, failures and any
+   untested case in the report. REAPER can also be started under Rosetta
+   from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).
+4. Attach the [host evidence](releasing.md#production-gates) for each tested
+   file and format, giving `host_execution` as `rosetta`. A run on an Intel Mac
+   instead records `native-intel`. Native Intel CI continues to check AVX2
+   kernels; record the kernels actually observed if measuring DSP under Rosetta.
+   Quit the test host and restore its original **Open using Rosetta** setting.
+
 ## The Windows window in a host
 
 CI opens the Windows window in a test host and works its controls with
@@ -810,7 +893,7 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    stereo file on a track and add Convolver to it. Its window shows **No
    filter** in black beside a grey ring.
 2. Click **Choose Filter** (the main part, not the arrow) and load
-   `presets/echo-48000-stereo/echo-48000-stereo.vstpreset`. Play: each sound
+   `examples/echo-48000-stereo/echo-48000-stereo.vstpreset`. Play: each sound
    comes back three times, 0.3 s apart and fading. The status reads
    **Active**, the word in black beside a filled green dot.
 3. Hold the pointer still for a second over each of these, and record any
@@ -834,7 +917,7 @@ macOS under VST3-33, in [TODO](../../TODO.md), with the details in
    again as one entry.
 7. Tick **Bypass**: the echo stops, and the status reads **Bypassed** beside
    a grey ring. Untick it.
-8. Load `presets/identity-44100-stereo/identity-44100-stereo.vstpreset`
+8. Load `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`
    with Choose Filter: the echo keeps playing, the status reads **Load
    failed** in black beside a filled red dot, and the message sits in a
    faintly red box.

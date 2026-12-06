@@ -3,14 +3,14 @@
 
 [Using Convolver](README.md) · [Check a stereo filter in a host](check-a-stereo-filter.md)
 
-For anyone who has downloaded a preview package and wants to see, from start to
+For anyone who has downloaded a package and wants to see, from start to
 finish, that the Convolver plug-in can split stereo into six outputs in their
 host, as a three-way crossover does. You will render the 2→6 crossover example
 through the plug-in, check the result with a command, save and reopen the
 project, and see what happens when a filter does not fit.
 
-**In short:** install the VST® 3 plug-in as for the
-[stereo check](check-a-stereo-filter.md), put Convolver on a six-channel track
+**In short:** install Convolver and make a working folder as for the
+[stereo check](check-a-stereo-filter.md), put the VST® 3 plug-in on a six-channel track
 at 48000 Hz with 2 inputs and 6 outputs, choose
 `examples/first-use/crossover/filter.cfg` in its window, render
 `input.wav` through it as a six-channel file, and run
@@ -18,13 +18,12 @@ at 48000 Hz with 2 inputs and 6 outputs, choose
 It should print `Match`. The filter must survive saving and reopening, and a
 filter for another rate or channel count must leave it playing.
 
-**Status:** Convolver is a developer preview, and these steps have not yet
-been followed in a host from start to finish. How a host gives an effect more
+**Status:** these steps have not yet been followed in a host from start to finish. How a host gives an effect more
 outputs than inputs differs most between hosts, so the routing steps below
 are the most likely to differ from what you see. In REAPER 7.85 on macOS
 the VST3 plug-in gets 6 inputs and 6 outputs on a six-channel track; it
 plays the crossover from inputs 1 and 2 and ignores the rest. On 7 November
-2026 the crossover played there with a test build of a preview, its render matched
+2026 the crossover played there with a test build, its render matched
 the expected output, and it survived saving, quitting and reopening, and FX
 Offline then Online
 ([record](../archive/reviews/2026-11-07-reaper-crossover-retest.md)). The
@@ -34,14 +33,17 @@ Audio Unit steps have not yet been tried. The
 The steps name REAPER, whose menus they were written for.
 Hosts that run effects only in mono or stereo, such as GarageBand and
 Audacity, cannot run this example. Commands are for macOS and Linux, run in
-Terminal from the extracted package folder; on Windows, use PowerShell and
+Terminal from your working folder (step 1); on Windows, use PowerShell and
 `.\bin\convolver.exe`.
 
-## 1. Check, extract and install the package
+## 1. Install Convolver
 
-Follow steps 1 and 2 of
-[check a stereo filter in a host](check-a-stereo-filter.md#1-check-and-extract-the-package):
-check the package's SHA-256 checksum, extract it and install `Convolver.vst3`, then rescan the host's plug-ins.
+Follow step 1 of
+[check a stereo filter in a host](check-a-stereo-filter.md#1-install-convolver):
+install Convolver with the installer and copy its tools and examples into a
+working folder, or (on Linux, or instead of the installer) extract the ZIP
+archive and copy `Convolver.vst3` into your plug-in folder; then rescan the
+host's plug-ins.
 
 ## 2. See the expected result with the command-line tool
 
@@ -101,7 +103,7 @@ show routing; they are not a crossover ready for real speakers.
    [Convolver log](plugins.md#status-and-the-convolver-log) records each
    layout the host offered.
 5. Leave the track's volume, pan and the master at their defaults, and render
-   the track offline to `host-crossover.wav` in the package folder: 48000 Hz,
+   the track offline to `host-crossover.wav` in your working folder: 48000 Hz,
    six channels, 32-bit float WAV, no normalising or dither, with a tail of at
    least 100 ms (REAPER: *File › Render*, *Source: Selected tracks (stems)*
    with the track selected, *Bounds: Entire project*, *Channels: 6*, tick
@@ -135,7 +137,7 @@ Load each of these in turn, the way you loaded the crossover (choose the
    previous filter kept: the filter has 2 in, 2 out, the host 2 in, 6 out.
    Details in the Convolver log.` (the host's own counts, such as `6 in,
    6 out`, where it gives more inputs).
-2. `presets/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The crossover
+2. `examples/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The crossover
    keeps playing, and Status reads `Load failed, previous filter kept: the
    filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.`

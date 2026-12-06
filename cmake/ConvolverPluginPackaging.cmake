@@ -73,9 +73,15 @@ if(TARGET convolver_au)
     # The component as a whole is GPL-3.0-or-later (its NOTICE.txt explains why).
     install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/NOTICE.txt" DESTINATION licenses
         RENAME Convolver-AU.txt COMPONENT PluginDistribution)
-    install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/GPL-3.0.txt" DESTINATION licenses
-        COMPONENT PluginDistribution)
 endif()
+# The tools, and the VST3 and LV2 plug-ins outside macOS, contain libsndfile,
+# whose Apple ALAC code is Apache-2.0, so they are distributed as
+# GPL-3.0-or-later (jrp, 5 December 2026; Convolver-libsndfile.txt says why).
+# GPL-3.0.txt also serves the Audio Unit.
+install(FILES "${PROJECT_SOURCE_DIR}/plugins/au/GPL-3.0.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/licenses/Apache-2.0.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/licenses/Convolver-libsndfile.txt"
+    DESTINATION licenses COMPONENT PluginDistribution)
 if(TARGET convolver_lv2)
     # LV2/convolver.lv2: the library and its two Turtle files, as the build
     # folder's bundle; users copy it to ~/.lv2 (docs/use/install.md).
@@ -84,7 +90,7 @@ if(TARGET convolver_lv2)
         COMPONENT PluginDistribution USE_SOURCE_PERMISSIONS)
 endif()
 install(TARGETS ${convolver_packaged_tools} RUNTIME DESTINATION bin COMPONENT PluginDistribution)
-set(examples_dir "${CMAKE_CURRENT_BINARY_DIR}/plugin-presets/$<CONFIG>")
+set(examples_dir "${CMAKE_CURRENT_BINARY_DIR}/plugin-examples/$<CONFIG>")
 add_custom_command(OUTPUT "${examples_dir}/examples.json"
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/scripts/release/generate_examples.py"
         --output "${examples_dir}" --converter "$<TARGET_FILE:convolver_preset_tool>"
@@ -92,8 +98,10 @@ add_custom_command(OUTPUT "${examples_dir}/examples.json"
         "${PROJECT_SOURCE_DIR}/tests/plugins/fixtures.py"
     VERBATIM)
 add_custom_target(convolver_plugin_examples ALL DEPENDS "${examples_dir}/examples.json")
-install(DIRECTORY "${examples_dir}/" DESTINATION presets COMPONENT PluginDistribution)
-install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION presets COMPONENT PluginDistribution)
+# REL-32: examples/, beside examples/first-use/, since each example is an IR
+# file and a .cfg as well as a preset.
+install(DIRECTORY "${examples_dir}/" DESTINATION examples COMPONENT PluginDistribution)
+install(FILES "${PROJECT_SOURCE_DIR}/examples/plugin-presets/README.md" DESTINATION examples COMPONENT PluginDistribution)
 # The first-use examples (DOC-1) for the user journeys (REL-2): each folder's
 # filter, input.wav and expected.wav, plus a preset made from its filter and
 # named after the example, such as first-use-stereo.vstpreset. Their
@@ -119,6 +127,17 @@ install(DIRECTORY "${first_use_source}/" DESTINATION examples/first-use COMPONEN
     PATTERN README.md EXCLUDE)
 install(DIRECTORY "${first_use_presets}/" DESTINATION examples/first-use COMPONENT PluginDistribution
     PATTERN stamp EXCLUDE)
+# REL-41: the smoke test's listening clip, and a 44100 Hz copy for hosts
+# such as GarageBand, which the build generates rather than Git keeping it.
+set(host_audio "${CMAKE_CURRENT_BINARY_DIR}/host-audio")
+add_custom_command(OUTPUT "${host_audio}/transients-44100-stereo.wav"
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/examples/host-audio/generate.py"
+        --rate 44100 --output "${host_audio}"
+    DEPENDS "${PROJECT_SOURCE_DIR}/examples/host-audio/generate.py"
+    VERBATIM)
+add_custom_target(convolver_host_audio ALL DEPENDS "${host_audio}/transients-44100-stereo.wav")
+install(FILES "${PROJECT_SOURCE_DIR}/examples/host-audio/transients-48000-stereo.wav"
+    "${host_audio}/transients-44100-stereo.wav" DESTINATION examples/host-audio COMPONENT PluginDistribution)
 # Every user page (docs/use/), with links to other pages pointing at the source
 # repository's copy at the packaged commit.
 file(GLOB guide_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/use/*.md")
@@ -181,10 +200,11 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(release.stage PROPERTIES LABELS "packaging;vst3;real-libraries" TIMEOUT 180)
     # Its probe starts the staged plug-in, which logs (DIAG-1, CI-76).
     convolver_test_logs(release.stage)
-    add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_vst3_package_probe)
+    add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
+        convolver_vst3_package_probe)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples
-        convolver_first_use_presets convolver_packaged_guides ${convolver_packaged_plugins}
+        convolver_first_use_presets convolver_host_audio convolver_packaged_guides ${convolver_packaged_plugins}
         ${convolver_packaged_tools})
 endif()
 set(CPACK_PACKAGE_NAME Convolver)

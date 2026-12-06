@@ -125,9 +125,20 @@ int main() {
         require(!presets::read_vst3_preset(presets::vst3_preset(empty)).configuration,
                 "empty instance");
 
-        // Damage: every truncation, foreign plug-ins, broken lists.
-        for (std::size_t n = 0; n < file.size(); ++n)
-            rejects([&] { presets::read_vst3_preset(std::span(file).first(n)); }, "truncated");
+        // Damage: every truncation, foreign plug-ins, broken lists. DIAG-29:
+        // each says what is wrong in the user's words, never by the file
+        // format's parts (chunks, 'Comp', the state's own terms).
+        const auto plain = [](const std::string& message) {
+            for (const auto* jargon : {"chunk", "Comp", "header", "host state", "length"})
+                if (message.find(jargon) != std::string::npos)
+                    return false;
+            return message.starts_with("it");
+        };
+        for (std::size_t n = 0; n < file.size(); ++n) {
+            const auto message =
+                rejects([&] { presets::read_vst3_preset(std::span(file).first(n)); }, "truncated");
+            require(plain(message), "in the user's words: " + message);
+        }
         auto foreign = file;
         put(foreign, 8, "0123456789ABCDEF0123456789ABCDEF");
         require(rejects([&] { presets::read_vst3_preset(foreign); }, "foreign")
@@ -135,10 +146,14 @@ int main() {
                 "foreign class explained");
         auto no_comp = file;
         put(no_comp, list_at + 8, "Cont");
-        rejects([&] { presets::read_vst3_preset(no_comp); }, "no component chunk");
+        require(rejects([&] { presets::read_vst3_preset(no_comp); }, "no component chunk") ==
+                    "it is a VST3 preset with no saved plug-in data",
+                "no component chunk: in the user's words");
         auto far = file;
         put64(far, list_at + 12, file.size());
-        rejects([&] { presets::read_vst3_preset(far); }, "chunk past the end");
+        require(rejects([&] { presets::read_vst3_preset(far); }, "chunk past the end") ==
+                    "it is a damaged VST3 preset: its saved data runs past the end of the file",
+                "chunk past the end: in the user's words");
         auto huge = file;
         put64(huge, list_at + 20, ~std::uint64_t{0});
         rejects([&] { presets::read_vst3_preset(huge); }, "chunk size overflow");

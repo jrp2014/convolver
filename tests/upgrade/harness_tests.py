@@ -29,12 +29,39 @@ SPEC = importlib.util.spec_from_file_location('run_upgrade', HERE / 'run_upgrade
 run_upgrade = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(run_upgrade)
 
+CAPTURE = importlib.util.spec_from_file_location('capture', HERE / 'capture.py')
+capture = importlib.util.module_from_spec(CAPTURE)
+CAPTURE.loader.exec_module(capture)
+
 FOLDER = HERE / '0.14.0'
 CASE = next(
     c
     for c in json.loads((FOLDER / 'au.json').read_text(encoding='utf-8'))['cases']
     if c['name'] == 'first-use-stereo-settings'
 )
+
+
+class CaptureLayout(unittest.TestCase):
+    def test_captures_old_and_new_package_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            package = root / 'source'
+            shutil.copytree(FOLDER / 'package', package)
+            for folder in ('presets', 'examples'):
+                with self.subTest(folder=folder):
+                    if folder == 'examples':
+                        for path in (package / 'presets').iterdir():
+                            path.rename(package / folder / path.name)
+                        (package / 'presets').rmdir()
+                        (package / 'examples/host-audio').mkdir()
+                    out = root / folder
+                    found = capture.capture_examples(package, out)
+                    self.assertEqual(len(found), 21)
+                    for case in found:
+                        for key in ('preset', 'filter'):
+                            rel = pathlib.Path(case[key]).relative_to('package')
+                            self.assertEqual((out / 'package' / rel).read_bytes(), (package / rel).read_bytes())
+                    self.assertFalse((out / 'package/examples/host-audio').exists())
 
 
 class AudioUnitPrefix(unittest.TestCase):

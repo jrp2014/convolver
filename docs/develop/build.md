@@ -346,7 +346,7 @@ x64:
 | `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_estimate_benchmark` (the noise estimate, PERF-23), `convolver_estimates_at_once_benchmark` (many estimates at once, PERF-54) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
-| `CMAKE_OSX_DEPLOYMENT_TARGET` | 14.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
+| `CMAKE_OSX_DEPLOYMENT_TARGET` | 15.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
 | `BUILD_TESTING` | ON at top level | Master test switch |
 | `CONVOLVER_BUILD_TESTS` | ON at top level; OFF as a subproject | Convolver test targets, subject to `BUILD_TESTING` |
 | `CONVOLVER_PACKAGE_TESTS` | ON | Installed, relocated and source-tree C++ consumer tests |
@@ -654,7 +654,7 @@ until that pull request is merged. AudioUnitSDK is the likeliest: 1.4.0 needed
 C++23 (for `std::expected`), so the AU target builds as C++23 while the core
 and the other formats stay C++20. Its licence is Apache-2.0, which is why the
 AU component is distributed under GPL-3.0-or-later
-([Audio Unit licence](../use/plugins.md#audio-unit-licence)).
+([licences](../use/install.md#licences)).
 
 If an upstream host does not answer, the job fails and names the host; run it
 again later. `lv2lint`'s small host has a fallback (FreeBSD's ports list and
@@ -725,7 +725,7 @@ clean-machine jobs a third:
 | --- | --- | --- |
 | Linux | `ubuntu-22.04`, newest GCC on it (GCC 12) | A newer Ubuntu's glibc would stop the package loading on Ubuntu 22.04 and other glibc 2.35 systems (`max_glibc` in the release policy); GCC 12 also needs no newer libstdc++ than Ubuntu 22.04 and Debian 12 ship (GLIBCXX_3.4.30 and CXXABI_1.3.13, `max_glibcxx` and `max_cxxabi`), so a newer GCC on the image fails the candidate's check instead of shipping |
 | Windows | `windows-2022`, Visual Studio 2022 | The packages use the Microsoft C++ runtime installed on the user's machine (`MultiThreadedDLL`); a Visual Studio 2026 build would need that runtime's 2026 version there. jrp kept Visual Studio 2022 for the packages when he chose the CI-43 changes (19 November 2026) |
-| Clean machines (macOS) | `macos-15` and `macos-15-intel` | The macOS packages are for macOS 14 and later; macOS 15 is the oldest image GitHub has (REL-11, [publishing](releasing.md#publishing-an-unsigned-preview)). Move to the next oldest when GitHub retires it, with the release notes' wording in `prepare_release.py` |
+| Clean machines (macOS) | `macos-15` and `macos-15-intel` | Both run the minimum system for their package ([candidates](releasing.md#candidates)). Revisit the minimum and its evidence when GitHub retires either image |
 
 The Linux job's GCC 12.3 sometimes warns `-Wrestrict` inside libstdc++'s
 string copy, where an optimised build puts text in front of a temporary
@@ -825,11 +825,13 @@ and standalone adapter tests enabled, but cannot produce release qualification.
 Use CI for actual bundle loading. Do not repeatedly retry a rejected local
 bundle, and do not disable system security checks.
 
-## Building for macOS before 14
+<a id="building-for-macos-before-14"></a>
 
-Every Mac build targets macOS 14.0 unless the first configure sets
+## Building for an older macOS
+
+Every Mac build targets macOS 15.0 unless the first configure sets
 `CMAKE_OSX_DEPLOYMENT_TARGET` ([build options](#build-options)), and the
-preview packages need macOS 14. CI builds and tests nothing older, so
+preview packages need macOS 15. CI builds and tests nothing older, so
 everything below is untested. To build for an older macOS:
 
 - Set `-DCMAKE_OSX_DEPLOYMENT_TARGET=<version>` on the first configure of a
@@ -838,7 +840,7 @@ everything below is untested. To build for an older macOS:
 - Use libraries built for that version too. Homebrew's are built for the
   Mac they are installed on, so build libsndfile (and FFTW, if used) with
   the same deployment target; `scripts/release/build_dependencies.py` does
-  this for 14.0 (its `-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0` line).
+  this for 15.0.
 - Use an Xcode whose compiler supports C++20, and C++23 for the Audio Unit.
   A newer Xcode on a newer Mac can build for an older target.
 - **Before macOS 13.3** the Equalizer APO exporter (`convolver-equalizer-apo`,

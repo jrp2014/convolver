@@ -33,8 +33,8 @@ SDKs and build tree the build used. The Linux images are stock distribution
 images. GitHub's Windows images do include Visual Studio and the Visual C++
 runtime, so a computer without that runtime is not tried here (the installer
 refuses to run without it); its macOS images include Xcode. GitHub has no
-macOS 14 image (the oldest system the macOS packages are for) and no Windows
-11 image for x86-64, so the workflow uses the oldest macOS it has and the
+Windows 11 image for x86-64, so the workflow tests both Mac packages on
+macOS 15, their minimum, and the Windows x86-64 package on the
 Windows 11 on Arm image, where the x86-64 files run under Windows' own x64
 emulation (docs/develop/releasing.md#publishing-an-unsigned-preview). The
 32-bit Windows package (REL-28) runs on Windows Server 2025 with a 32-bit
@@ -56,7 +56,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 sys.path.insert(0, str(ROOT / 'tests/release'))
 from candidate import extract_zip  # noqa: E402
-from contract import load_policy, platform_policy, sha256  # noqa: E402
+from contract import libsndfile_licence_problems, load_policy, platform_policy, sha256  # noqa: E402
 
 # The version the package was built as: a dry run's scripts come from a later
 # commit than the files, so the checkout's VERSION may differ.
@@ -264,7 +264,9 @@ def check_windows_installer(setup, unpacked, architecture):
     install_dir = Path(programs) / 'Convolver'
     common = Path(common_files)
     installed = {}
-    for name, target in destinations(files, 'Windows', architecture=architecture).items():
+    # REL-32: a publishing dry run's older candidate holds presets/.
+    older = 'examples/examples.json' not in files
+    for name, target in destinations(files, 'Windows', architecture=architecture, older=older).items():
         base, _, rest = target.partition('\\')
         installed[name] = (install_dir if base == '$INSTDIR' else common) / rest
     # The installer's default folder, as a user who accepts it gets.
@@ -281,6 +283,11 @@ def check_windows_installer(setup, unpacked, architecture):
     extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
+    # REL-1: the installed licence materials (package_smoke.py says why an
+    # older candidate is passed over).
+    if 'licenses/Convolver-libsndfile.txt' in installed:
+        problems = libsndfile_licence_problems(installed, macos=False)
+        assert not problems, f'installed licence materials: {problems}'
     render_first_use(install_dir / 'bin/convolver.exe', install_dir / 'examples/first-use')
     check_plugin(common / 'VST3/Convolver.vst3', 'Windows')
     # _?= keeps the uninstaller in the foreground, so its status is the result;

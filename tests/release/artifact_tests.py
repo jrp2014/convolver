@@ -8,10 +8,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from contract import load_policy, sha256, version_lines  # noqa: E402
+from contract import libsndfile_licence_problems, load_policy, sha256, version_lines  # noqa: E402
 
 
 class ArtifactTests(unittest.TestCase):
@@ -84,6 +85,70 @@ class ArtifactTests(unittest.TestCase):
                 self.verifier.verify(
                     Path(temporary), {**manifest, 'channel': self.policy['channel']}, self.policy, missing
                 )
+
+    def test_licence_materials_for_libsndfile(self):
+        # REL-1 (jrp, 5 December 2026): libsndfile's Apple ALAC code is
+        # Apache-2.0, so every package holds the GPLv3 and Apache-2.0 texts and
+        # Apple's attribution beside libsndfile's licence, and the plug-ins
+        # built with libsndfile say GPL-3.0-or-later; the macOS VST3 does not.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            licences = root / 'licenses'
+            licences.mkdir()
+            self.assertEqual(
+                libsndfile_licence_problems(root, macos=False),
+                [
+                    'missing licence: licenses/libsndfile.txt',
+                    'missing licence: licenses/GPL-3.0.txt',
+                    'missing licence: licenses/Apache-2.0.txt',
+                    'missing licence: licenses/Convolver-libsndfile.txt',
+                ],
+            )
+            self.assertEqual(
+                libsndfile_licence_problems(root, macos=False, dependencies=False),
+                [
+                    'missing licence: licenses/GPL-3.0.txt',
+                    'missing licence: licenses/Apache-2.0.txt',
+                    'missing licence: licenses/Convolver-libsndfile.txt',
+                ],
+            )
+            (licences / 'libsndfile.txt').write_text('GNU LESSER GENERAL PUBLIC LICENSE\n', encoding='utf-8')
+            (licences / 'GPL-3.0.txt').write_text(
+                'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n', encoding='utf-8'
+            )
+            shutil.copyfile(ROOT / 'packaging/licenses/Apache-2.0.txt', licences / 'Apache-2.0.txt')
+            (licences / 'Convolver-libsndfile.txt').write_text('no attribution\n', encoding='utf-8')
+            self.assertEqual(
+                libsndfile_licence_problems(root, macos=False),
+                ['licenses/Convolver-libsndfile.txt lacks "ALAC code: Copyright (c) 2011 Apple Inc."'],
+            )
+            shutil.copyfile(ROOT / 'packaging/licenses/Convolver-libsndfile.txt', licences / 'Convolver-libsndfile.txt')
+            self.assertEqual(libsndfile_licence_problems(root, macos=False), [])
+            notice = root / 'VST3/Convolver.vst3/Contents/Resources/NOTICE.txt'
+            notice.parent.mkdir(parents=True)
+            notice.write_text('Convolver is licensed under GPL-2.0-or-later.\n', encoding='utf-8')
+            self.assertEqual(libsndfile_licence_problems(root, macos=True), [])
+            self.assertEqual(
+                libsndfile_licence_problems(root, macos=False),
+                ['VST3/Convolver.vst3/Contents/Resources/NOTICE.txt should say GPL-3.0-or-later outside macOS'],
+            )
+            notice.write_text('distributed under GPL-3.0-or-later\n', encoding='utf-8')
+            self.assertEqual(libsndfile_licence_problems(root, macos=False), [])
+            turtle = root / 'LV2/convolver.lv2/convolver.ttl'
+            turtle.parent.mkdir(parents=True)
+            turtle.write_text('doap:license <https://spdx.org/licenses/GPL-2.0-or-later> ;\n', encoding='utf-8')
+            self.assertEqual(
+                libsndfile_licence_problems(root, macos=False),
+                ['the LV2 bundle does not give GPL-3.0-or-later as its licence'],
+            )
+            turtle.write_text('doap:license <https://spdx.org/licenses/GPL-3.0-or-later> ;\n', encoding='utf-8')
+            # An installer's files, by package name, as the installer checks pass them.
+            installed = {p.relative_to(root).as_posix(): str(p) for p in root.rglob('*') if p.is_file()}
+            self.assertEqual(libsndfile_licence_problems(installed, macos=False), [])
+            del installed['licenses/Apache-2.0.txt']
+            self.assertEqual(
+                libsndfile_licence_problems(installed, macos=False), ['missing licence: licenses/Apache-2.0.txt']
+            )
 
     def test_nonportable_flags(self):
         kernels = 'convolver_core portable/kernels_avx2.cpp'
@@ -232,6 +297,19 @@ class ArtifactTests(unittest.TestCase):
     def test_source_archive_required(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'source archive'):
             self.verifier.source_record(Path(temporary) / 'missing.tar.gz')
+
+    def test_macos_deployment_target(self):
+        platform = next(p for p in self.policy['platforms'] if p['id'] == 'macos-arm64')
+        for version in ('14.0', '15.0', '15.0.0', '15.0.1', '15.1'):
+            with self.subTest(version=version), patch.object(
+                self.verifier, 'output', side_effect=['arm64', 'tool:', f'cmd LC_BUILD_VERSION\n minos {version}']
+            ):
+                if version in ('15.0.1', '15.1'):
+                    with self.assertRaisesRegex(ValueError, '15.0 deployment target'):
+                        self.verifier.inspect_binary(Path('tool'), platform, self.policy)
+                else:
+                    record = self.verifier.inspect_binary(Path('tool'), platform, self.policy)
+                    self.assertEqual(record['minimum_os'], [version])
 
     def test_old_libc_floor(self):
         with self.assertRaisesRegex(ValueError, 'GLIBC'):

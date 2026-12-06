@@ -120,7 +120,7 @@ void cases() {
          },
          HostStatus::no_filter,
          {"Fix: Choose an IR file, .cfg, configuration list or Convolver .vstpreset",
-          "load a Convolver preset"},
+          "load a Convolver preset", "Convolver's examples folder has filters to try."},
          {"Silent"}},
         // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
         // heard, why and how to hear audio again, and no more.
