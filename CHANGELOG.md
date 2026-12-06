@@ -24,6 +24,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+The [first release](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) after the developer previews, treated as a beta: the guides and packages no longer call Convolver a preview, and the release notes list what its files were not checked with. Its programs are built from the same source code as 0.23.2's, apart from the version number.
+
 ### Changed
 
 - Documentation (REL-1): the README and the user guides no longer call
@@ -7208,7 +7212,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v0.23.2...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/jrp2014/convolver/compare/v0.23.2...v1.0.0
 [0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
 [0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87
 [0.22.79]: https://github.com/jrp2014/convolver/compare/v0.22.68...v0.22.79
