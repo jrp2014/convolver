@@ -63,6 +63,13 @@ AUDIENCES = {'previews': 'preview', 'full releases': 'production', 'generated': 
 SYSTEMS = {'Darwin': 'macOS', 'Windows': 'Windows', 'Linux': 'Linux'}
 # A plug-in format as the notes name it (REL-17).
 FORMATS = {'vst3': 'VST3', 'au': 'the Audio Unit', 'lv2': 'LV2'}
+# How the notes name a kind of evidence that some files lack; any kind not
+# here is named by its key (jrp, 6 December 2026: "upgrade" alone was unclear).
+EVIDENCE_WORDS = {
+    'upgrade': 'installing over an earlier version',
+    'uninstall': 'uninstalling',
+    'clean_install': 'installing on a computer that never had Convolver',
+}
 # REL-33: the picker at the top of the download section, in the order of
 # PUBLISHED_PLATFORMS: whom each platform's file is for, and how to tell.
 CHOOSERS = {
@@ -340,7 +347,9 @@ def production_lines(policy, candidate, docs, base, tag):
     others = dict.fromkeys(
         k for fact in facts for f in fact['files'] for k in f['outstanding'] if not k.startswith('host:')
     )
-    limitations.extend(f'- Not verified on {systems(lacking(facts, k))}: {k.replace("_", " ")}.' for k in others)
+    limitations.extend(
+        f'- Not verified on {systems(lacking(facts, k))}: {EVIDENCE_WORDS.get(k, k.replace("_", " "))}.' for k in others
+    )
     return ' '.join(sentence), limitations
 
 
