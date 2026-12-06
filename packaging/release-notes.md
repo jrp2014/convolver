@@ -56,14 +56,15 @@ pre-commit runs it whenever the file changes.
   [presets]({docs}/presets.md#messages)).
 - Fixes: on macOS, the Gain and Mix boxes show a preset's or the host's
   value after you press Return, even while the box keeps the cursor; a
-  change while you are still typing keeps your unfinished text. Replacing
-  or closing a filter while Auto (Estimated) waits to start its search no
-  longer waits a further 20 ms first.
+  change while you are still typing keeps your unfinished text. With
+  several instances searching at once, an Auto (Estimated) search that was
+  already stopped, or that playback waits for, no longer waits up to 20 ms
+  for a free slot.
 - The Mac packages need macOS 15 or later, on Apple silicon and Intel: the
   oldest system they are tested on.
 - Licences: the command-line tools on every system, the VST3 plug-in on
   Windows and Linux and the LV2 plug-in are now distributed under
-  GPL-3.0-or-later, because libsndfile, which they are built with, includes
+  GPL-3.0-or-later (the Audio Unit already was), because libsndfile, which they are built with, includes
   Apple's ALAC code under the Apache License 2.0. Convolver's source code
   stays GPL-2.0-or-later, and so does the macOS VST3 plug-in. Every package
   holds the licence texts and Apple's attribution in `licenses/`
@@ -180,18 +181,21 @@ pre-commit runs it whenever the file changes.
   only by automated tests.
 - Checks of the changes since 0.22.87 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux, of the examples folder in
-  every package and installer upgrade, the new messages, on macOS the Gain and
-  Mix boxes after a preset, the licence files in every package and installer,
-  and the Mac packages on macOS 15. On the signed 0.22.87 Apple silicon
+  every package, the Mac installer's removal of unchanged examples from
+  `presets/` (on a simulated earlier installation), the new messages, on
+  macOS a focused Mix box after a preset, the licence files in every package
+  and installer, and the Mac packages on macOS 15. Nobody has tried these
+  changes in a host yet. On the signed 0.22.87 Apple silicon
   packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its
   saved Gain with the stereo echo, refused a 44.1 kHz preset while the
   48 kHz echo played with no dropout in a recording, stayed silent after a
   failed first load was saved and reopened until a filter was chosen, and
   showed Mismatch when the project changed to 44.1 kHz during playback and
-  played again at 48 kHz; in GarageBand 10.4.15 (Audio Unit) the window
+  Active again at 48 kHz; in GarageBand 10.4.15 (Audio Unit) the window
   responded after 33 seconds idle, Gain, Mix and Latency agreed both ways
   with GarageBand's own controls, and exports held the echo, and none when
-  bypassed (measured, not listened to). Nobody has used the 32-bit plug-in
+  bypassed. Those results were measured in recordings and renders, not
+  listened to. Nobody has used the 32-bit plug-in
   in a host yet. For 0.22.87, 0.22.79, 0.22.68, 0.22.41, 0.22.33 and
   0.22.27, see
   [0.22.87's notes]({base}/releases/tag/v0.22.87),
