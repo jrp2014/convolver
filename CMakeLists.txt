@@ -540,11 +540,11 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/host_lifecycle_tests.cpp LIBRARIES convolver_test_lifecycle
             ARGS ${CONVOLVER_LIFECYCLE_LENGTH})
         # PERF-10 to PERF-12: the load-timing harness, on made-up records and
-        # briefly with a mock adapter (about 9 s of real time, 20 to 24 s on
-        # the macOS CI runner). No FFT backend or core-only shape changes
-        # its result, so CI runs it once per compiler and build type in each
-        # job (CI-41, label backend-independent;
-        # docs/develop/testing.md#which-configurations-run-which-tests).
+        # briefly with a mock adapter (about 9 s of real time, 15 to 29 s on
+        # the macOS CI runner). No FFT backend, build type or core-only shape
+        # changes its result, so CI runs it once in each native job's full
+        # build (CI-41, CI-86, label backend-independent;
+        # docs/develop/ci.md#which-configurations-run-which-tests).
         convolver_native_test(native.load_timing_harness convolver_load_timing_harness_tests
             SOURCES tests/native/load_timing_harness_tests.cpp LIBRARIES convolver_test_load_timing
             LABELS native real-libraries backend-independent)
@@ -887,7 +887,7 @@ if(CONVOLVER_BUILD_TESTS)
     # waits for a fixture, as the package consumers do, gains nothing from
     # a COST. Fixture setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 120 upgrade.cli 77 native.journeys.long_reverb_64 79
+    set(test_costs native.engine_stress 120 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 55 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35

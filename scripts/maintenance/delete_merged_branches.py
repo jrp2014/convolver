@@ -65,6 +65,24 @@ def remote_branches():
     return branches
 
 
+def checked_out_upstreams():
+    """Map an origin branch to the local branches and worktrees that pull from it."""
+    fmt = '%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)'
+    upstreams = {}
+    for line in git('for-each-ref', f'--format={fmt}', 'refs/heads').stdout.splitlines():
+        ref, remote, upstream = line.split('\t')
+        if remote == 'origin' and upstream.startswith('refs/heads/'):
+            upstreams[ref] = upstream[len('refs/heads/') :]
+
+    checkouts = {}
+    for record in git('worktree', 'list', '--porcelain', '-z').stdout.split('\0\0'):
+        fields = dict(field.split(' ', 1) for field in record.split('\0') if ' ' in field)
+        ref = fields.get('branch')
+        if ref in upstreams and 'prunable' not in fields:
+            checkouts.setdefault(upstreams[ref], []).append((ref[len('refs/heads/') :], fields['worktree']))
+    return checkouts
+
+
 def api(path):
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
     request = urllib.request.Request(f'{API}{path}', headers={'Accept': 'application/vnd.github+json'})  # noqa: S310
@@ -217,6 +235,8 @@ def main(argv=None):
     branches = remote_branches()
     verdicts = classify(branches, fetch_pulls(slug), slug, {default_branch(slug)})
 
+    targets = [n for n, v in verdicts.items() if v[0] == 'delete' or (args.closed and v[0] == 'closed')]
+    checkouts = checked_out_upstreams() if targets else {}
     groups = (
         ('delete', 'Merged, at the head their pull request recorded:'),
         ('closed', 'Closed without merging (deleted only with --closed):'),
@@ -229,7 +249,13 @@ def main(argv=None):
             for name in names:
                 print(f'  {name:48} {branches[name][:9]}  {verdicts[name][2]}')
 
-    targets = [n for n, v in verdicts.items() if v[0] == 'delete' or (args.closed and v[0] == 'closed')]
+                if name in targets:
+                    for branch, path in checkouts.get(name, []):
+                        print(f'    Warning: {branch} in {path} tracks origin/{name}.')
+                        print(
+                            '    After deletion, git pull there will fail. Switch to a maintained branch for updates.'
+                        )
+
     print()
     if not targets:
         print('Nothing to delete.')
@@ -244,7 +270,9 @@ def main(argv=None):
 
     gone = [line for line in git('branch', '-vv').stdout.splitlines() if ': gone]' in line]
     if gone:
-        print('\nLocal branches whose GitHub branch is gone (scripts/maintenance/workspace.sh tidy removes them):')
+        print(
+            '\nLocal branches whose GitHub branch is gone (preview cleanup with scripts/maintenance/workspace.sh tidy):'
+        )
         print('\n'.join(gone))
     return 0
 
