@@ -14,8 +14,12 @@ items are listed under [done](#done).
 on 6 December 2026, treated as a beta, with signed and notarized Mac downloads and a 32-bit Windows package. Significant features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
-without (jrp, 5 December 2026), and the silent render after reopening that
-its smoke test found once (ROBUST-16).
+without (jrp, 5 December 2026); the silent render after reopening that
+its smoke test found once (ROBUST-16) is parked unless it is seen again
+(jrp, 6 December 2026). The main feature after 1.0 is a
+configuration list that follows the host's sample rate and channels
+(EDGE-1); the [order after 1.0](#order-after-10) sets the work up to it and
+after it.
 [Status](docs/project/status.md) shows what users can run now and the checks
 left, and [decisions](docs/project/decisions.md) what jrp has decided. The
 [limitations table](#documented-limitations) lists current constraints.
@@ -42,8 +46,8 @@ within a table the order is the suggested one. Until 1.0, only fixes, the
 walkthrough's findings and the work 1.0 needs go ahead; features and
 optimisation are parked until after it (jrp, 4 December 2026,
 [decision](docs/project/decisions.md#releases)). 1.0 was published on
-6 December 2026; what is parked stays parked until jrp sets the order of
-work after it. The runtime freeze of
+6 December 2026, and jrp set the [order after 1.0](#order-after-10) the
+same day; what it does not name stays where its table puts it. The runtime freeze of
 9 November 2026 was lifted on 10 November, but what jrp parked by name stays
 parked ([decisions](docs/project/decisions.md#releases)).
 
@@ -58,7 +62,7 @@ another substantial refactor: move code into shared layers only when two
 formats need the same behaviour, and keep libsndfile at the I/O boundary and
 C++20 in the core.
 
-Brought up to date with `main` at `a5ebf22` (0.22.76) on 4 December 2026.
+Brought up to date with `main` at `4e6b9a2` (1.0.3) on 6 December 2026.
 
 ### In progress
 
@@ -69,8 +73,27 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
-| **ROBUST-16** | Find why one reopened render of 1.0's VST3 in REAPER was silent: read the restore-to-`process()` handover for a race that plays zeros, and have `reaper_check.py` record the meter during the reopened playback | Seen once in four runs on 6 December 2026 ([record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)); named in 1.0's release notes |
-| **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
+
+### Order after 1.0
+
+jrp's order of 6 December 2026 ([decision](docs/project/decisions.md#direction)),
+weighed against the project's priorities: robustness, intuitiveness,
+accuracy, performance, ergonomics, maintainability. Each step is one pull
+request unless it says otherwise, with one commit and fragment for each
+item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
+Steps 1 to 5 each start once the one before is merged; step 6 follows
+them, one item at a time, and step 7 fits into free CI slots beside any
+step. A correctness regression still goes first whenever one is found.
+
+| Step | Items | What to do | Why here |
+| --- | --- | --- | --- |
+| 1 | **ROBUST-15**, **PLUG-81**, **PERF-67**, **CI-80** | Codex's pull requests #529, #527, #528 and #526, which Codex finishes; reviewed and merged two at a time in full CI | ROBUST-15 gives EDGE-1 the one list selector it reuses, and PLUG-81 settles the adapter code EDGE-1 changes |
+| 2 | **PLUG-72**, **PLUG-71**, **LV2-10** | `HostFilter`'s state as one value; one helper for the live Latency change and the reload of a chosen file or waiting list; LV2 on the shared handover. Behaviour unchanged | EDGE-1 adds a state (a list kept with no entry that fits) and replaces the reload VST3 and the Audio Unit repeat; doing these first keeps the riskiest pull request smaller |
+| 3 | **EDGE-1**, part 1 | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
+| 4 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 5 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
+| 6 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 7 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -86,7 +109,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-5**, **PLUG-11** | Optimisation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though VST3-5 may for 60 s and large 96 kHz multichannel filters |
 | **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | What `native.journeys` cannot reach of five host checks drawn from what reverb users report: the window's entry for a list, deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | jrp's Mac session, after the checks left, or a machine the load-timing tests qualify |
+| **HOST-17** | What `native.journeys` cannot reach of five host checks drawn from what reverb users report: deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | jrp's Mac session, after the checks left, or a machine the load-timing tests qualify |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
@@ -100,6 +123,9 @@ Check the open pull requests for an ID before starting anything.
 | Item | What remains | The decision |
 | --- | --- | --- |
 | **PLUG-20** | The VST logo in the window (optional) | Whether to show it |
+| **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
+| The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
+| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
 
 ### Parked
 
@@ -107,22 +133,17 @@ Until REL-3, from jrp, 8 November 2026: "park any non-essential corner or
 edge case robustness tests" ([decision](docs/project/decisions.md#releases)).
 No existing test is removed, and a reproduced crash, lost state, unsafe
 output or wrong audio reopens an item at once. Features and optimisation
-are parked until after 1.0 (jrp, 4 December 2026), and stay parked until
-jrp sets the order of work after it. The FFmpeg and Media
-Foundation items are parked by owner decision instead.
+not in the [order after 1.0](#order-after-10) stay parked. The FFmpeg and
+Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
 | **ROBUST-1**, **PLUG-29**, **HOST-6** | Robustness and lifecycle corner cases |
+| **ROBUST-16** | The silent render after reopening, seen once; parked unless it is seen again (jrp, 6 December 2026) |
+| **CI-87** | `vst3.adapter`'s `estimate_waits` reading the activation log on Windows; failed once in CI on 6 December 2026 and stays a recognised flake while parked (jrp, 6 December 2026) |
 | **CI-32** | The most extreme numerical cases less often; dormant (jrp, 12 November 2026) |
-| **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
-| **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
-| **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
-| **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
-| **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
-| **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
-| The rest of **PLUG-25** | Marking a host rate as not yet confirmed; also needs jrp's decision |
+| **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations |
+| **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -231,7 +252,7 @@ done once for all three formats:
   advice is done (PR #210). **Remains:** whether the window marks a host
   rate as not yet confirmed (since PLUG-27 a chosen file waits instead;
   a placeholder-rate match and restored state are still judged against
-  it); parked. **Done when** jrp has decided and, if
+  it), waiting for jrp's decision. **Done when** jrp has decided and, if
   he wants it, the marking is shown and its message tests cover it.
 - [ ] **PLUG-43 — Hold a refused filter beside the one that plays.** Since
   PLUG-42, VST3 and the Audio Unit refuse a filter that does not suit the
@@ -371,7 +392,8 @@ upstream, or state support in FFmpeg's `lv2` filter
   output, or at REAPER feeding it nothing. **Done when** a cause is found
   and fixed with a regression test, or `reaper_check.py`, recording the
   meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it.
+  same load and jrp closes it. Parked unless it is seen again (jrp,
+  6 December 2026).
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
@@ -695,8 +717,10 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
   Today the plug-in selects and saves one entry. Choose the original list
-  again if the track needs another entry. Planned after 1.0 for native-rate
-  playlists and tracks whose input or output counts change.
+  again if the track needs another entry. The main feature after 1.0
+  (jrp, 6 December 2026), in steps 3 and 4 of the
+  [order after 1.0](#order-after-10), for native-rate playlists and tracks
+  whose input or output counts change.
   **Done when** one saved project plays the matching entries after rate and
   channel changes and after reopening without the source files, with the
   window closed. A host rate restart begins with the matching entry. A live
@@ -820,7 +844,8 @@ and the owner's decision its row names, and keeps its
   waits for or retries the read (`wait_for` in the same header polls for
   a line the plug-in writes from its own thread), the other cases that read
   a log once straight after an action are checked for the same race, and
-  `vst3.adapter` passes repeatedly on the Windows runner.
+  `vst3.adapter` passes repeatedly on the Windows runner. Parked for the
+  moment (jrp, 6 December 2026).
 
 - [ ] **CI-79 — Workflow and script steps written once.** The audit of
   0.22.80: `vst3.yml` downloads pluginval itself instead of using
