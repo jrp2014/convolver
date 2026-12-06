@@ -331,10 +331,12 @@ playing for hours with the window closed. Convolver is built for that:
 ## Preview status
 
 [0.23.2](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) is the latest developer preview.
-Its signed Mac VST3 passed render, project-reopen and refused-filter
-checks in REAPER on Apple silicon, measured rather than listened to, and in
-GarageBand the Audio Unit's window and GarageBand's own controls each
-showed changes made in the other. Earlier previews have
+Before its Mac packages were signed, the same source passed render and
+project-reopen checks in REAPER on Apple silicon, also under Rosetta, and
+echo and bypass exports in GarageBand, measured rather than listened to;
+the signed packages were checked automatically. The signed 0.22.87 also kept
+the playing filter when refusing a replacement in REAPER, and its Audio
+Unit's window and GarageBand's own controls agreed both ways. Earlier previews have
 also been tried in Audacity.
 Nobody has yet
 tried the Windows window, the 32-bit Windows package or the packaged LV2

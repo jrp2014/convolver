@@ -141,7 +141,9 @@ class TagCiTests(unittest.TestCase):
                 with patched as api, contextlib.redirect_stdout(output):
                     self.assertEqual(tag_ci.check_candidate_run('owner/repo', '123'), expected)
                     api.assert_called_once_with(['gh', 'api', 'repos/owner/repo/actions/runs/123'], text=True)
-                if not expected:
+                if expected:
+                    self.assertEqual(output.getvalue(), '')
+                else:
                     self.assertIn(f'::error::Candidate run 123 is {status}', output.getvalue())
 
     def test_newer_dispatch_supersedes_old_success(self):

@@ -26,7 +26,7 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [0.23.2] - 2026-12-06
 
-The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) keeps its example filters in an `examples/` folder that the window points to, ships the listening clip in every package, keeps a focused Mix or Gain box in step with a preset, needs macOS 15 on a Mac, ships GPL-3.0-or-later where Apple's ALAC decoder is included, and has its guides as a website. Version numbers 0.23.0 and 0.23.1 were tagged but not published.
+The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.2) keeps its example filters in an `examples/` folder that the window points to, ships the listening clip in every package, keeps a focused Mix or Gain box in step with a preset, needs macOS 15 on a Mac, ships GPL-3.0-or-later where Apple's ALAC code is included, and has its guides as a website. Version numbers 0.23.0 and 0.23.1 were tagged but not published.
 
 ### Added
 
