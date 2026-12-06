@@ -81,19 +81,19 @@ weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
-Steps 1 to 5 each start once the one before is merged; step 6 follows
-them, one item at a time, and step 7 fits into free CI slots beside any
+Steps 1 to 3 each start once the one before is merged; step 4 follows
+them, one item at a time, and step 5 fits into free CI slots beside any
 step. A correctness regression still goes first whenever one is found.
+The groundwork that came first is merged: Codex's four pull requests
+(ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **ROBUST-15**, **PLUG-81**, **PERF-67**, **CI-80** | Codex's pull requests #529, #527, #528 and #526, which Codex finishes; reviewed and merged as each passes CI | ROBUST-15 gives EDGE-1 the one list selector it reuses, and PLUG-81 settles the adapter code EDGE-1 changes |
-| 2 | **PLUG-72**, **PLUG-71**, **LV2-10** | `HostFilter`'s state as one value; one helper for the live Latency change and the reload of a chosen file or waiting list; LV2 on the shared handover. Behaviour unchanged | EDGE-1 adds a state (a list kept with no entry that fits) and replaces the reload VST3 and the Audio Unit repeat; doing these first keeps the riskiest pull request smaller |
-| 3 | **EDGE-1**, part 1 | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
-| 4 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 5 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
-| 6 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 7 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 1 | **EDGE-1**, part 1 | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
+| 2 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Then a first-use example (jrp, 6 December 2026): a configuration list holding filters for several rates and channels, with its fixtures, expected output and guide text. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 3 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
+| 4 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 5 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -676,7 +676,7 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
   Today the plug-in selects and saves one entry. Choose the original list
   again if the track needs another entry. The main feature after 1.0
-  (jrp, 6 December 2026), in steps 3 and 4 of the
+  (jrp, 6 December 2026), in steps 1 and 2 of the
   [order after 1.0](#order-after-10), for native-rate playlists and tracks
   whose input or output counts change.
   **Done when** one saved project plays the matching entries after rate and
@@ -688,7 +688,10 @@ and the owner's decision its row names, and keeps its
   leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
   covers the current journey test and the saved format still to review.
   With no match and a crossover in the list, even plug-in bypass stays
-  silent. Explain why and give a matching rate and channel setup. Effort M.
+  silent. Explain why and give a matching rate and channel setup. After
+  the rework, a first-use example shows one list holding filters for
+  several rates and channels, with its fixtures, expected output and guide
+  text (jrp, 6 December 2026). Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.
