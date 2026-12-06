@@ -1173,7 +1173,8 @@ std::vector<Advice> fault_kinds(const HostFaults& f) {
              {}});
     if (f.invalid_call)
         kinds.push_back({"the host passed audio that does not match its setup, such as more "
-                         "frames than its largest block or other channels (" +
+                         "frames than its largest block, or more or other channels than it "
+                         "arranged (" +
                              times(f.invalid_call) + ")",
                          "Convolver refused those calls, which played silence. This is a fault "
                          "in the host.",

@@ -15,7 +15,7 @@ on 6 December 2026, treated as a beta, with signed and notarized Mac downloads a
 ([decision](docs/project/decisions.md#releases)). Next come the
 independent walkthrough (REL-3) and the checks left, which 1.0 shipped
 without (jrp, 5 December 2026); the silent render after reopening that
-its smoke test found once (ROBUST-16) would now leave a trace: the VST3
+its smoke test found once (ROBUST-16) may now leave a trace: the VST3
 plug-in shows Audio fault for calls it refuses and logs calls with no
 input or output buffers, and `reaper_check.py` records REAPER's meters. The main feature after 1.0 is a
 configuration list that follows the host's sample rate and channels
@@ -85,9 +85,6 @@ item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
 Steps 1 to 5 each start once the one before is merged; step 6 follows
 them, one item at a time, and step 7 fits into free CI slots beside any
 step. A correctness regression still goes first whenever one is found.
-**CI-87** and **ROBUST-16** come ahead of step 1 in one pull request
-(jrp, 6 December 2026): CI-87's cause is in the VST3 plug-in's own code,
-and a repeat of ROBUST-16 should then show its cause.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |

@@ -2887,13 +2887,19 @@ void log_written_on_return() {
     {
         const convolver::test_log::LogSince log(process_log);
         writing_log_for_tests = log_race::stage;
+        // Joined and cleared however this block ends.
+        struct Done {
+            ~Done() {
+                if (log_race::saver.joinable())
+                    log_race::saver.join();
+                writing_log_for_tests = nullptr;
+            }
+        } done;
         const auto activated = p.setActive(true);
         text = log.text(); // Once, straight after the call, as estimate_waits reads it.
-        if (log_race::saver.joinable())
-            log_race::saver.join();
-        writing_log_for_tests = nullptr;
-        require(activated == kResultOk && log_race::taken, "log race activate");
+        require(activated == kResultOk, "log race activate");
     }
+    require(log_race::taken, "log race: the other thread never took the queue");
     require(text.find("Started at 48000 Hz, 1 in, 1 out") != std::string::npos,
             "setActive() returned before its \"Started at\" line was in the log, which a "
             "save on another thread had taken from the queue: " +
@@ -2973,16 +2979,26 @@ void skipped_blocks_logged() {
         return text.find(part) != std::string::npos;
     };
     require(contains("the host passed audio that does not match its setup, such as more frames "
-                     "than its largest block or other channels (3 times)") &&
+                     "than its largest block, or more or other channels than it arranged (3 "
+                     "times)") &&
                 contains("The last call it refused had 2 input and 1 output channels; the host "
                          "had arranged 1 and 1.") &&
                 contains("The host gave Convolver no input audio for 1 block") &&
                 contains("The host gave Convolver nowhere to write its output for 2 blocks") &&
                 !contains("while it was not running"),
             "refused and skipped blocks were not logged with their counts: " + text);
-    const auto counted = text.size();
-    require(p.getState(&saved) == kResultOk && log.text().size() == counted,
+    require(p.getState(&saved) == kResultOk && log.text().size() == text.size(),
             "skipped blocks were logged again with no new ones: " + log.text());
+    // An episode that ends with an oversized block names its frames.
+    d.numSamples = 300;
+    require(p.process(d) == kInvalidArgument && p.getState(&saved) == kResultOk,
+            "skipped blocks: an oversized block after the first episode");
+    d.numSamples = 256;
+    text = log.text();
+    require(contains("The last call it refused had 300 frames; the host had set up blocks of up "
+                     "to 256"),
+            "the refused block's frames were not logged: " + text);
+    const auto counted = text.size();
     // Another block with no input is gathered, not logged at the next save,
     // and logged at the stop.
     d.numInputs = 0;

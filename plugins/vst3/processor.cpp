@@ -456,7 +456,7 @@ bool Processor::observe_faults() noexcept {
         // ROBUST-16: what the last refused call held, which the shared
         // explanation cannot know.
         constexpr auto relaxed = std::memory_order_relaxed;
-        const auto why = refusal_.load(relaxed);
+        const auto why = refusal_.load(std::memory_order_acquire);
         if (fresh.faults.invalid_call && why)
             log(why == refused_channels
                     ? "The last call it refused had " +
@@ -468,8 +468,8 @@ bool Processor::observe_faults() noexcept {
                           std::to_string(refused_frames_.load(relaxed)) +
                           " frames; the host had set up blocks of up to " +
                           std::to_string(refused_largest_.load(relaxed)) +
-                          " (or the call had more than one bus each way, or a sample size "
-                          "Convolver cannot take).");
+                          " (or the call had more than one input or output bus, or a sample "
+                          "size Convolver cannot take).");
     } catch (...) { // Out of memory for the message: the status still shows it.
     }
     return true;
@@ -1247,7 +1247,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     return rendered ? kResultOk : kInvalidArgument;
 }
 void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {
-    if (!host) { // A call with no audio may come while inactive: it is not refused.
+    if (!host) { // Not running (inactive or failed start): not a fault, a skipped block.
         Skipped::count(skipped_.inactive);
         return;
     }
@@ -1256,7 +1256,7 @@ void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal 
     refused_largest_.store(processSetup.maxSamplesPerBlock, relaxed);
     refused_inputs_.store(d.numInputs > 0 && d.inputs ? d.inputs[0].numChannels : 0, relaxed);
     refused_outputs_.store(d.numOutputs > 0 && d.outputs ? d.outputs[0].numChannels : 0, relaxed);
-    refusal_.store(why, relaxed);
+    refusal_.store(why, std::memory_order_release); // Last: observe_faults() reads it first.
     host->refuse_call();
 }
 void Processor::count_missing_buffers(const ProcessData& d) noexcept {
