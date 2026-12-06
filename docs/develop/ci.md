@@ -192,9 +192,9 @@ jobs do not shorten the wait, and the native macOS job's FFT backends stay in
 one job: splitting them (CI-11, not done) would only make the candidates queue
 longer. For the same reason the Audio Unit workflow runs its Release, ASan and
 UBSan, and ThreadSanitizer builds in one job (CI-51), so a pull request that
-changes code one platform alone builds takes three macOS runners, or five
-with the candidates, instead of five or seven; one that changes only
-portable code takes one (CI-84).
+runs every platform takes three macOS runners, or five with the candidates,
+instead of five or seven; one that changes only portable code, or only one
+plug-in format's files, takes one (CI-84).
 When the same commit also ran for the branch push, and older
 commits kept running, jobs on 22 October 2026 waited a median of 10 minutes for
 a macOS runner (up to an hour) while taking about 3 minutes to run.
@@ -285,12 +285,14 @@ them. These still run every platform, as before:
 
 - a file one platform alone builds or runs: `PLATFORM_FILES` (the
   AudioToolbox reader and its tests, the Accelerate backend, the Windows
-  and macOS windows and the Windows window's tests), and any file ending
+  and macOS windows, the Windows window's tests and the test host only the
+  window tests include), and any file ending
   `.mm`, `.m`, `.ps1`, `.bat`, `.cmd`, `.rc`, `.manifest`, `.plist`, `.in`,
   `.map` or `.def`, such as the 32-bit VSTHost probe script;
 - the Audio Unit and the shared macOS window, which only macOS builds;
 - the build configuration (any `CMakeLists.txt` or `.cmake` file), the
-  toolchain and CI (`.github/`, `scripts/ci_scope.py` and the other scripts),
+  toolchain and CI (`.github/`, `scripts/ci_scope.py` and the scripts not
+  named above),
   shipped dependencies, the files kept from releases, and anything that
   builds the candidates.
 
@@ -299,8 +301,17 @@ matrices listed in it keep their Linux entries and those marked `"ready"`;
 only the VST3 workflow's Apple silicon entry is, and
 `tests/ci_scope_tests.py` checks that. Such a run proves nothing for later
 pushes ([CI-53](#drafts-and-later-pushes)): only a run on every platform
-does. To see the other platforms before merging, start the workflows by
-hand on the branch. CI-85 measures, after a few weeks, the pull requests'
+does, so the LV2 and fuzz workflows, which run in full on Linux, run again
+on a later push instead of carrying their result forward. To see the other
+platforms before merging, start the workflows by hand on the branch.
+
+The scope is decided file by file, so it cannot see a change inside a
+platform branch of a portable file, such as the Windows path handling under
+`#ifdef _WIN32` in `portable/utf8.hpp` or an `_MSC_VER` branch in the
+kernels. Such a change is platform-specific all the same: before marking the
+pull request ready, start that platform's workflows by hand on the branch
+and link the runs in the pull request
+([full CI runs](workflow.md#full-ci-runs)). CI-85 measures, after a few weeks, the pull requests'
 macOS runner-minutes and the platform failures first found on `main`.
 
 ### Documentation-only pull requests

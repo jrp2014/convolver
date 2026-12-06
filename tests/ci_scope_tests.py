@@ -485,6 +485,7 @@ class Classification(unittest.TestCase):
             ([example + f'![logo]({LOGO})\n'], True),  # A new page with a command.
             (['<img alt="no source">\n', 'Prose.\n'], True),  # An image the check cannot read.
             (['<img alt="no source">\nMore.\n', '<img alt="no source">\n'], False),  # Unchanged.
+            (['<img alt="no source">\n'], True),  # A new page with an image the check cannot read.
         ]
         for texts, build in cases:
             with self.subTest(texts=texts):
@@ -518,6 +519,7 @@ class Classification(unittest.TestCase):
             ['plugins/vst3/editor_win.cpp'],  # Windows alone.
             ['tests/vst3/editor_tests.mm'],
             ['tests/vst3/vsthost.ps1'],
+            ['tests/vst3/view_host.hpp'],  # Only the macOS and Windows window tests.
             ['plugins/au/effect.cpp'],
             ['plugins/editor/mac/view.mm'],
             ['CMakeLists.txt'],  # The build configuration.
@@ -1200,6 +1202,58 @@ class Command(unittest.TestCase):
             written, printed = self.run_script(cwd=repository)
             self.assertEqual(written, 'build=true\npackage=true\nfull=true\nproving=true\n')
             self.assertIn('cannot list the changed files', printed)
+
+    def test_other_guides_images_come_from_the_tree_and_the_base(self):
+        """An image counts as shown elsewhere only if another guide shows it
+        before and after the change, so two new guides cannot excuse each
+        other (CI-84)."""
+
+        def git(*args):
+            subprocess.run(
+                [
+                    'git',
+                    '-c',
+                    'user.name=t',
+                    '-c',
+                    'user.email=t@example.com',
+                    '-c',
+                    'commit.gpgsign=false',
+                    '-c',
+                    'core.hooksPath=/dev/null',
+                    *args,
+                ],
+                cwd=repository,
+                env=CLEAN,
+                check=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = Path(temporary)
+            guides = repository / 'docs/use'
+            guides.mkdir(parents=True)
+            (guides / 'old.md').write_text(f'![logo]({LOGO})\n')
+            git('init', '-q', '-b', 'main')
+            git('add', '.')
+            git('commit', '-q', '-m', 'base')
+            git('checkout', '-q', '-b', 'topic')
+            for name in ('one.md', 'two.md'):
+                (guides / name).write_text(f'![logo]({LOGO})\n![new](images/new.png)\n')
+            git('add', '.')
+            git('commit', '-q', '-m', 'two guides')
+            git('checkout', '-q', 'main')
+            git('merge', '-q', '--no-ff', '-m', 'merge', 'topic')
+            here = Path.cwd()
+            os.chdir(repository)
+            try:
+                with mock.patch.dict(os.environ, CLEAN, clear=True):
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/one.md'), {LOGO})
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/old.md'), set())
+                    # Without a base, nothing counts as shown elsewhere.
+                    git('checkout', '-q', 'topic~1')
+                    self.assertEqual(ci_scope.other_guides_images('docs/use/one.md'), set())
+            finally:
+                os.chdir(here)
 
     def test_guide_examples_read_from_both_sides_of_the_merge(self):
         """A guide's runnable commands are looked for in the base and in the

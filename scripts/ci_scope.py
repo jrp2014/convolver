@@ -134,8 +134,9 @@ PACKAGED = (
 # package (tests/release/documentation_examples.py), so a change to a guide
 # builds them only when it alters such a command (CI-34, jrp's choice of
 # 8 November 2026, narrowed on 5 December 2026 by CI-81). A change to the
-# images a page shows builds them too, as only the packaging checks where its
-# images come from (scripts/release/package_docs.py). Other prose changes are
+# image files a page shows that no other guide shows builds them too, as only
+# the packaging checks where its images come from
+# (scripts/release/package_docs.py; CI-84). Other prose changes are
 # left to Lint, and main still packages every page.
 # The pages of TESTED whose marked commands examples.first_use runs
 # (tests/plugins/fixtures.py DOCUMENTED and MARKER). Only a change to those
@@ -188,6 +189,7 @@ PLATFORM_FILES = (
     'plugins/vst3/editor_win.hpp',
     'tests/vst3/editor_win_tests.cpp',
     'tests/native/audio_toolbox_tests.cpp',  # macOS: tests audio_toolbox.cpp.
+    'tests/vst3/view_host.hpp',  # Only the macOS and Windows window tests include it.
 )
 PLATFORM_SUFFIXES = ('.mm', '.m', '.ps1', '.bat', '.cmd', '.rc', '.manifest', '.plist', '.in', '.map', '.def')
 # The kinds that build nothing, or only what the Linux jobs build: they leave
@@ -539,17 +541,32 @@ def images(text):
 
 
 def other_guides_images(path):
-    """The image files the other guides in the checked-out tree show: the
-    packages already hold those, and the candidates check them (CI-84)."""
-    files = set()
+    """The image files other guides show both in the checked-out tree and
+    in the base commit (HEAD^1): the packages already hold those, and the
+    candidates check them (CI-84). Requiring the base too stops two guides
+    that one pull request changes from excusing each other; if the base
+    cannot be read, no image counts as shown elsewhere."""
+    tree = set()
     for other in sorted(Path(GUIDES).glob('*.md')):
         if other.as_posix() == path:
             continue
         try:
-            files |= images(other.read_text(encoding='utf-8'))[0]
+            tree |= images(other.read_text(encoding='utf-8'))[0]
         except (OSError, UnicodeDecodeError):
             continue
-    return files
+    base = set()
+    try:
+        names = subprocess.run(
+            ['git', 'ls-tree', '--name-only', 'HEAD^1', GUIDES], check=True, capture_output=True, text=True
+        ).stdout.split()
+        for name in names:
+            if name == path or not name.endswith('.md'):
+                continue
+            text = subprocess.run(['git', 'show', f'HEAD^1:{name}'], check=True, capture_output=True).stdout
+            base |= images(text.decode('utf-8'))[0]
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+        return set()
+    return tree & base
 
 
 def guide_needs_candidates(path, commits=None):
@@ -571,6 +588,8 @@ def guide_needs_candidates(path, commits=None):
         return True  # An image the check cannot read was added or removed.
     every = set().union(*(files for files, _ in found))
     if len(texts) != expected:
+        if any(unread for _, unread in found):
+            return True  # A new or removed page with an image the check cannot read.
         shown_here = every
         examples = any(EXAMPLE.search(text) for text in texts)
     else:
