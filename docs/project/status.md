@@ -133,9 +133,10 @@ Apart from check 6, none of them, the walkthrough included, held back
 1.0, which is treated as a beta: they follow after it, and its notes list
 them as not verified (jrp, 5 December 2026,
 [production gates](../develop/releasing.md#production-gates)).
-The other follow-up host checks use the signed 0.22.87 package as their
-baseline. When a later fix changes the behaviour under test, repeat
-that check on the next published preview. Record the build used and the
+The other follow-up host checks use the published 1.0.0's files, whose
+notes list them as not verified (jrp, 5 December 2026); the results on
+earlier packages stay below as evidence. When a later fix changes the
+behaviour under test, repeat that check on the next published release. Record the build used and the
 SHA-256 for a package run.
 [Release decisions](decisions.md#releases) ·
 [Host test steps](../develop/host-testing.md#smoke-test-in-each-first-host)
@@ -151,7 +152,7 @@ SHA-256 for a package run.
 | 7 | The independent walkthrough of the newest published package (REL-3) | [Above](#next-milestone-an-independent-user-runs-a-preview) | The tester | Not started |
 | 8 | GarageBand with the window open: Latency changed stopped and while playing, then save and reopen (AU-17 changed how the unit reports latency) | GarageBand steps 4 to 6 | 5 min | Exports in time at Latency 0 and 1024 on a build of the v0.18.10 tag, 22 November 2026, the pending latency clearing while playing ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); the window, a change while playing and save and reopen not reported |
 | 9 | PERF-2's session: a long filter at Latency 0 by ear in REAPER and GarageBand, Latency changes and replacement while playing, projects from 0.12.12 reopening at the Latency the [plug-in guide](../use/plugins.md#settings) gives, and a saved Latency of 1024 reopening in time | PERF-2 in [TODO](../../TODO.md) | 30 min | A 30-second filter at Latency 0 played a full loop in REAPER without underruns on a build of the v0.18.10 tag, 22 November 2026 ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)); listening and the rest not run |
-| 10 | Audacity, VST3-17's fix: choose `filter.cfg` with **Choose File…**, export without playing, compare with the CLI; save, reopen and export again; a list chosen again after one playback | [Audacity](../develop/host-testing.md#audacity-vst3) step 11 | 10 min | A single filter chosen before playback worked on the 0.18.10 source build. A list chosen then produced silent exports until chosen again after playback ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)). PLUG-49 shipped in 0.18.12. Retest on 0.22.87. On the [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md), all four exports matched within 7.45e-8 of the reference, including save and reopen with one filter and choosing a list after playback. The [0.14.0 run](../archive/reviews/2026-11-20-vst3-17-audacity.md) failed. |
+| 10 | Audacity, VST3-17's fix: choose `filter.cfg` with **Choose File…**, export without playing, compare with the CLI; save, reopen and export again; a list chosen again after one playback | [Audacity](../develop/host-testing.md#audacity-vst3) step 11 | 10 min | A single filter chosen before playback worked on the 0.18.10 source build. A list chosen then produced silent exports until chosen again after playback ([record](../archive/reviews/2026-11-22-live-session-0.18.10.md)). PLUG-49 shipped in 0.18.12. Retest on 1.0.0. On the [0.16.14 candidate](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md), all four exports matched within 7.45e-8 of the reference, including save and reopen with one filter and choosing a list after playback. The [0.14.0 run](../archive/reviews/2026-11-20-vst3-17-audacity.md) failed. |
 
 Accepted on earlier builds and not repeated
 ([decisions](decisions.md#plug-in-behaviour)): VST3-16's latency
@@ -172,7 +173,7 @@ settings when chosen in the window (PLUG-35, 0.13.20); the quicker restore
 of the playing filter (PLUG-39 step 1a) and the idle after the tail
 (EDGE-11), both 0.14.0; the rest of PLUG-39's consolidation of the load
 and restore path (0.15.0 to 0.17.x), whose REAPER and GarageBand check is
-checks 2, 5 and 8 on 0.22.87; and, in 0.18.x, a
+checks 2, 5 and 8 on 1.0.0; and, in 0.18.x, a
 configuration list loading by itself once the host plays (PLUG-40), a
 chosen file waiting for audio in the current start (PLUG-41), a filter
 that does not suit the host kept until it does (PLUG-42), Status
