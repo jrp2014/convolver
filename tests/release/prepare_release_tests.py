@@ -823,6 +823,28 @@ class ProductionTests(Fixture):
                 entry['files'] = {name: digest for name, digest in entry['files'].items() if keep(name)}
         return evidence
 
+    def test_notes_say_a_macos_zip_test_ran_on_its_installer(self):
+        # jrp, 6 December 2026: a Mac installer's host test counts for its
+        # ZIP, whose files it installs byte for byte; the notes say the test
+        # ran on the installer rather than that the ZIP was loaded in a host.
+        evidence = self.host_only(self.full_evidence(), lambda name: not name.endswith('-macos-arm64.zip'))
+        facts = self.facts(evidence)
+        self.assertTrue(all(test.get('installed') for test in facts['macos-arm64']['zip']['hosts']))
+        self.assertFalse([test for test in facts['macos-arm64']['installer']['hosts'] if 'installed' in test])
+        sentence, limitations = self.lines(evidence)
+        self.assertIn(
+            '(https://example.org/macos-arm64/host) on macOS (build macos-arm64, arm64) for VST3 and the Audio '
+            "Unit, with the installer, which installs the ZIP archive's files byte for byte,",
+            sentence,
+        )
+        self.assertFalse([line for line in limitations if 'Not verified' in line], limitations)
+        # The Intel Mac's ZIP, tested itself, is named as before.
+        self.assertIn(
+            '(https://example.org/macos-x86_64/host) on macOS (build macos-x86_64, x86_64 under Rosetta on Apple '
+            'silicon) for VST3 and the Audio Unit, at',
+            sentence,
+        )
+
     @staticmethod
     def hostless(limitations):
         """The facts the named-host limitation carries: what lacks an

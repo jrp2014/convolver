@@ -34,6 +34,7 @@ from promotion_gate import (
     evidence_holds,
     host_covered,
     host_rates_and_channels,
+    host_tests,
     platform_files,
     production_problems,
     with_evidence,
@@ -152,8 +153,10 @@ def verification_facts(policy, candidate):
     platform's `unverified` rules let it ship without: a kind, or for host
     tests 'host:FORMAT' for each format without one. The gate judges each
     file on its own evidence, so one file of a platform can hold a host test
-    that another lacks. A kind the rules require and the evidence lacks is
-    the gate's to refuse, not the notes' to mention."""
+    that another lacks, except that a macOS installer's host test also counts
+    for its ZIP (`counted_host_tests`); such a test is marked `installed`,
+    since it ran on the installer. A kind the rules require and the evidence
+    lacks is the gate's to refuse, not the notes' to mention."""
     assets = {asset['name']: asset for asset in candidate['assets']}
     records = {record['id']: record for record in candidate['platforms']}
     kinds = policy['required_production_evidence']
@@ -164,6 +167,7 @@ def verification_facts(policy, candidate):
         files = []
         found = platform_files(record, assets) if record else []
         for index, ((name, evidence, digest), tests) in enumerate(zip(found, counted_host_tests(platform, found))):
+            own = host_tests(evidence.get('evidence', {}))
             verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest, tests)]
             held = [f for f in platform['formats'] if f in tests and host_covered(tests[f], platform)]
             hosts = [
@@ -176,6 +180,7 @@ def verification_facts(policy, candidate):
                     format=f,
                     sample_rates=host_rates_and_channels(tests[f])[0],
                     channels=host_rates_and_channels(tests[f])[1],
+                    **({} if own.get(f) is tests[f] else {'installed': True}),
                 )
                 for f in held
             ]
@@ -288,19 +293,23 @@ def production_lines(policy, candidate, docs, base, tag):
         # Each distinct host test, with the files it holds for in each
         # format; formats are named together only when they hold for the
         # same files, and the files only when not all of them.
+        # A ZIP's test that ran on the installer is said to be the
+        # installer's, holding for the ZIP's identical files.
         tests = {}
         for file in fact['files']:
             for test in file['hosts']:
-                key = tuple((k, v) for k, v in test.items() if k != 'format')
-                labels = tests.setdefault(key, {}).setdefault(test['format'], [])
-                labels.append(file['label'])
+                key = tuple((k, v) for k, v in test.items() if k not in ('format', 'installed'))
+                ran, held = tests.setdefault(key, {}).setdefault(test['format'], ([], []))
+                (held if test.get('installed') else ran).append(file['label'])
         for test, formats in tests.items():
             host = dict(test)
             groups = {}
-            for f, labels in formats.items():
-                groups.setdefault(tuple(dict.fromkeys(labels)), []).append(f)
-            for labels, same in groups.items():
+            for f, (ran, held) in formats.items():
+                groups.setdefault((tuple(dict.fromkeys(ran)), tuple(dict.fromkeys(held))), []).append(f)
+            for (labels, held), same in groups.items():
                 which = '' if len(labels) == len(fact['files']) else f', with the {systems(labels)}'
+                if held:
+                    which += f", which installs the {systems(held)}'s files byte for byte"
                 mode = {'rosetta': ' under Rosetta on Apple silicon', 'native-intel': ' on Intel hardware'}.get(
                     host.get('host_execution'), ''
                 )

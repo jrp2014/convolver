@@ -316,6 +316,23 @@ class GateTests(Fixture):
             f'{zip_name}: missing, failed or stale production evidence: host (au)',
             self.gate.production_problems(candidate, self.policy),
         )
+        # Nor a stale one (passed on other bytes), nor malformed evidence; and
+        # an installer's failed test is not borrowed.
+        for spoil in ('stale', 'malformed', 'installer failed'):
+            candidate = copy.deepcopy(self.candidate)
+            record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')
+            if spoil == 'stale':
+                record['evidence']['host']['au']['artifact_sha256'] = '0' * 64
+            elif spoil == 'malformed':
+                record['evidence']['host'] = list(record['evidence']['host'].values())
+            else:
+                del record['evidence']['host']['au']
+                for qualification in record['installer_evidence'].values():
+                    qualification['evidence']['host']['au']['result'] = 'failed'
+            with self.subTest(spoil=spoil):
+                self.assertTrue(
+                    [p for p in self.gate.production_problems(candidate, self.policy) if p.startswith(f'{zip_name}:')]
+                )
         # With no test of its own, the installer's counts, and the notes say so.
         del self.record('macos-arm64')['evidence']['host']
         self.gate.check(self.candidate, self.policy, self.root, production=True)

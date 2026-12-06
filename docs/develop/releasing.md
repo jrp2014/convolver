@@ -615,12 +615,12 @@ final file hashes:
   final assessment, for both macOS packages.
 - Clean installation from a download, upgrade and uninstall, on machines at the
   minimum system versions, using the [Windows jobs listed above](#candidates) for Windows 11.
-- A host test on macOS for each file, plug-in format and architecture, where
-  a test of the installer also counts for its ZIP, whose files it installs
-  byte for byte (`macos_installer.py` checks that on every candidate; jrp,
-  6 December 2026): for 1.0, the short
-  [smoke test](host-testing.md#smoke-test-for-a-preview) on the installed
-  files, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
+- A host test on macOS of each installer, for each plug-in format and
+  architecture, which also counts for its ZIP, whose files the installer
+  installs byte for byte (`macos_installer.py` checks that on every
+  candidate; jrp, 6 December 2026): for 1.0, the short
+  [smoke test](host-testing.md#smoke-test-for-a-preview) on the files the
+  installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (the smoke test's step 5). The fuller
   [production qualification](host-testing.md#production-qualification)
@@ -726,11 +726,13 @@ signed and that the Windows files raise a SmartScreen warning. What was
 tested comes from the evidence attached to the candidate, as the gate
 accepts it (REL-12, `verification_facts()` in `prepare_release.py`, whose
 facts the tests check). The gate judges each ZIP and installer on its own
-evidence, a macOS installer's host tests also counting for its ZIP where
-the ZIP has none of its own (`counted_host_tests()`), and so do the notes: they name each host test that holds, with its
-host, version, system build, record, formats and the rates and layouts
-it covered, and which of the
-platform's files it holds for when not all of them; and they list as a
+evidence, with one exception: a macOS installer's host test also counts
+for its ZIP where the ZIP has no test of that format of its own
+(`counted_host_tests()`). The notes follow the gate: they name each host
+test that holds, with its host, version, system build, record, formats and
+the rates and layouts it covered, and which of the platform's files it
+holds for when not all of them, saying of an installer's test that counts
+for the ZIP that the installer installs the ZIP's files byte for byte; and they list as a
 known limitation each kind a platform's `unverified` rules let a file ship
 without and its evidence does not cover (for host tests, each format
 without one), naming a whole system, one architecture of it, or the files

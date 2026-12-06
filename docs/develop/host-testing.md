@@ -211,7 +211,9 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    the download’s SHA-256 in `assets`. For a signed run, the ZIP’s `signed`
    and `notarized` flags are in `platform` and the installer’s are under its
    filename in `platform.installer_evidence`. Open a signed and notarized
-   installer normally or copy the signed ZIP’s bundles with quarantine intact. If Gatekeeper blocks either, record the warning before
+   installer normally or copy the signed ZIP’s bundles with quarantine intact;
+   for a full release use the installer, whose test also counts for the ZIP
+   ([production gates](releasing.md#production-gates)). If Gatekeeper blocks either, record the warning before
    changing anything. For an unsigned package, use the
    [unsigned preview instructions](../use/install.md#unsigned-previews).
    Record the installation route, the macOS version, the exact text of each warning, and

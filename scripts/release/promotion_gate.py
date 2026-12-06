@@ -119,7 +119,8 @@ def counted_host_tests(platform, files):
     for index, (_, record, digest) in enumerate(files):
         tests = host_tests(record.get('evidence', {}))
         own = {f: tests[f] for f in platform['formats'] if passed(tests.get(f, {}), digest)}
-        if index == 0 and platform['os'] == 'Darwin':
+        malformed = not isinstance(record.get('evidence', {}).get('host', {}), dict)
+        if index == 0 and platform['os'] == 'Darwin' and not malformed:
             for _, installer, installer_digest in files[1:]:
                 installed = host_tests(installer.get('evidence', {}))
                 for f in platform['formats']:
