@@ -14,12 +14,38 @@
   FFTW, or **PFFFT in a plug-in build** (FFT-2; Ooura before). FFTW stays
   available on macOS with `-DCONVOLVER_FFT_BACKEND=FFTW`, for tuned plans
   ([which libraries each build uses](build.md#which-libraries-each-build-uses)).
-- All four give the same results within a small tested tolerance. None is
-  fastest everywhere: in the dated measurements below FFTW was faster in most
-  cases, by up to about 1.8 times at an awkward (non-power-of-two) block size,
-  while Accelerate won some Apple workloads by up to 7%. On a Linux x86-64
-  machine PFFFT cost 19–38% less CPU per plug-in instance than Ooura, as
-  much as FFTW or a little less ([PFFFT](#pffft-on-linux-and-windows)).
+  What each kind of build ends up with:
+
+  | Build | FFT |
+  | --- | --- |
+  | Mac packages, and any Mac build left on `AUTO` | Accelerate |
+  | Linux and Windows plug-ins, and the command-line tools in the Linux and Windows packages | PFFFT (`packaging/release-policy.json`) |
+  | Command-line tools built from source on Linux or Windows | FFTW, the only one with tuned plans and saved wisdom |
+
+- All four give the same results within a small tested tolerance; what
+  differs is speed, and why each build uses what it does:
+  - **PFFFT against FFTW and Ooura** (Linux x86-64, 28 November 2026):
+    PFFFT cost as much CPU per plug-in instance as FFTW or a little less,
+    with shorter worst callbacks: within 8% for room correction, where
+    each was ahead in some runs, and 3–15% less for crossovers and
+    reverbs. PFFFT
+    prepared a 30 s filter about 40% faster than Ooura and 30% faster than
+    FFTW, and cost 19–38% less CPU than Ooura. It keeps no shared state,
+    while FFTW's planner is shared by everything in the host process and is
+    not thread-safe, which is why the plug-ins avoid FFTW
+    ([PFFFT](#pffft-on-linux-and-windows), [plug-in builds](#plug-in-builds)).
+  - **PFFFT against Accelerate** (jrp's M5 Max, 29 November 2026, FFT-6):
+    PFFFT cost 10–28% less CPU on every real-time workload, with the same
+    accuracy; Accelerate was about 9% faster only for the noise estimate of
+    10 to 30 s reverbs. jrp kept Accelerate as the Mac default. Part of the
+    gap probably comes from copying spectra between split and interleaved
+    form on every Accelerate transform, which PERF-8 would remove; that has
+    not been measured ([Accelerate by default](#accelerate-by-default-on-macos)).
+  - **FFTW against Accelerate** (Apple silicon, October 2026, uniform
+    engine): an FFTW built with NEON was faster in most cases, by up to
+    about 1.8 times at an awkward (non-power-of-two) block size, while
+    Accelerate won some workloads by up to 7%
+    ([Apple benchmark](#processing-benchmark)).
 - In the dated uniform-engine measurements, long filters spent most time in
   the per-partition multiply-accumulate. Recheck that balance after an engine
   change. The initial PERF-2 comparison used Accelerate for both engines;
@@ -119,6 +145,16 @@ for 10 to 30 s reverbs, by about 9%
 jrp kept Accelerate as the Mac default all the same ("Don't change
 Accelerate as the default FFT library for the Mac"); PFFFT is a Mac build
 option ([below](#pffft-on-linux-and-windows)).
+
+Part of Accelerate's gap probably lies outside the transform itself.
+`vDSP_fft_zrip` works on split spectra (all real parts, then all imaginary
+parts), so on every forward transform `portable/fft_accelerate.cpp` packs
+the time block into split form (`vDSP_ctoz`), interleaves and scales the
+result for the `RealFft` interface, and the engine then splits it again;
+the inverse does the same in reverse. PFFFT's ordered transform reorders
+its spectrum once, inside the library, before the engine splits it. This
+round trip has not been timed on its own: PERF-8 would hand split spectra
+straight to the engine and measure the difference.
 
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what
