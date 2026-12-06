@@ -240,6 +240,9 @@ Keep private audio out of reports. Use the supplied synthetic examples.
    examples, which are clearly audible and show on a level meter, and check
    that they sound and meter as the clip's page describes.
 5. Save the project, close and reopen it, and check that the filter is restored.
+   For a full release, also reopen a project saved with the previous release
+   before installing this one, and check that its filter and settings are
+   restored.
 6. Try a preset with the wrong rate or channel count while a working filter is
    running. The working filter must keep running, the plug-in's Status
    parameter must say why (`Load failed, previous filter kept: ...`), and the

@@ -23,9 +23,10 @@ records the outstanding listening and host checks. A packaged LV2 run and a Wind
 window test in a named host are still open. This page was last brought up to
 date with `main` at `a5ebf22` (0.22.76) on 4 December 2026.
 
-The [next milestone](#next-milestone-an-independent-user-runs-a-preview)
-is an independent user completing the walkthrough with the newest
-published package, 0.22.87 on 5 December 2026. The [checks table](#checks-left-before-publication) gives
+The next milestone is 1.0, treated as a beta (jrp, 5 December 2026): CI,
+signing, clean installations and a short Mac smoke test on its files gate
+it. The [independent walkthrough](#next-milestone-an-independent-user-runs-a-preview)
+with the newest published package, 0.22.87 on 5 December 2026, follows. The [checks table](#checks-left-before-publication) gives
 the build and result for each host test and identifies the retests due on
 the next preview.
 
@@ -39,7 +40,7 @@ commit above current.
 
 Contents: [evidence levels](#evidence-levels) ·
 [what users can run now](#what-users-can-run-now) ·
-[next milestone](#next-milestone-an-independent-user-runs-a-preview) ·
+[after 1.0](#next-milestone-an-independent-user-runs-a-preview) ·
 [checks left](#checks-left-before-publication) ·
 [performance](#performance-what-is-measured) ·
 [compatibility guarantees](#compatibility-guarantees) ·
@@ -81,7 +82,9 @@ names the build used where it matters.
 | C++ libraries ([CMake package](../develop/library.md)) | Yes | Yes: installed and source-tree consumer tests | Not applicable | Source only |
 | FFmpeg pipe ([example](../use/command-line.md#with-ffmpeg)) | Documented | Yes: `native.ffmpeg_pipe` with Ubuntu's FFmpeg (FFMPEG-1) | Not applicable | Not applicable |
 
-## Next milestone: an independent user runs a preview
+## After 1.0: an independent user runs a published package
+
+<a id="next-milestone-an-independent-user-runs-a-preview"></a>
 
 From jrp's [guidance of 22 October 2026](../review-2026-10/release-readiness-guidance-2026-10-22.md):
 an independent user installs and uses an exact preview package, following
@@ -124,8 +127,9 @@ other `.cfg` readers (CFG-1) and Equalizer APO on a real device (HOST-4).
 
 Check 6 runs on the exact candidate before each preview is published. The
 independent walkthrough (check 7) starts with the newest published package.
-None of the others holds back 1.0, which is treated as a beta: they follow
-after it, and its notes list them as not verified (jrp, 5 December 2026,
+Apart from check 6, none of them, the walkthrough included, holds back
+1.0, which is treated as a beta: they follow after it, and its notes list
+them as not verified (jrp, 5 December 2026,
 [production gates](../develop/releasing.md#production-gates)).
 The other follow-up host checks use the signed 0.22.87 package as their
 baseline. When a later fix changes the behaviour under test, repeat

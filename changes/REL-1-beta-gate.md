@@ -17,12 +17,14 @@
 
 - **5 December 2026.** 1.0 is treated as a beta: CI, signing, clean
   installations and one short scripted Mac smoke test on the 1.0 files gate
-  it, in REAPER (VST3) and GarageBand (the Audio Unit), with the Intel
-  package under Rosetta. The independent walkthrough (REL-3), the
+  it. The hosts (REAPER for VST3, GarageBand for the Audio Unit) and the
+  Intel package under Rosetta stay as the release policy and host guide
+  already had them. The independent walkthrough (REL-3), the
   responsiveness qualification and the remaining checks left follow after
   1.0, and its notes list them as not verified. jrp chose "One short Mac
   smoke on 1.0" ("This is effectively a Beta so it's more important to get
   it out there and the tyres kicked than to spend a lot of time beforehand
   identifying corner cases that may never arise"). This replaces REL-15's
-  44.1, 48 and 96 kHz, mono and stereo for each host test. See
+  44.1, 48 and 96 kHz, mono and stereo for each host test, for later
+  releases too until jrp decides otherwise. See
   [production gates](../docs/develop/releasing.md#production-gates).

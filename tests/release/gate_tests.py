@@ -386,6 +386,12 @@ class GateTests(Fixture):
             ('channels', 'mono and stereo'),
             ('sample_rates', [{'rate': 44100}]),
             ('channels', [True]),
+            ('sample_rates', [{'rate': 44100}, 48000, 96000]),
+            ('channels', [True, 2]),
+            ('sample_rates', [48]),
+            ('sample_rates', [-48000]),
+            ('channels', [0]),
+            ('channels', [-1, 2]),
         ]:
             candidate = copy.deepcopy(self.candidate)
             record = next(r for r in candidate['platforms'] if r['id'] == 'macos-arm64')

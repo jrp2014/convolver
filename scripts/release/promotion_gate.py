@@ -51,29 +51,34 @@ def passed(entry, digest):
     return entry.get('result') == 'passed' and entry.get('artifact_sha256') == digest and link(entry.get('record'))
 
 
-def _whole_numbers(value):
-    """The whole numbers a list holds; nothing for anything else, so evidence
-    of the wrong shape is refused rather than failing the gate."""
-    if not isinstance(value, list):
-        return set()
-    return {item for item in value if isinstance(item, int) and not isinstance(item, bool)}
+def _counts(value, least):
+    """The sorted whole numbers of a list in which every item is a whole
+    number of at least `least`; nothing for any other value, so a field
+    with a stray or impossible item (kHz for Hz, 0, a negative, a
+    boolean) covers nothing rather than being read in part."""
+    if not isinstance(value, list) or not all(
+        isinstance(item, int) and not isinstance(item, bool) and item >= least for item in value
+    ):
+        return ()
+    return tuple(sorted(set(value)))
 
 
 def host_rates_and_channels(host):
     """The sample rates and channel counts a host test covered, each sorted;
     the release notes name them with the test."""
-    return tuple(sorted(_whole_numbers(host.get('sample_rates')))), tuple(sorted(_whole_numbers(host.get('channels'))))
+    return _counts(host.get('sample_rates'), 8000), _counts(host.get('channels'), 1)
 
 
 def host_covered(host, platform):
     """Whether host evidence names its host, version and system build, each
     as text, covers the platform's architecture, and lists at least one
-    sample rate and one channel count it covered, as whole numbers. The
+    sample rate (in Hz, 8000 or more) and one channel count it covered,
+    every item a whole number. The
     release notes name only tests this accepts, with the rates and layouts
     each covered, so the gate and the notes read the same validated record
     (REL-20). Since 1.0 is treated as a beta, a short smoke test in each
-    format is enough (jrp, 5 December 2026); REL-15 asked for 44.1, 48 and
-    96 kHz, mono and stereo, in every test."""
+    format is enough (jrp, 5 December 2026, until he decides otherwise);
+    REL-15 asked for 44.1, 48 and 96 kHz, mono and stereo, in every test."""
     modes = platform.get('production', {}).get('host_execution')
     return (
         all(text(host.get(key)) for key in HOST_FIELDS)
