@@ -125,6 +125,7 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- CI (CI-59): recorded [queue and run times on five release PRs](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) and 30 earlier macOS VST3 jobs for comparison.
 - CI (CI-81): an edit to a guide in `docs/use/` builds the plug-in
   distribution candidates only when it changes what they check in that
   guide: a marked command (with a refused example's quoted message), a
