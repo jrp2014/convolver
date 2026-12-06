@@ -166,9 +166,9 @@ busy while work waits.
    starts it when a runner frees up, so a finished pull request held back
    as a draft leaves runners idle that it could have used, and the work
    still has to run later. Only the five macOS runners queue for long: in
-   22 hours of 6 December 2026, with 25 merges and three tags' runs, all
-   five were busy 35% of the time while Windows jobs waited at most
-   5.5 minutes, and most of the macOS queue built up with two or fewer
+   22 hours of 5 and 6 December 2026, with 25 merges and three tags' runs,
+   all five were busy for 35% of the minutes that had any job queued or
+   running, while Windows jobs waited at most 5.5 minutes, and most of the macOS queue built up with two or fewer
    pull requests in full CI
    ([the measurement](../archive/reviews/2026-12-06-ci-throughput.md)).
    **The one exception is a release or tag run.** While its macOS jobs are

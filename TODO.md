@@ -73,7 +73,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
-| **CI-91** | A merge of documentation alone carries the previous merge's run on `main` while it is still going | Unattended; [CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md) |
 
 ### Order after 1.0
 
@@ -124,6 +123,7 @@ step. A correctness regression still goes first whenever one is found.
 | --- | --- | --- |
 | **PLUG-20** | The VST logo in the window (optional) | Whether to show it |
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
+| **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
 
@@ -869,9 +869,12 @@ and the owner's decision its row names, and keeps its
   One way: when everything changed since the first parent is documentation
   and that commit's run of the workflow is still going or passed in full,
   carry it, so that its result stands for both commits and a failure there
-  still stops the next carry. **Done when** such a merge runs Lint alone,
+  still stops the next carry. That would show a commit on `main` as
+  passed before the run it relies on has finished, so the design needs
+  jrp's agreement first. **Done when** such a merge runs Lint alone, a
+  later failure of the run it carried is visible on the carrying commit,
   a merge after a failed or cancelled run still runs in full, and
-  `tests/ci_scope_tests.py` covers both.
+  `tests/ci_scope_tests.py` covers them.
 
 ## Documented limitations
 
