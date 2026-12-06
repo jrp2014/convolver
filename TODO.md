@@ -894,6 +894,9 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DOC-75 — Show how to add Convolver to a track in each host.**
+  6 December 2026, PR #555, at jrp's request
+  ([add Convolver to a track](docs/use/add-to-a-track.md)).
 - [x] **REL-39 — Name the C++ inspection option for its engine latency.** 5 December 2026, PR #536 ([library guide](docs/develop/library.md#inspecting-configurations)).
 - [x] **CI-81 — Build the candidates only when a guide's checked content
   changes.** 5 December 2026, PR #551, at jrp's request
