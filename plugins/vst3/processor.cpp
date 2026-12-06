@@ -1116,7 +1116,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         // SDK's examples do; HostProcessor ramps each change over 1.33 ms.
         // Latency is not read here: the controller gives it to the processor.
         const auto queues = d.inputParameterChanges->getParameterCount();
-        int32 first_bypass = queues, last_bypass = -1;
+        int32 first_bypass = std::max<int32>(0, queues), last_bypass = -1;
         for (int32 i = 0; i < queues; ++i) {
             auto* queue = d.inputParameterChanges->getParameterData(i);
             if (!queue)

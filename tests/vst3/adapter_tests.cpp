@@ -384,6 +384,17 @@ void edge_cases() {
     ProcessData flush{};
     flush.inputParameterChanges = &changes;
     require(p.process(flush) == kResultOk, "parameter flush with no buses");
+    struct InvalidCount : ParameterChanges {
+        int32 PLUGIN_API getParameterCount() override {
+            return -1;
+        }
+        IParamValueQueue* PLUGIN_API getParameterData(int32) override {
+            throw std::runtime_error("negative queue count indexed a host queue");
+        }
+    } invalid;
+    flush.inputParameterChanges = &invalid;
+    require(p.process(flush) == kResultOk,
+            "negative parameter count should act like an empty list");
     p.setProcessing(false);
     p.setActive(false);
     saved.configuration->paths[0].impulse.resize(1001, 0);
@@ -2349,6 +2360,17 @@ void settings_parameters() {
     queue->addPoint(0, normalized_gain(0), index);
     queue->addPoint(100, normalized_gain(halve), index);
     require(std::abs(run(&gain) - .25f) < 1e-5, "Gain not applied");
+    // Even when the host sends bypass before Mix, Mix applies from frame zero.
+    // At frame 100 its ramp has settled, before bypass starts at frame 128.
+    ParameterChanges combined;
+    auto* bypass = combined.addParameterData(bypass_id, index);
+    bypass->addPoint(128, 1, index);
+    bypass->addPoint(320, 0, index);
+    combined.addParameterData(mix_id, index)->addPoint(0, .25, index);
+    d.inputParameterChanges = &combined;
+    require(p.process(d) == kResultOk && std::abs(out[100] - .8125f) < 1e-5 && out[255] == 1 &&
+                std::abs(out[511] - .8125f) < 1e-5,
+            "bypass queue order changed Mix or its sample offsets");
     // Mix 25%: a quarter of the wet (0.25) and three quarters of the dry (1).
     ParameterChanges mix;
     index = 0;
