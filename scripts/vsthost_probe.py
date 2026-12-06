@@ -23,8 +23,7 @@ def snapshot(app, label):
         print(window.window_text(), controls[:110])
 
 
-def start(module=None):
-    args = ['/noload', str(module)] if module else ['/perf=0']
+def start(*args):
     proc = subprocess.Popen([HOST, '/nolocal', *args], cwd=HOST.parent)
     app = Application(backend='win32').connect(process=proc.pid)
     for _ in range(30):
@@ -156,7 +155,20 @@ def main():
     EVIDENCE.mkdir(exist_ok=True)
     module = Path(os.environ['COMMONPROGRAMFILES(X86)']) / 'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3'
     print('Wave device counts', ctypes.windll.winmm.waveInGetNumDevs(), ctypes.windll.winmm.waveOutGetNumDevs())
-    app, window, proc = start(module)
+    app, window, proc = start('/noload')
+    if not module.is_file() or any('Convolver' in c.window_text() for c in window.descendants()):
+        raise RuntimeError('Expected an installed module and an empty performance')
+    command(window, 'File->New PlugIn')
+    choose(app, module)
+    for _ in range(20):
+        if 'Convolver' in window.window_text() and 'in vsthost' in (
+            LOG.read_text(errors='replace') if LOG.exists() else ''
+        ):
+            break
+        time.sleep(0.5)
+    else:
+        snapshot(app, 'file picker result')
+        raise RuntimeError('Inner module did not open through File > New PlugIn')
     snapshot(app, 'plug-in loaded')
     attempt('configure wave', lambda: configure(app, window))
     print(LOG.read_text(errors='replace')[-1500:])
@@ -191,7 +203,7 @@ def main():
         print('Host remained open after close request; starting fresh from exported performance')
         proc.terminate()
     proc.wait(timeout=10)
-    app, window, proc = start()
+    app, window, proc = start('/perf=0')
     snapshot(app, 'reopened performance 0')
     if 'Convolver' not in str([c.window_text() for c in window.descendants()]):
         command(window, 'Performance->Import')
