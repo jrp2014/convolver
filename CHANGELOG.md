@@ -132,6 +132,17 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Full CI runs: before marking a pull request ready, count the macOS jobs
+  already waiting or running (from `main`, releases and other pull
+  requests), not only the pull requests in full CI. A pull request that
+  needs few macOS jobs may take a spare slot; one that needs all five waits
+  until the Macs are nearly free
+  ([full CI runs](docs/develop/workflow.md#full-ci-runs)). The Linux
+  split trial of 5 December 2026 is archived
+  ([Linux split trial](docs/archive/reviews/2026-12-05-linux-split-trial.md)),
+  and CI-82, for after 1.0, is to spend fewer macOS runner-minutes.
+- TODO: CFG-4, for after 1.0, is to consider YAML or another structured
+  configuration format beside or in place of `.cfg`, at jrp's request.
 - Window (REL-32): the examples-folder sentence reached only the copied
   diagnostics, since a window that chooses files leaves out the no-filter
   fix, which its Choose Filter button gives (found in jrp's smoke test of
