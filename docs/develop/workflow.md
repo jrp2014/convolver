@@ -164,20 +164,22 @@ run on the commit you intend to merge.
    **Before marking one ready, count the macOS jobs too**, not only the
    pull requests: `main`'s post-merge runs, release and tag runs and other
    pull requests all draw on the same five macOS runners. A pull request
-   asks for none when it runs only Lint, two when only the candidates
-   build (a packaged guide), three when it changes the core, and five with
-   the candidates, so one candidate-building pull request can take every
-   Mac. Mark a pull request that needs few macOS jobs ready while a slot is
+   asks, for example, for none when it runs only Lint, one for a VST3- or
+   Audio Unit-only change, two when only the candidates build (a packaged
+   guide), three when it changes the core, and five with the candidates,
+   so one candidate-building pull request can take every Mac
+   ([CI triggers](ci.md#ci-triggers) has the full list). Mark a pull request that needs few macOS jobs ready while a slot is
    spare, and hold back one that needs five until the Macs are nearly free:
-   that chooses which pull request finishes next. To list the macOS jobs
-   waiting or running:
+   that chooses which pull request finishes next. To list this
+   repository's macOS jobs waiting or running, with the branch each is for
+   (jobs in the account's other repositories take slots too):
 
    ```sh
    for s in queued in_progress; do
      gh api "repos/jrp2014/convolver/actions/runs?status=$s&per_page=100" --jq '.workflow_runs[].id'
    done | while read -r id; do
      gh api "repos/jrp2014/convolver/actions/runs/$id/jobs?per_page=100" \
-       --jq '.jobs[] | select(.status != "completed") | select(any(.labels[]; startswith("macos"))) | "\(.status) \(.name)"'
+       --jq '.jobs[] | select(.status != "completed") | select(any(.labels[]; startswith("macos"))) | "\(.status) \(.head_branch) \(.name)"'
    done
    ```
 
@@ -197,9 +199,9 @@ run on the commit you intend to merge.
    For a script, that path should still run its focused tests: give a new
    hand-run script's tests a hook in Lint's pre-commit.
 
-A paid plan would not help: GitHub's standard runners stop at five macOS
-jobs at once on the Pro plan too, so the project keeps the free runners
-and saves macOS runner-minutes instead (CI-82;
+The project keeps the free runners: the Pro plan keeps the same five-macOS
+limit ([CI triggers](ci.md#ci-triggers)). After 1.0 it aims to spend fewer
+macOS runner-minutes instead (CI-82;
 [the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 
 CI-59 checks whether the rules help by the macOS runner-minutes spent on

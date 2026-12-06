@@ -12,7 +12,7 @@ closed without merging.
 ## Method
 
 Two temporary pull requests from a fixed base
-(`dc720deba500399d251db93f9942bcc7ec35ae99`) each received one push and ran
+(`dc720deba500399d251db93f9942bcc7ec35ae99`) each received one push per round and ran
 all seven pull-request workflows on the standard GitHub-hosted runners,
 first with the existing workflow (from 22:50 UK) and then with the Linux
 Clang Debug Ooura build, CTest suite, FFTW output comparison and adapter
@@ -22,8 +22,9 @@ shared the runners in both rounds.
 
 ## Results
 
-Times are minutes:seconds, from the first workflow created in each pair to
-the last one completed.
+Times are minutes:seconds. Rows 1 and 2 run from the first workflow created
+in each pair to the last one completed; rows 3 and 4 are the wait and run
+time of the macOS job that finished each pair.
 
 | Measured across both pull requests | Existing CI | Linux split |
 | --- | ---: | ---: |
@@ -34,7 +35,7 @@ the last one completed.
 
 - The split pair finished 12:44 earlier, but its last macOS job waited
   14:22 less, so the gain came from the macOS queue, not from Linux. In both
-  rounds Linux had finished about 32 minutes before the last check.
+  rounds Linux Clang had finished about 32 minutes before the last check.
 - During the last macOS job's wait, all five macOS runners were busy 86% of
   the time with the existing workflow and 93% with the split (Convolver's
   own jobs only; jobs in other repositories are not counted).
