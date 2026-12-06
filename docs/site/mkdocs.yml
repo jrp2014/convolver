@@ -53,6 +53,7 @@ nav:
       - Check a crossover in a host: check-a-crossover-in-a-host.md
       - Check file rendering with the command line: check-files-with-the-command-line.md
   - How-to:
+      - Add Convolver to a track: add-to-a-track.md
       - Use Convolver in Audacity: audacity.md
       - Plug-in presets: presets.md
       - Equalizer APO export: equalizer-apo.md
