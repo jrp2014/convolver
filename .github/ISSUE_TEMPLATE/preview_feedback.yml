@@ -1,9 +1,9 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Feedback from people trying a preview: what worked, not only what failed.
-name: Preview feedback
-description: Tell us how trying a preview went, what was hard to follow, or what you missed.
-title: 'Preview feedback: '
+# Feedback from people trying Convolver: what worked, not only what failed.
+name: Feedback
+description: Tell us how trying Convolver went, what was hard to follow, or what you missed.
+title: 'Feedback: '
 body:
   - type: markdown
     attributes:

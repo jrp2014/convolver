@@ -28,7 +28,7 @@ and GitHub's
 
 ## What users get
 
-For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-previews).
+For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-downloads).
 The release notes identify the signing status of each download.
 
 After signing and notarization:

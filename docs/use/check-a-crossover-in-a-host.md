@@ -3,7 +3,7 @@
 
 [Using Convolver](README.md) · [Check a stereo filter in a host](check-a-stereo-filter.md)
 
-For anyone who has downloaded a preview package and wants to see, from start to
+For anyone who has downloaded a package and wants to see, from start to
 finish, that the Convolver plug-in can split stereo into six outputs in their
 host, as a three-way crossover does. You will render the 2→6 crossover example
 through the plug-in, check the result with a command, save and reopen the
@@ -18,13 +18,12 @@ at 48000 Hz with 2 inputs and 6 outputs, choose
 It should print `Match`. The filter must survive saving and reopening, and a
 filter for another rate or channel count must leave it playing.
 
-**Status:** Convolver is a developer preview, and these steps have not yet
-been followed in a host from start to finish. How a host gives an effect more
+**Status:** these steps have not yet been followed in a host from start to finish. How a host gives an effect more
 outputs than inputs differs most between hosts, so the routing steps below
 are the most likely to differ from what you see. In REAPER 7.85 on macOS
 the VST3 plug-in gets 6 inputs and 6 outputs on a six-channel track; it
 plays the crossover from inputs 1 and 2 and ignores the rest. On 7 November
-2026 the crossover played there with a test build of a preview, its render matched
+2026 the crossover played there with a test build, its render matched
 the expected output, and it survived saving, quitting and reopening, and FX
 Offline then Online
 ([record](../archive/reviews/2026-11-07-reaper-crossover-retest.md)). The
