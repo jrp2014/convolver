@@ -1006,8 +1006,10 @@ std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::si
 }
 
 bool HostFilter::estimate(bool on, const std::function<void(const FilterGains&)>& apply) {
-    touch();
-    estimating_ = on;
+    if (estimating_ != on) {
+        estimating_ = on;
+        touch();
+    }
     if (!on || !current_.filter || current_.gains.estimate_db || current_.gains.estimate_failed)
         return false;
     auto gains = current_.gains;
@@ -1018,6 +1020,7 @@ bool HostFilter::estimate(bool on, const std::function<void(const FilterGains&)>
 
 bool HostFilter::take_estimate(const FilterGains& gains,
                                const std::function<void(const FilterGains&)>& apply) {
+    touch(); // A new figure also changes the report while playback is waiting.
     if (!plays_suiting()) {
         current_.gains = gains;
         return false; // It does not suit the host, or failed: silence plays.
@@ -1037,7 +1040,6 @@ std::optional<HostEstimateSearch> HostFilter::estimate_wanted() const {
 }
 
 bool HostFilter::estimate_found(const std::function<void(const FilterGains&)>& apply) {
-    touch();
     if (!estimating_)
         return false;
     const bool later = later_;
@@ -1054,7 +1056,6 @@ bool HostFilter::estimate_found(const std::function<void(const FilterGains&)>& a
 
 bool HostFilter::estimate_found(const HostEstimateFound& found,
                                 const std::function<void(const FilterGains&)>& apply) {
-    touch();
     auto& c = current_;
     if (!estimating_ || !c.filter || found.identity != c.identity || found.keyed != c.keyed ||
         c.gains.estimate_db || c.gains.estimate_failed ||

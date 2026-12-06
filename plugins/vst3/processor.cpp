@@ -1083,9 +1083,18 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         // VST3-4: Gain and Mix take the last value of the block, as the
         // SDK's examples do; HostProcessor ramps each change over 1.33 ms.
         // Latency is not read here: the controller gives it to the processor.
-        for (int32 i = 0; i < d.inputParameterChanges->getParameterCount(); ++i) {
+        const auto queues = d.inputParameterChanges->getParameterCount();
+        int32 first_bypass = std::max<int32>(0, queues), last_bypass = -1;
+        for (int32 i = 0; i < queues; ++i) {
             auto* queue = d.inputParameterChanges->getParameterData(i);
-            if (!queue || (queue->getParameterId() != gain_id && queue->getParameterId() != mix_id))
+            if (!queue)
+                continue;
+            const auto id = queue->getParameterId();
+            if (id == bypass_id) {
+                first_bypass = std::min(first_bypass, i);
+                last_bypass = i;
+            }
+            if (id != gain_id && id != mix_id)
                 continue;
             int32 offset = 0;
             ParamValue value = 0;
@@ -1093,12 +1102,14 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
             if (points <= 0 || queue->getPoint(points - 1, offset, value) != kResultOk ||
                 !std::isfinite(value))
                 continue;
-            if (queue->getParameterId() == gain_id)
+            if (id == gain_id)
                 gain_db_.store(gain_db(value));
             else
                 mix_.store(std::clamp(value, 0.0, 1.0));
         }
-        for (int32 i = 0; i < d.inputParameterChanges->getParameterCount(); ++i) {
+        // Gain and Mix apply from the first sample even if bypass came first.
+        // Revisit only the range containing bypass automation, in host order.
+        for (int32 i = first_bypass; i <= last_bypass; ++i) {
             auto* queue = d.inputParameterChanges->getParameterData(i);
             if (!queue || queue->getParameterId() != bypass_id)
                 continue;

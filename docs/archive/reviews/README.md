@@ -43,6 +43,7 @@ how the project reached its present state.
 | [Release evidence for 1.0.0, 6 December 2026](2026-12-06-release-evidence-1.0.0.md) | What 1.0.0's evidence file links to: jrp's smoke test of the signed installers (REAPER natively and under Rosetta, VST3 and the Audio Unit; GarageBand; a 0.23.2 project reopened; one silent render after reopening, ROBUST-16), the dependency recheck against the 0.22.87 licence review, and the automated checks on the tag | [Status: checks left](../../project/status.md#checks-left-before-publication) |
 | [CI queue and run times, 5 December 2026](2026-12-05-ci-queue-and-run-times.md) | Five release PRs and 30 preceding macOS VST3 jobs, with timings and a repeatable comparison | [Full CI runs](../../develop/workflow.md#full-ci-runs) |
 | [Linux split trial, 5 December 2026](2026-12-05-linux-split-trial.md) | Two pull requests timed with and without a second Linux runner: the five macOS runners set the pace; jrp kept the free runners | [Full CI runs](../../develop/workflow.md#full-ci-runs), CI-82 |
+| [CI throughput, 6 December 2026](2026-12-06-ci-throughput.md) | 1,000 workflow runs over 22 hours: the five Macs set the pace, `main` used most macOS time, and counting pull requests did not stop the macOS queue | [Full CI runs](../../develop/workflow.md#full-ci-runs), CI-91 |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)

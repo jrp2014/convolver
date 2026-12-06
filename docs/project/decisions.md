@@ -377,10 +377,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   on Apple silicon and under Rosetta, rather than eight. A failed test of
   the ZIP's own is never replaced. jrp chose "Installer test covers the
   ZIP". See [production gates](../develop/releasing.md#production-gates).
-- **5 December 2026.** jrp approved moving the outstanding host checks'
-  baseline from the signed 0.22.33 to the signed 0.22.87, run in one
-  combined Mac session. See
-  [checks left](status.md#checks-left-before-publication).
 - **4 December 2026.** The engineering audit of 0.22.80 proposed sharing
   the upgrade folders' identical files; every folder stays whole, as
   COMPAT-2 decided, since Git stores the 159 MiB checkout as 25.4 MiB of
@@ -470,16 +466,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   not fail a release candidate (jrp, choosing "Only when rebuilding that
   version" on PR #468, COMPAT-1). This narrows the 9 November 2026 rule. See
   [Files from released builds](../../tests/upgrade/README.md#the-checks).
-- **30 November 2026.** The signed 0.22.33 replaces the published 0.19.21
-  as the baseline for the checks left and COMPAT-1's REAPER project: they
-  run on its exact files (jrp: "yes"). Results recorded on earlier builds
-  stay as records of those builds, and 0.13.2's to 0.22.10's kept files
-  stay in COMPAT-1; this supersedes the 28 November choice of 0.19.21,
-  which moved to the
-  [superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
-  REL-3's walkthrough already starts with the newest published package.
-  See [Status: checks left](status.md#checks-left-before-publication),
-  [TODO](../../TODO.md#execution-priorities).
 - **30 November 2026.** john: publish a 32-bit Windows VST3 package, with its
   own line in the release notes, as a niche selling point; no 32-bit Linux
   package. The documentation says where to get it, how to build it and what

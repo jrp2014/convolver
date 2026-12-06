@@ -846,6 +846,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             [self fit];
         return;
     }
+    if (!shown_ || shown_->audio != c.audio)
+        [self showAudio:c.audio];
     shown_ = c;
     [_explanationView.textStorage
         setAttributedString:message_text(ns(c.problem), ns(c.plays), ns(c.cause), ns(c.fix))];
@@ -855,7 +857,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showMessage:c];
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
-    [self showAudio:c.audio];
     [self showGlance:c];
     _referenceField.attributedStringValue = reference_text(c.reference);
     [self fit];
