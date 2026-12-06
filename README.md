@@ -335,8 +335,8 @@ playing for hours with the window closed. Convolver is built for that:
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) is the latest release, the first after the
 developer previews; treat it as a beta. Installed from its signed Mac
 installers, the VST3 rendered, saved and reopened the stereo example as
-expected in REAPER on Apple silicon and under Rosetta, and on Apple
-silicon reopened a project saved with 0.23.2 unchanged; the Audio Unit's exports held the echo,
+expected in REAPER, natively and under Rosetta on Apple silicon, and
+reopened a project saved with 0.23.2, its render matching 0.23.2's exactly; the Audio Unit's exports held the echo,
 and none when bypassed, in GarageBand and in REAPER under Rosetta. All of
 this was measured rather than listened to. Once, on Apple silicon, the
 render after reopening came out silent, though three later runs did not, a

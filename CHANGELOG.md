@@ -26,7 +26,7 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [1.0.0] - 2026-12-06
 
-The [first release](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) after the developer previews, treated as a beta: the guides and packages no longer call Convolver a preview, and the release notes list what its files were not checked with. Its programs are built from the same code as 0.23.2's.
+The [first release](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) after the developer previews, treated as a beta: the guides and packages no longer call Convolver a preview, and the release notes list what its files were not checked with. Its programs are built from the same source code as 0.23.2's, apart from the version number.
 
 ### Changed
 

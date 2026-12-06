@@ -41,7 +41,9 @@ Each open item, or part of one, is in one table below, by what it waits for;
 within a table the order is the suggested one. Until 1.0, only fixes, the
 walkthrough's findings and the work 1.0 needs go ahead; features and
 optimisation are parked until after it (jrp, 4 December 2026,
-[decision](docs/project/decisions.md#releases)). The runtime freeze of
+[decision](docs/project/decisions.md#releases)). 1.0 was published on
+6 December 2026; what is parked stays parked until jrp sets the order of
+work after it. The runtime freeze of
 9 November 2026 was lifted on 10 November, but what jrp parked by name stays
 parked ([decisions](docs/project/decisions.md#releases)).
 
@@ -66,8 +68,9 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 | **ROBUST-16** | Find why one reopened render of 1.0's VST3 in REAPER was silent: read the restore-to-`process()` handover for a race that plays zeros, and have `reaper_check.py` record the meter during the reopened playback | Seen once in four runs on 6 December 2026 ([record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)); named in 1.0's release notes |
+| **COMPAT-2** | Write the rule for which releases' files to capture from 1.0 in the upgrade tests' guide and the release steps, with 1.0's capture | No code |
 | **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
@@ -89,7 +92,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
-| **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
@@ -105,7 +107,8 @@ Until REL-3, from jrp, 8 November 2026: "park any non-essential corner or
 edge case robustness tests" ([decision](docs/project/decisions.md#releases)).
 No existing test is removed, and a reproduced crash, lost state, unsafe
 output or wrong audio reopens an item at once. Features and optimisation
-are parked until after 1.0 (jrp, 4 December 2026). The FFmpeg and Media
+are parked until after 1.0 (jrp, 4 December 2026), and stay parked until
+jrp sets the order of work after it. The FFmpeg and Media
 Foundation items are parked by owner decision instead.
 
 | Items | Note |
