@@ -401,7 +401,8 @@ upstream, or state support in FFmpeg's `lv2` filter
   the candidates against the current format.
 - [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' files are
   kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2
+  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87
+  and 0.23.2
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.

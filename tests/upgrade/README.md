@@ -180,8 +180,9 @@ match 0.22.33's byte for byte. Every file of 0.22.68's, renders and LV2 and
 Audio Unit state, matches 0.22.41's byte for byte, apart from the records
 of the release and its build (0.22.68's `au.json` also lists the packaged
 targets and compile options), and so does every file of 0.22.79's,
-0.22.87's and 0.23.2's, their records apart (0.23.2 keeps its examples in
-`package/examples/`, not `package/presets/`, and its examples README is reworded). A GCC 13.3 Release build of `main` with Ooura
+0.22.87's and 0.23.2's, their records apart; 0.23.2 keeps its examples in
+`package/examples/`, not `package/presets/`, and its examples README gains
+a paragraph on the package's layout. A GCC 13.3 Release build of `main` with Ooura
 reproduced them within 1.8% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is
