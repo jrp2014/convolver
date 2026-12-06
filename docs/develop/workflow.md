@@ -146,32 +146,40 @@ repository; recording a review's or a host test's results in it is a change.
 A full run, on every platform, is what a pull request waits for: GitHub runs
 at most five macOS jobs at once across the account
 ([CI triggers](ci.md#ci-triggers)), and a full run cancelled part-way
-has spent its minutes for nothing. These five rules (DOC-32) aim at one full
-run on the commit you intend to merge.
+has spent its minutes for nothing. These five rules (DOC-32, CI-90) aim at
+one full run on the commit you intend to merge, and at keeping the runners
+busy while work waits.
 
 1. **Push the final commit while the pull request is still a draft.** Then
-   mark it ready once, when a full-CI slot is available (rule 2). Don't mark
-   it ready first and push a known follow-up a minute later. Pushing and
-   marking ready are separate workflow triggers (`synchronize` and
-   `ready_for_review`), so doing them close together isn't atomic: the push
-   cancels the full run that marking ready started. The aim is one full run
-   on the intended commit, not zero cancelled draft jobs.
-2. **Start with two full-CI pull requests at a time.** Let the others keep
-   working and testing on Linux as drafts. Treat two as a coordination rule,
-   not a new scheduler or CI gate. Count the pull requests actually needing
-   the full matrix, that is the ready ones whose macOS or Windows jobs are
-   queued or running; a pull request that runs only Lint needn't wait.
-   **Before marking one ready, count the macOS jobs too**, not only the
-   pull requests: `main`'s post-merge runs, release and tag runs and other
-   pull requests all draw on the same five macOS runners. A pull request
+   mark it ready once (rule 2). Don't mark it ready first and push a known
+   follow-up a minute later. Pushing and marking ready are separate
+   workflow triggers (`synchronize` and `ready_for_review`), so doing them
+   close together isn't atomic: the push cancels the full run that marking
+   ready started. Marking ready seconds after a push can go wrong the other
+   way too: on 6 December 2026 the draft's run cancelled the full one
+   (pull request #562). So wait until the push's runs have started before
+   marking ready, and if the full runs were cancelled all the same, re-run
+   them; they are the latest commit's. The aim is one full run on the
+   intended commit, not zero cancelled draft jobs.
+2. **Mark a pull request ready as soon as its final commit is pushed and
+   reviewed; don't count pull requests.** GitHub queues every job and
+   starts it when a runner frees up, so a finished pull request held back
+   as a draft leaves runners idle that it could have used, and the work
+   still has to run later. Only the five macOS runners queue for long: in
+   22 hours of 6 December 2026, with 25 merges and three tags' runs, all
+   five were busy 35% of the time while Windows jobs waited at most
+   5.5 minutes, and most of the macOS queue built up with two or fewer
+   pull requests in full CI
+   ([the measurement](../archive/reviews/2026-12-06-ci-throughput.md)).
+   **The one exception is a release or tag run.** While its macOS jobs are
+   queued, jrp is waiting for its candidates: hold back a pull request that
+   needs more than one Mac until those jobs have started. A pull request
    asks, for example, for none when it runs only Lint, one when it changes
    only portable code (the Apple silicon VST3 job) or only one plug-in
-   format's files, two when only the candidates build, three when it changes
-   other code, such as the build configuration or a core file one platform
-   alone builds, and five with the candidates, so one candidate-building
-   pull request can take every Mac ([CI triggers](ci.md#ci-triggers) has the full list). Mark a pull request that needs few macOS jobs ready while a slot is
-   spare, and hold back one that needs five until the Macs are nearly free:
-   that chooses which pull request finishes next. To list this
+   format's files, two when only the candidates build, three when it
+   changes other code, such as the build configuration or a core file one
+   platform alone builds, and five with the candidates
+   ([CI triggers](ci.md#ci-triggers) has the full list). To list this
    repository's macOS jobs waiting or running, with the branch each is for
    (jobs in the account's other repositories take slots too):
 
@@ -214,6 +222,11 @@ The project keeps the free runners: the Pro plan keeps the same five-macOS
 limit ([CI triggers](ci.md#ci-triggers)). After 1.0 it aims to spend fewer
 macOS runner-minutes instead (CI-82;
 [the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
+
+Most macOS time goes to `main`'s post-merge runs, not to pull requests (53%
+against 34% in that measurement). A merge of documentation alone that lands
+while the previous merge's run is still going runs every workflow again
+(CI-91), so it helps to merge documentation once that run has finished.
 
 CI-59 checks whether the rules help by the macOS runner-minutes spent on
 cancelled full runs, not by the number of red or cancelled entries: a
