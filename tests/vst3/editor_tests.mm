@@ -480,6 +480,31 @@ void mix_note() {
     [host close];
     session.close();
 }
+void audio_rows_follow_report_changes() {
+    convolver::HostReport report;
+    report.audio.push_back({"Sample rate", "48 kHz", "", false, "Host sample rate"});
+    auto* current = &report;
+    auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
+        report:^std::optional<convolver::HostReport> {
+          return *current;
+        }
+        diagnostics:^NSString* {
+          return @"";
+        }
+        settings:@[]
+        bypass:nil
+        loader:nil];
+    [view refresh];
+    NSTextField* first = view.audioValues.firstObject;
+    require(first && [first.stringValue isEqualToString:@"48 kHz"], "initial audio fact");
+    report.filter_name = "Hall";
+    [view refresh];
+    require(view.audioValues.firstObject == first, "renaming the filter replaced its audio fact");
+    report.audio.front().value = "96 kHz";
+    [view refresh];
+    require([view.audioValues.firstObject.stringValue isEqualToString:@"96 kHz"],
+            "changed audio fact did not reach the window");
+}
 } // namespace
 
 int main() {
@@ -487,6 +512,7 @@ int main() {
         try {
             [NSApplication sharedApplication];
             colours_follow_appearance();
+            audio_rows_follow_report_changes();
             window();
             mix_note();
         } catch (const std::exception& e) {

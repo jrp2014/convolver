@@ -8,7 +8,7 @@
 // prepared. The library passes inside those steps, reading the state among
 // them, are then timed alone on the same filter.
 //
-//   convolver_vst3_restore_benchmark [--trials N] [--block FRAMES] FILTER...
+//   convolver_vst3_restore_benchmark [--parts-only] [--trials N] [--block FRAMES] FILTER...
 #include "../native/require.hpp"
 #include "attenuation.hpp"
 #include "convolver/engine.hpp"
@@ -133,7 +133,7 @@ void trial(const std::vector<char>& bytes, int block, Times& t) {
 // The library passes inside those steps, timed alone on the same filter, to
 // say which one costs what: each runs over every sample of the filter.
 void parts(const std::vector<char>& bytes, int trials) {
-    std::vector<double> decode, validate, tail, sums, identity, engine, encode;
+    std::vector<double> decode, validate, tail, sums, silence, identity, engine, encode;
     for (int i = 0; i <= trials; ++i) {
         MemoryStream s;
         int32 written = 0;
@@ -163,6 +163,10 @@ void parts(const std::vector<char>& bytes, int trials) {
         (void)k;
         const double ks = ms_since(start);
         start = Clock::now();
+        volatile auto silent = convolver::detail::plays_silence(c);
+        (void)silent;
+        const double sil = ms_since(start);
+        start = Clock::now();
         {
             // At the restored latency, as setActive prepares it (the
             // engine's second argument is latency, not the host's block).
@@ -181,19 +185,22 @@ void parts(const std::vector<char>& bytes, int trials) {
         validate.push_back(v);
         tail.push_back(tl);
         sums.push_back(ks);
+        silence.push_back(sil);
         identity.push_back(ident);
         engine.push_back(en);
         encode.push_back(ec);
     }
     std::printf("  parts (ms): read_state %.1f, validate_configuration %.1f, filter_key %.1f, "
-                "configuration_tail_frames from the key %.1f, kernel_sums %.1f, Engine %.1f, "
+                "configuration_tail_frames from the key %.1f, kernel_sums %.1f, plays_silence "
+                "%.3f, Engine %.1f, "
                 "encode_host_state %.1f\n",
                 median(decode), median(validate), median(identity), median(tail), median(sums),
-                median(engine), median(encode));
+                median(silence), median(engine), median(encode));
 }
 } // namespace
 int main(int argc, char** argv) try {
     int trials = 7, block = 4800;
+    bool parts_only = false;
     std::vector<std::filesystem::path> filters;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -201,14 +208,23 @@ int main(int argc, char** argv) try {
             trials = std::stoi(argv[++i]);
         else if (a == "--block" && i + 1 < argc)
             block = std::stoi(argv[++i]);
+        else if (a == "--parts-only")
+            parts_only = true;
         else
             filters.emplace_back(a);
     }
     require(!filters.empty(), "name one or more filters");
-    std::printf("filter,state_mb,setState,setComponentState,setupProcessing,setActive,"
-                "first_block,getState,total\n");
+    if (!parts_only)
+        std::printf("filter,state_mb,setState,setComponentState,setupProcessing,setActive,"
+                    "first_block,getState,total\n");
     for (const auto& f : filters) {
         const auto bytes = saved_state(f);
+        if (parts_only) {
+            // Silent or late-starting impulses deliberately fail the normal first-block check.
+            std::cout << f << '\n';
+            parts(bytes, trials);
+            continue;
+        }
         Times t;
         trial(bytes, block, t); // Warm-up, not counted: first use of the libraries.
         t = {};

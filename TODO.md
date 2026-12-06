@@ -564,17 +564,6 @@ relevant to a convolver unless the product changes.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
   Remove a copy only where a profiler shows it in preparation time or peak
   memory.
-- [ ] **PERF-67 — Smaller load and window costs.** The engineering audit
-  of 0.22.80 (4 December 2026), beyond PERF-7, PERF-8, PERF-34 and
-  PERF-66: `plays_silence` scans every tap once more after `filter_key()`
-  has; `kernel_sums()` (`attenuation.cpp`) scans every route for every
-  output and input pair; `HostFilter::touch()` runs on some calls that
-  change nothing, which defeats PERF-64's report cache; VST3 `process()`
-  walks the input parameter changes twice; the macOS window rebuilds its
-  audio facts when they are unchanged, and the Windows window makes its
-  pens and brushes at every paint. After 1.0, each measured first.
-  **Done when** each kept change shows a measured gain with output
-  unchanged.
 - [ ] **PERF-8 — Split spectra straight from the FFT.** Skip the
   interleave and deinterleave kernels where the backend works in split form,
   within the divergence gates. The pre-1.0 review of 0.19.21 (§4.1) found
