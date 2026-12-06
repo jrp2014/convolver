@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// IO-10, CI-66: RIFF WAV layouts written by hand for the readers' tests, as
+// RIFF WAV fixtures for the reader and plug-in tests. The unusual layouts
+// (IO-10, CI-66) are written by hand for the readers, as
 // wave64.hpp writes Wave64 files. The libsndfile tests (io_tests.cpp) and
 // the AudioToolbox tests (audio_toolbox_tests.cpp) read the same bytes, so
 // a newly found layout can be tried on both readers. Written byte by byte,
@@ -8,6 +9,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include <string>
 
 namespace convolver::test {
@@ -43,5 +47,32 @@ inline std::string pcm24_layout(std::size_t frames, std::uint32_t riff_size,
     for (std::size_t n = 0; n < frames; ++n)
         put(static_cast<std::uint32_t>(n + 1) << 16, 3);
     return out + after_data;
+}
+// A 16-bit WAV with an impulse of one half on every channel.
+inline void write_impulse_wav(const std::filesystem::path& path, int rate, int channels,
+                              int frames) {
+    std::ofstream out(path, std::ios::binary);
+    const auto put = [&](std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i)
+            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
+    };
+    const auto data = static_cast<std::uint32_t>(frames * channels * 2);
+    out.write("RIFF", 4);
+    put(36 + data, 4);
+    out.write("WAVEfmt ", 8);
+    put(16, 4);
+    put(1, 2); // PCM
+    put(static_cast<std::uint32_t>(channels), 2);
+    put(static_cast<std::uint32_t>(rate), 4);
+    put(static_cast<std::uint32_t>(rate * channels * 2), 4);
+    put(static_cast<std::uint32_t>(channels * 2), 2);
+    put(16, 2);
+    out.write("data", 4);
+    put(data, 4);
+    for (int f = 0; f < frames; ++f)
+        for (int c = 0; c < channels; ++c)
+            put(f == 0 ? 16384 : 0, 2);
+    if (!out)
+        throw std::runtime_error("could not write " + path.string());
 }
 } // namespace convolver::test

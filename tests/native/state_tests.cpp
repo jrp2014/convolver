@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/host.hpp"
+#include "counted_allocation.hpp"
 #include "host_log.hpp"
+#include "require.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -21,17 +23,11 @@
 // PERF-53: the bytes allocated now and at most since peak_from(), each
 // allocation carrying its size in front of it. Single-threaded.
 std::size_t allocated_now = 0, allocated_peak = 0;
-constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
 void* operator new(std::size_t n) {
-    if (n > static_cast<std::size_t>(-1) - size_room)
-        throw std::bad_alloc();
-    auto* p = static_cast<unsigned char*>(std::malloc(n + size_room));
-    if (!p)
-        throw std::bad_alloc();
-    std::memcpy(p, &n, sizeof n);
+    auto* p = convolver::test::allocate_counted(n, n);
     allocated_now += n;
     allocated_peak = allocated_now > allocated_peak ? allocated_now : allocated_peak;
-    return p + size_room;
+    return p;
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
@@ -40,13 +36,7 @@ void* operator new(std::size_t n) {
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* q) noexcept {
-    if (!q)
-        return;
-    auto* p = static_cast<unsigned char*>(q) - size_room;
-    std::size_t n = 0;
-    std::memcpy(&n, p, sizeof n);
-    allocated_now -= n;
-    std::free(p);
+    allocated_now -= convolver::test::free_counted(q);
 }
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
@@ -57,10 +47,7 @@ std::size_t peak_from() noexcept {
     return allocated_now;
 }
 using namespace convolver;
-void require(bool v, const char* m) {
-    if (!v)
-        throw std::runtime_error(m);
-}
+using ::convolver::test::require;
 template <class F> void rejects(F f) {
     try {
         f();

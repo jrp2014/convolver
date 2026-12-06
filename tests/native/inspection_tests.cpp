@@ -5,7 +5,9 @@
 #include "convolver/inspection.hpp"
 #include "convolver/io.hpp"
 #include "partitions.hpp"
+#include "require.hpp"
 #include "sound_files.hpp"
+#include "temp_path.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -29,10 +31,7 @@
 namespace fs = std::filesystem;
 using namespace convolver;
 namespace {
-void require(bool b, const std::string& message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 void text_file(const fs::path& p, const std::string& s) {
     std::ofstream f(p, std::ios::binary);
     f << s;
@@ -747,11 +746,9 @@ void run(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-inspection-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     try {
-        fs::create_directory(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-inspection");
         run(dir);
         fs::remove_all(dir);
         std::cout << "inspection tests passed\n";

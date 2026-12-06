@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "advice.hpp"
+#include "allocation_countdown.hpp"
 #include "b_format.hpp"
 #include "bytes.hpp"
 #include "cases.hpp"
 #include "config_parse.hpp"
 #include "convolver/io.hpp"
+#include "require.hpp"
 #include "riff_wave.hpp"
 #include "sound_files.hpp"
+#include "temp_path.hpp"
 #include "utf8.hpp"
 #include "wave64.hpp"
 #include <algorithm>
@@ -41,13 +44,9 @@
 #include <unistd.h>
 #endif
 
-// Allocations allowed before the next one fails; negative means no limit.
-thread_local long allocations_left = -1;
+using convolver::test::allocations_left;
 void* operator new(std::size_t n) {
-    if (allocations_left == 0)
-        throw std::bad_alloc();
-    if (allocations_left > 0)
-        --allocations_left;
+    convolver::test::count_allocation();
     if (auto p = std::malloc(n ? n : 1))
         return p;
     throw std::bad_alloc();
@@ -100,13 +99,7 @@ class Pcm16 {
   private:
     Quantizer quantizer_;
 };
-void require(bool b, const char* message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
-void require(bool b, const std::string& message) {
-    require(b, message.c_str());
-}
+using ::convolver::test::require;
 template <class F> void rejects(F f) {
     bool threw = false;
     try {
@@ -2238,11 +2231,9 @@ void run(const fs::path& dir) {
 #endif
 }
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-io-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     try {
-        fs::create_directory(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-io");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

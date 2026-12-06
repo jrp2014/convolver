@@ -9,6 +9,7 @@
 // through each format's API.
 #include "cases.hpp"
 #include "host_settling.hpp"
+#include "require.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -16,10 +17,7 @@
 using namespace convolver;
 
 namespace {
-void require(bool condition, const std::string& what) {
-    if (!condition)
-        throw std::runtime_error(what);
-}
+using ::convolver::test::require;
 const HostLayout stereo{48000, 2, 2}, six{48000, 6, 6}, probe{44100, 2, 2};
 
 bool known_as(const HostSettling& s, const HostLayout& now) {

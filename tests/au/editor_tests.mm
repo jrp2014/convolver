@@ -14,6 +14,9 @@
 #else
 #import <AudioUnit/AUCocoaUIView.h>
 #endif
+#include "../native/require.hpp"
+#include "../native/riff_wave.hpp"
+#include "../native/temp_path.hpp"
 #include "au/au_host.hpp"
 #import "diagnostic_view.h"
 #include "filter_file.hpp"
@@ -32,7 +35,6 @@
 #include <future>
 #include <iostream>
 #include <limits>
-#include <random>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -46,10 +48,7 @@ using au_test::check;
 using au_test::Unit;
 
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 std::string text(NSString* s) {
     return s ? std::string(s.UTF8String) : std::string();
 }
@@ -122,41 +121,12 @@ std::size_t count(const std::string& text, const std::string& part) {
     return n;
 }
 
-// A 16-bit WAV with an impulse of one half on every channel.
-void write_wav(const std::filesystem::path& path, int rate, int channels, int frames) {
-    std::ofstream out(path, std::ios::binary);
-    const auto put = [&](std::uint32_t value, int bytes) {
-        for (int i = 0; i < bytes; ++i)
-            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const auto data = static_cast<std::uint32_t>(frames * channels * 2);
-    out.write("RIFF", 4);
-    put(36 + data, 4);
-    out.write("WAVEfmt ", 8);
-    put(16, 4);
-    put(1, 2); // PCM
-    put(static_cast<std::uint32_t>(channels), 2);
-    put(static_cast<std::uint32_t>(rate), 4);
-    put(static_cast<std::uint32_t>(rate * channels * 2), 4);
-    put(static_cast<std::uint32_t>(channels * 2), 2);
-    put(16, 2);
-    out.write("data", 4);
-    put(data, 4);
-    for (int f = 0; f < frames; ++f)
-        for (int c = 0; c < channels; ++c)
-            put(f == 0 ? 16384 : 0, 2);
-    if (!out)
-        throw std::runtime_error("could not write " + path.string());
-}
+using ::convolver::test::write_impulse_wav;
 
 // A folder of this process's own for filter files, removed afterwards.
 class TemporaryFolder {
   public:
-    TemporaryFolder()
-        : path_(std::filesystem::temp_directory_path() /
-                ("convolver-au-files-" + std::to_string(std::random_device{}()))) {
-        std::filesystem::create_directories(path_);
-    }
+    TemporaryFolder() : path_(::convolver::test::create_temp_folder("convolver-au-files")) {}
     TemporaryFolder(const TemporaryFolder&) = delete;
     TemporaryFolder& operator=(const TemporaryFolder&) = delete;
     ~TemporaryFolder() {
@@ -873,9 +843,9 @@ void files() {
     TemporaryFolder folder;
     const auto stereo = folder / "stereo.wav", mono = folder / "mono.wav",
                three = folder / "three.wav";
-    write_wav(stereo, 44100, 2, 8);
-    write_wav(mono, 44100, 1, 8);
-    write_wav(three, 44100, 3, 8);
+    write_impulse_wav(stereo, 44100, 2, 8);
+    write_impulse_wav(mono, 44100, 1, 8);
+    write_impulse_wav(three, 44100, 3, 8);
     Unit unit;
     check(unit.configure(44100, 2, 2, 512), "stereo formats");
     check(unit.initialize(), "stereo initialization");
@@ -989,7 +959,7 @@ void files() {
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto long_named =
         folder / "very-long-room-correction-filter-name-for-listening-room-44100.wav";
-    write_wav(long_named, 44100, 2, 8);
+    write_impulse_wav(long_named, 44100, 2, 8);
     require([view loadFile:@(long_named.c_str())], "long-named stereo file refused");
     const CGFloat active_height = NSHeight(view.frame);
     const NSRect name_then = in_view(view.filterNameField);
@@ -1093,8 +1063,8 @@ void files() {
     // Only the pending request loads its file, once, while the view is in
     // an open window. Driven without a dialog or the mouse.
     const auto again = folder / "again.wav", late = folder / "late.wav";
-    write_wav(again, 44100, 2, 8);
-    write_wav(late, 44100, 2, 8);
+    write_impulse_wav(again, 44100, 2, 8);
+    write_impulse_wav(late, 44100, 2, 8);
     const auto url = [](const std::filesystem::path& path) {
         return [NSURL fileURLWithPath:@(path.c_str())];
     };
@@ -1194,7 +1164,7 @@ void files() {
     // other outputs is still refused.
     const auto band = folder / "band.wav", crossover = folder / "filter.cfg",
                fewer = folder / "fewer outputs.cfg";
-    write_wav(band, 48000, 1, 8);
+    write_impulse_wav(band, 48000, 1, 8);
     std::ofstream(crossover)
         << "48000 2 6 0\n0 0\n0 0 0 0 0 0\nband.wav\n0\n0\n0\nband.wav\n0\n1\n5\n";
     std::ofstream(fewer) << "48000 2 2 0\n0 0\n0 0\nband.wav\n0\n0\n0\n";
@@ -1237,8 +1207,8 @@ void files() {
 // its report while the host renders; until then the report says what to do.
 void list_read_again() {
     TemporaryFolder folder;
-    write_wav(folder / "room.wav", 48000, 2, 8);
-    write_wav(folder / "slow.wav", 44100, 2, 8);
+    write_impulse_wav(folder / "room.wav", 48000, 2, 8);
+    write_impulse_wav(folder / "slow.wav", 44100, 2, 8);
     std::ofstream(folder / "slow.cfg") << "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\n"
                                        << "slow.wav\n1\n1\n1\n";
     std::ofstream(folder / "room.cfg") << "48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n0\n"
@@ -1325,9 +1295,9 @@ void list_read_again() {
 // file that does not suit is refused and the playing filter stays.
 void chosen_before_rendering() {
     TemporaryFolder folder;
-    write_wav(folder / "room.wav", 48000, 2, 8);
-    write_wav(folder / "hall.wav", 48000, 2, 16);
-    write_wav(folder / "slow.wav", 44100, 2, 8);
+    write_impulse_wav(folder / "room.wav", 48000, 2, 8);
+    write_impulse_wav(folder / "hall.wav", 48000, 2, 16);
+    write_impulse_wav(folder / "slow.wav", 44100, 2, 8);
     std::ofstream(folder / "slow.cfg") << "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\n"
                                        << "slow.wav\n1\n1\n1\n";
     std::ofstream(folder / "room.cfg") << "48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n0\n"

@@ -6,8 +6,10 @@
 // The readers run with an allocation guard: holding never allocates or
 // frees. AddressSanitizer, in the sanitizer build, is a second check that no
 // reader touches a freed processor.
+#include "audio_thread_allocation.hpp"
 #include "cases.hpp"
 #include "playing_processor.hpp"
+#include "require.hpp"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -22,27 +24,9 @@
 #include <thread>
 #include <vector>
 
-thread_local bool audio_thread = false;
-void* operator new(std::size_t n) {
-    if (audio_thread)
-        std::abort();
-    if (auto p = std::malloc(n ? n : 1))
-        return p;
-    throw std::bad_alloc();
-}
-void operator delete(void* p) noexcept {
-    if (audio_thread && p)
-        std::abort();
-    std::free(p);
-}
-#include "replaced_allocation.hpp"
-
 using namespace convolver;
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 // A processor that knows whether it is still alive.
 std::atomic<int> alive{0};

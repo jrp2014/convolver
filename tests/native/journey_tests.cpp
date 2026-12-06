@@ -13,11 +13,12 @@
 #include "convolver/io.hpp"
 #include "filter_file.hpp"
 #include "host_log.hpp"
+#include "require.hpp"
 #include "sound_files.hpp"
+#include "temp_path.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,10 +35,7 @@
 namespace fs = std::filesystem;
 using namespace convolver;
 namespace {
-void require(bool b, const std::string& message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 // Frame -> value, for each channel of a filter file or an input.
 using Taps = std::map<std::size_t, float>;
 // A float WAV whose channel c holds taps[c], `frames` long.
@@ -484,9 +482,7 @@ void routing(const fs::path& dir) {
 int main(int argc, char** argv) {
     // A new directory for each run, so that runs side by side never share
     // one: create_directory() makes it only if no other run has.
-    const auto base = fs::temp_directory_path() /
-                      ("convolver-journeys-" +
-                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto base = ::convolver::test::private_temp("convolver-journeys");
     fs::path dir;
     std::vector<convolver::test::Case> cases;
     try {

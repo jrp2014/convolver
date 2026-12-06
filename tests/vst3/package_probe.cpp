@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "../native/require.hpp"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -16,10 +17,7 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
 namespace {
-void require(bool ok, const char* message) {
-    if (!ok)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 struct Tap {
     int position;
     float gain;

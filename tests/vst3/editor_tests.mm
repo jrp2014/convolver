@@ -210,7 +210,7 @@ void window() {
     [latency selectItemAtIndex:5];
     [latency sendAction:latency.action to:latency.target];
     require(handler.kinds(latency_id) == "bpe" && p.settings().latency == 1024 &&
-                p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
+                p.getLatencySamples() == 1024 && handler.latency_restarts() == 1,
             "Latency choice: " + handler.kinds(latency_id));
     [shown refresh];
     require([shown.settingValues[3].stringValue isEqualToString:@"Adds 21.3 ms"],
@@ -223,16 +223,16 @@ void window() {
     [latency sendAction:latency.action to:latency.target];
     latency_preparation_for_tests = nullptr;
     require(p.settings().latency == 2048 && p.getLatencySamples() == 1024 &&
-                handler.latency_restarts == 1,
-            "failed Latency choice: " + std::to_string(handler.latency_restarts) + " restarts");
+                handler.latency_restarts() == 1,
+            "failed Latency choice: " + std::to_string(handler.latency_restarts()) + " restarts");
     [shown refresh];
     require([shown.settingValues[3].stringValue
                 rangeOfString:@"pending: the previous latency still plays"]
                     .location != NSNotFound,
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
-                p.getLatencySamples() == 2048 && handler.latency_restarts == 2,
-            "restart: " + std::to_string(handler.latency_restarts) + " latency restarts");
+                p.getLatencySamples() == 2048 && handler.latency_restarts() == 2,
+            "restart: " + std::to_string(handler.latency_restarts()) + " latency restarts");
     [shown refresh];
     require([shown.settingValues[3].stringValue isEqualToString:@"Adds 42.7 ms"],
             "Latency note after the restart " + text(shown.settingValues[3].stringValue));
@@ -268,7 +268,7 @@ void window() {
                         ("convolver-vst3-editor-" + std::to_string(std::random_device{}()));
     std::filesystem::create_directories(folder);
     const auto file = folder / "room.wav";
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     require([shown loadFile:@(file.c_str())] && handler.dirty == 1, "file not loaded");
     require(
         [shown.statusField.stringValue isEqualToString:@"Active"] &&
@@ -364,7 +364,7 @@ void window() {
 
     // A list whose unused entry names a filter that is not installed (jrp's
     // review of fb0f549): a change to the entry that plays still reloads it.
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     {
         std::ofstream slow(folder / "slow.cfg");
         slow << "44100 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n";
@@ -387,7 +387,7 @@ void window() {
     // restored while the window was covered): a change to the file the
     // window loaded does not bring that file back.
     const auto other = folder / "other.wav";
-    write_wav(other);
+    write_impulse_wav(other, 48000, 1, 8);
     require(c.load_file(other.string()), "other.wav not loaded");
     const int replaced = handler.dirty;
     require([files

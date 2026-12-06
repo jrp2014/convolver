@@ -70,6 +70,8 @@
 // Usage: convolver_vst3_sync [--random N] [--seed S] [--length K] [--tsv FILE]
 // (defaults 300 random sequences of 3 to 5 steps, seed 1). Each run prints
 // how many sequences ran and which checks failed.
+#include "../native/require.hpp"
+#include "../native/temp_path.hpp"
 #include "../plugins/test_log.hpp"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "presets.hpp"
@@ -775,10 +777,7 @@ std::vector<Variant> every_variant(std::size_t length) {
 
 // --- Named cases -----------------------------------------------------------
 
-void require(bool v, const std::string& what) {
-    if (!v)
-        throw std::runtime_error(what);
-}
+using ::convolver::test::require;
 // Two instances at once, each with its own filter and settings; closing one
 // while the other plays leaves the other working.
 void two_instances(const std::filesystem::path& preset) {
@@ -1044,10 +1043,6 @@ void float_host() {
     require(failed.empty(), "float host: " + (failed.empty() ? "" : failed.front()));
 }
 
-std::filesystem::path private_temp(const char* name) {
-    return std::filesystem::temp_directory_path() /
-           (std::string(name) + "-" + std::to_string(std::random_device{}()));
-}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1066,8 +1061,7 @@ int main(int argc, char** argv) {
         else if (flag == "--tsv")
             tsv = argv[i + 1];
     }
-    const auto folder = private_temp("convolver-vst3-sync");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-sync");
     const auto preset = folder / "W.vstpreset";
     {
         const auto bytes = convolver::presets::vst3_preset(

@@ -17,6 +17,9 @@ try:
 except ImportError:  # Windows: memory is not measured there.
     resource = None
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import wav_header
+
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples/first-use'
 STEREO = EXAMPLES / 'stereo'
@@ -32,11 +35,7 @@ def read(path):
 
 def write(path, rate, channels, samples):
     data = struct.pack(f'<{len(samples)}f', *samples)
-    fmt = struct.pack('<HHIIHH', 3, channels, rate, rate * 4 * channels, 4 * channels, 32)
-    path.write_bytes(
-        b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + len(data)) + b'WAVE'
-        b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', len(data)) + data
-    )
+    path.write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
     return path
 
 
@@ -45,10 +44,8 @@ def write_pcm16(path, rate, channels, frames, marks):
     its value, written a block at a time: this process stays small, since a
     child's peak memory, which the test measures, can include its parent's."""
     size = frames * channels * 2
-    fmt = struct.pack('<HHIIHH', 1, channels, rate, rate * 2 * channels, 2 * channels, 16)
     with path.open('wb') as f:
-        f.write(b'RIFF' + struct.pack('<I', 4 + 8 + len(fmt) + 8 + size) + b'WAVE')
-        f.write(b'fmt ' + struct.pack('<I', len(fmt)) + fmt + b'data' + struct.pack('<I', size))
+        f.write(wav_header(rate, channels, tag=1, bits=16, data_size=size))
         start, block = f.tell(), bytes(1 << 20)
         for _ in range(size // len(block)):
             f.write(block)

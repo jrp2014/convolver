@@ -845,16 +845,6 @@ and the owner's decision its row names, and keeps its
   linter's reach; links into `testing.md`'s moved-sections anchors could
   point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
   one home and lint and CI run as before.
-- [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
-  `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
-  most cases and copies `view_host.hpp`'s `Handler`; tests write WAV files
-  with their own code beside `tests/native/riff_wave.hpp` and
-  `tests/plugins/fixtures.py`, and define `require`, allocation counters and
-  temporary folders file by file; several test sources are compiled for
-  three or four targets where a small static library would do, and the
-  warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
-  **Done when** the shared helpers exist, the same tests run, and no test
-  is retired without its surviving case named.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

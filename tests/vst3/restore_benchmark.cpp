@@ -9,6 +9,7 @@
 // them, are then timed alone on the same filter.
 //
 //   convolver_vst3_restore_benchmark [--parts-only] [--trials N] [--block FRAMES] FILTER...
+#include "../native/require.hpp"
 #include "attenuation.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
@@ -34,10 +35,7 @@ using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
-void require(bool ok, const char* what) {
-    if (!ok)
-        throw std::runtime_error(what);
-}
+using ::convolver::test::require;
 // The saved state as bytes: what a host keeps in its project.
 std::vector<char> saved_state(const std::filesystem::path& filter) {
     // The reader the plug-in itself uses on this platform (processor.cpp).
