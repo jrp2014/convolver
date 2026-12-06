@@ -173,8 +173,9 @@ jobs:
         if: runner.os == 'macOS'
         run: python tests/native/backend_equivalence.py build/convolver build-accelerate/convolver
       # FFT-2: PFFFT is what AUTO builds into the Linux and Windows plug-ins;
-      # this step is its core suite with the same compiler and flags as each
-      # native job (SSE on Linux, NEON on macOS, which ships Accelerate).
+      # this step is its core suite with the compiler of each native job
+      # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
+      # which ships Accelerate, Release without sanitizers since CI-86).
       - name: Build and test the built-in PFFFT backend
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \

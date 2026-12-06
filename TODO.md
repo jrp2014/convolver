@@ -838,9 +838,11 @@ and the owner's decision its row names, and keeps its
   Accelerate and FFTW builds (Debug with sanitizers) spend about 3 minutes
   each in CTest, the serial load-timing tests take 1 to 2 minutes in each
   macOS plug-in job, and the Intel candidate's Audio Unit and VST3
-  lifecycle tests 5 minutes of processor time. After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
-  measured before and after with the same test cases, FFT backends and
-  sanitizers, and coverage is unchanged.
+  lifecycle tests 5 minutes of processor time (CI-86 itself made the macOS
+  PFFFT and Ooura builds Release without sanitizers, so measure from after
+  it). After 1.0. **Done when** a full run spends fewer macOS
+  runner-minutes, measured before and after with the same test cases, FFT
+  backends and sanitizers, and coverage is unchanged.
 
 ## Documented limitations
 

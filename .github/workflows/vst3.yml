@@ -57,12 +57,12 @@ jobs:
           # or pluginval, since FFTW plug-ins are not distributed).
           # The core suite runs there only where no other job builds the same
           # compiler, flags and backend: on Linux the native g++ jobs do,
-          # so that one runs the VST3 tests alone. On macOS the Audio Unit job
-          # builds the same today (the newest Xcode on macos-26, which
-          # macos-latest also is), but the vst3 job keeps the suite: a pull request
-          # that changes only the files kept from releases runs this workflow
-          # and not the Audio Unit one (CI-42), and macos-latest moves to a
-          # newer macOS first (docs/develop/testing.md#which-configurations-run-which-tests).
+          # so that one runs the VST3 tests alone. On macOS this job is the
+          # suite's only Release Accelerate run: the Audio Unit job, which
+          # builds the same on the same image today, runs only its own tests
+          # (CI-86), and a ready pull request that changes only portable code
+          # runs this job alone of the Macs (CI-84;
+          # docs/develop/ci.md#which-configurations-run-which-tests).
           # A job that runs only the VST3 tests builds only what they run (CI-9).
           # The macOS and Windows jobs build everything, benchmarks included,
           # so the measurement tools (PERF-22's restore benchmark among them)
