@@ -79,31 +79,18 @@ struct HostFact {
     bool operator==(const HostFact&) const = default;
 };
 
-struct HostReport {
-    HostStatusLine status;   // What the Status parameter shows.
-    std::string status_name; // Its value's name, such as "Load failed".
+// Facts carried from the report into the window, in the same representation.
+using HostReference = std::pair<std::string, std::string>;
+struct HostWindowFacts {
     // "Convolver 0.6.0, Audio Unit #2 in REAPER": which instance this is, in the
     // program that runs it (a host's separate plug-in process where it has one).
     std::string title;
-    // DIAG-2: what the window shows under the status word, each part on its
-    // own: the problem as a sentence (empty when nothing is wrong), what
-    // plays, then the cause, the fix and a note (each may be empty), and the
-    // window's action for the fix: "choose filter" (Choose Filter), "copy
-    // diagnostics" (Copy Diagnostics) or empty.
-    std::string problem, plays, cause, fix, note, action;
-    // All of it as text: the problem and what plays, then "Cause: ", "Fix: "
-    // and "Note: " lines (advice.hpp), for the text report.
-    std::string explanation;
     // The window's heading: a named preset's own name (PLUG-53), otherwise
     // the accepted filter's file name, with its extension (for saved state,
     // the name saved beside it, PLUG-22;
     // "Saved filter (no name)" when none was, PLUG-31, DIAG-28; "No filter loaded"), and a note
     // about the newest request when it was refused.
     std::string filter_name, filter_note;
-    // For a refused choice, show the accepted filter's state beside its name
-    // and the first remedy beside Choose Filter. Status still reports the refusal.
-    HostStatus playback_status = HostStatus::no_filter;
-    std::string refusal_advice;
     // Under the name, the accepted filter's own values (jrp, 7 November
     // 2026), which the Audio section's host values need not match: its rate
     // ("48000 Hz"), channels ("2 in → 2 out"), length ("1.37 s") and the
@@ -112,18 +99,6 @@ struct HostReport {
     // All empty without a filter.
     std::string filter_rate, filter_channels, filter_length, filter_speakers;
     std::string filter_taps; // "65536 taps": the longest path, for the length's tooltip.
-    // PLUG-22: which filter this is, as 16 hex digits, so a name saved
-    // beside it (VST3's controller state) is shown only while that filter
-    // plays: HostFilter::filter_identity(), a hash of every stored value of
-    // the filter, found once when it was accepted. Empty without a filter.
-    std::string filter_identity;
-    // PLUG-22, PLUG-39 step 4: the name to save beside the playing filter's
-    // state: the file's name, or the name its state brought or was offered
-    // (HostFilter::accepted()), and for a chosen named preset the filter
-    // file's name it kept (PLUG-53, filter_file_name()); empty when it has
-    // none or nothing plays.
-    // VST3's controller state saves it.
-    std::string filter_saved_name;
     // VST3-11: the accepted filter's file as chosen (UTF-8; empty when it came
     // from saved state), which the window's Reload reads again, and every
     // file it was read from (HostRequest::files), which the window watches
@@ -134,9 +109,6 @@ struct HostReport {
     // rate, host channels, routing, ring-out, loudest peak, host block size
     // (each only when known).
     std::vector<HostFact> audio;
-    // The settings in words (settings_words()), for the text report; the
-    // window shows them as its controls.
-    std::string settings;
     // For the window's Latency row: the host's rate (0 before it starts;
     // the whole part of a rate that is not whole hertz, VST3-9),
     // and whether the chosen Latency is not in use yet (latency_waits()) or,
@@ -149,14 +121,6 @@ struct HostReport {
     // is no dry signal (the filter's inputs and outputs differ, or with no
     // filter the host's), so Mix has no effect and bypass plays silence.
     std::string mix_note;
-    // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
-    // the input; otherwise why it plays silence, completing "silent, as ..."
-    // ("the filter's inputs and outputs differ"), by the rule Status follows:
-    // no dry signal (dry_signal_rule(), or dry_signal_before_host() before
-    // the host starts the plug-in), or a filter the plug-in could not start.
-    // The window's Bypass and status tooltips say it, so they never say the
-    // audio passes while Status says the outputs are silent.
-    std::string bypass_silence;
     // PLUG-50: for the window's Gain row in Estimated and Clip-safe: the
     // gain the mode plays, as its box writes it (gain_played()), and what
     // that box cannot say, under the row (gain_note()). Both empty in Manual.
@@ -167,8 +131,50 @@ struct HostReport {
     // Reference material for problem reports, smaller and folded away in
     // the window: the filter file and request, each output's routes
     // ("Out 1", PLUG-51), software, log.
-    std::vector<std::pair<std::string, std::string>> reference;
+    std::vector<HostReference> reference;
     std::string log_path; // UTF-8; empty when there is none.
+    bool operator==(const HostWindowFacts&) const = default;
+};
+
+struct HostReport : HostWindowFacts {
+    HostStatusLine status;   // What the Status parameter shows.
+    std::string status_name; // Its value's name, such as "Load failed".
+    // DIAG-2: what the window shows under the status word, each part on its
+    // own: the problem as a sentence (empty when nothing is wrong), what
+    // plays, then the cause, the fix and a note (each may be empty), and the
+    // window's action for the fix: "choose filter" (Choose Filter), "copy
+    // diagnostics" (Copy Diagnostics) or empty.
+    std::string problem, plays, cause, fix, note, action;
+    // All of it as text: the problem and what plays, then "Cause: ", "Fix: "
+    // and "Note: " lines (advice.hpp), for the text report.
+    std::string explanation;
+    // For a refused choice, show the accepted filter's state beside its name
+    // and the first remedy beside Choose Filter. Status still reports the refusal.
+    HostStatus playback_status = HostStatus::no_filter;
+    std::string refusal_advice;
+    // PLUG-22: which filter this is, as 16 hex digits, so a name saved
+    // beside it (VST3's controller state) is shown only while that filter
+    // plays: HostFilter::filter_identity(), a hash of every stored value of
+    // the filter, found once when it was accepted. Empty without a filter.
+    std::string filter_identity;
+    // PLUG-22, PLUG-39 step 4: the name to save beside the playing filter's
+    // state: the file's name, or the name its state brought or was offered
+    // (HostFilter::accepted()), and for a chosen named preset the filter
+    // file's name it kept (PLUG-53, filter_file_name()); empty when it has
+    // none or nothing plays.
+    // VST3's controller state saves it.
+    std::string filter_saved_name;
+    // The settings in words (settings_words()), for the text report; the
+    // window shows them as its controls.
+    std::string settings;
+    // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
+    // the input; otherwise why it plays silence, completing "silent, as ..."
+    // ("the filter's inputs and outputs differ"), by the rule Status follows:
+    // no dry signal (dry_signal_rule(), or dry_signal_before_host() before
+    // the host starts the plug-in), or a filter the plug-in could not start.
+    // The window's Bypass and status tooltips say it, so they never say the
+    // audio passes while Status says the outputs are silent.
+    std::string bypass_silence;
     bool log_written = true;
     bool operator==(const HostReport&) const = default;
 };

@@ -2,6 +2,7 @@
 // Loader orchestration: list traversal and selection, reference resolution and IR
 // decoding. Text grammar lives in config_parse.cpp.
 #include "advice.hpp"
+#include "bounded_read.hpp"
 #include "config_parse.hpp"
 #include "convolver/io.hpp"
 #include "true_stereo.hpp"
@@ -174,28 +175,14 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
                      "case-sensitive macOS volumes).",
              {}});
     }
-    // PERF-46: read in pieces up to one byte past the limit, so a short
-    // configuration costs its own size rather than 1 MiB set to zero.
-    std::string text;
-    constexpr std::size_t piece = 64 * 1024;
-    while (text.size() <= max_text_bytes) {
-        const auto start = text.size();
-        const auto wanted = std::min(piece, max_text_bytes + 1 - start);
-        text.resize(start + wanted);
-        file.read(text.data() + start, static_cast<std::streamsize>(wanted));
-        if (file.bad())
-            throw ConfigurationError("unreadable", {path, 0, 0},
-                                     {"reading this file failed",
-                                      "The system reported an error part way through the file.",
-                                      "Copy the file to a local disk and try again.",
-                                      {}});
-        const auto got = static_cast<std::size_t>(file.gcount());
-        text.resize(start + got);
-        if (got < wanted)
-            break; // The end of the file.
-        if (stop_at_binary && not_configuration_text(std::string_view(text).substr(start)))
-            break;
-    }
+    auto text = bounded_read(file, max_text_bytes, 64 * 1024,
+                             stop_at_binary ? not_configuration_text : nullptr);
+    if (file.bad())
+        throw ConfigurationError("unreadable", {path, 0, 0},
+                                 {"reading this file failed",
+                                  "The system reported an error part way through the file.",
+                                  "Copy the file to a local disk and try again.",
+                                  {}});
     return text;
 }
 
@@ -315,6 +302,55 @@ std::optional<FilterLayout> candidate_layout(bool sound_file, bool ambisonic, in
         b_format_refused(sound_file, ambisonic, inputs, outputs, wanted_inputs, wanted_outputs))
         return std::nullopt;
     return default_layout(sound_file, inputs, outputs, wanted_inputs, wanted_outputs);
+}
+
+SelectionCandidate Resolver::Leaf::candidate(const ConfigurationSelection& wanted) const {
+    if (audio) {
+        const auto info = audio->info();
+        return {path,
+                true,
+                info.sample_rate,
+                info.channels,
+                info.channels,
+                b_format_refused(true, audio->ambisonic(), info.channels, info.channels,
+                                 wanted.input_channels, wanted.output_channels)};
+    }
+    const auto& cfg = document->configuration;
+    return {path, false, cfg.sample_rate, cfg.input_channels, cfg.output_channels};
+}
+
+std::optional<FilterLayout> selection_layout(const SelectionCandidate& c,
+                                             const ConfigurationSelection& wanted, bool defaults,
+                                             bool root, bool fewer_inputs) {
+    if (!defaults) {
+        if (matches(c.sample_rate, c.input_channels, c.output_channels, wanted))
+            return FilterLayout::as_is;
+        if (!root || !wanted.input_channels)
+            return std::nullopt;
+    }
+    if (auto layout = candidate_layout(c.sound_file, c.ambisonic, c.sample_rate, c.input_channels,
+                                       c.output_channels, wanted.sample_rate, wanted.input_channels,
+                                       wanted.output_channels))
+        return layout;
+    // PLUG-33: the host alone can place a single file on a wider input bus.
+    if (!defaults && fewer_inputs && c.sample_rate == wanted.sample_rate &&
+        c.output_channels == wanted.output_channels && c.input_channels > 0 &&
+        c.input_channels < wanted.input_channels)
+        return FilterLayout::as_is;
+    return std::nullopt;
+}
+
+bool select_entries(const std::vector<SelectionCandidate>& candidates,
+                    const ConfigurationSelection& wanted, bool allow_defaults,
+                    const std::function<bool(bool)>& visit) {
+    if (visit(false))
+        return true;
+    return allow_defaults &&
+           std::any_of(candidates.begin(), candidates.end(),
+                       [&](const auto& c) {
+                           return selection_layout(c, wanted, true, false).has_value();
+                       }) &&
+           visit(true);
 }
 
 Configuration laid_out(Configuration c, FilterLayout layout, std::size_t channels) {
@@ -1191,41 +1227,6 @@ Configuration load_configuration(const std::filesystem::path& path,
     bool defaults = false;
     const bool keep_one_channel = plugin || options;
     const bool second_pass = selection.input_channels && default_layouts;
-    // PERF-44: a file that is not a list is the only entry either pass
-    // visits, so the first pass also takes it as the second would, and the
-    // file is read once. PERF-63: also without `default_layouts`, which
-    // only keeps a list's entries to exact matches: for a file that is not
-    // a list, PLUG-33's fewer inputs and the default routings cannot both
-    // fit (a default routing needs as many outputs as inputs, and the
-    // filter's own outputs for those are not the host's), so its order
-    // cannot change what plays.
-    const bool root_defaults = selection.input_channels != 0;
-    const auto fits = [&](bool root, bool sound_file, bool ambisonic, int rate, std::size_t inputs,
-                          std::size_t outputs) -> std::optional<FilterLayout> {
-        if (!defaults) {
-            if (detail::matches(rate, inputs, outputs, selection))
-                return FilterLayout::as_is;
-            if (!root || !root_defaults)
-                return std::nullopt;
-            if (auto layout = detail::candidate_layout(
-                    sound_file, ambisonic, rate, inputs, outputs, selection.sample_rate,
-                    selection.input_channels, selection.output_channels))
-                return layout;
-            // PERF-63: PLUG-33's fewer inputs, as read_for() would read the
-            // file again for, taken in this read (jrp's review of 5a7bdb1);
-            // the rule wider_bus_inputs() (filter_file.cpp) applies to lists.
-            // It cannot fit where a default routing does, which needs as
-            // many outputs as inputs.
-            if (fewer_inputs && rate == selection.sample_rate &&
-                outputs == selection.output_channels && inputs > 0 &&
-                inputs < selection.input_channels)
-                return FilterLayout::as_is;
-            return std::nullopt;
-        }
-        return detail::candidate_layout(sound_file, ambisonic, rate, inputs, outputs,
-                                        selection.sample_rate, selection.input_channels,
-                                        selection.output_channels);
-    };
     const auto lay_out = [&](Configuration c, FilterLayout layout) {
         if (chosen_layout)
             *chosen_layout = layout;
@@ -1234,37 +1235,19 @@ Configuration load_configuration(const std::filesystem::path& path,
         return detail::laid_out(std::move(c), layout, selection.input_channels);
     };
     const auto visit = [&](const detail::Resolver::Leaf& leaf) {
+        const auto candidate = leaf.candidate(selection);
+        if (!defaults)
+            candidates.push_back(candidate);
+        const auto layout =
+            selection_layout(candidate, selection, defaults, leaf.chain.empty(), fewer_inputs);
+        if (!layout)
+            return false; // An unselected configuration's IRs need not be installed.
         if (leaf.audio) {
-            const auto info = leaf.audio->info();
-            if (!defaults) {
-                // EDGE-3: a B-format file is never taken for true stereo;
-                // marked only where it would otherwise be, so the advice
-                // names B-format only there.
-                const bool ambisonic = detail::b_format_refused(
-                    true, leaf.audio->ambisonic(), info.channels, info.channels,
-                    selection.input_channels, selection.output_channels);
-                candidates.push_back(
-                    {leaf.path, true, info.sample_rate, info.channels, info.channels, ambisonic});
-            }
-            // A sound file maps each channel to the same output channel.
-            const auto layout = fits(leaf.chain.empty(), true, leaf.audio->ambisonic(),
-                                     info.sample_rate, info.channels, info.channels);
-            if (!layout)
-                return false;
             selected = lay_out(detail::decode_audio_filter(*leaf.audio, budget, {leaf.path, 0, 0}),
                                *layout);
             return true;
         }
         const auto& parsed = leaf.document->configuration;
-        if (!defaults)
-            candidates.push_back({leaf.path, false, parsed.sample_rate, parsed.input_channels,
-                                  parsed.output_channels});
-        // Lists select by stream properties. Unrelated entries' text is validated,
-        // but their IR assets need not be installed and are not decoded.
-        const auto layout = fits(leaf.chain.empty(), false, false, parsed.sample_rate,
-                                 parsed.input_channels, parsed.output_channels);
-        if (!layout)
-            return false;
         if (leaf.choose)
             (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
@@ -1284,32 +1267,22 @@ Configuration load_configuration(const std::filesystem::path& path,
     };
     if (chosen_layout)
         *chosen_layout = FilterLayout::as_is;
-    for (const bool second : {false, true}) {
-        if (second && !second_pass)
-            break; // No channels asked for: the first pass took any.
-        // PERF-44: nor is the file read again when no entry the first pass
-        // saw could be laid out on the channels asked for.
-        if (second && std::none_of(candidates.begin(), candidates.end(), [&](const auto& c) {
-                return detail::candidate_layout(c.sound_file, c.ambisonic, c.sample_rate,
-                                                c.input_channels, c.output_channels,
-                                                selection.sample_rate, selection.input_channels,
-                                                selection.output_channels)
-                    .has_value();
-            }))
-            break;
-        defaults = second;
-        detail::Resolver resolver(
-            visit, {},
-            [&](const detail::ParsedDocument&, const detail::IncludeChain&) { list = true; },
-            detail::Resolver::from(files));
-        if (resolver.run(path) && selected) {
-            if (source_paths)
-                *source_paths = resolver.sources();
-            if (chosen_paths)
-                *chosen_paths = resolver.chosen_sources();
-            return std::move(*selected);
-        }
-    }
+    if (select_entries(candidates, selection, second_pass, [&](bool second) {
+            defaults = second;
+            detail::Resolver resolver(
+                visit, {},
+                [&](const detail::ParsedDocument&, const detail::IncludeChain&) { list = true; },
+                detail::Resolver::from(files));
+            if (resolver.run(path) && selected) {
+                if (source_paths)
+                    *source_paths = resolver.sources();
+                if (chosen_paths)
+                    *chosen_paths = resolver.chosen_sources();
+                return true;
+            }
+            return false;
+        }))
+        return std::move(*selected);
     const auto who = plugin ? Chooser::host : options ? Chooser::options : Chooser::audio;
     auto explanation = explain_no_match(path, list, candidates, selection,
                                         who == Chooser::host      ? "this host"

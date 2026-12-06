@@ -593,10 +593,7 @@ void Processor::signal_change() noexcept {
         bridge_->changed();
     if (!getPeer())
         return;
-    if (auto message = owned(allocateMessage())) {
-        message->setMessageID(changed_message);
-        sendMessage(message);
-    }
+    sendMessageID(changed_message);
 }
 void Processor::send_key(std::uint64_t connection) noexcept {
     if (!getPeer() || !bridge_ || connection == 0)
@@ -626,10 +623,7 @@ tresult PLUGIN_API Processor::connect(IConnectionPoint* other) {
 void Processor::ask_for_request() noexcept {
     if (!getPeer())
         return;
-    if (auto message = owned(allocateMessage())) {
-        message->setMessageID(pair_ask_message);
-        sendMessage(message);
-    }
+    sendMessageID(pair_ask_message);
 }
 tresult PLUGIN_API Processor::notify(IMessage* message) {
     if (!message || !message->getMessageID() ||
@@ -645,6 +639,9 @@ tresult PLUGIN_API Processor::notify(IMessage* message) {
 }
 PairView Processor::view(std::uint64_t report_shown) {
     const Locked lock(*this);
+    return view_locked(report_shown);
+}
+PairView Processor::view_locked(std::uint64_t report_shown) {
     confirm_playing();
     // PLUG-39 step 5: the report holds the Status line too. PERF-64: built
     // only when something in it may have changed since the one the
@@ -679,12 +676,11 @@ void Processor::chosen_gain_mode(GainMode mode) {
 }
 LoadAnswer Processor::load_chosen(const std::string& path) {
     LoadAnswer answer;
-    answer.tried = true;
     answer.accepted = load_file(path, answer.settings);
     write_log();
     return answer;
 }
-LoadAnswer Processor::read_waiting_list() {
+std::optional<PairView> Processor::poll_window(std::uint64_t report_shown, LoadAnswer& retried) {
     std::string list;
     {
         const Locked lock(*this);
@@ -697,16 +693,21 @@ LoadAnswer Processor::read_waiting_list() {
                 list = filter_.take_unsettled_list();
             } catch (...) { // Out of memory: the refusal's advice stays.
             }
+        // On an ordinary timer tick this is the single control-lock acquisition.
+        // ROBUST-16: lines about skipped blocks are written too.
+        if (list.empty() && !observe_faults_if_due(true) && unlogged_.empty())
+            return view_locked(report_shown);
     }
-    if (list.empty())
-        return {};
-    auto answer = load_chosen(list);
-    // PLUG-47: the list joins the windows' recent files, as when a window's
-    // choice is accepted, also when the window that chose it has closed
-    // since (jrp's review, 22 November 2026).
-    if (answer.accepted)
-        remember_recent_file(list);
-    return answer;
+    if (list.empty()) {
+        write_log(); // A processing fault or skipped blocks. The report says whether the log was
+                     // written.
+    } else {
+        retried = load_chosen(list);
+        if (retried.accepted)
+            remember_recent_file(list);
+        explain_faults(true);
+    }
+    return std::nullopt;
 }
 void Processor::show_bypass(bool bypass) {
     shown_bypass_.store(bypass);
@@ -726,15 +727,18 @@ void Processor::offer_name(const std::string& name, const std::string& identity)
         } catch (...) { // Out of memory: the report names no file.
         }
 }
+bool Processor::observe_faults_if_due(bool only_if_due) {
+    const auto now = std::chrono::steady_clock::now();
+    if (only_if_due && now - report_faults_at_ < report_fault_interval)
+        return false;
+    report_faults_at_ = now;
+    return observe_faults();
+}
 void Processor::explain_faults(bool only_if_due) {
-    bool faulted = false, queued = false;
+    bool queued = false;
     {
         const Locked lock(*this);
-        const auto now = std::chrono::steady_clock::now();
-        if (!only_if_due || now - report_faults_at_ >= report_fault_interval) {
-            faulted = observe_faults();
-            report_faults_at_ = now;
-        }
+        const bool faulted = observe_faults_if_due(only_if_due);
         queued = faulted || !unlogged_.empty(); // Skipped blocks too (ROBUST-16).
     }
     if (queued)

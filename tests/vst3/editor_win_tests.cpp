@@ -573,7 +573,7 @@ void window(const fs::path& picture) {
                  reinterpret_cast<LPARAM>(latency));
     pump();
     require(handler.kinds(latency_id) == "bpe" && p.settings().latency == 1024 &&
-                p.getLatencySamples() == 1024 && handler.latency_restarts == 1,
+                p.getLatencySamples() == 1024 && handler.latency_restarts() == 1,
             "Latency choice: " + handler.kinds(latency_id));
     require(text(setting(shown, 3, win::value)) == L"Adds 21.3 ms",
             "Latency note " + utf8(text(setting(shown, 3, win::value))));
@@ -616,7 +616,7 @@ void window(const fs::path& picture) {
                         ("convolver-vst3-editor-" + std::to_string(std::random_device{}()));
     fs::create_directories(folder);
     const auto file = folder / "room.wav";
-    write_wav(file);
+    write_impulse_wav(file, 48000, 1, 8);
     drop(shown, file);
     require(handler.dirty == 1, "dropped file not loaded");
     require(text(item(shown, win::status)) == L"Active" &&

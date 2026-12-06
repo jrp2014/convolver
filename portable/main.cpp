@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "advice.hpp"
 #include "attenuation.hpp"
+#include "bounded_read.hpp"
+#include "cli_entry.hpp"
 #include "cli_files.hpp"
 #include "compare_cli.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
 #include "convolver/io.hpp"
 #include "convolver_version.hpp"
+#include "decimal_text.hpp"
 #include "denormals.hpp"
 #include "dither_advice.hpp"
 #include "file.hpp"
@@ -142,17 +145,23 @@ std::optional<double> number(const std::string& text) {
 // The fewest decimals that number() reads back as the same double, so a
 // reported gain can be given to --gain-db exactly.
 std::string exact_decimal(double value) {
-    for (int decimals = 2; decimals <= 20; ++decimals) {
-        std::ostringstream text;
-        text.imbue(std::locale::classic());
-        text << std::fixed << std::setprecision(decimals) << value;
-        if (number(text.str()) == value)
-            return text.str();
+    std::array<char, 400> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
+                                            std::chars_format::fixed);
+    if (error == std::errc{}) {
+        const auto point = std::find(buffer.data(), end, '.');
+        const int places = point == end ? 2 : std::max(2, static_cast<int>(end - point - 1));
+        if (places <= 20) {
+            auto text = convolver::detail::fixed_text(value, places);
+            if (number(text) == value)
+                return text;
+            // At a power of two the nearer decimal can round to its neighbour;
+            // one more digit then restores the value.
+            if (places < 20)
+                return convolver::detail::fixed_text(value, places + 1);
+        }
     }
-    std::ostringstream text;
-    text.imbue(std::locale::classic());
-    text << std::setprecision(17) << value;
-    return text.str();
+    return convolver::detail::general_text(value, 17);
 }
 // GAIN-3: the no-clip gain's allowance for the convolution's float rounding,
 // relative to the bound: 2^-16 (0.00013 dB), about 100 times the largest
@@ -629,11 +638,9 @@ std::string read_wisdom(const std::filesystem::path& path) {
              {}});
     }
     constexpr std::size_t limit = 1024 * 1024;
-    std::string text(limit + 1, '\0');
-    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    auto text = convolver::detail::bounded_read(file, limit);
     if (file.bad())
         throw std::runtime_error("cannot read FFTW wisdom file");
-    text.resize(static_cast<std::size_t>(file.gcount()));
     if (text.size() > limit)
         throw std::runtime_error("FFTW wisdom file exceeds 1 MiB");
     return text;
@@ -1208,7 +1215,7 @@ int run(int argc, char** argv) {
     }
 }
 #ifdef _WIN32
-int wmain(int argc, wchar_t** argv) {
+int convolver::cli::native_run(int argc, wchar_t** argv) {
     try {
         std::vector<std::string> arguments;
         std::vector<char*> pointers;
@@ -1235,7 +1242,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 }
 #else
-int main(int argc, char** argv) {
+int convolver::cli::native_run(int argc, char** argv) {
     return run(argc, argv);
 }
 #endif

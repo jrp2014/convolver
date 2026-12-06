@@ -43,6 +43,16 @@ option(CONVOLVER_BUILD_LV2 "Build the optional LV2 adapter (requires the lv2 hea
 option(CONVOLVER_BUILD_AU "Build the optional Audio Unit adapter (macOS; requires AudioUnitSDK)" OFF)
 option(CONVOLVER_BUILD_NATIVE "Build the portable FFT/libsndfile core and CLI" ON)
 option(CONVOLVER_SANITIZERS "Instrument native targets with ASan and UBSan" OFF)
+function(convolver_warnings target)
+    if(MSVC)
+        # /permissive- is a C++ option; the language test works with Ninja
+        # and Makefiles, while Visual Studio projects give a mixed target's
+        # C files (PFFFT) the C++ options anyway, which is harmless.
+        target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
 # CONVOLVER_SANITIZERS for the targets each plug-in folder adds: the adapter,
 # its SDK and its tests are compiled with the same instrumentation as the core
 # (jrp's review of 0.5.5: the Audio Unit adapter was only linked with it).
@@ -339,7 +349,7 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_io)
     endif()
     if(CONVOLVER_BUILD_CLI)
-        add_executable(convolver_cli portable/main.cpp portable/inspection_cli.cpp
+        add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
             portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
         add_dependencies(convolver_cli convolver_build_version)
         target_include_directories(convolver_cli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -348,7 +358,7 @@ if(CONVOLVER_BUILD_NATIVE)
             target_link_options(convolver_cli PRIVATE -municode)
         endif()
         target_link_libraries(convolver_cli PRIVATE Convolver::core Convolver::io)
-        add_executable(convolver_preset_tool portable/preset_main.cpp portable/cli_files.cpp)
+        add_executable(convolver_preset_tool portable/cli_entry.cpp portable/preset_main.cpp portable/cli_files.cpp)
         add_dependencies(convolver_preset_tool convolver_build_version)
         target_include_directories(convolver_preset_tool PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         set_target_properties(convolver_preset_tool PROPERTIES OUTPUT_NAME convolver-preset)
@@ -358,7 +368,7 @@ if(CONVOLVER_BUILD_NATIVE)
         target_link_libraries(convolver_preset_tool PRIVATE convolver_presets convolver_filter_file
             Convolver::io)
         # Equalizer APO export: a filter for system-wide playback on Windows.
-        add_executable(convolver_equalizer_apo portable/equalizer_apo.cpp portable/equalizer_apo_main.cpp)
+        add_executable(convolver_equalizer_apo portable/cli_entry.cpp portable/equalizer_apo.cpp portable/equalizer_apo_main.cpp)
         add_dependencies(convolver_equalizer_apo convolver_build_version)
         target_include_directories(convolver_equalizer_apo PRIVATE portable "${CMAKE_CURRENT_BINARY_DIR}/generated")
         set_target_properties(convolver_equalizer_apo PROPERTIES OUTPUT_NAME convolver-equalizer-apo)
@@ -511,11 +521,23 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-34: what the window does on every system.
         convolver_native_test(native.window_model convolver_window_model_tests
             SOURCES tests/native/window_model_tests.cpp LIBRARIES Convolver::host)
+        # Keep the replacement allocation operators in the lifecycle library.
+        # Timing and render comparisons use the normal allocator.
+        add_library(convolver_test_lifecycle STATIC tests/plugins/lifecycle.cpp tests/plugins/audio_guard.cpp)
+        target_link_libraries(convolver_test_lifecycle PUBLIC Convolver::host PRIVATE ${CMAKE_DL_LIBS})
+        add_library(convolver_test_load_timing STATIC tests/plugins/load_timing.cpp)
+        target_link_libraries(convolver_test_load_timing PUBLIC Convolver::host Threads::Threads)
+        target_include_directories(convolver_test_load_timing PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        add_dependencies(convolver_test_load_timing convolver_build_version)
+        list(APPEND native_targets convolver_test_lifecycle convolver_test_load_timing)
+        if(TARGET convolver_cli AND (CONVOLVER_BUILD_VST3 OR CONVOLVER_BUILD_LV2 OR CONVOLVER_BUILD_AU))
+            add_library(convolver_test_harness STATIC tests/plugins/harness.cpp)
+            target_link_libraries(convolver_test_harness PUBLIC Convolver::io Convolver::host)
+            list(APPEND native_targets convolver_test_harness)
+        endif()
         # PLUG-7: lifecycle sequences against the reference model.
         convolver_native_test(native.host_lifecycle convolver_host_lifecycle_tests
-            SOURCES tests/native/host_lifecycle_tests.cpp tests/plugins/lifecycle.cpp
-                tests/plugins/audio_guard.cpp
-            LIBRARIES Convolver::host ${CMAKE_DL_LIBS}
+            SOURCES tests/native/host_lifecycle_tests.cpp LIBRARIES convolver_test_lifecycle
             ARGS ${CONVOLVER_LIFECYCLE_LENGTH})
         # PERF-10 to PERF-12: the load-timing harness, on made-up records and
         # briefly with a mock adapter (about 9 s of real time, 15 to 29 s on
@@ -524,8 +546,7 @@ if(CONVOLVER_BUILD_NATIVE)
         # build (CI-41, CI-86, label backend-independent;
         # docs/develop/ci.md#which-configurations-run-which-tests).
         convolver_native_test(native.load_timing_harness convolver_load_timing_harness_tests
-            SOURCES tests/native/load_timing_harness_tests.cpp tests/plugins/load_timing.cpp
-            LIBRARIES Convolver::host Threads::Threads
+            SOURCES tests/native/load_timing_harness_tests.cpp LIBRARIES convolver_test_load_timing
             LABELS native real-libraries backend-independent)
         convolver_native_test(native.state convolver_state_tests
             SOURCES tests/native/state_tests.cpp LIBRARIES Convolver::host)
@@ -604,14 +625,7 @@ if(CONVOLVER_BUILD_NATIVE)
         elseif(UNIX)
             set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
         endif()
-        if(MSVC)
-            # /permissive- is a C++ option; the language test works with Ninja
-            # and Makefiles, while Visual Studio projects give a mixed target's
-            # C files (PFFFT) the C++ options anyway, which is harmless.
-            target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8)
-        else()
-            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
+        convolver_warnings(${target})
         if(CONVOLVER_BUILD_FUZZERS)
             # Coverage instrumentation for libraries and harnesses alike.
             target_compile_options(${target} PRIVATE -fsanitize=fuzzer-no-link)

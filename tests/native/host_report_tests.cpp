@@ -10,6 +10,8 @@
 #include "host_activation.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include "window_model.hpp"
 #include <array>
 #include <bit>
@@ -32,10 +34,7 @@
 
 using namespace convolver;
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 bool contains(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
 }
@@ -912,7 +911,7 @@ void cases() {
                 window.problem == rr.problem && !window.problem.empty() &&
                 window.fix == "Choose a filter made for 44100 Hz." && window.cause.empty() &&
                 window.plays == rr.plays && window.filter_note == rr.filter_note &&
-                window.reference.front().value == rr.explanation &&
+                window.reference.front().second == rr.explanation &&
                 window.tone == view::StatusTone::positive &&
                 window.message_tone() == view::StatusTone::failure,
             "the badge, refusal and first remedy: " + window.status_name + " / " + window.problem +
@@ -1145,9 +1144,7 @@ void set_log_variable(const std::optional<std::string>& value) {
 
 // Copy diagnostics: the report and this instance's own lines from the log.
 void diagnostics() {
-    const auto folder = std::filesystem::temp_directory_path() / "convolver-host-report-test";
-    std::filesystem::remove_all(folder);
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-host-report-test");
     const auto path = folder / "Convolver.log";
     const auto earlier = log_variable();
     set_log_variable(path.string());

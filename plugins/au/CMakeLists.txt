@@ -63,7 +63,7 @@ if(au_file_reader STREQUAL "AUDIOTOOLBOX" AND NOT fft_backend STREQUAL "FFTW")
 else()
     set(au_bundle_libraries any-libraries)
 endif()
-target_compile_options(convolver_au_adapter PRIVATE -Wall -Wextra -Wpedantic)
+convolver_warnings(convolver_au_adapter)
 set_target_properties(convolver_au_adapter PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
@@ -83,7 +83,7 @@ set(au_view_sources "${CMAKE_CURRENT_SOURCE_DIR}/view_factory.mm"
     "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm")
 set_source_files_properties(${au_view_sources} PROPERTIES
     COMPILE_OPTIONS "-fobjc-arc"
-    COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version}"
+    COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version}"
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
 # The unit names the factory class and finds its own bundle for hosts.
 target_compile_definitions(convolver_au_adapter PRIVATE
@@ -116,7 +116,7 @@ set_target_properties(convolver_au PROPERTIES
 target_link_libraries(convolver_au PRIVATE convolver_au_adapter "-framework AppKit")
 # CI-47: the adapter's warnings for the component's own sources too (the
 # factory and the window).
-target_compile_options(convolver_au PRIVATE -Wall -Wextra -Wpedantic)
+convolver_warnings(convolver_au)
 # Export only the factory, so the host process sees none of the engine's symbols.
 target_link_options(convolver_au PRIVATE "LINKER:-exported_symbol,_ConvolverAUFactory")
 add_dependencies(convolver_au convolver_build_version)
@@ -171,9 +171,8 @@ if(CONVOLVER_BUILD_TESTS)
     # PLUG-2: the shared harness, against the oracle and the CLI renders that
     # examples.first_use leaves behind.
     if(TARGET convolver_cli AND CONVOLVER_BUILD_NATIVE)
-        add_executable(convolver_au_harness "${PROJECT_SOURCE_DIR}/tests/au/harness_tests.cpp"
-            "${PROJECT_SOURCE_DIR}/tests/plugins/harness.cpp")
-        target_link_libraries(convolver_au_harness PRIVATE convolver_au_adapter convolver_presets Convolver::io)
+        add_executable(convolver_au_harness "${PROJECT_SOURCE_DIR}/tests/au/harness_tests.cpp")
+        target_link_libraries(convolver_au_harness PRIVATE convolver_test_harness convolver_au_adapter convolver_presets Convolver::io)
         add_test(NAME au.harness COMMAND convolver_au_harness "${PROJECT_BINARY_DIR}/first-use/fixtures.txt")
         set_tests_properties(au.harness PROPERTIES LABELS "au;real-libraries;plug2"
             TIMEOUT 300 FIXTURES_REQUIRED first_use_renders COST 60)
@@ -184,7 +183,7 @@ if(CONVOLVER_BUILD_TESTS)
         ${au_view_sources})
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm" PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
-        COMPILE_DEFINITIONS "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_AU_VIEW_FACTORY=${au_view_factory}"
+        COMPILE_DEFINITIONS "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};CONVOLVER_AU_VIEW_FACTORY=${au_view_factory}"
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
     set_target_properties(convolver_au_editor_tests PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS OFF)
     target_link_libraries(convolver_au_editor_tests PRIVATE convolver_au_adapter convolver_presets
@@ -193,10 +192,9 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(au.editor PROPERTIES LABELS "au;real-libraries" TIMEOUT 180)
     list(APPEND au_test_targets convolver_au_editor_tests)
     # PLUG-7: lifecycle sequences against the reference model.
-    add_executable(convolver_au_lifecycle "${PROJECT_SOURCE_DIR}/tests/au/lifecycle_tests.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/plugins/lifecycle.cpp" "${PROJECT_SOURCE_DIR}/tests/plugins/load_timing.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/plugins/audio_guard.cpp")
-    target_link_libraries(convolver_au_lifecycle PRIVATE convolver_au_adapter convolver_presets)
+    add_executable(convolver_au_lifecycle "${PROJECT_SOURCE_DIR}/tests/au/lifecycle_tests.cpp")
+    target_link_libraries(convolver_au_lifecycle PRIVATE convolver_test_lifecycle convolver_test_load_timing
+            convolver_au_adapter convolver_presets)
     add_test(NAME au.lifecycle COMMAND convolver_au_lifecycle ${CONVOLVER_LIFECYCLE_LENGTH})
     # COST: the longest tests start first under ctest --parallel (CI-9).
     set_tests_properties(au.lifecycle PROPERTIES LABELS "au;real-libraries;plug7" TIMEOUT 600 COST 25)
@@ -214,7 +212,7 @@ if(CONVOLVER_BUILD_TESTS)
             set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
             target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
             # CI-47: the adapter's warnings for the tests too.
-            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+            convolver_warnings(${target})
         endif()
     endforeach()
     add_dependencies(check ${au_test_targets})

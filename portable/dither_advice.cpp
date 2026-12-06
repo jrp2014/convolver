@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "dither_advice.hpp"
+#include "decimal_text.hpp"
 #include <array>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 namespace convolver::cli {
@@ -73,9 +72,7 @@ std::string options_text(Dither d, NoiseShaping s) {
     return text;
 }
 std::string db(double value) {
-    std::ostringstream text;
-    text << std::fixed << std::setprecision(0) << value;
-    return text.str();
+    return detail::fixed_text(value, 0);
 }
 // The best measured choice at this rate, and how much less audible it is than
 // the given one; nothing when no choice is clearly better.
@@ -162,14 +159,6 @@ std::string noise_shaping_name(NoiseShaping s) {
     }
     return "unknown";
 }
-double audibility_gain_db(Dither d, NoiseShaping s, unsigned rate) {
-    const auto own = column(d, s);
-    if (!own)
-        throw std::invalid_argument("no measurements for this dither and noise shaping");
-    const auto& row = nearest(rate);
-    return row.margin[*own] - row.margin[0];
-}
-
 QuantizationPlan plan_quantization(unsigned container_bits, unsigned valid_bits,
                                    unsigned sample_rate, std::optional<Dither> dither,
                                    std::optional<NoiseShaping> shaping,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "advice.hpp"
+#include "allocation_countdown.hpp"
 #include "attenuation.hpp"
 #include "cases.hpp"
 #include "convolver/host.hpp"
@@ -8,6 +9,8 @@
 #include "host_estimator.hpp"
 #include "host_log.hpp"
 #include "oracle.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -40,8 +43,7 @@
 #include <vector>
 
 thread_local bool audio_thread = false;
-// Allocations allowed before the next one fails; negative means no limit.
-thread_local long allocations_left = -1;
+using convolver::test::allocations_left;
 // Allocations made on this thread, and the one (counted from the start)
 // that sets `stop_on_allocation` (PLUG-75), so a test can stop an estimate
 // at each point where it allocates.
@@ -53,10 +55,7 @@ void* operator new(std::size_t n) {
         std::abort();
     if (++allocations_counted == stop_at_allocation && stop_on_allocation)
         stop_on_allocation->store(true);
-    if (allocations_left == 0)
-        throw std::bad_alloc();
-    if (allocations_left > 0)
-        --allocations_left;
+    convolver::test::count_allocation();
     if (auto p = std::malloc(n ? n : 1))
         return p;
     throw std::bad_alloc();
@@ -77,13 +76,7 @@ void operator delete(void* p) noexcept {
 #endif
 #include "replaced_allocation.hpp"
 using namespace convolver;
-void require(bool value, const char* message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
-void require(bool value, const std::string& message) {
-    require(value, message.c_str());
-}
+using ::convolver::test::require;
 // A message's text, for searching: DIAG-4 records keep their parts.
 const std::string& text_of(const std::string& text) {
     return text;
@@ -2822,11 +2815,7 @@ void status_ordering() {
         expect(f, layout, bypassed, Status::load_failed, "refused load over a fault");
     }
 }
-// A file name of this process's own, so that concurrent runs never share it.
-std::filesystem::path private_temp(const char* name) {
-    return std::filesystem::temp_directory_path() /
-           (std::string(name) + "-" + std::to_string(std::random_device{}()));
-}
+using ::convolver::test::private_temp;
 // DIAG-1: the status line a host shows, and the Convolver log.
 void status_lines() {
     using Status = HostStatus;

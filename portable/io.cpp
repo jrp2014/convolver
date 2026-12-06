@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/io.hpp"
 #include "advice.hpp"
+#include "audio_output.hpp"
 #include "bytes.hpp"
 #include "denormals.hpp"
 #include "sound_files.hpp"
@@ -819,6 +820,53 @@ int sndfile_format(OutputEncoding e) {
     throw std::invalid_argument("unknown audio sample type");
 }
 } // namespace
+SNDFILE* detail::open_audio_output(const std::filesystem::path& path, SF_INFO info,
+                                   std::span<int> map) {
+    const auto set_map = [&](SNDFILE* file) {
+        if (sf_command(file, SFC_SET_CHANNEL_MAP_INFO, map.data(),
+                       static_cast<int>(map.size_bytes())) != SF_TRUE)
+            throw std::runtime_error(std::string(sf_version_string()) +
+                                     " cannot write this speaker map to " + utf8_string(path));
+    };
+    if (!map.empty()) {
+        // libsndfile only accepts the channel-map command on an open handle.
+        // Give its header writer a seekable sink before it can truncate the
+        // destination. Only the virtual length and position need storage.
+        struct Sink {
+            sf_count_t position = 0, size = 0;
+        } sink;
+        SF_VIRTUAL_IO io{
+            [](void* data) { return static_cast<Sink*>(data)->size; },
+            [](sf_count_t offset, int origin, void* data) {
+                auto& s = *static_cast<Sink*>(data);
+                const auto base = origin == SEEK_CUR ? s.position : origin == SEEK_END ? s.size : 0;
+                return s.position = base + offset;
+            },
+            [](void*, sf_count_t, void*) { return sf_count_t{0}; },
+            [](const void*, sf_count_t count, void* data) {
+                auto& s = *static_cast<Sink*>(data);
+                s.position += count;
+                s.size = std::max(s.size, s.position);
+                return count;
+            },
+            [](void* data) { return static_cast<Sink*>(data)->position; }};
+        auto probe_info = info;
+        Handle probe;
+        {
+            const std::lock_guard lock(opening());
+            probe.file = sf_open_virtual(&io, SFM_WRITE, &probe_info, &sink);
+            if (!probe.file)
+                throw std::runtime_error(std::string("cannot check the speaker map: ") +
+                                         sf_strerror(nullptr));
+        }
+        set_map(probe.file);
+    }
+    Handle output{open_or_throw(path, SFM_WRITE, info, "cannot open audio output")};
+    sf_command(output.file, SFC_SET_CLIPPING, nullptr, SF_TRUE);
+    if (!map.empty())
+        set_map(output.file);
+    return std::exchange(output.file, nullptr);
+}
 AudioWriter::AudioWriter(const std::filesystem::path& path, AudioInfo info, OutputEncoding encoding,
                          QuantizationOptions quantization, OutputMetadata metadata)
     : impl_(std::make_unique<Impl>()) {
@@ -865,21 +913,13 @@ AudioWriter::AudioWriter(const std::filesystem::path& path, AudioInfo info, Outp
         sf.format = (sf.format & ~SF_FORMAT_TYPEMASK) | SF_FORMAT_WAVEX;
     if (!sf_format_check(&sf))
         throw std::invalid_argument("unsupported audio output format");
-    impl_->handle.file = open_or_throw(path, SFM_WRITE, sf, "cannot open audio output");
-    sf_command(impl_->handle.file, SFC_SET_CLIPPING, nullptr, SF_TRUE);
-    if (impl_->speakers) {
-        // Channels take the set bits in increasing order, as WAVE requires.
-        std::vector<int> map;
-        for (std::size_t bit = 0; bit < speaker_map.size(); ++bit)
-            if (impl_->speakers & (1u << bit))
-                map.push_back(speaker_map[bit]);
-        // libsndfile falls back to a default mask when it rejects a map.
-        if (sf_command(impl_->handle.file, SFC_SET_CHANNEL_MAP_INFO, map.data(),
-                       static_cast<int>(map.size() * sizeof(int))) != SF_TRUE)
-            throw std::runtime_error(std::string(sf_version_string()) +
-                                     " cannot write this speaker map to " +
-                                     detail::utf8_string(path));
-    }
+    // Channels take the set bits in increasing order, as WAVE requires.
+    std::array<int, speaker_map.size()> map{};
+    std::size_t count = 0;
+    for (std::size_t bit = 0; bit < speaker_map.size(); ++bit)
+        if (impl_->speakers & (1u << bit))
+            map[count++] = speaker_map[bit];
+    impl_->handle.file = detail::open_audio_output(path, sf, std::span(map).first(count));
 }
 AudioWriter::~AudioWriter() = default;
 void AudioWriter::write(std::span<const float> data) {

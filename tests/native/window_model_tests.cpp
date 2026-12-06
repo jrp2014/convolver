@@ -6,6 +6,8 @@
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
 #include "host_report.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include "window_model.hpp"
 #include <chrono>
 #include <cmath>
@@ -23,10 +25,7 @@ using namespace convolver;
 using namespace convolver::view;
 
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 HostReport sample_report() {
     HostReport r;
@@ -78,8 +77,8 @@ void output_route_tests() {
     const auto c = window_content(&report, true);
     std::vector<std::pair<std::string, std::string>> outputs;
     for (const auto& line : c.reference)
-        if (line.label.starts_with("Out "))
-            outputs.emplace_back(line.label, line.value);
+        if (line.first.starts_with("Out "))
+            outputs.emplace_back(line.first, line.second);
     const std::vector<std::pair<std::string, std::string>> expected{
         {"Out 1", "In 1"},
         {"Out 2", "In 2"},
@@ -115,15 +114,15 @@ void content_tests() {
                 c.audio[0].help == "The host's rate." && c.audio[1].problem &&
                 c.audio[1].note == "(the filter has 2 inputs)",
             "audio facts");
-    require(c.reference.size() == 2 && c.reference[0].label == "Filter file" &&
-                c.reference[0].value == "/filters/room.cfg" && c.reference[1].label == "Software",
+    require(c.reference.size() == 2 && c.reference[0].first == "Filter file" &&
+                c.reference[0].second == "/filters/room.cfg" && c.reference[1].first == "Software",
             "reference lines");
     require(c.mix_note == "No dry signal." && c.sample_rate == 44100 && c.latency_waits,
             "settings facts");
     // PLUG-55: the dimmed Gain slider is placed from the number, not its text.
     require(c.gain_played == "-7.3" && c.gain_played_db == -7.25, "the gain played");
     require(c.log_path == "/logs/convolver.log" && c.filter_path == "/filters/room.cfg" &&
-                c.filter_files == "/filters/room.cfg\n/filters/left.wav\n",
+                c.filter_files == fields.filter_files,
             "paths");
     // The same report shows the same content: no redraw.
     require(window_content(&fields, true) == c, "equal content for an equal report");
@@ -391,13 +390,18 @@ void touch(const fs::path& file, const std::string& text, fs::file_time_type whe
 
 void watch_tests(const fs::path& dir) {
     const auto cfg = dir / "watch.cfg";
+#ifdef _WIN32
     const auto wav = dir / "watch.wav";
+#else
+    // A legal newline in a POSIX filename must remain part of one watched path.
+    const auto wav = dir / "watch\nfile.wav";
+#endif
     const auto start = fs::file_time_type::clock::now() - std::chrono::hours(1);
     touch(cfg, "a", start);
     touch(wav, "b", start);
     FileWatch watch;
     require(!watch.due(), "nothing followed");
-    watch.follow(cfg.string(), cfg.string() + "\n" + wav.string() + "\n");
+    watch.follow(cfg.string(), {cfg.string(), wav.string()});
     require(watch.path() == cfg.string() && !watch.due(), "unchanged files");
 
     // A change is due once it has stayed the same for one check.
@@ -421,10 +425,10 @@ void watch_tests(const fs::path& dir) {
 
     // The same list keeps what was recorded; a new list starts again.
     touch(cfg, "aaa", start + std::chrono::minutes(5));
-    watch.follow(cfg.string(), cfg.string() + "\n" + wav.string() + "\n");
+    watch.follow(cfg.string(), {cfg.string(), wav.string()});
     require(!watch.due() && watch.due(), "the same list keeps its record");
-    watch.follow(wav.string(), wav.string() + "\n");
-    require(watch.files() == wav.string() + "\n" && !watch.due() && !watch.due(),
+    watch.follow(wav.string(), {wav.string()});
+    require(watch.files() == std::vector<std::string>{wav.string()} && !watch.due() && !watch.due(),
             "a new list starts from now");
 
     // A deleted file is not reloaded, and its change is then taken as seen.
@@ -432,13 +436,13 @@ void watch_tests(const fs::path& dir) {
     require(!watch.due() && !watch.due() && !watch.due(), "a deleted file");
 
     // No filter: nothing is due.
-    watch.follow("", "");
+    watch.follow("", {});
     require(!watch.due(), "no filter");
 
     // PLUG-73: the window's check reloads the file only while the report,
     // read again, still names it.
     touch(cfg, "a", start);
-    const auto listed = cfg.string() + "\n";
+    const std::vector<std::string> listed{cfg.string()};
     watch.follow(cfg.string(), listed);
     int reads = 0;
     const auto same = [&] {
@@ -450,7 +454,7 @@ void watch_tests(const fs::path& dir) {
     require(!watch.reload_due(same) && reads == 0, "a change waits one check");
     require(watch.reload_due(same) == cfg.string() && reads == 1, "the file that still plays");
     touch(cfg, "aaa", start + std::chrono::minutes(7));
-    const auto replaced = [&] { watch.follow(wav.string(), wav.string() + "\n"); };
+    const auto replaced = [&] { watch.follow(wav.string(), {wav.string()}); };
     require(!watch.reload_due(replaced) && !watch.reload_due(replaced) &&
                 watch.path() == wav.string(),
             "the host replaced the filter: nothing reloads");
@@ -458,12 +462,10 @@ void watch_tests(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-window-model-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     int status = 0;
     try {
-        fs::create_directories(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-window-model");
         content_tests();
         output_route_tests();
         latency_tests();

@@ -39,8 +39,8 @@ CFTypeRef property_value(AudioUnit unit, AudioUnitPropertyID id) {
 // send the parameter's change gestures (AUEventListenerNotify), as Apple asks
 // of a view, so a host records a drag as one automation move and Logic's
 // Touch and Latch modes know when the user lets go.
-NSDictionary<NSString*, id>* setting(AudioUnit unit, AudioUnitParameterID parameter_id,
-                                     NSString* name, NSString* unit_text) {
+CONVOLVER_SETTING* setting(AudioUnit unit, AudioUnitParameterID parameter_id,
+                           ConvolverSettingKind kind) {
     AudioUnitParameterInfo info{};
     UInt32 size = sizeof info;
     if (AudioUnitGetProperty(unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global,
@@ -68,26 +68,24 @@ NSDictionary<NSString*, id>* setting(AudioUnit unit, AudioUnitParameterID parame
     };
     ConvolverSettingGesture begin = gesture(kAudioUnitEvent_BeginParameterChangeGesture);
     ConvolverSettingGesture end = gesture(kAudioUnitEvent_EndParameterChangeGesture);
-    return @{
-        @"name" : name,
-        @"minimum" : @(info.minValue),
-        @"maximum" : @(info.maxValue),
-        @"default" : @(info.defaultValue),
-        @"unit" : unit_text,
-        @"get" : [get copy],
-        @"set" : [set copy],
-        @"begin" : begin,
-        @"end" : end
-    };
+    CONVOLVER_SETTING* entry = [CONVOLVER_SETTING new];
+    entry.kind = kind;
+    entry.minimum = info.minValue;
+    entry.maximum = info.maxValue;
+    entry.initialValue = info.defaultValue;
+    entry.readValue = get;
+    entry.writeValue = set;
+    entry.beginEdit = begin;
+    entry.endEdit = end;
+    return entry;
 }
 
 // A setting chosen from a list, as the window's menu: the item names from
 // the unit (kAudioUnitProperty_ParameterValueStrings), the value an item's
 // index.
-NSDictionary<NSString*, id>* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
-                                    NSString* name) {
-    NSMutableDictionary<NSString*, id>* entry =
-        [setting(unit, parameter_id, name, @"") mutableCopy];
+CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
+                          ConvolverSettingKind kind) {
+    CONVOLVER_SETTING* entry = setting(unit, parameter_id, kind);
     CFArrayRef names = nullptr;
     UInt32 size = sizeof names;
     if (!entry ||
@@ -97,7 +95,7 @@ NSDictionary<NSString*, id>* choice(AudioUnit unit, AudioUnitParameterID paramet
     NSArray* titles = CFBridgingRelease(names);
     if (![titles isKindOfClass:[NSArray class]] || titles.count == 0)
         return nil;
-    entry[@"choices"] = titles;
+    entry.choices = titles;
     return entry;
 }
 } // namespace
@@ -155,30 +153,18 @@ NSDictionary<NSString*, id>* choice(AudioUnit unit, AudioUnitParameterID paramet
       id value = CFBridgingRelease(property_value(unit, convolver::au::diagnostics_property));
       return [value isKindOfClass:[NSString class]] ? value : nil;
     };
-    NSMutableArray<NSDictionary<NSString*, id>*>* settings = [NSMutableArray array];
-    if (NSDictionary<NSString*, id>* gain =
-            setting(unit, convolver::identity::au_gain_parameter_id, @"Gain", @" dB")) {
-        // PLUG-52: the slider's taper (window_model.hpp, gain_position()).
-        NSMutableDictionary<NSString*, id>* tapered = [gain mutableCopy];
-        tapered[@"taper"] = @"gain";
-        [settings addObject:tapered];
-    }
-    // PLUG-50: the menu leads the Gain row, whose box shows the gain the mode plays.
-    if (NSDictionary<NSString*, id>* mode =
-            choice(unit, convolver::identity::au_gain_mode_parameter_id, @"Gain mode")) {
-        NSMutableDictionary<NSString*, id>* noted = [mode mutableCopy];
-        noted[@"note"] = @"gain";
-        [settings addObject:noted];
-    }
-    if (NSDictionary<NSString*, id>* mix =
-            setting(unit, convolver::identity::au_mix_parameter_id, @"Mix", @"% wet")) {
-        NSMutableDictionary<NSString*, id>* ends = [mix mutableCopy];
-        ends[@"low"] = @"Dry"; // As reverbs label a wet/dry slider.
-        ends[@"high"] = @"Wet";
-        [settings addObject:ends];
-    }
-    if (NSDictionary<NSString*, id>* latency =
-            choice(unit, convolver::identity::au_latency_parameter_id, @"Latency"))
+    NSMutableArray<CONVOLVER_SETTING*>* settings = [NSMutableArray array];
+    if (CONVOLVER_SETTING* gain =
+            setting(unit, convolver::identity::au_gain_parameter_id, ConvolverSettingKind::gain))
+        [settings addObject:gain];
+    if (CONVOLVER_SETTING* mode = choice(unit, convolver::identity::au_gain_mode_parameter_id,
+                                         ConvolverSettingKind::gainMode))
+        [settings addObject:mode];
+    if (CONVOLVER_SETTING* mix =
+            setting(unit, convolver::identity::au_mix_parameter_id, ConvolverSettingKind::mix))
+        [settings addObject:mix];
+    if (CONVOLVER_SETTING* latency = choice(unit, convolver::identity::au_latency_parameter_id,
+                                            ConvolverSettingKind::latency))
         [settings addObject:latency];
     // A chosen or dropped file goes to the unit by path, as a property: the
     // unit reads it, so this also works when the host runs it in another process.

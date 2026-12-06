@@ -192,7 +192,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
     LoadAnswer load_chosen(const std::string& path) override;
-    LoadAnswer read_waiting_list() override;
+    std::optional<PairView> poll_window(std::uint64_t report_shown, LoadAnswer& retried) override;
     void show_bypass(bool) override;
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;
@@ -318,6 +318,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // at most every report_fault_interval, so an open window does not log a
     // line twice a second, as in the Audio Unit.
     HostReportFacts report_facts() const;
+    PairView view_locked(std::uint64_t report_shown);
+    bool observe_faults_if_due(bool only_if_due);
     // PLUG-33: whether the window can choose filter files here (a reader
     // and a window on this system), for the report and the Status text.
     bool chooses_files() const noexcept;
@@ -579,7 +581,9 @@ class Controller final : public Steinberg::Vst::EditController,
     // last read take the processor's (the class comment says which).
     // `adopt_all`: Gain, Mix and Bypass too (pairing, setComponentState).
     // `announce`: what the host is told (Announce).
+    std::uint64_t shown_report_count();
     void refresh(bool adopt_all, Announce announce = Announce::everything);
+    void apply_view(PairView view, bool adopt_all, Announce announce);
     // IComponentHandler::restartComponent, never inside another: flags asked
     // for while the host is in one are sent after it returns.
     void restart(Steinberg::int32 flags);

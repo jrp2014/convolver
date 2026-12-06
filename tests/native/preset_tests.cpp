@@ -4,6 +4,8 @@
 // and tests/plugins/preset_tests.py reads all three formats independently.
 #include "host_report.hpp"
 #include "presets.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -15,10 +17,7 @@
 #include <string>
 using namespace convolver;
 namespace {
-void require(bool v, const std::string& m) {
-    if (!v)
-        throw std::runtime_error(m);
-}
+using ::convolver::test::require;
 template <class F> std::string rejects(F f, const std::string& what) {
     try {
         f();
@@ -212,9 +211,7 @@ int main() {
         // share: the preset's state, the name only while it names this
         // filter, and a message naming the file when it cannot be read.
         {
-            const auto folder = std::filesystem::temp_directory_path() / "convolver-preset-file";
-            std::filesystem::remove_all(folder);
-            std::filesystem::create_directories(folder);
+            const auto folder = ::convolver::test::create_temp_folder("convolver-preset-file");
             const auto write = [&](const char* name, std::span<const std::byte> data) {
                 const auto path = folder / name;
                 std::ofstream(path, std::ios::binary)
@@ -335,9 +332,7 @@ int main() {
         // PERF-28: one PresetData writes every format from one check and one
         // encoding, and each file is the one the single-format writers give.
         {
-            const auto folder = std::filesystem::temp_directory_path() / "convolver-preset-data";
-            std::filesystem::remove_all(folder);
-            std::filesystem::create_directories(folder);
+            const auto folder = ::convolver::test::create_temp_folder("convolver-preset-data");
             const auto read = [](const std::filesystem::path& path) {
                 std::ifstream in(path, std::ios::binary);
                 return std::string(std::istreambuf_iterator<char>(in), {});

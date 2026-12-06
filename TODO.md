@@ -116,7 +116,6 @@ step. A correctness regression still goes first whenever one is found.
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
-| **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
@@ -344,24 +343,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   concurrency code and guard against a host that overlaps `deactivate()` or
   `cleanup()` with `run()`. After 1.0 (§3.3). **Done when** LV2 uses it and
   the LV2 lifecycle, adapter and sanitizer tests pass.
-- [ ] **PLUG-81 — Code the adapters and windows repeat.** The engineering
-  audit of 0.22.80 (4 December 2026), beyond PLUG-71, LV2-10 and VST3-35:
-  the Estimated search's error text and `estimate_ready()` written out in
-  all three adapters; VST3's own messages without
-  `ComponentBase::sendMessageID`, and Bypass registered as a plain
-  `Parameter`; VST3's report naming "libsndfile" without the version the
-  Audio Unit's fallback gives; the controller taking the control lock three
-  or four times per window refresh where the Audio Unit polls once. In
-  the Windows window (`editor_win.cpp`): `CoInitializeEx` and
-  `CoCreateInstance` for every screen-reader update, a slider drag's every
-  step included, where one `IAccPropServices` could be kept; hand-written
-  GUIDs `<oleacc.h>` declares; an unused `background_` brush; each control
-  moved by its own `SetWindowPos` rather than `DeferWindowPos`. In both
-  windows, the Latency note reads the frames back from the menu item's
-  text rather than from the list of latencies. In the macOS window, every
-  setting passed as an untyped `NSDictionary`. After 1.0. **Done when**
-  each is shared or replaced with the adapter, editor and window tests
-  unchanged.
 
 ## FFmpeg integration
 
@@ -422,19 +403,13 @@ upstream, or state support in FFmpeg's `lv2` filter
   needs jrp's decision before any syntax changes. After 1.0. **Done when**
   jrp has chosen whether to add one, and which, from a short comparison of
   the candidates against the current format.
-- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' files are
-  kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87
-  and 0.23.2
+- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' and
+  1.0.0's files are kept and checked, with the LV2 and Audio Unit state of
+  0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
+  0.22.79, 0.22.87, 0.23.2 and 1.0.0
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.
-- [ ] **COMPAT-2 — Which released builds' files to keep from 1.0.** Every
-  folder in `tests/upgrade/` stays; from 1.0, only formal releases and the
-  previews that change the saved state are captured (jrp, 4 December 2026,
-  [decisions](docs/project/decisions.md#releases)). **Remains** that rule
-  in the [upgrade tests' guide](tests/upgrade/README.md) and the release
-  steps at 1.0. **Done when** both say it.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
@@ -446,21 +421,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
-- [ ] **ROBUST-15 — Core code written once.** The engineering audit of
-  0.22.80 (4 December 2026): the configuration list's two-pass selection
-  in `config.cpp` and again in `inspection.cpp`, which can drift apart;
-  `presets.cpp`'s own UTF-8 check, stricter than `utf8.hpp`'s because it
-  refuses XML noncharacters (check that each caller uses the one its output
-  needs); three bounded file readers (`config.cpp`, `presets.cpp`,
-  `main.cpp`) and three Windows `wmain` wrappers; `HostReport`'s facts
-  copied field by field into `WindowContent`, with the filter's files
-  joined into one string only to be split again; the FFT backends' own
-  power-of-two caches; numbers formatted by trial loops where
-  `std::to_chars` or `detail::fixed_text` would do; the unused
-  `cli::audibility_gain_db()`. One behaviour to settle with it: when
-  libsndfile refuses a speaker map, `AudioWriter` leaves the output file it
-  has already created. After 1.0. **Done when** each has one home and the
-  native, inspection and CLI tests pass unchanged.
 
 ## VST3 SDK features not yet used
 
@@ -846,16 +806,6 @@ and the owner's decision its row names, and keeps its
   linter's reach; links into `testing.md`'s moved-sections anchors could
   point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
   one home and lint and CI run as before.
-- [ ] **CI-80 — Test and build code written once.** The audit of 0.22.80:
-  `tests/vst3/adapter_tests.cpp` repeats the host, bus and stream set-up in
-  most cases and copies `view_host.hpp`'s `Handler`; tests write WAV files
-  with their own code beside `tests/native/riff_wave.hpp` and
-  `tests/plugins/fixtures.py`, and define `require`, allocation counters and
-  temporary folders file by file; several test sources are compiled for
-  three or four targets where a small static library would do, and the
-  warning flags are repeated in four `CMakeLists.txt` files. After 1.0.
-  **Done when** the shared helpers exist, the same tests run, and no test
-  is retired without its surviving case named.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

@@ -111,7 +111,7 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
 
 // The file, software and log lines: each "Label: value" as a row, the label
 // before a tab stop, wrapped lines indented under the value.
-NSAttributedString* reference_text(const std::vector<ReferenceLine>& lines) {
+NSAttributedString* reference_text(const std::vector<convolver::HostReference>& lines) {
     NSMutableParagraphStyle* row = [[NSMutableParagraphStyle alloc] init];
     row.tabStops = @[ [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
                                                       location:fact_label
@@ -129,9 +129,9 @@ NSAttributedString* reference_text(const std::vector<ReferenceLine>& lines) {
         NSParagraphStyleAttributeName : row
     };
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
-    for (const auto& line : lines) {
-        NSString* name = ns(line.label);
-        NSString* value = ns(line.value);
+    for (const auto& [label, content] : lines) {
+        NSString* name = ns(label);
+        NSString* value = ns(content);
         if (text.length)
             [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"
                                                                          attributes:value_style]];
@@ -220,8 +220,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     ConvolverReportSource report_;
     ConvolverDiagnosticsSource diagnostics_;
     ConvolverFileLoader loader_;
-    NSDictionary<NSString*, id>* bypass_; // The format's bypass (diagnostic_view.h), or nil.
-    NSStackView* stack_;                  // Everything, top to bottom.
+    CONVOLVER_SETTING* bypass_; // The format's bypass (diagnostic_view.h), or nil.
+    NSStackView* stack_;        // Everything, top to bottom.
     NSScrollView* scroll_;
     NSLayoutConstraint* scrollHeight_;
     NSStackView* audio_;         // The Audio facts' rows, rebuilt when they change.
@@ -253,8 +253,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (instancetype)initWithFrame:(NSRect)frame
                        report:(ConvolverReportSource)report
                   diagnostics:(ConvolverDiagnosticsSource)diagnostics
-                     settings:(NSArray<NSDictionary<NSString*, id>*>*)settings
-                       bypass:(NSDictionary<NSString*, id>*)bypass
+                     settings:(NSArray<CONVOLVER_SETTING*>*)settings
+                       bypass:(CONVOLVER_SETTING*)bypass
                        loader:(ConvolverFileLoader)loader {
     // The view's own size: the frame gives only its position.
     self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), width, 400)];
@@ -264,7 +264,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     report_ = [report copy];
     diagnostics_ = [diagnostics copy];
     loader_ = [loader copy];
-    bypass_ = [bypass copy];
+    bypass_ = bypass;
 
     // The stack is pinned at the top left and has the window's width; its
     // own height is the content's, and fit gives the view that height. No
@@ -536,9 +536,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
             continue; // PLUG-50: Gain mode, already in the Gain row.
-        NSStackView* row = [self formRow:settings[i][@"name"] content:settings_.rows[i]];
+        NSStackView* row = [self formRow:settings[i].name content:settings_.rows[i]];
         [self add:row after:12];
-        if ([settings[i][@"name"] isEqualToString:@"Mix"]) {
+        if (settings[i].kind == ConvolverSettingKind::mix) {
             // PLUG-23: with no dry signal, a note under Mix says why it has
             // no effect.
             mix_ = i;
@@ -743,7 +743,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 // Rebuilds the Audio rows from the report's facts.
-- (void)showAudio:(const std::vector<AudioFact>&)facts {
+- (void)showAudio:(const std::vector<convolver::HostFact>&)facts {
     for (NSView* row in [audio_.arrangedSubviews copy]) {
         [audio_ removeArrangedSubview:row];
         [row removeFromSuperview];
@@ -1048,7 +1048,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)readBypass {
     if (!bypass_)
         return;
-    ConvolverSettingGetter get = bypass_[@"get"];
+    ConvolverSettingGetter get = bypass_.readValue;
     const double value = get ? get() : NAN;
     _bypassButton.enabled = !std::isnan(value);
     _bypassButton.state = value >= 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1056,9 +1056,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // One click is one edit: begin, set, end, as the VST3 SDK asks of an editor.
 - (void)bypassClicked:(NSButton*)button {
-    ConvolverSettingGesture begin = bypass_[@"begin"];
-    ConvolverSettingSetter set = bypass_[@"set"];
-    ConvolverSettingGesture end = bypass_[@"end"];
+    ConvolverSettingGesture begin = bypass_.beginEdit;
+    ConvolverSettingSetter set = bypass_.writeValue;
+    ConvolverSettingGesture end = bypass_.endEdit;
     if (begin)
         begin();
     if (set)

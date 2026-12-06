@@ -67,9 +67,8 @@ struct PairView {
     std::uint64_t restored_at = 0;
 };
 // The outcome of a file the window chose, or of a waiting configuration list
-// read again (`tried`: there was one).
+// read again.
 struct LoadAnswer {
-    bool tried = false;
     bool accepted = false;
     std::optional<HostSettings> settings; // A chosen preset's (PLUG-26).
 };
@@ -86,7 +85,10 @@ class ProcessorLink {
     virtual LoadAnswer load_chosen(const std::string& path) = 0;
     // PLUG-40: a list refused before the host's settings were known, read
     // again once the host plays audio (the window asks twice a second).
-    virtual LoadAnswer read_waiting_list() = 0;
+    // Also observe due faults and read the view under the same lock. Return no
+    // view when the controller must read again after logging or reporting a load.
+    virtual std::optional<PairView> poll_window(std::uint64_t report_shown,
+                                                LoadAnswer& retried) = 0;
     // PLUG-22: the Status reads Bypassed at once, not at the next block.
     virtual void show_bypass(bool) = 0;
     // PLUG-22: the controller state's name, shown while that filter plays.
