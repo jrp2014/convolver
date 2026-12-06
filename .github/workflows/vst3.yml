@@ -230,17 +230,17 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
           ${{ matrix.tests }}
-      # CI-83: a copy of the VSTHost archive whose SHA-256 the script records,
-      # so a new upstream build or an unreachable site skips the check with a
-      # warning instead of failing the change under test. The key follows the
-      # script, which holds the digest.
+      # CI-83: a copy of the VSTHost archive whose SHA-256 vsthost.sha256
+      # records, so a new upstream build or an unreachable site does not empty
+      # the cache; with no verified copy the check warns and is skipped
+      # (docs/develop/ci.md#action-versions-and-dependency-caches).
       - name: Restore the x86 VSTHost archive
         id: vsthost-cache
         if: matrix.arch == 'Win32'
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vsthost-cache
-          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.ps1') }}
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
       - name: Start the current Win32 build in x86 VSTHost
         id: vsthost
         if: matrix.arch == 'Win32'
@@ -255,7 +255,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/vsthost-cache
-          key: ${{ steps.vsthost-cache.outputs.cache-primary-key }}
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
       - name: Keep the VSTHost session log
         if: always() && matrix.arch == 'Win32'
         uses: actions/upload-artifact@v7

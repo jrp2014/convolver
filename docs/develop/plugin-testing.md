@@ -500,11 +500,12 @@ load a 32-bit plug-in. The Win32 job also opens the module it just built in
 stereo input and output, a positive sample rate and a positive block size.
 The job retains the log for 14 days. This check covers loading and audio
 setup. VSTHost comes from an Actions cache of the archive whose SHA-256
-`tests/vst3/vsthost.ps1` records, downloaded only when the cache is empty.
-If that download fails, or the publisher's archive has a different SHA-256,
-the step warns, names the new digest and skips the check rather than fail a
-change it does not concern; after checking the new release, record its
-digest in the script. The
+`tests/vst3/vsthost.sha256` records, and is downloaded only when the cache
+holds no copy with that digest. If that download fails, or the publisher's
+archive has a different SHA-256, the step warns, names the new digest and
+skips the check rather than fail a change it does not concern; after
+checking the new release, record its digest in that file
+([caches](ci.md#action-versions-and-dependency-caches)). The
 workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
 Linux side by side: every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an

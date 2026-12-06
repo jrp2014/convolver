@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Run the just-built Win32 module in VSTHost's own process on the Windows runner.
 #
-# The archive comes from -Cache when a copy with the recorded SHA-256 is there.
-# Otherwise it is downloaded and, if its SHA-256 matches, copied into -Cache,
-# and the step output stored=true asks the workflow to keep it. A failed download or a changed archive is not a defect
+# The archive comes from -Cache when a copy with the SHA-256 recorded in
+# vsthost.sha256 is there. Otherwise it is downloaded and, if its SHA-256
+# matches, copied into -Cache, and the step output stored=true asks the
+# workflow to keep it. A failed download or a changed archive is not a defect
 # in the change under test: the check then warns, naming the new SHA-256 for
 # someone to verify, and is skipped. A copy that matches always runs the check,
 # and any failure of Convolver in VSTHost fails the step.
@@ -18,9 +19,9 @@ $modulePath = (Resolve-Path -LiteralPath $Module).Path
 $work = New-Item -ItemType Directory -Path $WorkDirectory
 $url = 'https://www.hermannseib.com/programs/vsthostx86.zip'
 # The publisher updates this URL in place. Verify a new version before changing
-# the digest; the workflow's cache key follows this file, so a new digest
-# starts a new cache.
-$expected = '41e9f570f8f7286114c4429721cb6741da59534ccac1c8dd184ad2213a74bb7e'
+# the digest in vsthost.sha256; the workflow's cache key follows that file
+# alone, so only a new digest starts a new cache.
+$expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'vsthost.sha256') -TotalCount 1).Trim()
 $cached = Join-Path $Cache 'vsthostx86.zip'
 
 function Skip([string] $reason) {
@@ -47,7 +48,7 @@ if (-not $archive) {
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
     if ($digest -ne $expected) {
         Skip ("$url now has SHA-256 $digest, not $expected. Check the new VSTHost release, " +
-            'then record its digest in tests/vst3/vsthost.ps1.')
+            'then record its digest in tests/vst3/vsthost.sha256.')
     }
     New-Item -ItemType Directory -Force -Path $Cache | Out-Null
     Copy-Item -LiteralPath $download -Destination $cached -Force
@@ -64,6 +65,8 @@ Write-Output "VSTHost $($exe.VersionInfo.FileVersion) x86 ($digest) loading $mod
 $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $work.FullName -PassThru `
     -ArgumentList @('/noload', '/nosave', '/nolocal', ('"' + $modulePath + '"')) `
     -Environment @{ CONVOLVER_LOG = $log }
+# Reading the handle now keeps ExitCode available after the process ends.
+$null = $process.Handle
 try {
     $prefix = " in vsthost \(process $($process.Id)\): "
     $started = $prefix + 'Started at [1-9][0-9]* Hz, 2 in, 2 out, blocks of up to [1-9][0-9]* frames\.'
@@ -81,6 +84,10 @@ try {
     }
     throw 'VSTHost did not report a Convolver session and stereo start within 45 seconds.'
 } finally {
-    if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+    # VSTHost may exit by itself between the check and Kill().
+    if (-not $process.HasExited) {
+        try { $process.Kill($true) } catch [InvalidOperationException] {}
+        $process.WaitForExit()
+    }
     $process.Dispose()
 }
