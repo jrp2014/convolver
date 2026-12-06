@@ -30,57 +30,17 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.22.87
+0.23.2
 
 ## What changed
 
-- The example filters and their presets are now in the package's
-  `examples/` folder, beside `examples/first-use/`, rather than in
-  `presets/`, since each example is an IR file and a `.cfg` as well as a
-  preset. Installing over an earlier version with the Mac installer removes
-  an example from `presets/` only if you have not changed it; an example
-  folder you edited or added a filter to stays whole. With no filter
-  loaded, Convolver's window says that the examples folder has filters to
-  try. Every package now has the listening clip for checks by ear,
-  `examples/host-audio/transients-48000-stereo.wav`, with a 44.1 kHz copy for
-  projects at that rate, such as GarageBand's ([where the examples
-  are]({docs}/first-sound-in-a-host.md#where-the-examples-are)).
-- Messages about a saved project or preset, a `.vstpreset` or a sound file
-  that would not open say what happened in plain words, with a Cause and a
-  Fix: a project cut short says so, a damaged preset says which part is
-  damaged, a sound file with an impossible sample rate or channel count
-  says what Convolver reads, and a path that cannot be followed says why.
-  An Audio Unit preset (`.aupreset`) chosen as a filter is named as one,
-  with the advice to choose the IR file, `.cfg` or configuration list it
-  was made from ([troubleshooting]({docs}/troubleshooting.md),
-  [presets]({docs}/presets.md#messages)).
-- Fixes: on macOS, the Gain and Mix boxes show a preset's or the host's
-  value after you press Return, even while the box keeps the cursor; a
-  change while you are still typing keeps your unfinished text. With
-  several instances searching at once, an Auto (Estimated) search that was
-  already stopped, or that playback waits for, no longer waits up to 20 ms
-  for a free slot.
-- The Mac packages need macOS 15 or later, on Apple silicon and Intel: the
-  oldest system they are tested on.
-- Licences: the command-line tools on every system, the VST3 plug-in on
-  Windows and Linux and the LV2 plug-in are now distributed under
-  GPL-3.0-or-later (the Audio Unit already was), because libsndfile, which they are built with, includes
-  Apple's ALAC code under the Apache License 2.0. Convolver's source code
-  stays GPL-2.0-or-later, and so does the macOS VST3 plug-in. Every package
-  holds the licence texts and Apple's attribution in `licenses/`
-  ([licences]({docs}/install.md#licences)).
-- The user guides are also a website, at
-  <https://jrp2014.github.io/convolver/>, with search and tabs for macOS,
-  Windows and Linux. A new page shows how to add Convolver to a track in
-  REAPER, Audacity, GarageBand, Logic Pro, Ableton Live, Cubase, FL Studio
-  and Ardour ([add Convolver to a track]({docs}/add-to-a-track.md)). The
-  guides for checking a stereo filter and a
-  crossover start from the installers, the guides show screenshots of the
-  window on macOS, the configuration guide says what a configuration list
-  is for (one file for audio at several sample rates and channel counts),
-  and the install guide tells users of the 2006 Windows Convolver which
-  plug-in to load and how to move their projects ([from the 2006 Windows
-  Convolver]({docs}/install.md#from-the-2006-windows-convolver)).
+- Convolver 1.0 is the first full release, treated as a beta: what was
+  checked on its files is above, and what was not is under Known
+  limitations. Saved projects, presets and diagnostic codes may still change
+  in a later release, which will say so.
+- Each package's `VERSION.txt` says Release. The guides no longer call the
+  packages previews, and the issue form for what worked and what did not is
+  called Feedback.
 
 ## Known limitations
 
@@ -118,8 +78,12 @@ pre-commit runs it whenever the file changes.
 - <!-- previews --> The Windows window has been checked only automatically,
   on GitHub's Windows test machines: it opens, and the plug-in validator's window tests
   pass. Nobody has tried it in a Windows host or with a screen reader yet.
-- <!-- full releases --> The Windows window has not been tried with a screen
-  reader yet.
+- <!-- full releases --> Not verified on this release's files, and to follow
+  it: an independent walkthrough of the guides by someone outside the
+  project; listening in any host; the loading-responsiveness qualification;
+  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
+  and GarageBand's Latency changes and recent files ([checks
+  left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
 - <!-- generated -->
 - <!-- previews --> A developer preview. The project has tried previews in
   REAPER, GarageBand and Audacity on one Mac and checks every package
@@ -182,8 +146,10 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.22.87 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux, of the examples folder in
+- Checks of the changes since 0.23.2 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux, of each package's
+  `VERSION.txt`, and, on Linux, of the release's notes. Those of 0.23.2's changes
+  included automated tests of the examples folder in
   every package, the Mac installer's removal of unchanged examples from
   `presets/` (on a simulated earlier installation), the new messages, on
   macOS a focused Mix box after a preset, the licence files in every package
@@ -196,7 +162,8 @@ pre-commit runs it whenever the file changes.
   10.4.15 (Audio Unit) exported three echoes 0.3 s apart, and none when
   bypassed, and showed a preset's value in the Mix box; Apple's
   auval passed on both architectures. That build lacked the window's
-  examples-folder hint, which this version adds. On the signed 0.22.87 Apple silicon
+  examples-folder hint, which 0.23.2 added; a local build of 0.23.2's
+  source showed it in REAPER and GarageBand. On the signed 0.22.87 Apple silicon
   packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its
   saved Gain with the stereo echo, refused a 44.1 kHz preset while the
   48 kHz echo played with no dropout in a recording, stayed silent after a
@@ -207,8 +174,9 @@ pre-commit runs it whenever the file changes.
   with GarageBand's own controls, and exports held the echo, and none when
   bypassed. Those results were measured in recordings and renders, not
   listened to. Nobody has used the 32-bit plug-in
-  in a host yet. For 0.22.87, 0.22.79, 0.22.68, 0.22.41, 0.22.33 and
-  0.22.27, see
+  in a host yet. For 0.23.2, 0.22.87, 0.22.79, 0.22.68, 0.22.41, 0.22.33
+  and 0.22.27, see
+  [0.23.2's notes]({base}/releases/tag/v0.23.2),
   [0.22.87's notes]({base}/releases/tag/v0.22.87),
   [0.22.79's notes]({base}/releases/tag/v0.22.79),
   [0.22.68's notes]({base}/releases/tag/v0.22.68),
