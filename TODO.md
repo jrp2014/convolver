@@ -719,16 +719,20 @@ only after the plan's
 and the owner's decision its row names, and keeps its
 [non-negotiables](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#non-negotiables).
 
-- [ ] **EDGE-1 — A filter for every sample rate in one plug-in state.** For
-  a player that runs the plug-in at each track's own rate, which no offline
-  conversion can serve; first in the edges since 23 November 2026. Users of
-  other players ask which filter plays after a rate change (jrp's review of
-  0.22.17); `native.journeys` checks what Convolver does today (HOST-17).
-  **Done when** a list's
-  entries that fit are saved in the state, the host's rate plays and a rate
-  change crossfades, the window and Copy Diagnostics name the entry that
-  plays, other rates refused as now; needs jrp's decision on the state
-  format. Effort M.
+- [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
+  Today the plug-in selects and saves one entry. Choose the original list
+  again if the track needs another entry. Planned after 1.0 for native-rate
+  playlists and tracks whose input or output counts change.
+  **Done when** one saved project plays the matching entries after rate and
+  channel changes and after reopening without the source files, with the
+  window closed. A host rate restart begins with the matching entry. A live
+  replacement on compatible buses keeps the existing crossfade. The window
+  and Copy Diagnostics name what plays. When nothing fits, keep the list
+  and say what is audible and which format would work. A refused import
+  leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
+  covers the current journey test and the saved format still to review.
+  With no match and a crossover in the list, even plug-in bypass stays
+  silent. Explain why and give a matching rate and channel setup. Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.
