@@ -67,6 +67,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews | No code |
+| **ROBUST-16** | Find why one reopened render of 1.0's VST3 in REAPER was silent: read the restore-to-`process()` handover for a race that plays zeros, and have `reaper_check.py` record the meter during the reopened playback | Seen once in four runs on 6 December 2026 ([record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)); named in 1.0's release notes |
 | **CI-87** | Make `vst3.adapter`'s `estimate_waits` read the activation log reliably on Windows | Failed once in CI on 6 December 2026; a recognised flake until fixed |
 
 ### Depends on
@@ -96,7 +97,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What remains | The decision |
 | --- | --- | --- |
-| **REL-1**, **PLUG-20** | A production candidate and its evidence file, with the short Mac smoke test on its files as the host evidence; verified minimum versions; the dependency check against the signed-off licence review; the VST logo in the window (optional) | jrp's authorization of 1.0 once the remaining [production gates](docs/develop/releasing.md#production-gates) pass; the signed previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were built from their tags |
+| **REL-1**, **PLUG-20** | The production draft of 1.0 from its signed candidate and evidence (authorized by jrp, 6 December 2026), then publishing it; the VST logo in the window (optional) | jrp publishes the draft |
 
 ### Parked
 
@@ -131,12 +132,14 @@ Foundation items are parked by owner decision instead.
   [review of 0.22.87](docs/archive/reviews/2026-12-05-licence-review.md),
   5 December 2026, found libsndfile's ALAC code and jrp chose
   GPL-3.0-or-later for the programs that contain it; jrp signed it off the
-  same day; **remains** confirming that the 1.0 candidate's packages hold
-  the same dependencies, or reviewing any that changed). The pipeline's production path exists and
-  refuses while `production_enabled` is false. The published 0.22.27,
+  same day; the 1.0 candidate's packages hold the same dependencies,
+  [rechecked](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#dependency-recheck)
+  on 6 December 2026). jrp authorized 1.0 on 6 December 2026, so
+  `production_enabled` is true. The published 0.22.27,
   0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 previews were [signed and notarized](docs/develop/releasing.md#sign-a-macos-candidate)
-  from their tags on both Mac architectures; **remains** a production
-  candidate and its evidence file, whose host evidence is the short Mac
+  from their tags on both Mac architectures. The signed 1.0.0 candidate
+  ([run 47655565537](https://github.com/jrp2014/convolver/actions/runs/47655565537))
+  has its evidence file, `packaging/evidence/1.0.0.json`, whose host evidence is the short Mac
   smoke test on its files, one test for each installer (which counts for
   its ZIP too; jrp, 6 December 2026), format and architecture, with the
   rates and layouts it covered (jrp, 5 December 2026: 1.0 is treated as a
@@ -382,6 +385,18 @@ upstream, or state support in FFmpeg's `lv2` filter
 
 ## Compatibility and robustness
 
+- [ ] **ROBUST-16 — A silent render after reopening, once.** In jrp's
+  smoke test of the signed 1.0.0 (6 December 2026,
+  [record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)), the first of
+  four `reaper_check.py` runs with the Apple silicon VST3 rendered the
+  reopened project as exact zeros, though Status read "Filter loaded" on
+  reopening and while playing, and Convolver's log and saved state matched
+  the passing runs'; the run overlapped `auval` in another process.
+  Zeros rather than the dry signal point at the plug-in holding back its
+  output, or at REAPER feeding it nothing. **Done when** a cause is found
+  and fixed with a regression test, or `reaper_check.py`, recording the
+  meter during the reopened playback, has passed repeated runs under the
+  same load and jrp closes it.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts

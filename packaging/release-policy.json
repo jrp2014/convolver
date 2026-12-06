@@ -132,7 +132,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-windows-x86_64.zip",
@@ -152,7 +154,9 @@
       "evidence": [],
       "production": {
         "signed": true,
-        "unverified": []
+        "unverified": [
+          "uninstall"
+        ]
       },
       "artifact": "Convolver-{version}-macos-arm64.zip",
       "max_glibc": null
@@ -171,7 +175,9 @@
       "evidence": [],
       "production": {
         "signed": true,
-        "unverified": [],
+        "unverified": [
+          "uninstall"
+        ],
         "host_execution": [
           "native-intel",
           "rosetta"
@@ -195,7 +201,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-linux-x86_64.zip",
@@ -217,7 +225,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-windows-x86.zip",
@@ -275,7 +285,7 @@
     }
   },
   "macos_signing_team_id": "58A6BBQESX",
-  "production_enabled": false,
+  "production_enabled": true,
   "test_tools": {
     "pluginval": {
       "upstream": "https://github.com/Tracktion/pluginval",
