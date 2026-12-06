@@ -114,7 +114,6 @@ step. A correctness regression still goes first whenever one is found.
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
-| **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
@@ -414,19 +413,13 @@ upstream, or state support in FFmpeg's `lv2` filter
   needs jrp's decision before any syntax changes. After 1.0. **Done when**
   jrp has chosen whether to add one, and which, from a short comparison of
   the candidates against the current format.
-- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' files are
-  kept and checked, with the LV2 and Audio Unit state of 0.14.0, 0.18.29,
-  0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87
-  and 0.23.2
+- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews' and
+  1.0.0's files are kept and checked, with the LV2 and Audio Unit state of
+  0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
+  0.22.79, 0.22.87, 0.23.2 and 1.0.0
   ([upgrade tests](tests/upgrade/README.md)).
   **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
   and checked.
-- [ ] **COMPAT-2 — Which released builds' files to keep from 1.0.** Every
-  folder in `tests/upgrade/` stays; from 1.0, only formal releases and the
-  previews that change the saved state are captured (jrp, 4 December 2026,
-  [decisions](docs/project/decisions.md#releases)). **Remains** that rule
-  in the [upgrade tests' guide](tests/upgrade/README.md) and the release
-  steps at 1.0. **Done when** both say it.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
