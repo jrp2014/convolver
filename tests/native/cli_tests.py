@@ -254,6 +254,42 @@ def failure_message_tests(d):
         assert '\n  Fix: ' in message, message
         shown = 'standard output' if args[args.index('--output') + 1] == '-' else str(out)
         assert ('is incomplete' in message and shown in message) == incomplete, (args, message)
+    # DIAG-29: a write that fails part way names standard output and the
+    # system's words, with a fix about the reader. /dev/full refuses every write.
+    full_device = Path('/dev/full')
+    if full_device.exists():
+        with full_device.open('wb') as full:
+            p = subprocess.run(
+                [EXE, '--filter', str(ir), *[str(a) for a in raw_args]],
+                input=struct.pack('<2f', 0.5, 0.25) * 8192,
+                stdout=full,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        message = p.stderr.decode()
+        assert p.returncode != 0, message
+        for text in (
+            'cannot write the audio to standard output: writing stopped part way',
+            '(No space left on device).',
+            'Fix: Check that the disk or device',
+            'is incomplete',
+        ):
+            assert text in message, (text, message)
+        assert 'System error' not in message, message
+    # A pipe whose reader has gone: the next program is to blame. The read end
+    # closes before any input arrives, so the first write fails.
+    if os.name == 'posix':
+        p = subprocess.Popen(
+            [EXE, '--filter', str(ir), *[str(a) for a in raw_args]],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        p.stdout.close()
+        _, errors = p.communicate(struct.pack('<2f', 0.5, 0.25) * 8192, timeout=60)
+        message = errors.decode()
+        assert p.returncode != 0, message
+        assert 'Fix: Check that the next program' in message, message
     # The CLI replaces an existing output, as command-line tools usually do.
     out.write_bytes(b'not audio')
     call(['--filter', ir, '--input', good, '--output', out])
@@ -306,7 +342,7 @@ def refused_sound_filter_tests(d):
     cases = (
         (garbage, ['refused-garbage.wav', 'Format not recognised', 'Export it again']),
         (truncated, ['refused-truncated.wav', 'truncated or invalid RIFF/WAVE size']),
-        (wide, ['refused-wide.wav', 'channels 1..256']),
+        (wide, ['refused-wide.wav', 'it has 300 channels', 'Cause: Convolver reads sound files with 1 to 256']),
     )
     for ir, texts in cases:
         message = call(['--filter', ir, '--input', good, '--output', out], ok=False).stderr.decode()

@@ -979,12 +979,9 @@ is archived. The macOS candidates use Ninja and Windows Visual Studio
 (CI-10). Both macOS candidates build on macOS 26 runners (`macos-26` for
 arm64, `macos-26-intel` for x86-64) with the newest Xcode there
 ([compilers and CI machines](build.md#compilers-and-ci-machines), CI-43)
-and a macOS 14 deployment target, the
-[proposed minimum system](releasing.md#candidates). No CI job runs a
-candidate on macOS 14 (GitHub retired that image; CI-19), though the draft
-release's clean-machine jobs install the macOS packages on macOS 15, the oldest GitHub has
-(REL-11): `verify_artifact.py` fails
-any binary whose `minos` is newer than 14.0, but it cannot see a newer macOS
+and a macOS 15 deployment target. The draft release's clean-machine jobs install
+each package on macOS 15 on its own architecture. `verify_artifact.py` fails
+a binary whose `minos` is newer than 15.0, but it cannot see a newer macOS
 API used without an availability check. See the
 [qualification record](releasing.md) for external gates.
 

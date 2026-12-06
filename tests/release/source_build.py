@@ -45,7 +45,7 @@ def run(
             '-DCONVOLVER_FFT_BACKEND=' + backend,
             '-DCONVOLVER_LEGACY_TESTS=OFF',
             '-DFETCHCONTENT_FULLY_DISCONNECTED=ON',
-            '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0',
+            '-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0',
         ]
         if pffft_source:
             configure.append('-DCONVOLVER_PFFFT_SOURCE_DIR=' + str(pffft_source))

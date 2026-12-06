@@ -70,10 +70,14 @@ jobs:
           # CI-71: the second Windows entry builds everything for 32-bit x86
           # (arch and triplet; the other entries use x64) and runs the same
           # tests without pluginval, whose Windows release is 64-bit only.
+          # CI-84: "ready" marks the one entry beyond Linux that a ready pull
+          # request changing only portable code runs: the Apple silicon job
+          # builds the core with Accelerate and loads the plug-in in the
+          # validator (jrp, 6 December 2026).
           VST3: |
             [
               {"os": "ubuntu-latest", "fft": "AUTO", "tests": "-L vst3", "targets": "--target convolver_vst3_suite"},
-              {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"},
+              {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'", "ready": true},
               {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
                "tests": "-LE 'repository|consumer'"}
@@ -226,6 +230,40 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
           ${{ matrix.tests }}
+      # CI-83: a copy of the VSTHost archive whose SHA-256 vsthost.sha256
+      # records, so a new upstream build or an unreachable site does not empty
+      # the cache; with no verified copy the check warns and is skipped
+      # (docs/develop/ci.md#action-versions-and-dependency-caches).
+      - name: Restore the x86 VSTHost archive
+        id: vsthost-cache
+        if: matrix.arch == 'Win32'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
+      - name: Start the current Win32 build in x86 VSTHost
+        id: vsthost
+        if: matrix.arch == 'Win32'
+        shell: pwsh
+        run: >-
+          ./tests/vst3/vsthost.ps1
+          -Module build-vst3/VST3/Release/Convolver.vst3/Contents/x86-win/Convolver.vst3
+          -WorkDirectory "$env:RUNNER_TEMP/vsthost-x86"
+          -Cache "$env:RUNNER_TEMP/vsthost-cache"
+      - name: Keep the x86 VSTHost archive
+        if: always() && steps.vsthost.outputs.stored == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
+      - name: Keep the VSTHost session log
+        if: always() && matrix.arch == 'Win32'
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsthost-x86-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vsthost-x86/Convolver.log
+          retention-days: 14
+          if-no-files-found: ignore
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/testing.md#load-timing-perf-9).

@@ -13,9 +13,9 @@ cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
 draft GitHub pre-release that jrp reads and publishes. The same workflow
-drafts a [production release](#production-gates), but refuses while
-production is disabled (`production_enabled` is false), until signing, clean
-installation and named-host qualification are done. The first preview, [0.12.12](https://github.com/jrp2014/convolver/releases/tag/v0.12.12),
+drafts a [production release](#production-gates), which refuses unless
+production is enabled (`production_enabled`, true since jrp authorized 1.0
+on 6 December 2026) and the release's evidence meets every gate. The first preview, [0.12.12](https://github.com/jrp2014/convolver/releases/tag/v0.12.12),
 was published on 8 November 2026. After
 publishing, jrp tells the people who already use the `.cfg` format where to
 find it.
@@ -38,13 +38,18 @@ tests each platform from that bundle with the [preview recipe](build.md#preview-
 and uploads packages with corresponding source. It has read-only
 repository permissions. Version numbers come from the root `VERSION` file.
 
-| Candidate | FFT backend | Minimum system (proposed, not yet verified) |
+| Candidate | FFT backend | Minimum system |
 | --- | --- | --- |
 | Windows x86-64 | PFFFT (built in) | Windows 11 |
 | Windows x86 (32-bit hosts, REL-28) | PFFFT (built in), baseline kernels | Windows 11 |
-| macOS arm64 | Accelerate | macOS 14 |
-| macOS x86-64 | Accelerate | macOS 14 |
+| macOS arm64 | Accelerate | macOS 15 |
+| macOS x86-64 | Accelerate | macOS 15 |
 | Linux x86-64 | PFFFT (built in) | Ubuntu 22.04 (glibc 2.35) |
+
+The macOS clean-machine jobs run each package on macOS 15. The Windows 11
+claim uses the Windows Server 2025 job for both Windows packages and the
+Windows 11 on Arm job for the x64 package under emulation. There is no
+native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
 
 The two macOS archives are separate. A universal package waits until both
 architectures have passed release qualification; a slice is not assumed to
@@ -116,7 +121,8 @@ the plug-in formats its package holds (the policy's `formats`).
 
 Every package holds the VST® 3 plug-in (`VST3/Convolver.vst3`), the tools in
 `bin/` (`convolver`, `convolver-preset`, `convolver-equalizer-apo`), the
-example presets in `presets/`, the first-use examples in `examples/first-use/`,
+example filters and their presets in `examples/`, with the first-use examples in `examples/first-use/`
+and the smoke test's listening clip at 48 and 44.1 kHz in `examples/host-audio/`,
 every user guide in `docs/use/` with its images in `docs/use/images/`, licence
 notices in `licenses/` and `VERSION.txt`. That file's first line is
 `Convolver X.Y.Z`, and its second says whether the package is a preview, from
@@ -126,8 +132,8 @@ incomplete." for `developer-preview`, "Release." for any other (REL-26:
 the staged file against it, and a sealed package's channel against the
 policy's). The two macOS packages also hold the
 Audio Unit, `Components/Convolver.component` (AU-5), with its own notices
-inside it and in `licenses/` (`Convolver-AU.txt`, `GPL-3.0.txt`,
-`audiounitsdk.txt`). The Linux package also holds the LV2 bundle,
+inside it and in `licenses/` (`Convolver-AU.txt` and `audiounitsdk.txt`;
+every package holds `GPL-3.0.txt`). The Linux package also holds the LV2 bundle,
 `LV2/convolver.lv2` (LV2-5: the library and its two Turtle files), built
 against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
@@ -167,7 +173,7 @@ What the candidates check automatically, on the runner that built each one:
 | Check | What it shows |
 | --- | --- |
 | `release.stage` and `package_smoke.py` (staged, then after the ZIP is unpacked into a folder with spaces and `ü`) | Every file above is present; the tools run from the moved folder and reproduce the shipped presets and first-use renders; the VST3 validator and probe load each example preset; on macOS both bundles' signatures hold and the component passes `au.bundle`'s checks (identities, version, one exported symbol, macOS libraries only, notices); the logo is Steinberg's file and each guide that mentions VST shows it from inside the package; the plug-in's credits carry the wording |
-| `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 14, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
+| `verify_artifact.py` | The file inventory and checksums, the architecture, macOS 15, or on Linux glibc 2.35 and GCC 12's libstdc++, as the floor, no libraries beyond the system's in any binary (the component's included), the corresponding-source archive, and the required notices for the platform's formats; a Release build whose global flags, and the compile commands of everything the packaged binaries are built from (CMake's file API report for Release, which `candidate.py` asks for: each binary's own sources, its Release link line and the OBJECT libraries it takes; `compile_options_tests.py` tests the report and the check together), ask for no particular processor: no `-march`, `-mcpu`, AVX, FMA, other extension beyond the x86-64 baseline that the check lists, or `/arch:AVX*`, except AVX2 and FMA on the AVX2 kernels' one file, chosen at run time (REL-29) |
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with three receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
@@ -454,11 +460,8 @@ full releases only. Its merge makes the tag.
    the ZIP's files in place, the signatures, the installed Audio Unit through
    `auval -strict`), the installed VST3 library loads, the installed CLI
    renders a first-use example, and the shipped `uninstall.sh` must remove
-   every installed file. Two gaps remain against the
-   [minimum systems](#candidates). GitHub retired its macOS 14 images on
-   2 November 2026, so nothing runs on macOS 14 itself; macOS 15 is the
-   oldest GitHub has, and the job moves to the next oldest when GitHub
-   retires it. GitHub has no Windows 11 image for x86-64, so the Windows 11
+   every installed file. The jobs exercise the [minimum systems](#candidates).
+   GitHub has no Windows 11 image for x86-64, so the Windows 11
    job runs the x86-64 package, and an x86-64 Python, under Windows' own x64
    emulation on Arm, as a Windows 11 Arm computer would; an x86-64 Windows 11
    computer is not tried. GitHub's Windows images include the Visual C++
@@ -535,7 +538,9 @@ full releases only. Its merge makes the tag.
    session fetches them (0.19.21's and 0.22.10's: job `capture` in `au.yml`
    at commit 33f9e2b, #404; 0.22.27's to 0.22.41's at commit 24fedf47, #468,
    run 46613911730; 0.22.68's at commit ca977d06, #506, run 47224824832;
-   0.22.79's at commit aed67550, #515, run 47429736385; a base64 archive
+   0.22.79's at commit aed67550, #515, run 47429736385; 0.22.87's at commit
+   89aa2016, #539, run 47553061810; 0.23.2's at commit 7efc11b4, #564,
+   run 47640702187; a base64 archive
    printed in the log, as for 0.18.29, can be too long to copy back from
    it). On a draft, start the
    workflow by hand ("Run workflow" on the branch), remove the job before
@@ -554,7 +559,7 @@ with the candidate’s version tag, full source commit and run ID, using an auth
 A nonzero exit blocks the draft. Verify the candidate hashes and clean-machine
 results from step 4, then review and publish as in step 5.
 
-`production_enabled` stays false for a preview. Release notes identify which
+A preview is drafted as a pre-release whatever `production_enabled` says. Release notes identify which
 Mac downloads carry Developer ID signatures. Windows previews remain unsigned.
 
 ## After publishing: make it findable
@@ -600,9 +605,13 @@ is 1.0: signed with an Apple Developer ID and notarized on macOS, and tested
 in CI elsewhere. The Windows packages stay unsigned, so Windows shows a
 SmartScreen warning, and the Windows and Linux plug-ins may ship without
 named-host tests, which the notes then list as not verified
-([decisions](../project/decisions.md#releases)).
-`production_enabled` is false in the [release policy](../../packaging/release-policy.json)
-until jrp authorizes the release; only the JSON value `true` turns it on
+([decisions](../project/decisions.md#releases)). Since 1.0 the Windows and
+Linux files may also ship without an upgrade test and the ZIPs without an
+uninstall test, which no check runs on the shipped files; the notes list
+those as not verified too (jrp, 6 December 2026).
+`production_enabled` in the [release policy](../../packaging/release-policy.json)
+stays false until jrp authorizes production releases, as he did for 1.0 on
+6 December 2026; only the JSON value `true` turns it on
 (REL-15: the policy check refuses anything but `true` or `false`). A
 production release needs every one of these, with evidence bound to the
 final file hashes:
@@ -610,13 +619,27 @@ final file hashes:
 - Apple Developer ID Application and Installer identities, notarization and
   final assessment, for both macOS packages.
 - Clean installation from a download, upgrade and uninstall, on machines at the
-  minimum system versions.
-- The [production qualification](host-testing.md#production-qualification) in
-  named hosts on macOS, projects moved between architectures, and state saved by the
-  previous release restored.
-- Callback timing under recorded workloads, and an independent tester's
-  walkthrough.
+  minimum system versions, using the [Windows jobs listed above](#candidates) for Windows 11.
+- A host test on macOS of each installer, for each plug-in format and
+  architecture, which also counts for its ZIP, whose files the installer
+  installs byte for byte (`macos_installer.py` checks that on every
+  candidate; jrp, 6 December 2026): for 1.0, the short
+  [smoke test](host-testing.md#smoke-test-for-a-preview) on the files the
+  installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
+  silicon, with the Intel package under Rosetta, including a project saved
+  by the previous release reopened (the smoke test's step 5). The fuller
+  [production qualification](host-testing.md#production-qualification)
+  waits until after 1.0.
 - A final dependency and licence review, and jrp's explicit authorization.
+
+1.0 is treated as a beta (jrp, 5 December 2026,
+[decision](../project/decisions.md#releases)): the independent walkthrough
+(REL-3), the [responsiveness qualification](#responsiveness-qualification)
+and the [checks left](../project/status.md#checks-left-before-publication)
+do not hold it back. The 1.0 release-notes pull request lists each one not
+done on the release's files as a known limitation, marked not verified.
+The shorter host test stands for later releases too until jrp decides
+otherwise.
 
 Promotion also needs every platform's files, matching sources and notices, and
 unchanged final hashes. Signing comes before the final hashes. A passing CI run
@@ -627,7 +650,8 @@ What production needs of each platform is in its `production` rules in the
 policy: `signed` (on macOS, also notarized) and `unverified`, the kinds of
 `required_production_evidence` it ships without. An unverified kind is not
 required, but a result given for it must still have passed, on the same
-bytes. [`promotion_gate.py`](../../scripts/release/promotion_gate.py) checks
+bytes. For the Intel Mac, `host_execution` lists the accepted ways to run
+the host. [`promotion_gate.py`](../../scripts/release/promotion_gate.py) checks
 them with `--production`, and also refuses a production file whose name says
 `preview`, or `unsigned` on a platform that is signed. The policy's `channel`
 must not be `developer-preview`, and every platform's files must have been
@@ -659,13 +683,40 @@ bare `https://` is refused, REL-23). A `host` entry also gives `formats`, the pl
 formats it tested (`vst3`, `au`, `lv2`), and `host`, `host_version` and
 `os_build`, each as text (`"host_version": "7.29"`, not a list or a number:
 the gate refuses anything else as it reads the file, REL-20), `architecture`,
-`sample_rates` (at least 44100, 48000 and 96000) and `channels` (at least 1
-and 2); a test that also covered other rates or layouts lists them too
-(REL-15). The release notes name only host tests the gate accepted. Where a platform's host tests are
+`sample_rates` and `channels`, the rates and channel counts it covered, at
+least one of each, every item a whole number (rates in Hz); the notes name
+them with the test (REL-1's gate for 1.0, which replaced REL-15's 44.1, 48
+and 96 kHz, mono and stereo, until jrp decides otherwise). The
+release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
 two entries, for example REAPER with `"formats": ["vst3"]` and GarageBand
 with `"formats": ["au"]`. A file may have one test per format.
+
+For the Intel Mac, also give `host_execution` as `rosetta` or `native-intel`,
+with `architecture` set to `x86_64` in both cases. Omit `host_execution` on
+all other platforms. The production gate rejects host evidence that gives it
+there. The release notes state which Intel host mode was tested. For example, after completing the [Intel host
+steps](host-testing.md#intel-mac-host-under-rosetta), a VST3 entry has this
+shape. Replace the placeholders with observations and include only files
+actually tested. Make a corresponding entry for the Audio Unit.
+
+```json
+{
+  "kind": "host",
+  "formats": ["vst3"],
+  "result": "passed",
+  "host": "REAPER",
+  "host_version": "<tested version>",
+  "os_build": "<macOS build>",
+  "architecture": "x86_64",
+  "host_execution": "rosetta",
+  "sample_rates": [44100, 48000, 96000],
+  "channels": [1, 2],
+  "record": "https://github.com/jrp2014/convolver/pull/NNN",
+  "files": {"Convolver-1.0.0-macos-x86_64.zip": "<tested ZIP SHA-256>"}
+}
+```
 
 To draft a production release, run "Draft preview release" as in
 [publishing](#publishing-an-unsigned-preview), with **release** set to
@@ -680,9 +731,13 @@ signed and that the Windows files raise a SmartScreen warning. What was
 tested comes from the evidence attached to the candidate, as the gate
 accepts it (REL-12, `verification_facts()` in `prepare_release.py`, whose
 facts the tests check). The gate judges each ZIP and installer on its own
-evidence, and so do the notes: they name each host test that holds, with its
-host, version, system build, record and formats, and which of the
-platform's files it holds for when not all of them; and they list as a
+evidence, with one exception: a macOS installer's host test also counts
+for its ZIP where the ZIP has no test of that format of its own
+(`counted_host_tests()`). The notes follow the gate: they name each host
+test that holds, with its host, version, system build, record, formats and
+the rates and layouts it covered, and which of the platform's files it
+holds for when not all of them, saying of an installer's test that counts
+for the ZIP that the installer installs the ZIP's files byte for byte; and they list as a
 known limitation each kind a platform's `unverified` rules let a file ship
 without and its evidence does not cover (for host tests, each format
 without one), naming a whole system, one architecture of it, or the files
@@ -696,9 +751,19 @@ not yet met, with the production notes.
 
 ## Licences and corresponding source
 
-Convolver, and FFTW when a build selects it, are GPL-2.0-or-later; the Audio
-Unit is distributed under GPL-3.0-or-later because of AudioUnitSDK's Apache-2.0
-licence ([Audio Unit licence](../use/plugins.md#audio-unit-licence));
+Convolver's source, and FFTW when a build selects it, are GPL-2.0-or-later.
+The programs built with Apache-2.0 code are distributed under
+GPL-3.0-or-later: the Audio Unit because of AudioUnitSDK, and the tools, the
+LV2 plug-in and the VST3 plug-in outside macOS because libsndfile includes
+Apple's ALAC code ([licences](../use/install.md#licences) lists them and says
+why). Every package therefore holds `licenses/GPL-3.0.txt`,
+`licenses/Apache-2.0.txt` and `licenses/Convolver-libsndfile.txt` (Apple's
+attribution) beside `licenses/libsndfile.txt`, from `packaging/licenses/` and
+`plugins/au/`. `verify_artifact.py` refuses a new package without them, or
+whose VST3 credits or LV2 description give the wrong licence, and the
+installer checks hold the installed copies to the same rule
+(`libsndfile_licence_problems()` in `contract.py`). A candidate built before
+them, such as a publishing dry run's, passes those checks without them.
 libsndfile is LGPL-2.1-or-later; the VST3 SDK is MIT; AudioUnitSDK is
 Apache-2.0 (`licenses/audiounitsdk.txt` in macOS packages); the built-in
 PFFFT, in the Linux and Windows packages, carries FFTPACK's NCAR licence and

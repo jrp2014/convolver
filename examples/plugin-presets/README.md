@@ -21,3 +21,10 @@ self-contained preset named after the directory, such as
 `repeat-48000-stereo.vstpreset`, so hosts that list presets by file name
 show what each one is. Presets made from the WAV and from the `.cfg` are
 identical, and keep the filter after the WAV and `.cfg` are removed.
+
+In a package, this file is `examples/README.md` and each example is a folder
+beside it, with the first-use examples in `examples/first-use/`. The
+listening clip for checks by ear in a host is in `examples/host-audio/`, at
+48000 Hz (`transients-48000-stereo.wav`) and 44100 Hz
+(`transients-44100-stereo.wav`): input audio to play through Convolver, not
+an impulse response.

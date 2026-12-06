@@ -1,8 +1,9 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Preserve recovered source/documents and archived review evidence.
+# Preserve the historical code and documents, archived evidence and the
+# files kept from published releases.
 exclude: >-
-  ^(archives/|historical/|source/|review/|docs/historical/|docs/archive/|tests/upgrade/[^/]+/)
+  ^(historical/|docs/historical/|docs/archive/|tests/upgrade/[^/]+/)
 
 repos:
   - repo: https://github.com/ryanrhee/shellcheck-py
@@ -72,6 +73,25 @@ repos:
         language: python
         pass_filenames: false
         always_run: true
+      # DOC-64: the user-guide website, staged from docs/use/ and built with
+      # the latest stable MkDocs NG, whose strict build refuses a missing
+      # page or anchor; its staging tests need no MkDocs.
+      - id: user-site-tests
+        name: User-guide website staging (DOC-64)
+        entry: python tests/user_site_tests.py
+        language: python
+        pass_filenames: false
+        files: >-
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|tests/user_site_tests\.py|\.pre-commit-config\.yaml)
+      - id: user-site
+        name: User-guide website builds (DOC-64, latest stable MkDocs NG)
+        entry: python scripts/build_user_site.py --check
+        language: python
+        additional_dependencies:
+          - mkdocs-ng
+        pass_filenames: false
+        files: >-
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|\.pre-commit-config\.yaml)
       - id: repository-rules
         name: Repository rules (TODO IDs, docs index, plans, paths, SPDX, layout)
         entry: python scripts/check_repository.py
@@ -156,7 +176,7 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            tests/upgrade/run_upgrade\.py|
+            tests/upgrade/(capture|run_upgrade)\.py|
             tests/upgrade/harness_tests\.py|
             tests/upgrade/0\.14\.0/au\.json|
             tests/plugins/fixtures\.py|
@@ -191,6 +211,17 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
+      - id: compare-reaverb-tests
+        name: Paired REAPER comparison controls and blocked-host handling (EDGE-5)
+        entry: python tests/compare_reaverb_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/benchmarks/(compare_reaverb\.py|reaverb\.lua)|
+            scripts/reaper_check\.py|
+            tests/compare_reaverb_tests\.py
+          )$
       - id: workloads-tests
         name: Workload measurements' budget and ceiling verdicts (PERF-21)
         entry: python tests/native/benchmarks/workloads_tests.py

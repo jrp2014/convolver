@@ -222,13 +222,17 @@ std::vector<std::byte> vst3_preset(const HostState& state, const vst3::Controlle
 }
 
 namespace {
+// DIAG-29: what is wrong with a .vstpreset, in the user's words, after the
+// file's name.
+const std::string damaged = "it is a damaged VST3 preset: ";
+constexpr auto past_the_end = "its saved data runs past the end of the file";
 // The first chunk `id` ("Comp" or "Cont") in a .vstpreset's chunk list, or
 // none. A missing list, or a chunk outside the file, is refused.
 std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> bytes,
                                                      std::string_view id) {
     const auto list = read_le64(bytes.subspan(40));
     if (list == 0 || list > bytes.size() - 8 || !equal_text(bytes.subspan(list), "List"))
-        throw std::invalid_argument("damaged VST3 preset: no chunk list");
+        throw std::invalid_argument(damaged + "the list of what it holds is missing");
     auto entries = bytes.subspan(list + 4);
     const auto count = detail::read_le32(entries);
     entries = entries.subspan(4);
@@ -239,9 +243,7 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
         const auto offset = read_le64(entries.subspan(4));
         const auto size = read_le64(entries.subspan(12));
         if (offset > bytes.size() || size > bytes.size() - offset)
-            throw std::invalid_argument(std::string("damaged VST3 preset: ") +
-                                        (id == "Comp" ? "component" : "controller") +
-                                        " chunk out of range");
+            throw std::invalid_argument(damaged + past_the_end);
         return bytes.subspan(offset, size);
     }
     return std::nullopt;
@@ -250,7 +252,7 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
 
 HostState read_vst3_preset(std::span<const std::byte> bytes) {
     if (bytes.size() < vst3_header_bytes || !equal_text(bytes, "VST3"))
-        throw std::invalid_argument("not a VST3 preset file (no 'VST3' header)");
+        throw std::invalid_argument("it is not a VST3 preset: it does not start as one does");
     std::string class_id;
     for (auto b : bytes.subspan(8, 32)) {
         const auto c = upper(static_cast<char>(b));
@@ -267,14 +269,15 @@ HostState read_vst3_preset(std::span<const std::byte> bytes) {
                                     class_id + "), not Convolver (" + vst3_class_id() + ")");
     const auto chunk = vst3_chunk(bytes, "Comp");
     if (!chunk)
-        throw std::invalid_argument("VST3 preset holds no component state ('Comp' chunk)");
+        throw std::invalid_argument("it is a VST3 preset with no saved plug-in data");
     if (chunk->size() < 4)
-        throw std::invalid_argument("damaged VST3 preset: component chunk out of range");
+        throw std::invalid_argument(damaged + past_the_end);
     // As the plug-in reads it (vst3::read_state): a length, then the state;
     // anything after the state in the chunk is ignored.
     const auto length = detail::read_le32(*chunk);
     if (length < 12 || length > max_host_state_bytes || length > chunk->size() - 4)
-        throw std::invalid_argument("damaged VST3 preset: invalid state length");
+        throw std::invalid_argument(damaged + "the size it records for its data is not one "
+                                              "Convolver writes");
     return decode_host_state(chunk->subspan(4, length));
 }
 
@@ -292,12 +295,25 @@ vst3::ControllerState read_vst3_filter_name(std::span<const std::byte> bytes) {
     }
 }
 
+namespace {
+detail::AdvisedError<std::runtime_error> too_large_preset(const std::string& name) {
+    return detail::AdvisedError<std::runtime_error>(
+        {name + " is too large to be a Convolver preset",
+         "A .vstpreset that Convolver saves holds at most " +
+             std::to_string(max_host_state_bytes / (1024 * 1024)) +
+             " MiB of filter, and this file is larger, so it holds something else.",
+         "Choose a .vstpreset that a VST3 host saved from Convolver or that convolver-preset "
+         "made, or choose the filter itself (an IR file, .cfg or configuration list).",
+         {}});
+}
+} // namespace
+
 Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
     namespace fs = std::filesystem;
     const auto name = detail::utf8_string(path);
     std::error_code error;
     if (const auto size = fs::file_size(path, error); !error && size > max_vst3_preset_file_bytes)
-        throw std::runtime_error(name + " is too large to be a Convolver preset");
+        throw too_large_preset(name);
     // PERF-41: before opening it, as each platform's library opens and reads
     // a folder differently (found by the independent review).
     if (fs::is_directory(path, error))
@@ -343,7 +359,7 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
         step = text.size();
     }
     if (text.size() > max_vst3_preset_file_bytes)
-        throw std::runtime_error(name + " is too large to be a Convolver preset");
+        throw too_large_preset(name);
     const std::span bytes(reinterpret_cast<const std::byte*>(text.data()), text.size());
     Vst3PresetFile result{read_vst3_preset(bytes), {}};
     // The name is kept only while it still names this filter, as the plug-in

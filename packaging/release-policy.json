@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "channel": "developer-preview",
+  "channel": "release",
   "base_commit": "0bf77d003870bba9a72244f68efa9eb288010d7b",
   "dependencies": {
     "vst3sdk": {
@@ -110,7 +110,7 @@
       "url": "https://github.com/libsndfile/libsndfile/releases/download/{version}/libsndfile-{version}.tar.xz",
       "archive": "libsndfile.tar.xz",
       "directory": "libsndfile",
-      "license": "LGPL-2.1-or-later"
+      "license": "LGPL-2.1-or-later AND Apache-2.0"
     }
   },
   "vcpkg": {
@@ -132,7 +132,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-windows-x86_64.zip",
@@ -147,12 +149,14 @@
         "vst3",
         "au"
       ],
-      "baseline_candidate": "macOS 14",
+      "baseline_candidate": "macOS 15",
       "status": "unverified",
       "evidence": [],
       "production": {
         "signed": true,
-        "unverified": []
+        "unverified": [
+          "uninstall"
+        ]
       },
       "artifact": "Convolver-{version}-macos-arm64.zip",
       "max_glibc": null
@@ -166,12 +170,18 @@
         "vst3",
         "au"
       ],
-      "baseline_candidate": "macOS 14",
+      "baseline_candidate": "macOS 15",
       "status": "unverified",
       "evidence": [],
       "production": {
         "signed": true,
-        "unverified": []
+        "unverified": [
+          "uninstall"
+        ],
+        "host_execution": [
+          "native-intel",
+          "rosetta"
+        ]
       },
       "artifact": "Convolver-{version}-macos-x86_64.zip",
       "max_glibc": null
@@ -191,7 +201,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-linux-x86_64.zip",
@@ -213,7 +225,9 @@
       "production": {
         "signed": false,
         "unverified": [
-          "host"
+          "host",
+          "upgrade",
+          "uninstall"
         ]
       },
       "artifact": "Convolver-{version}-windows-x86.zip",
@@ -271,7 +285,7 @@
     }
   },
   "macos_signing_team_id": "58A6BBQESX",
-  "production_enabled": false,
+  "production_enabled": true,
   "test_tools": {
     "pluginval": {
       "upstream": "https://github.com/Tracktion/pluginval",

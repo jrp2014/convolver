@@ -101,8 +101,8 @@ TODO_ARCHIVE = 'docs/archive/todo/'
 FRAGMENTS = 'changes/'
 # Pages written for people using Convolver, which must name no TODO ID
 # (docs/develop/documentation.md#writing-rules): the user guides, the
-# README and the documentation index.
-USER_PAGES = ('README.md', 'docs/README.md')
+# README, the documentation index and the first-use examples' page.
+USER_PAGES = ('README.md', 'docs/README.md', 'examples/first-use/README.md')
 USER_FOLDERS = ('docs/use/',)
 # The Execution priorities of TODO.md (DOC-48): every open item, or part of one, is in
 # one of its tables. A table row names an item by its ID, by a range such as

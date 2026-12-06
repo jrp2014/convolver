@@ -60,7 +60,7 @@ use these words for the files you give Convolver and for what a host saves.
 | IR file | A sound file holding one IR per channel: WAV, AIFF, CAF, FLAC and other formats Convolver reads. Used directly as a filter, or named by a `.cfg`. A headerless `.pcm` or `.raw` IR file is a raw filter ([IR file formats](configuration.md#ir-file-formats)) | IR sound file, audio file |
 | Sound file | Any file of audio samples: an IR file, or the input and output of the command-line tool. Used where the file's format matters | |
 | Configuration, `.cfg` | Convolver's text file that routes inputs through IRs to outputs ([configuration files](configuration.md)) | config, config file, filter configuration |
-| Configuration list | A text file that names several configurations or IR files; Convolver uses the first that fits the audio | list file |
+| Configuration list | A text file that names several configurations or IR files; Convolver uses the first that fits the audio, so one list can hold the filters for several sample rates and channel counts | list file |
 | Preset | A plug-in's filter and settings saved in the host's preset format (`.vstpreset`, `.aupreset` or an LV2 preset bundle) and loaded from the host's preset menu. A Convolver preset holds the whole filter. The host saves one from its preset menu, and `convolver-preset` makes one from a filter ([plug-in presets](presets.md)) | a `.cfg` or IR file |
 | Project | The host's saved document, which keeps Convolver's filter and settings as a preset does. Ardour calls it a session | |
 | Settings | Gain, Gain mode, Mix, Latency and Bypass, in Convolver's window; hosts list them as parameters, with the read-only Status ([settings](plugins.md#settings)) | |
@@ -72,7 +72,7 @@ use these words for the files you give Convolver and for what a host saves.
 | --- | --- |
 | Room-correction or crossover filter | A filter-design program such as DRC, REW or Audiolense makes it from measurements of your speakers in your room. Export it as IR files at the sample rate you play at, one set for each rate. For programs that write one mono IR file per channel, use a `.cfg` that names each file ([one IR file per channel](configuration.md#one-ir-file-per-channel)); some write the `.cfg` too ([other programs](other-programs.md)) |
 | Reverb | An IR recorded in a real space, such as those listed in [free impulse responses](free-impulse-responses.md) |
-| Filters to try | The download's `presets/` and `examples/first-use/` folders hold small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
+| Filters to try | The download's `examples/` folder holds small example IR files, with `.cfg` files that name them ([your first filter](first-filter.md), [your first sound in a host](first-sound-in-a-host.md)) |
 | `.cfg` | Written by a filter-design program, or by hand in a text editor ([configuration files](configuration.md)); `convolver --validate` checks it |
 | Configuration list | Written by hand, one configuration or IR file per line ([paths and configuration lists](configuration.md#paths-and-configuration-lists)) |
 | Preset | Saved from the host's preset menu, or made from an IR file, `.cfg` or configuration list with `convolver-preset` ([plug-in presets](presets.md)) |

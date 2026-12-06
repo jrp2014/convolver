@@ -494,7 +494,18 @@ Release builds on Linux (PFFFT), macOS and Windows, with the validator and
 pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
 (`-A Win32`, vcpkg's `x86-windows-static-md`) and runs the same tests
 without pluginval, whose Windows release is a 64-bit program that cannot
-load a 32-bit plug-in; no package is built for 32-bit Windows. The
+load a 32-bit plug-in. The Win32 job also opens the module it just built in
+[VSTHost 1.58 x86](https://www.hermannseib.com/english/vsthost.htm)
+(CI-83). It requires a fresh Convolver log from that VSTHost process showing
+stereo input and output, a positive sample rate and a positive block size.
+The job retains the log for 14 days. This check covers loading and audio
+setup. VSTHost comes from an Actions cache of the archive whose SHA-256
+`tests/vst3/vsthost.sha256` records, and is downloaded only when the cache
+holds no copy with that digest. If that download fails, or the publisher's
+archive has a different SHA-256, the step warns, names the new digest and
+skips the check rather than fail a change it does not concern; after
+checking the new release, record its digest in that file
+([caches](ci.md#action-versions-and-dependency-caches)). The
 workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
 Linux side by side: every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an
@@ -698,7 +709,9 @@ Five CTest tests run when the adapter is built (label `au`):
   in its own field so that leaving it changes nothing, while the other
   slider leaves it alone, typing again after Return, a box left unchanged
   setting nothing (neither its rounded text nor a value older than a host
-  change), a host change moving the slider), the window following the
+  change), a host change moving the slider while a half-typed Mix stays
+  in the field, and a restored preset updating that field after Return
+  while it still has focus), the window following the
   host window's light and dark appearance, the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, Manual and a host change

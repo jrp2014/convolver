@@ -27,8 +27,9 @@ This page describes the current portable parser, not the old Windows installer.
 - Paths are relative to the file that names them. Use relative paths so a setup
   can be copied to another computer; Windows drive paths fail on macOS/Linux.
 - A configuration list names several configurations; the first that matches the input's
-  sample rate and channel count is used. Check any file with `--validate` or
-  `--inspect`.
+  sample rate and channel count is used, so one list can hold the filters for
+  several sample rates and channel counts. Check any file with `--validate`
+  or `--inspect`.
 
 ## The simplest filter: an IR file
 
@@ -296,8 +297,10 @@ match them. See [speaker labels](command-line.md#speaker-labels).
 ## IR file formats
 
 An IR file can be any sound file libsndfile reads, such as WAV, RF64, W64,
-AIFF, CAF, FLAC or Ogg Vorbis. Its sample rate must be the configuration's. The
-[preview packages](install.md#what-a-preview-package-contains)' tools and
+AIFF, CAF, FLAC or Ogg Vorbis. Its sample rate must be the configuration's:
+for audio at several rates, make an IR file or `.cfg` for each and name them
+in a [configuration list](#paths-and-configuration-lists). The
+[packages](install.md#what-a-package-contains)' tools and
 their Linux and Windows plug-ins read no FLAC or Ogg files (the Mac plug-ins
 read FLAC); [FLAC and Ogg](command-line.md#flac-and-ogg) says how to work
 around that.
@@ -375,6 +378,14 @@ nested list filename per nonblank line:
 filters/room-44100.cfg
 filters/room-48000.cfg
 ```
+
+A list is how one filter file covers audio in several formats: give an entry
+for each sample rate and channel count you play, and Convolver uses the one
+that matches. The command line chooses the entry for each input file, so
+files in different formats need no other filter. A plug-in chooses it for
+the host's rate and channels when you choose the list, and the project keeps
+that entry; after the host changes rate, choose the same list again
+([loading a filter](plugins.md#loading-a-filter)).
 
 Rendering selects the first entry matching the input sample rate and channel
 count. `--output-channels N` adds an output-count constraint. Inspection and

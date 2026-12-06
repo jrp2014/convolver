@@ -219,7 +219,8 @@ From the top, the window has:
   put Convolver on a stereo track instead." While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
-  what plays at the current settings.
+  what plays at the current settings, and that Convolver's examples folder
+  has filters to try.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
@@ -238,7 +239,9 @@ From the top, the window has:
   Clip-safe plays until the filter is estimated, or that the filter has no
   figure (silence).
   Moving or resetting a slider drops a value you had not finished typing
-  in its own box.
+  in its own box. On macOS, a host or preset change preserves a value you
+  are still typing. After you press Return, the box follows host and preset
+  changes even while it has keyboard focus.
   Leaving a box without changing it sets nothing, so the rounded value it
   shows does not replace a more exact one, or one the host has set since.
   Mix is labelled Dry and Wet at its ends. When there is no dry signal

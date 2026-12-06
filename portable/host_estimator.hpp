@@ -82,11 +82,11 @@ namespace detail {
 // search beyond it waits on its thread, still queued, so wait() runs it in place for an activation,
 // as for any queued search; searches that wait() runs are not counted. Tests only:
 // force_search_limit() sets it (0 restores the processor count); hold_search_slot() takes (true) or
-// gives back (false) one slot as a search does, so a test can keep searches queued;
+// gives back (false) one slot as a search does, returning whether it took the slot;
 // searches_at_once_peak() gives the most slots held at once since the last call, and resets it to
 // the slots held now. The hooks change process-wide state.
 void force_search_limit(std::size_t limit) noexcept;
-void hold_search_slot(bool hold);
+bool hold_search_slot(bool hold, bool cancelled = false);
 std::size_t searches_at_once_peak() noexcept;
 } // namespace detail
 

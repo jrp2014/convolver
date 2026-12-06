@@ -215,6 +215,25 @@ void content_tests() {
                 "waiting for the host is plain");
     }
 
+    // REL-32 (jrp's 0.23.0 smoke test, 6 December 2026): with no filter, a
+    // window that chooses files drops the fix, which its Choose Filter
+    // button says, but still names the examples folder; one that cannot
+    // choose files keeps the whole fix.
+    {
+        HostReport empty;
+        empty.status.status = HostStatus::no_filter;
+        empty.plays = "Audio passes unchanged.";
+        empty.fix = "Choose a filter. Convolver's examples folder has filters to try.";
+        empty.action = "choose filter";
+        const auto chooses = window_content(&empty, true);
+        require(chooses.fix.empty() && chooses.note == host_examples_hint &&
+                    chooses.message_shown() && chooses.filter_name == "No filter loaded",
+                "no filter, Choose Filter: " + chooses.note);
+        const auto presets = window_content(&empty, false);
+        require(presets.fix == empty.fix && presets.note.empty(),
+                "no filter, presets only: " + presets.note);
+    }
+
     // No report: the window says so and how to recover.
     const auto none = window_content(nullptr, true);
     require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
