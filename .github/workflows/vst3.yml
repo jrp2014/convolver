@@ -74,11 +74,15 @@ jobs:
           # request changing only portable code runs: the Apple silicon job
           # builds the core with Accelerate and loads the plug-in in the
           # validator (jrp, 6 December 2026).
+          # CI-86: the load-timing harness's self-test (label
+          # backend-independent) runs in the native jobs' full builds; the
+          # 32-bit entry keeps it, as no native job is 32-bit.
           VST3: |
             [
               {"os": "ubuntu-latest", "fft": "AUTO", "tests": "-L vst3", "targets": "--target convolver_vst3_suite"},
-              {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'", "ready": true},
-              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer'"},
+              {"os": "macos-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer|backend-independent'",
+               "ready": true},
+              {"os": "windows-latest", "fft": "AUTO", "tests": "-LE 'repository|consumer|backend-independent'"},
               {"os": "windows-latest", "fft": "AUTO", "arch": "Win32", "triplet": "x86-windows-static-md",
                "tests": "-LE 'repository|consumer'"}
             ]

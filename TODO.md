@@ -834,7 +834,11 @@ and the owner's decision its row names, and keeps its
   of it in the native macOS jobs and the Intel package builds. CTest took
   about 86% of each native macOS job, so profile its numerical stress
   tests first ([CI-32](#developer-tooling) is one way to act on them).
-  After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
+  CI-86 measured the rest on 6 December 2026: the native macOS job's
+  Accelerate and FFTW builds (Debug with sanitizers) spend about 3 minutes
+  each in CTest, the serial load-timing tests take 1 to 2 minutes in each
+  macOS plug-in job, and the Intel candidate's Audio Unit and VST3
+  lifecycle tests 5 minutes of processor time. After 1.0. **Done when** a full run spends fewer macOS runner-minutes,
   measured before and after with the same test cases, FFT backends and
   sanitizers, and coverage is unchanged.
 

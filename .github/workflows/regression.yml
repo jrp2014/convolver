@@ -59,8 +59,12 @@ jobs:
               # AUTO is Accelerate on macOS (FFT-3), which the step below
               # builds, so the main macOS build names FFTW to keep testing it
               # (wisdom and measured plans) and to compare the backends.
+              # CI-86: the Mac ships neither PFFFT nor Ooura, and the Linux
+              # Clang job runs both under ASan and UBSan, so on macOS they
+              # are Release builds without sanitizers (about 9 times faster
+              # there); Accelerate stays Debug with sanitizers.
               {"os": "macos-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
-               "fft": "FFTW"}
+               "fft": "FFTW", "backend_build": "Release", "backend_sanitizers": "OFF"}
             ]
         run: >-
           python3 scripts/ci_scope.py --workflow regression --github-output "$GITHUB_OUTPUT" --matrix unix=UNIX
@@ -145,11 +149,10 @@ jobs:
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
           cmake --build --preset core-only --parallel "$CMAKE_BUILD_PARALLEL_LEVEL"
-          # CI-41: g++'s full build is Release like this one, so it leaves out
-          # the backend-independent label; the Clang jobs' full builds are
-          # Debug with sanitizers, so their core-only Release build keeps it.
+          # CI-41, CI-86: the backend-independent label runs once in each
+          # job, in its full build above.
           ctest --preset core-only --output-junit junit.xml --parallel "$CTEST_PARALLEL_LEVEL" \
-            ${{ matrix.cxx == 'g++' && '-LE backend-independent' || '' }}
+            -LE backend-independent
       # The default macOS build: AUTO must choose Accelerate and need no FFTW.
       - name: Configure Accelerate
         if: runner.os == 'macOS'
@@ -175,7 +178,8 @@ jobs:
       - name: Build and test the built-in PFFFT backend
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
+            -DCONVOLVER_SANITIZERS=${{ matrix.backend_sanitizers || matrix.sanitizers }} \
             -DCONVOLVER_FFT_BACKEND=PFFFT -DCONVOLVER_LEGACY_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-pffft
@@ -190,7 +194,8 @@ jobs:
       - name: Build and test the dependency-free Ooura backend
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build }} -DCONVOLVER_SANITIZERS=${{ matrix.sanitizers }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
+            -DCONVOLVER_SANITIZERS=${{ matrix.backend_sanitizers || matrix.sanitizers }} \
             -DCONVOLVER_FFT_BACKEND=OOURA -DCONVOLVER_LEGACY_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-ooura

@@ -151,12 +151,14 @@ jobs:
           "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK" -DCONVOLVER_LEGACY_TESTS=OFF
       - name: Build the component, CLI and tests
         run: cmake --build build-au
-      - name: Core, CLI, AU adapter and PLUG-2 harness
-        # The repository checks and package consumers run in the native jobs
-        # (docs/develop/testing.md#which-configurations-run-which-tests).
+      - name: AU adapter and PLUG-2 harness
+        # CI-86: the core and CLI suite runs in the VST3 workflow's macOS job,
+        # Release with Accelerate on the same image; the repository checks
+        # and package consumers run in the native jobs
+        # (docs/develop/ci.md#which-configurations-run-which-tests).
         run: >-
           ctest --test-dir build-au --output-on-failure --output-junit junit.xml
-          -LE 'repository|consumer'
+          --no-tests=error -L au
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/testing.md#load-timing-perf-9).
