@@ -18,10 +18,15 @@
   that follows the host's audio format: a plug-in keeps the whole list and
   switches to the matching entry when the host changes sample rate or
   channel counts, without the user choosing the list again (EDGE-1). The
-  order of work: the silent render after reopening and the Windows log
-  flake (ROBUST-16, CI-87); Codex's four audit pull requests (ROBUST-15,
-  PLUG-81, PERF-67, CI-80); behaviour-preserving groundwork (PLUG-72,
-  PLUG-71, LV2-10); EDGE-1 in two pull requests, the saved layout reviewed
+  order of work: Codex's four audit pull requests (ROBUST-15, PLUG-81,
+  PERF-67, CI-80); behaviour-preserving groundwork (PLUG-72, PLUG-71,
+  LV2-10); EDGE-1 in two pull requests, the saved layout reviewed
   by jrp first; the measured engine savings; meters, built-in presets and
   the ranked edges; then CI tidying in free slots. See
   [order after 1.0](../TODO.md#order-after-10).
+
+- **6 December 2026.** The silent render after reopening that 1.0's smoke
+  test found once (ROBUST-16) is parked unless it is seen again ("park the
+  silent render issue for now, unless we encounter it again"), and the
+  Windows log flake (CI-87) is parked for the moment too. See
+  [parked](../TODO.md#parked).
