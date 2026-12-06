@@ -206,7 +206,7 @@ before any audio plays starts at once; one loaded during playback fades in
   is opened while the host plays, or a setting such as Bypass changes. If
   playback stops before the result is taken, Status may say it is waiting
   again, and the filter stays selected either way.
-- **A configuration list** needs the rate and channels to choose its entry,
+- **Choosing a list before playback.** A configuration list needs the rate and channels to choose its entry,
   so it uses the ones the host last ran the plug-in with. Before the host
   has run it with them, the list is not loaded, and the window says: "Play
   audio once so Convolver can check the host's sample rate and channel
@@ -228,6 +228,14 @@ before any audio plays starts at once; one loaded during playback fades in
   the host is not playing audio through the plug-in at that moment, the
   advice adds the same step, for a host such as Audacity that runs the
   plug-in briefly at 44.1 kHz before it first plays.
+
+**If the track changes rate or channel counts later,** the plug-in keeps
+only the entry it chose. For example, if you opened a list on a 48 kHz
+track, the project saves its 48 kHz filter. If you switch to 96 kHz,
+choose the original list again to load its 96 kHz entry. Keep the list
+and its files if you need its other entries. A future version, planned
+after 1.0, will save the usable list with the project and select a
+matching entry automatically when the host changes format.
 
 LV2 knows its host's rate and channels from the start, so it checks every
 file at once.
