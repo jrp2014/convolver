@@ -231,11 +231,14 @@ struct Instance {
 
     // Audio side: run() and work_response(), and restore(), which never
     // runs at the same time as them.
-    HostProcessor* playing = nullptr; // What run() plays, adopted from `processors`.
-    std::uint64_t played = 0;         // Its HostProcessor::serial(), 0 for none.
-    std::uint64_t answered = 0;       // The newest request answered.
-    std::uint64_t refused_here = 0;   // A request run() answered itself with "load failed".
-    std::uint64_t reported = 0;       // The installed generation the notify port last named.
+    // What run() plays, adopted from `processors`: set only inside run(),
+    // which holds it, and cleared before run() returns, as a control call
+    // may free it then.
+    HostProcessor* playing = nullptr;
+    std::uint64_t played = 0;       // Its HostProcessor::serial(), 0 for none.
+    std::uint64_t answered = 0;     // The newest request answered.
+    std::uint64_t refused_here = 0; // A request run() answered itself with "load failed".
+    std::uint64_t reported = 0;     // The installed generation the notify port last named.
     std::array<char, max_path_bytes> reported_path{};
     std::size_t reported_length = 0;
     bool notify = false; // Send patch:Set with the reported path at the end of run().
@@ -698,9 +701,9 @@ void activate_locked(Instance& p) {
     }
     p.stage(std::move(next));
     // run() never runs during activate(), so the audio side is ours here:
-    // run() plays this processor from its first call, as one it has adopted.
-    p.playing = p.host();
-    p.played = p.playing ? p.playing->serial() : 0;
+    // run() plays this processor from its first call, as one it has adopted
+    // already rather than one built for a new Latency.
+    p.played = p.host() ? p.host()->serial() : 0;
     p.refused_mute = false;
     // Not asked for again unless chosen again, even if it could not be built.
     p.latency_settled.store(settings.latency, std::memory_order_relaxed);
@@ -1278,6 +1281,7 @@ void run(LV2_Handle handle, std::uint32_t frames) {
         *p.status = static_cast<float>(shown_status(p));
     report_faults(p);
     write_notification(p);
+    p.playing = nullptr; // `held` lets it go now.
 }
 
 void deactivate(LV2_Handle handle) {

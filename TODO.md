@@ -126,7 +126,7 @@ The groundwork that came first is merged: Codex's four pull requests
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
-| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 4's documented route | Whether Convolver resamples |
+| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 2's documented route | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 
 ### Parked

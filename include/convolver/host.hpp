@@ -1009,7 +1009,9 @@ class HostFilter {
         State() noexcept = default;
         // What an accepted load() commits: a filter, or none (`failed`: a
         // saved failed load); whether the filter it keeps does not suit
-        // the host, and whether it awaits validation (PLUG-27).
+        // the host, and whether it awaits validation (PLUG-27). load()
+        // refuses state that records a failed load and holds a filter, so
+        // `failed` never comes with `filter`.
         State(bool filter, bool failed, bool unsuited, bool awaiting) noexcept
             : holds_(filter   ? Holds::filter
                      : failed ? Holds::failed_load
@@ -1053,6 +1055,9 @@ class HostFilter {
     // The fault records, apart from the state: why the newest request was
     // refused (or the saved failure it restored), and why the last start
     // does not play, present exactly while state_.start() is not plays.
+    // Every call that sets one sets the other: load()'s commit, activate()
+    // (activation() finds a failure only for a filter, so it never records
+    // one that State would drop) and fail_activation().
     std::optional<HostFailure> load_failure_, start_failure_;
     Advice notice_;
     // faults(); the processor's totals at the last clear (the audio side's
