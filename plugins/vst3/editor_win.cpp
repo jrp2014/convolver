@@ -861,8 +861,8 @@ HWND Editor::make(const wchar_t* type, const std::wstring& text, DWORD style, in
 // annotation can try again on the same window thread.
 IAccPropServices* Editor::accessibility_service() {
     if (!accessibility_ && accessibility_com_)
-        CoCreateInstance(__uuidof(CAccPropServices), nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&accessibility_));
+        CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_IAccPropServices,
+                         reinterpret_cast<void**>(&accessibility_));
     return accessibility_;
 }
 
