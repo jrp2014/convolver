@@ -30,10 +30,11 @@ from pathlib import Path
 from contract import load_policy, platform_policy, sha256
 from promotion_gate import (
     check,
+    counted_host_tests,
     evidence_holds,
     host_covered,
+    host_rates_and_channels,
     host_tests,
-    passed,
     platform_files,
     production_problems,
     with_evidence,
@@ -152,8 +153,10 @@ def verification_facts(policy, candidate):
     platform's `unverified` rules let it ship without: a kind, or for host
     tests 'host:FORMAT' for each format without one. The gate judges each
     file on its own evidence, so one file of a platform can hold a host test
-    that another lacks. A kind the rules require and the evidence lacks is
-    the gate's to refuse, not the notes' to mention."""
+    that another lacks, except that a macOS installer's host test also counts
+    for its ZIP (`counted_host_tests`); such a test is marked `installed`,
+    since it ran on the installer. A kind the rules require and the evidence
+    lacks is the gate's to refuse, not the notes' to mention."""
     assets = {asset['name']: asset for asset in candidate['assets']}
     records = {record['id']: record for record in candidate['platforms']}
     kinds = policy['required_production_evidence']
@@ -163,12 +166,10 @@ def verification_facts(policy, candidate):
         rules = platform.get('production', {'signed': False, 'unverified': []})
         files = []
         found = platform_files(record, assets) if record else []
-        for index, (name, evidence, digest) in enumerate(found):
-            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest)]
-            tests = host_tests(evidence.get('evidence', {}))
-            held = [
-                f for f in platform['formats'] if passed(tests.get(f, {}), digest) and host_covered(tests[f], platform)
-            ]
+        for index, ((name, evidence, digest), tests) in enumerate(zip(found, counted_host_tests(platform, found))):
+            own = host_tests(evidence.get('evidence', {}))
+            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest, tests)]
+            held = [f for f in platform['formats'] if f in tests and host_covered(tests[f], platform)]
             hosts = [
                 dict(
                     {
@@ -177,6 +178,9 @@ def verification_facts(policy, candidate):
                         if key in tests[f]
                     },
                     format=f,
+                    sample_rates=host_rates_and_channels(tests[f])[0],
+                    channels=host_rates_and_channels(tests[f])[1],
+                    **({} if own.get(f) is tests[f] else {'installed': True}),
                 )
                 for f in held
             ]
@@ -255,6 +259,14 @@ def macos_signing_text(signers):
     )
 
 
+def coverage(rates, channels):
+    """A host test's rates and layouts in words: 'at 44.1 and 48 kHz on mono
+    and stereo tracks'."""
+    khz = [f'{rate / 1000:g}' for rate in rates]
+    layouts = [{1: 'mono', 2: 'stereo'}.get(count, f'{count}-channel') for count in channels]
+    return f'at {systems(khz)} kHz on {systems(layouts)} tracks'
+
+
 def production_lines(policy, candidate, docs, base, tag):
     """The opening paragraph's signing and host-test sentences and the
     generated known limitations of a full release, from its candidate records."""
@@ -281,33 +293,33 @@ def production_lines(policy, candidate, docs, base, tag):
         # Each distinct host test, with the files it holds for in each
         # format; formats are named together only when they hold for the
         # same files, and the files only when not all of them.
+        # A ZIP's test that ran on the installer is said to be the
+        # installer's, holding for the ZIP's identical files.
         tests = {}
         for file in fact['files']:
             for test in file['hosts']:
-                key = tuple((k, v) for k, v in test.items() if k != 'format')
-                labels = tests.setdefault(key, {}).setdefault(test['format'], [])
-                labels.append(file['label'])
+                key = tuple((k, v) for k, v in test.items() if k not in ('format', 'installed'))
+                ran, held = tests.setdefault(key, {}).setdefault(test['format'], ([], []))
+                (held if test.get('installed') else ran).append(file['label'])
         for test, formats in tests.items():
             host = dict(test)
             groups = {}
-            for f, labels in formats.items():
-                groups.setdefault(tuple(dict.fromkeys(labels)), []).append(f)
-            for labels, same in groups.items():
+            for f, (ran, held) in formats.items():
+                groups.setdefault((tuple(dict.fromkeys(ran)), tuple(dict.fromkeys(held))), []).append(f)
+            for (labels, held), same in groups.items():
                 which = '' if len(labels) == len(fact['files']) else f', with the {systems(labels)}'
+                if held:
+                    which += f", which installs the {systems(held)}'s files byte for byte"
                 mode = {'rosetta': ' under Rosetta on Apple silicon', 'native-intel': ' on Intel hardware'}.get(
                     host.get('host_execution'), ''
                 )
                 tested.append(
                     f'[{host["host"]} {host["host_version"]}]({host["record"]}) on {fact["system"]} '
                     f'({host["os_build"]}, {fact["architecture"]}{mode}) for {systems(FORMATS[f] for f in same)}'
-                    f'{which}'
+                    f'{which}, {coverage(host["sample_rates"], host["channels"])}'
                 )
     if tested:
-        sentence.append(
-            'Tested by hand in a host with the files below, at 44.1, 48 and 96 kHz on mono and stereo tracks: '
-            + '; '.join(tested)
-            + '.'
-        )
+        sentence.append('Tested by hand in a host with the files below: ' + '; '.join(tested) + '.')
     status = f'[status]({base}/blob/{tag}/docs/project/status.md)'
     # REL-17: what lacks a host test, by plug-in format, with the formats
     # each system (or architecture, or file) lacks named together.

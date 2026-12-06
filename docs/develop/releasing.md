@@ -616,13 +616,26 @@ final file hashes:
   final assessment, for both macOS packages.
 - Clean installation from a download, upgrade and uninstall, on machines at the
   minimum system versions, using the [Windows jobs listed above](#candidates) for Windows 11.
-- The [production qualification](host-testing.md#production-qualification) in
-  named hosts on macOS, including the Intel package on Intel hardware or under
-  Rosetta on Apple silicon, projects moved between architectures, and state saved by the
-  previous release restored.
-- Callback timing under recorded workloads, and an independent tester's
-  walkthrough.
+- A host test on macOS of each installer, for each plug-in format and
+  architecture, which also counts for its ZIP, whose files the installer
+  installs byte for byte (`macos_installer.py` checks that on every
+  candidate; jrp, 6 December 2026): for 1.0, the short
+  [smoke test](host-testing.md#smoke-test-for-a-preview) on the files the
+  installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
+  silicon, with the Intel package under Rosetta, including a project saved
+  by the previous release reopened (the smoke test's step 5). The fuller
+  [production qualification](host-testing.md#production-qualification)
+  waits until after 1.0.
 - A final dependency and licence review, and jrp's explicit authorization.
+
+1.0 is treated as a beta (jrp, 5 December 2026,
+[decision](../project/decisions.md#releases)): the independent walkthrough
+(REL-3), the [responsiveness qualification](#responsiveness-qualification)
+and the [checks left](../project/status.md#checks-left-before-publication)
+do not hold it back. The 1.0 release-notes pull request lists each one not
+done on the release's files as a known limitation, marked not verified.
+The shorter host test stands for later releases too until jrp decides
+otherwise.
 
 Promotion also needs every platform's files, matching sources and notices, and
 unchanged final hashes. Signing comes before the final hashes. A passing CI run
@@ -666,9 +679,11 @@ bare `https://` is refused, REL-23). A `host` entry also gives `formats`, the pl
 formats it tested (`vst3`, `au`, `lv2`), and `host`, `host_version` and
 `os_build`, each as text (`"host_version": "7.29"`, not a list or a number:
 the gate refuses anything else as it reads the file, REL-20), `architecture`,
-`sample_rates` (at least 44100, 48000 and 96000) and `channels` (at least 1
-and 2); a test that also covered other rates or layouts lists them too
-(REL-15). The release notes name only host tests the gate accepted. Where a platform's host tests are
+`sample_rates` and `channels`, the rates and channel counts it covered, at
+least one of each, every item a whole number (rates in Hz); the notes name
+them with the test (REL-1's gate for 1.0, which replaced REL-15's 44.1, 48
+and 96 kHz, mono and stereo, until jrp decides otherwise). The
+release notes name only host tests the gate accepted. Where a platform's host tests are
 required, each format its files ship needs its own passing test (REL-17):
 a macOS file needs a VST3 test and an Audio Unit test, which are usually
 two entries, for example REAPER with `"formats": ["vst3"]` and GarageBand
@@ -712,9 +727,13 @@ signed and that the Windows files raise a SmartScreen warning. What was
 tested comes from the evidence attached to the candidate, as the gate
 accepts it (REL-12, `verification_facts()` in `prepare_release.py`, whose
 facts the tests check). The gate judges each ZIP and installer on its own
-evidence, and so do the notes: they name each host test that holds, with its
-host, version, system build, record and formats, and which of the
-platform's files it holds for when not all of them; and they list as a
+evidence, with one exception: a macOS installer's host test also counts
+for its ZIP where the ZIP has no test of that format of its own
+(`counted_host_tests()`). The notes follow the gate: they name each host
+test that holds, with its host, version, system build, record, formats and
+the rates and layouts it covered, and which of the platform's files it
+holds for when not all of them, saying of an installer's test that counts
+for the ZIP that the installer installs the ZIP's files byte for byte; and they list as a
 known limitation each kind a platform's `unverified` rules let a file ship
 without and its evidence does not cover (for host tests, each format
 without one), naming a whole system, one architecture of it, or the files
