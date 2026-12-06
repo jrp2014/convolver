@@ -18,4 +18,4 @@
 ## Done
 
 - [x] **DOC-79 — Summarise the FFT library findings.** 6 December 2026,
-  PR #NNN ([FFT backends](../docs/develop/fft-backends.md)).
+  PR #578 ([FFT backends](../docs/develop/fft-backends.md)).
