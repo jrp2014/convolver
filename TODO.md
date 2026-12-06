@@ -309,16 +309,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `load_file()` where AU releases it. After 1.0 (pre-1.0 review of 0.19.21,
   §3.2). **Done when** one helper serves all three formats, the log line is
   the same in each, and the adapter tests pass unchanged.
-- [ ] **PLUG-72 — `HostFilter`'s state as one value.** Its state is read
-  from 14 flags and optionals through eight derived predicates
-  (`plays_suiting`, `kept_unsuited`, `waits_for_settings`, `awaiting`,
-  `waiting`, `failure_shown`, `failure`, `shown_failure`). One explicit
-  state (empty, failed first load, or loaded and playing, kept unsuited or
-  failed to activate) and a separate fault record would make impossible
-  states unrepresentable, and is free to change once `host.hpp` is no
-  longer installed (jrp's decision before 1.0). After 1.0 (§3.4). **Done
-  when** the predicates read one state value and the host and adapter tests
-  pass unchanged.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

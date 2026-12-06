@@ -702,7 +702,7 @@ class HostFilter {
     }
     // True after a failed initial load: nothing accepted, and a load failed.
     bool failed() const noexcept {
-        return failed_;
+        return state_.holds() == State::Holds::failed_load;
     }
     // PLUG-42: an accepted filter plays that suits the host as last checked
     // (no failure found at activation keeps it silent). Only then does
@@ -710,7 +710,7 @@ class HostFilter {
     // suit; adapters ask it to read a chosen file the same way
     // (read_chosen_file()'s `keep_unsuited`).
     bool plays_suiting() const noexcept {
-        return current_.filter && !failed_ && !activation_failure_;
+        return state_.holds() == State::Holds::filter && state_.start() == State::Start::plays;
     }
     // The contract's Kept, unsuited state: an accepted filter that does not
     // suit the host's rate or channels, so it plays silence (with any dry
@@ -718,8 +718,7 @@ class HostFilter {
     // kept for that reason (PLUG-42: why depends on the check the adapter
     // passed).
     bool kept_unsuited() const noexcept {
-        return current_.filter && activation_failure_ &&
-               activation_failure_->kind != HostFailureKind::activation;
+        return state_.start() == State::Start::unsuited;
     }
     // PLUG-44 (jrp, 21 November 2026): kept_unsuited() with no newer request
     // refused, so the instance only waits for audio settings that suit its
@@ -737,14 +736,14 @@ class HostFilter {
     // awaiting validation (waiting()) with no newer request refused, whose
     // status can show Fault, does not hold the signal until confirm().
     bool failure_shown() const noexcept {
-        return shown_failure().has_value() || failed_;
+        return shown_failure().has_value() || failed();
     }
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
     // until a later request succeeds, also across activations.
     const std::optional<HostFailure>& failure() const noexcept {
-        return activation_failure_ ? activation_failure_ : load_failure_;
+        return state_.start() != State::Start::plays ? start_failure_ : load_failure_;
     }
     // PLUG-27 (jrp, 20 November 2026): a file chosen while the host was not
     // playing audio through the plug-in (accepted with keep_until_suited)
@@ -756,13 +755,12 @@ class HostFilter {
     // and waiting for the host's audio settings (shown_failure()), though it
     // plays silence at that start and the log says so.
     bool awaiting() const noexcept {
-        return awaiting_ && current_.filter != nullptr;
+        return state_.awaiting();
     }
     // A start that could not be done at all (fail_activation()) is shown:
     // it is not a check against a rate that may be a placeholder.
     bool waiting() const noexcept {
-        return awaiting() && activation_failure_.has_value() &&
-               activation_failure_->kind != HostFailureKind::activation;
+        return state_.awaiting() && state_.start() == State::Start::unsuited;
     }
     // `host`: the configuration the host plays with now, which the adapter
     // passes whenever it sees the host playing (HostSettling::playing()) on a
@@ -773,10 +771,10 @@ class HostFilter {
     void confirm(const std::optional<HostLayout>& host = std::nullopt) noexcept {
         // PERF-64: an open window confirms at every read; only a change
         // raises revision().
-        if (!awaiting_ && (!host || heard_ == host))
+        if (!state_.awaiting() && (!host || heard_ == host))
             return;
         touch();
-        awaiting_ = false;
+        state_.confirm();
         if (host)
             heard_ = host;
     }
@@ -996,11 +994,67 @@ class HostFilter {
     };
     std::optional<OfferedName> offered_name_;
     std::uint64_t requests_ = 0;
-    bool failed_ = false;
-    bool awaiting_ = false;           // awaiting()
+    // PLUG-72 (pre-1.0 review of 0.19.21, section 3.4): the instance's
+    // state as one value, which every predicate above reads, so that no
+    // combination the contract has no meaning for can be recorded. What it
+    // holds: nothing, a failed first load (failed()), or an accepted filter
+    // (current_, whose filter is set exactly then). How the last start, or
+    // an accepted load checked against the host, left it: playing (or not
+    // checked yet), a filter kept that does not suit the host
+    // (kept_unsuited()), or not started (fail_activation()). Only a filter
+    // can be kept unsuited or await validation (awaiting()).
+    class State {
+      public:
+        enum class Holds : std::uint8_t { nothing, failed_load, filter };
+        enum class Start : std::uint8_t { plays, unsuited, not_started };
+        State() noexcept = default;
+        // What an accepted load() commits: a filter, or none (`failed`: a
+        // saved failed load); whether the filter it keeps does not suit
+        // the host, and whether it awaits validation (PLUG-27).
+        State(bool filter, bool failed, bool unsuited, bool awaiting) noexcept
+            : holds_(filter   ? Holds::filter
+                     : failed ? Holds::failed_load
+                              : Holds::nothing),
+              start_(filter && unsuited ? Start::unsuited : Start::plays),
+              awaiting_(filter && awaiting) {}
+        Holds holds() const noexcept {
+            return holds_;
+        }
+        Start start() const noexcept {
+            return start_;
+        }
+        bool awaiting() const noexcept {
+            return awaiting_;
+        }
+        // A request failed: an instance with no filter now fails.
+        void fail_request() noexcept {
+            if (holds_ != Holds::filter)
+                holds_ = Holds::failed_load;
+        }
+        // activate(): the processor built for the host plays, with the
+        // filter kept that does not suit it when `unsuited`.
+        void started(bool unsuited) noexcept {
+            start_ = unsuited && holds_ == Holds::filter ? Start::unsuited : Start::plays;
+        }
+        void not_started() noexcept {
+            start_ = Start::not_started;
+        }
+        void confirm() noexcept {
+            awaiting_ = false;
+        }
+
+      private:
+        Holds holds_ = Holds::nothing;
+        Start start_ = Start::plays;
+        bool awaiting_ = false;
+    };
+    State state_;
     std::uint64_t list_retaken_ = 0;  // take_unsettled_list()'s last request
     std::optional<HostLayout> heard_; // confirm()'s configuration
-    std::optional<HostFailure> load_failure_, activation_failure_;
+    // The fault records, apart from the state: why the newest request was
+    // refused (or the saved failure it restored), and why the last start
+    // does not play, present exactly while state_.start() is not plays.
+    std::optional<HostFailure> load_failure_, start_failure_;
     Advice notice_;
     // faults(); the processor's totals at the last clear (the audio side's
     // baseline too) and at the last observe().
