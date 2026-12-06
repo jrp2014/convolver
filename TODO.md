@@ -602,7 +602,11 @@ relevant to a convolver unless the product changes.
   work buffer on every `forward()`; PFFFT, the Linux and Windows plug-ins'
   FFT since FFT-2, reorders its output inside its ordered transform before
   the engine splits it. Split `forward`/`inverse` entry points on
-  the internal `RealFft` would remove two passes per transform. After 1.0.
+  the internal `RealFft` would remove two passes per transform. FFT-6
+  measured PFFFT 10–28% cheaper than Accelerate on Apple silicon, and this
+  round trip is a probable part of that gap, so measure Accelerate first
+  ([FFT guide](docs/develop/fft-backends.md#accelerate-by-default-on-macos)).
+  After 1.0.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
   (`portable/kernels.inc`) sweeps every bin of each partition: at a
   16,384-frame block its sums spill a typical L1 data cache, and offline at
