@@ -8,8 +8,9 @@ hear it work. You will choose an example filter in Convolver's window, check
 that it fits the track, play, and save the project.
 
 **In short:** on macOS or Windows, on a stereo track at 48000 Hz, add
-Convolver, choose **Choose Filter** > **Choose File…** in its window and pick
-`presets/identity-48000-stereo/filter.cfg` from the
+Convolver as an effect ([in your host](add-to-a-track.md)), choose
+**Choose Filter** > **Choose File…** in its window and pick
+`examples/identity-48000-stereo/filter.cfg` from the
 [installed or extracted package](#where-the-examples-are). The
 window shows 48000 Hz and `2 in → 2 out`, and you hear no change. Choose `echo-48000-stereo/filter.cfg` (each sound
 three more times, fading) and `repeat-48000-stereo/filter.cfg` (each sound
@@ -27,18 +28,18 @@ Convolver never resamples.
 
 ## 1. Choose a filter
 
-The package's `presets/` folder holds 18 examples: `identity`, `echo` and
+The package's `examples/` folder holds 18 examples: `identity`, `echo` and
 `repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each folder is
 named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`) and holds the filter
 as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
 
 ### Where the examples are
 
-| You installed | The `presets/` folder is in |
+| You installed | The `examples/` folder is in |
 | --- | --- |
 | With the Mac installer, for all users | `/Library/Application Support/Convolver/` |
 | With the Mac installer, for you only | `~/Library/Application Support/Convolver/` (in your home folder) |
-| With the Windows installer | `C:\Program Files\Convolver\`, or the folder you chose; `C:\Program Files (x86)\Convolver\` for the 32-bit package |
+| With the Windows installer | The tools folder you chose, or the [default for your Windows host](install.md#where-the-windows-installer-puts-the-files) |
 | From a ZIP archive | The folder you extracted it to |
 
 A Mac file dialog hides the Library folders: press **Command-Shift-G**,
@@ -48,7 +49,8 @@ paste the folder's path and press Return.
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
-2. Add Convolver to the track as an effect. Its window opens from the
+2. Add Convolver to the track as an effect
+   ([in your host](add-to-a-track.md)). Its window opens from the
    plug-in's slot: in GarageBand, from the plug-in's button in the track's
    Plug-ins area.
 
@@ -56,7 +58,7 @@ paste the folder's path and press Return.
 
 3. Choose **Choose Filter** > **Choose File…** under the filter's name, or drop
    the file on the window,
-   and pick `presets/identity-RATE-LAYOUT/filter.cfg` for your track's rate
+   and pick `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate
    and layout.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
@@ -141,7 +143,7 @@ no window (the VST3 plug-in on Linux), to keep filters in the
 host's preset library, or to pass one self-contained file to someone else.
 
 Each example folder holds a VST3 preset named after it
-(`presets/echo-48000-stereo/echo-48000-stereo.vstpreset`). Load it from the
+(`examples/echo-48000-stereo/echo-48000-stereo.vstpreset`). Load it from the
 host's preset menu ("Load Preset…" or its preset browser; in REAPER, the
 **+** button beside the preset menu, then the item that imports a VST preset
 file). In Audacity, see [In Audacity](#in-audacity). Audio Unit hosts
@@ -156,7 +158,7 @@ To make a preset from your own filter, run from the extracted package folder
 <!-- executable-example -->
 
 ```sh
-./bin/convolver-preset presets/echo-48000-stereo/impulse.wav room.vstpreset
+./bin/convolver-preset examples/echo-48000-stereo/impulse.wav room.vstpreset
 ```
 
 In PowerShell use `./bin/convolver-preset.exe` with the same two arguments.

@@ -31,4 +31,5 @@ with tempfile.TemporaryDirectory(prefix='convolver-stage-') as temporary:
         check=True,
     )
     assert not (Path(temporary) / 'include').exists(), 'library export leaked into distribution'
-    check(temporary, args.validator, args.probe)
+    # This source's own staging, so the licence materials are required (REL-1).
+    check(temporary, args.validator, args.probe, current=True)

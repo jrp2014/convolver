@@ -7,7 +7,7 @@ to request a signed candidate and check the downloads.
 
 **In short:** the workflow uses two Developer ID identities and an App Store
 Connect team API key in the protected `macos-signing` environment. The
-published previews 0.22.27, 0.22.33, 0.22.41, 0.22.68 and 0.22.79 were signed and notarized this way on
+published previews 0.22.27, 0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87 and 0.23.2 were signed and notarized this way on
 both Mac architectures.
 
 Contents: [what users get](#what-users-get), [what is signed](#what-is-signed),
@@ -28,7 +28,7 @@ and GitHub's
 
 ## What users get
 
-For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-previews).
+For an unsigned Mac download, follow the [install guide](../use/install.md#unsigned-downloads).
 The release notes identify the signing status of each download.
 
 After signing and notarization:
@@ -80,9 +80,11 @@ How the workflow signs the packages:
 - Signed files are not byte-reproducible (the secure timestamp differs), but
   the corresponding source and the build are unchanged. A person building the
   source gets ad-hoc-signed bundles, which run on their own Mac without any
-  Apple key, so signing does not stop users running modified versions. The
-  production gate's licence review should still confirm this for the Audio
-  Unit's GPL-3.0-or-later terms.
+  Apple key, so signing does not stop users running modified versions, as
+  GPL-3.0-or-later requires of the Audio Unit and the tools
+  ([licences](../use/install.md#licences); the
+  [licence review](../archive/reviews/2026-12-05-licence-review.md) of
+  5 December 2026 relies on this).
 
 ## Account and cost
 

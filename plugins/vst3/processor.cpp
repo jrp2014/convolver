@@ -53,31 +53,34 @@ std::uint32_t wav_speakers(SpeakerArrangement arrangement) noexcept {
     constexpr SpeakerArrangement shared = (SpeakerArrangement(1) << 18) - 1;
     return arrangement & ~shared ? 0 : static_cast<std::uint32_t>(arrangement);
 }
+// DIAG-29: the size before the state is outside what Convolver writes (in
+// the user's words, after "the saved project or preset could not be read: ").
+constexpr auto impossible_length = "the size it records for its data is not one Convolver writes";
 HostState read_state(IBStream* stream) {
     std::array<std::byte, 4> header{};
     if (!transfer(stream, header.data(), 4, false))
-        throw std::invalid_argument("missing state length");
+        throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
     const auto size = detail::read_le32(header);
     if (size > max_host_state_bytes || size < 12)
-        throw std::invalid_argument("invalid state length");
+        throw std::invalid_argument(impossible_length);
     // PERF-53: decoded from the stream as it is read, so the filter is held
     // once, in the state returned, not also as the bytes it came from.
     return decode_host_state(size, [stream](std::span<std::byte> part) {
         if (!transfer(stream, part.data(), part.size(), false))
-            throw std::invalid_argument("truncated state");
+            throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
     });
 }
 HostStateHeader read_state_header(IBStream* stream) {
     std::array<std::byte, 4> length{};
     if (!transfer(stream, length.data(), 4, false))
-        throw std::invalid_argument("missing state length");
+        throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
     const std::size_t size = detail::read_le32(length);
     if (size > max_host_state_bytes || size < 12)
-        throw std::invalid_argument("invalid state length");
+        throw std::invalid_argument(impossible_length);
     std::array<std::byte, host_state_header_bytes> start{};
     const auto taken = std::min(size, start.size());
     if (!transfer(stream, start.data(), taken, false))
-        throw std::invalid_argument("truncated state");
+        throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
     auto header = decode_host_state_header(std::span(start).first(taken), size);
     // The rest is read past, a block at a time, so that a state read ends
     // the stream where read_state() leaves it and a truncated one is
@@ -86,7 +89,7 @@ HostStateHeader read_state_header(IBStream* stream) {
     for (auto left = size - taken; left;) {
         const auto n = std::min(left, rest.size());
         if (!transfer(stream, rest.data(), n, false))
-            throw std::invalid_argument("truncated state");
+            throw detail::AdvisedError<std::invalid_argument>(detail::state_cut_short());
         left -= n;
     }
     return header;

@@ -27,13 +27,14 @@ import re
 import subprocess
 from pathlib import Path
 
-from contract import load_policy, sha256
+from contract import load_policy, platform_policy, sha256
 from promotion_gate import (
     check,
+    counted_host_tests,
     evidence_holds,
     host_covered,
+    host_rates_and_channels,
     host_tests,
-    passed,
     platform_files,
     production_problems,
     with_evidence,
@@ -44,10 +45,10 @@ from promotion_gate import (
 # 8 November 2026 in docs/project/decisions.md), and a 32-bit Windows package
 # for 32-bit hosts (REL-28, john's decision of 30 November 2026).
 PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64')
-AUDIENCE = 'macOS 14 or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
+AUDIENCE = '{macos} or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
 # REL-28: when the 32-bit Windows package is attached, which a tag made
 # before it joined does not have.
-AUDIENCE_32_BIT = 'macOS 14 or later, Windows 11 (x64, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
+AUDIENCE_32_BIT = '{macos} or later, Windows 11 (x64, and 32-bit hosts) and Linux (x86-64, glibc 2.35 or later)'
 CANDIDATE_WORKFLOW = '.github/workflows/release.yml'
 TAG = re.compile(r'v(\d+\.\d+\.\d+)')
 REQUIREMENTS = Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
@@ -62,6 +63,13 @@ AUDIENCES = {'previews': 'preview', 'full releases': 'production', 'generated': 
 SYSTEMS = {'Darwin': 'macOS', 'Windows': 'Windows', 'Linux': 'Linux'}
 # A plug-in format as the notes name it (REL-17).
 FORMATS = {'vst3': 'VST3', 'au': 'the Audio Unit', 'lv2': 'LV2'}
+# How the notes name a kind of evidence that some files lack; any kind not
+# here is named by its key (jrp, 6 December 2026: "upgrade" alone was unclear).
+EVIDENCE_WORDS = {
+    'upgrade': 'installing over an earlier version',
+    'uninstall': 'uninstalling',
+    'clean_install': 'installing on a computer that never had Convolver',
+}
 # REL-33: the picker at the top of the download section, in the order of
 # PUBLISHED_PLATFORMS: whom each platform's file is for, and how to tell.
 CHOOSERS = {
@@ -75,8 +83,9 @@ CHOOSERS = {
 # versions, folded away below the known limitations.
 EARLIER = 'Checks and earlier versions'
 DESCRIPTIONS = {
-    'macos-arm64': 'macOS 14 or later, Apple silicon',
-    'macos-x86_64': 'macOS 14 or later, Intel',
+    None: 'all platforms',
+    'macos-arm64': '{macos} or later, Apple silicon',
+    'macos-x86_64': '{macos} or later, Intel',
     'windows-x86_64': 'Windows 11, x86-64',
     'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
@@ -151,8 +160,10 @@ def verification_facts(policy, candidate):
     platform's `unverified` rules let it ship without: a kind, or for host
     tests 'host:FORMAT' for each format without one. The gate judges each
     file on its own evidence, so one file of a platform can hold a host test
-    that another lacks. A kind the rules require and the evidence lacks is
-    the gate's to refuse, not the notes' to mention."""
+    that another lacks, except that a macOS installer's host test also counts
+    for its ZIP (`counted_host_tests`); such a test is marked `installed`,
+    since it ran on the installer. A kind the rules require and the evidence
+    lacks is the gate's to refuse, not the notes' to mention."""
     assets = {asset['name']: asset for asset in candidate['assets']}
     records = {record['id']: record for record in candidate['platforms']}
     kinds = policy['required_production_evidence']
@@ -162,14 +173,22 @@ def verification_facts(policy, candidate):
         rules = platform.get('production', {'signed': False, 'unverified': []})
         files = []
         found = platform_files(record, assets) if record else []
-        for index, (name, evidence, digest) in enumerate(found):
-            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest)]
-            tests = host_tests(evidence.get('evidence', {}))
-            held = [
-                f for f in platform['formats'] if passed(tests.get(f, {}), digest) and host_covered(tests[f], platform)
-            ]
+        for index, ((name, evidence, digest), tests) in enumerate(zip(found, counted_host_tests(platform, found))):
+            own = host_tests(evidence.get('evidence', {}))
+            verified = [kind for kind in kinds if evidence_holds(kind, evidence, platform, digest, tests)]
+            held = [f for f in platform['formats'] if f in tests and host_covered(tests[f], platform)]
             hosts = [
-                dict({key: tests[f][key] for key in ('host', 'host_version', 'os_build', 'record')}, format=f)
+                dict(
+                    {
+                        key: tests[f][key]
+                        for key in ('host', 'host_version', 'os_build', 'record', 'host_execution')
+                        if key in tests[f]
+                    },
+                    format=f,
+                    sample_rates=host_rates_and_channels(tests[f])[0],
+                    channels=host_rates_and_channels(tests[f])[1],
+                    **({} if own.get(f) is tests[f] else {'installed': True}),
+                )
                 for f in held
             ]
             outstanding = []
@@ -247,6 +266,14 @@ def macos_signing_text(signers):
     )
 
 
+def coverage(rates, channels):
+    """A host test's rates and layouts in words: 'at 44.1 and 48 kHz on mono
+    and stereo tracks'."""
+    khz = [f'{rate / 1000:g}' for rate in rates]
+    layouts = [{1: 'mono', 2: 'stereo'}.get(count, f'{count}-channel') for count in channels]
+    return f'at {systems(khz)} kHz on {systems(layouts)} tracks'
+
+
 def production_lines(policy, candidate, docs, base, tag):
     """The opening paragraph's signing and host-test sentences and the
     generated known limitations of a full release, from its candidate records."""
@@ -273,30 +300,33 @@ def production_lines(policy, candidate, docs, base, tag):
         # Each distinct host test, with the files it holds for in each
         # format; formats are named together only when they hold for the
         # same files, and the files only when not all of them.
+        # A ZIP's test that ran on the installer is said to be the
+        # installer's, holding for the ZIP's identical files.
         tests = {}
         for file in fact['files']:
             for test in file['hosts']:
-                key = tuple((k, v) for k, v in test.items() if k != 'format')
-                labels = tests.setdefault(key, {}).setdefault(test['format'], [])
-                labels.append(file['label'])
+                key = tuple((k, v) for k, v in test.items() if k not in ('format', 'installed'))
+                ran, held = tests.setdefault(key, {}).setdefault(test['format'], ([], []))
+                (held if test.get('installed') else ran).append(file['label'])
         for test, formats in tests.items():
             host = dict(test)
             groups = {}
-            for f, labels in formats.items():
-                groups.setdefault(tuple(dict.fromkeys(labels)), []).append(f)
-            for labels, same in groups.items():
+            for f, (ran, held) in formats.items():
+                groups.setdefault((tuple(dict.fromkeys(ran)), tuple(dict.fromkeys(held))), []).append(f)
+            for (labels, held), same in groups.items():
                 which = '' if len(labels) == len(fact['files']) else f', with the {systems(labels)}'
+                if held:
+                    which += f", which installs the {systems(held)}'s files byte for byte"
+                mode = {'rosetta': ' under Rosetta on Apple silicon', 'native-intel': ' on Intel hardware'}.get(
+                    host.get('host_execution'), ''
+                )
                 tested.append(
                     f'[{host["host"]} {host["host_version"]}]({host["record"]}) on {fact["system"]} '
-                    f'({host["os_build"]}, {fact["architecture"]}) for {systems(FORMATS[f] for f in same)}'
-                    f'{which}'
+                    f'({host["os_build"]}, {fact["architecture"]}{mode}) for {systems(FORMATS[f] for f in same)}'
+                    f'{which}, {coverage(host["sample_rates"], host["channels"])}'
                 )
     if tested:
-        sentence.append(
-            'Tested by hand in a host with the files below, at 44.1, 48 and 96 kHz on mono and stereo tracks: '
-            + '; '.join(tested)
-            + '.'
-        )
+        sentence.append('Tested by hand in a host with the files below: ' + '; '.join(tested) + '.')
     status = f'[status]({base}/blob/{tag}/docs/project/status.md)'
     # REL-17: what lacks a host test, by plug-in format, with the formats
     # each system (or architecture, or file) lacks named together.
@@ -317,7 +347,9 @@ def production_lines(policy, candidate, docs, base, tag):
     others = dict.fromkeys(
         k for fact in facts for f in fact['files'] for k in f['outstanding'] if not k.startswith('host:')
     )
-    limitations.extend(f'- Not verified on {systems(lacking(facts, k))}: {k.replace("_", " ")}.' for k in others)
+    limitations.extend(
+        f'- Not verified on {systems(lacking(facts, k))}: {EVIDENCE_WORDS.get(k, k.replace("_", " "))}.' for k in others
+    )
     return ' '.join(sentence), limitations
 
 
@@ -398,8 +430,25 @@ def notes_text(path=NOTES_TEXT):
     }
 
 
+def site_address(repository):
+    """The user-guide website (DOC-64): the repository's GitHub Pages site."""
+    owner, _, name = repository.partition('/')
+    return f'https://{owner.lower()}.github.io/{name}/'
+
+
 def notes(
-    version, tag, repository, run, commit, files, sums, qualification, production=None, candidate=None, signers=None
+    version,
+    tag,
+    repository,
+    run,
+    commit,
+    files,
+    sums,
+    qualification,
+    macos,
+    production=None,
+    candidate=None,
+    signers=None,
 ):
     """The release notes; `production` is the release policy for a full
     release, None for a preview, and `candidate` then the candidate with its
@@ -453,16 +502,17 @@ def notes(
         if platform in recommended
     )
     rows = ''.join(
-        f'| `{name}` | {DESCRIPTIONS[platform] if platform else "all platforms"} | {kind} | `{sums[name]}` |\n'
+        f'| `{name}` | {DESCRIPTIONS[platform].format(macos=macos)} | {kind} | `{sums[name]}` |\n'
         for name, platform, kind in files
     )
     # GitHub shows each line break in a release's notes, so each paragraph
     # is one line, built here from adjacent strings.
+    systems_for_release = (AUDIENCE_32_BIT if windows_32_bit else AUDIENCE).format(macos=macos)
     contents = (
-        f'Convolver {version} for {AUDIENCE_32_BIT if windows_32_bit else AUDIENCE}: the VST® 3 plug-in, on macOS the '
+        f'Convolver {version} for {systems_for_release}: the VST® 3 plug-in, on macOS the '
         'Audio Unit, on Linux the LV2 plug-in, the `convolver` command-line tool, `convolver-preset` and '
         '`convolver-equalizer-apo`, with '
-        'example presets and the user guides.'
+        'example filters and presets, and the user guides.'
     )
     if production:
         opening = f'{contents} {signing}'
@@ -522,7 +572,9 @@ def notes(
             install + f'- [Your first sound in a host]({docs}/first-sound-in-a-host.md), then '
             f'[check a stereo filter]({docs}/check-a-stereo-filter.md) or '
             f'[check a crossover]({docs}/check-a-crossover-in-a-host.md).\n'
-            f'- [Limits]({docs}/limits.md): what Convolver does not do.'
+            f'- [Limits]({docs}/limits.md): what Convolver does not do.\n'
+            # DOC-64: the guides as a website, which follows main.
+            f'- The newest guides, with search, on the [user-guide website]({site_address(repository)}).'
         ),
         '## What changed',
         f'Since {text["previous"]}:',
@@ -549,7 +601,7 @@ def notes(
             + (
                 f'an [issue]({base}/issues/new/choose).'
                 if production
-                else f'a [Preview feedback]({base}/issues/new?template=preview_feedback.yml) issue.'
+                else f'a [Feedback]({base}/issues/new?template=preview_feedback.yml) issue.'
             )
         ),
         '## Loading responsiveness',
@@ -651,6 +703,7 @@ def prepare(
             files,
             sums,
             qualification.strip(),
+            platform_policy(policy, 'macos-arm64')['baseline_candidate'],
             policy if production else None,
             candidate,
             signers,

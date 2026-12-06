@@ -807,6 +807,49 @@ void window() {
     require([view.statusField.stringValue isEqualToString:@"Active"],
             "window status after the fix " + text(view.statusField.stringValue));
 
+    // PLUG-82: a host change while typing keeps the unfinished text. After
+    // Return the same focused box follows a restored preset immediately.
+    const auto wetPreset = unit.class_info_now();
+    NSTextField* mixField = view.settingValues[2];
+    require([host makeFirstResponder:mixField] && mixField.currentEditor != nil,
+            "the Mix field did not start editing");
+    auto* mixEditor = static_cast<NSTextView*>(mixField.currentEditor);
+    [mixEditor selectAll:nil];
+    [mixEditor insertText:@"4" replacementRange:mixEditor.selectedRange];
+    check(AudioUnitSetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, 75, 0),
+          "Mix from the host while typing");
+    [view refresh];
+    require(mix.doubleValue == 75 && [mixEditor.string isEqualToString:@"4"] &&
+                host.firstResponder == mixEditor,
+            "the host change interrupted the unfinished Mix");
+    [mixEditor insertText:@"2" replacementRange:mixEditor.selectedRange];
+    [mixEditor insertNewline:nil];
+    check(AudioUnitGetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, &now),
+          "Mix committed with Return");
+    require(now == 42 && mixField.currentEditor != nil, "Return did not commit Mix in place");
+    mixEditor = static_cast<NSTextView*>(mixField.currentEditor);
+    const auto restored = unit.restore(wetPreset);
+    CFRelease(wetPreset);
+    check(restored, "100% wet mono preset");
+    [view refresh];
+    require(mix.doubleValue == 100 && [mixEditor.string isEqualToString:@"100"] &&
+                host.firstResponder == mixEditor,
+            "focused Mix after restoring the preset: " + text(mixEditor.string) + ", field " +
+                text(mixField.stringValue) + ", slider " + std::to_string(mix.doubleValue) +
+                ", focused " + std::to_string(host.firstResponder == mixEditor));
+
+    // Aborting an edit bypasses the field's action. The next host change
+    // must refresh the box just as it does after an ordinary commit.
+    [mixEditor selectAll:nil];
+    [mixEditor insertText:@"8" replacementRange:mixEditor.selectedRange];
+    require([mixField abortEditing] && mixField.currentEditor == nil,
+            "the unfinished Mix edit did not abort");
+    check(AudioUnitSetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, 65, 0),
+          "Mix from the host after aborting the edit");
+    [view refresh];
+    require(mix.doubleValue == 65 && [mixField.stringValue isEqualToString:@"65"],
+            "Mix after aborting the edit: " + text(mixField.stringValue));
+
     // A host may close the window and keep the view in it: the twice-a-second
     // read stops, so the unit can be disposed of (the independent review).
     [host close];

@@ -1457,18 +1457,18 @@ std::optional<HostState> read_state(Instance& p, const void* value, std::size_t 
     if (type != p.uris.chunk) {
         status = LV2_STATE_ERR_BAD_TYPE;
         p.filter.reject(HostFailureKind::state_unreadable,
-                        Advice{"the saved project or preset has the wrong type",
-                               "It should be a chunk of bytes (atom:Chunk, or "
-                               "xsd:base64Binary in a preset file).",
+                        Advice{"the saved project or preset holds Convolver's data as the "
+                               "wrong type",
+                               "Convolver saves its data as bytes, but this session or preset "
+                               "holds something else there: it was changed by hand or by "
+                               "another program.",
                                "Load the filter again, then save the session.",
-                               {}},
+                               "The LV2 type should be atom:Chunk, or xsd:base64Binary in a "
+                               "preset file."},
                         request);
         return std::nullopt;
     }
     try {
-        if (size > max_host_state_bytes)
-            throw std::invalid_argument("it is larger than " +
-                                        std::to_string(max_host_state_bytes) + " bytes");
         auto state = decode_host_state(std::span(static_cast<const std::byte*>(value), size));
         // The host restores the ports, which hold the settings: any a state
         // carries (another format's, VST3's) must not decide the estimate or
@@ -1491,10 +1491,11 @@ std::optional<std::string> read_path(Instance& p, const void* value, std::size_t
     if (type != p.uris.path && type != p.uris.string && type != 0) {
         p.filter.reject(HostFailureKind::state_unreadable,
                         Advice{"the saved filter path has the wrong type",
-                               "It should be a path (atom:Path) or a string.",
-                               "Choose the filter file again, then save the "
-                               "session.",
-                               {}},
+                               "Convolver saves the filter's path as text, but this session or "
+                               "preset holds something else there: it was changed by hand or "
+                               "by another program.",
+                               "Choose the filter file again, then save the session.",
+                               "The LV2 type should be atom:Path or atom:String."},
                         request);
         return std::nullopt;
     }

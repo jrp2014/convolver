@@ -223,7 +223,7 @@ FLAC output needs a libsndfile built with FLAC; see [FLAC and Ogg](#flac-and-ogg
 
 ### FLAC and Ogg
 
-The [preview packages](install.md#what-a-preview-package-contains) contain a libsndfile built
+The [packages](install.md#what-a-package-contains) contain a libsndfile built
 without its optional codec libraries (libFLAC, libogg, libvorbis and libopus),
 and will stay that way, to keep the packages free of extra dependencies. So
 the tools in a package, `convolver` included, and the Linux and Windows
@@ -644,7 +644,7 @@ The error codes are:
 
 | Code | The problem |
 | --- | --- |
-| `syntax` | The text is not a valid configuration or list, or a file is neither text nor a sound file |
+| `syntax` | The text is not a valid configuration or list, a file is neither text nor a sound file, or a plug-in preset (`.vstpreset` or `.aupreset`) was given as the filter |
 | `syntax-only-scope` | `--syntax-only` was given an IR file or a list, which it does not check |
 | `unreadable` | The filter given, or a list entry, is not there or cannot be read (permissions, a read error) |
 | `missing-asset` | An IR file named by a configuration is not there, or is `-` |
@@ -660,7 +660,7 @@ The error codes are:
 | `limit` | A size or count limit was reached |
 | `engine` | The audio engine refused the filter |
 
-Before 1.0 a code can be corrected to describe a case more accurately
+A code can still be corrected to describe a case more accurately
 ([decision](../project/decisions.md#diagnostics)); the release notes say when.
 
 [Other programs](other-programs.md) lists the `portable-paths` profile's
@@ -727,7 +727,7 @@ does not automatically read wisdom files made by this tool.
 
 This applies only to builds that use FFTW (`convolver --version` says which).
 A build of only the command-line tools for Linux or Windows uses FFTW by
-default. The tools in the Linux and Windows preview packages use PFFFT, as
+default. The tools in the Linux and Windows packages use PFFFT, as
 the plug-ins built beside them do, and refuse `--tune-fft` and
 `--fft-wisdom`; so does a Linux or Windows source build that includes a plug-in. On macOS
 the default is Apple's Accelerate, which has no tuned plans; to use them

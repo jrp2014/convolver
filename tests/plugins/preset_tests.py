@@ -530,7 +530,7 @@ def message_tests(root):
     nine = root / 'nine.wav'
     write_pcm16(nine, 48000, [[16384, 0]] * 9)
     cases = (
-        ((junk, root / 'g.aupreset'), [str(junk), "no 'VST3' header", 'make the preset from the filter']),
+        ((junk, root / 'g.aupreset'), [str(junk), 'it is not a VST3 preset', 'make the preset from the filter']),
         ((nine, root / 'g.aupreset'), ['9 inputs and 9 outputs', 'command-line tool, convolver']),
         (
             ('--sample-rate', 44100, cfg, root / 'g.vstpreset'),
@@ -557,6 +557,28 @@ def message_tests(root):
         assert message.startswith('convolver-preset: '), (args, message)
         for text in texts:
             assert text in message, (args, text, message)
+    # A preset from a newer Convolver keeps the advice to update it (Codex's
+    # review of #538), and nothing is written.
+    newer = root / 'newer.vstpreset'
+    data = bytearray((root / 'Crossover.vstpreset').read_bytes())
+    at = data.index(b'CNVS', 48) + 4
+    data[at : at + 4] = (99).to_bytes(4, 'little')
+    newer.write_bytes(bytes(data))
+    message = run(newer, root / 'g.aupreset', ok=False).stderr
+    for text in (str(newer), 'saved by a newer version of Convolver', 'Fix: Update Convolver'):
+        assert text in message, (text, message)
+    assert not (root / 'g.aupreset').exists()
+    # DIAG-22: an Audio Unit preset given as the filter is named as one.
+    room = root / 'room.aupreset'
+    room.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n'
+    )
+    message = run(room, root / 'g.vstpreset', ok=False).stderr
+    for text in ('an Audio Unit preset (.aupreset), not a filter', 'converts only a .vstpreset'):
+        assert text in message, (text, message)
+    for path in (newer, room):
+        path.unlink()
     # PLUG-25's sentence about a host's export rate is for plug-in hosts only.
     message = run('--sample-rate', 44100, cfg, root / 'g.vstpreset', ok=False).stderr
     assert 'exports at' not in message, message
@@ -592,7 +614,7 @@ def reading_tests(root):
     pipe = root / 'pipe.vstpreset'
     os.mkfifo(pipe)
     limit = 64 * 1024 * 1024 + 4096
-    for size, expected in ((limit, "no 'VST3' header"), (2 * limit, 'too large to be a Convolver preset')):
+    for size, expected in ((limit, 'it is not a VST3 preset'), (2 * limit, 'too large to be a Convolver preset')):
         written = 0
 
         def feed(size=size):
