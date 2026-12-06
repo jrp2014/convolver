@@ -65,9 +65,10 @@ std::string short_paths(std::string text, const HostFailure& failure) {
 // package's examples folder.
 std::string load_fix(bool chooses_files) {
     return chooses_files
-               ? "Choose an IR file, .cfg, configuration list or Convolver .vstpreset (or drop "
-                 "one on this window), or load a Convolver preset from the host's preset menu. "
-                 "Convolver's examples folder has filters to try."
+               ? std::string("Choose an IR file, .cfg, configuration list or Convolver .vstpreset "
+                             "(or drop one on this window), or load a Convolver preset from the "
+                             "host's preset menu. ") +
+                     host_examples_hint
                : "Load a Convolver preset from the host's preset menu (convolver-preset makes "
                  "one from an IR file, .cfg or configuration list).";
 }

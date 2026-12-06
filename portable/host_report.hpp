@@ -26,6 +26,11 @@ inline constexpr std::array<const char*, 7> host_status_names{
     "Audio fault", "Bypassed",  "Mismatch"};
 static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_names.size() - 1);
 
+// REL-32: where to find filters to try, said with no filter loaded: at the
+// end of the report's fix, and as the window's note, since a window that
+// chooses files shows no fix then (its Choose Filter button is the fix).
+inline constexpr const char* host_examples_hint = "Convolver's examples folder has filters to try.";
+
 // What the adapter knows besides its HostFilter, under its control lock.
 // PLUG-46: a tail and the rate it counts at (0 for the host's), which the
 // adapters publish as one value in a lock-free std::atomic, so a host

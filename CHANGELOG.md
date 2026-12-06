@@ -38,6 +38,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Documentation (DOC-75): a new how-to page, add Convolver to a track,
+  says how to get a host to list the plug-in (reopen it, turn the format
+  on or rescan) and add it to an effect slot, with a one-line summary for
+  experienced users and menu steps for REAPER, Audacity, GarageBand, Logic
+  Pro, Ableton Live, Cubase and Nuendo, FL Studio and Ardour
+  ([add Convolver to a track](docs/use/add-to-a-track.md)). The
+  installation guide and your first sound in a host link to it.
 - REL-39: C++ callers set the engine latency for inspection with `InspectionOptions::latency_frames` (formerly `block_frames`). The command-line option and inspection JSON keep their existing names.
 - Documentation (DOC-74): the installation guide tells Windows users of the
   2006 Convolver that this one is a different plug-in, `Convolver.vst3`
@@ -125,6 +132,13 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Window (REL-32): the examples-folder sentence reached only the copied
+  diagnostics, since a window that chooses files leaves out the no-filter
+  fix, which its Choose Filter button gives (found in jrp's smoke test of
+  an unsigned 0.23.0 build, 6 December 2026, before any 0.23 was
+  published). `host_examples_hint` in `portable/host_report.hpp` is now
+  the one copy of the sentence, `window_content()` puts it in the window's
+  note, and `native.window_model` checks both kinds of window.
 - CI (CI-59): recorded [queue and run times on five release PRs](docs/archive/reviews/2026-12-05-ci-queue-and-run-times.md) and 30 earlier macOS VST3 jobs for comparison.
 - CI (CI-81): an edit to a guide in `docs/use/` builds the plug-in
   distribution candidates only when it changes what they check in that

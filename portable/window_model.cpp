@@ -184,6 +184,9 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         if (status == HostStatus::no_filter && can_load) {
             c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
+            // REL-32: the fix's last sentence, which the button does not say.
+            c.note = c.note.empty() ? std::string(host_examples_hint)
+                                    : c.note + " " + host_examples_hint;
         }
         c.filter_note = r.filter_note;
         c.filter_rate = r.filter_rate;

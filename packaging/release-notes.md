@@ -71,7 +71,10 @@ pre-commit runs it whenever the file changes.
   ([licences]({docs}/install.md#licences)).
 - The user guides are also a website, at
   <https://jrp2014.github.io/convolver/>, with search and tabs for macOS,
-  Windows and Linux. The guides for checking a stereo filter and a
+  Windows and Linux. A new page shows how to add Convolver to a track in
+  REAPER, Audacity, GarageBand, Logic Pro, Ableton Live, Cubase, FL Studio
+  and Ardour ([add Convolver to a track]({docs}/add-to-a-track.md)). The
+  guides for checking a stereo filter and a
   crossover start from the installers, the guides show screenshots of the
   window on macOS, the configuration guide says what a configuration list
   is for (one file for audio at several sample rates and channel counts),
@@ -184,8 +187,16 @@ pre-commit runs it whenever the file changes.
   every package, the Mac installer's removal of unchanged examples from
   `presets/` (on a simulated earlier installation), the new messages, on
   macOS a focused Mix box after a preset, the licence files in every package
-  and installer, and the Mac packages on macOS 15. Nobody has tried these
-  changes in a host yet. On the signed 0.22.87 Apple silicon
+  and installer, the Mac packages on macOS 15, and the window's
+  examples-folder hint. On an unsigned build of 0.23.0 (6 December 2026),
+  REAPER 7.86 (VST3) rendered, saved and reopened the stereo example in
+  agreement with the command-line tool, on Apple silicon and with the Intel
+  package under Rosetta, reopened a project saved with 0.22.87 at its saved
+  Gain, and showed a preset's value in a focused Mix box; GarageBand
+  10.4.15 (Audio Unit) exported three echoes 0.3 s apart, and none when
+  bypassed, and showed a preset's value in a focused Mix box; Apple's
+  auval passed on both architectures. That build lacked the window's
+  examples-folder hint, which this version adds. On the signed 0.22.87 Apple silicon
   packages, REAPER 7.86 (VST3) reopened a project saved with 0.22.79 at its
   saved Gain with the stereo echo, refused a 44.1 kHz preset while the
   48 kHz echo played with no dropout in a recording, stayed silent after a

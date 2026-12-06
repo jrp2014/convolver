@@ -219,7 +219,8 @@ From the top, the window has:
   put Convolver on a stereo track instead." While a filter simply plays,
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
-  what plays at the current settings.
+  what plays at the current settings, and that Convolver's examples folder
+  has filters to try.
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
