@@ -518,7 +518,10 @@ full releases only. Its merge makes the tag.
    the release-notes pull request's last fold, fold them in the same pull
    request and move their entries under that heading. The change
    touches no source, so it gets no new version.
-7. Keep the release's files for later builds (COMPAT-1): on Linux x86-64,
+7. Keep the release's files for later builds (COMPAT-1), for a formal
+   release such as 1.0.0, and for a preview only when it changes the saved
+   state; every folder already kept stays (jrp, 4 December 2026,
+   [decision](../project/decisions.md#releases)). On Linux x86-64,
    download every published ZIP, unpack the Linux one, build
    `convolver_vst3_render` (a VST3 build without sanitizers), and run
    [`tests/upgrade/capture.py`](../../tests/upgrade/capture.py) with the
@@ -540,7 +543,7 @@ full releases only. Its merge makes the tag.
    run 46613911730; 0.22.68's at commit ca977d06, #506, run 47224824832;
    0.22.79's at commit aed67550, #515, run 47429736385; 0.22.87's at commit
    89aa2016, #539, run 47553061810; 0.23.2's at commit 7efc11b4, #564,
-   run 47640702187; a base64 archive
+   run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048; a base64 archive
    printed in the log, as for 0.18.29, can be too long to copy back from
    it). On a draft, start the
    workflow by hand ("Run workflow" on the branch), remove the job before
