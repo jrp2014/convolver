@@ -21,9 +21,9 @@ candidate rather than a finding until the check below is done:
 
 1. **Judging a filter when it is chosen rather than when the host starts.**
    Convolver keeps the filter it resolved, so it must decide at load time
-   whether the host's rate and channels are real or a placeholder. Every
-   open-source convolver read for this plan instead keeps the request and
-   rebuilds what plays at each start. EDGE-1 already moves lists to that
+   whether the host's rate and channels are real or a placeholder.
+   KlangFalter, mcfx_convolver and LSP Impulse Responses instead keep the
+   request and rebuild what plays when the host's rate changes. EDGE-1 already moves lists to that
    model. Taking single files and restored state with it (PLUG-84) would
    retire PLUG-40's list retry and may retire PLUG-27's awaiting state.
 2. **Several numbers for "the newest request wins".** `HostFilter` request
@@ -42,8 +42,8 @@ questions need jrp before any work: whether VST3 could be a
 single component, which would remove the processor and controller pairing
 but changes how hosts save it (PLUG-88), and whether Estimated's search
 needs a thread per instance as well as a shared claim and slot limit
-(PLUG-87, measured first). The [order](#order-and-how-it-fits-edge-1) puts
-PLUG-84 inside EDGE-1 part 1, so EDGE-1 does not build on states it would
+(PLUG-87, measured first). The [order](#order-and-how-it-fits-edge-1), which jrp chose,
+puts PLUG-84 inside EDGE-1 part 1, so EDGE-1 does not build on states it would
 then have to remove.
 
 Contents: [what counts](#what-counts-as-necessary) ·
@@ -54,7 +54,13 @@ Contents: [what counts](#what-counts-as-necessary) ·
 
 ## What counts as necessary
 
-This plan uses the tests jrp has already set:
+The aim, in jrp's words of 6 December 2026: "to increase robustness,
+maintainability and performance, while also keeping the user informed of
+any issues, rather than just giving empty or generic diagnostics". So a
+state that only feeds a specific explanation of what the listener hears
+is not removed for that reason alone: a simplification keeps or improves
+what the Status, the window and the log say. Beside that aim, the plan
+uses the tests jrp has already set:
 
 - **"Does this remove a special case or add a state?"** (13 November 2026,
   [decisions](../decisions.md#direction)). Success is fewer duplicated
@@ -69,7 +75,7 @@ This plan uses the tests jrp has already set:
 - **Tests protect audio, saved state and host behaviour**, and leave
   internal machinery free to change. Before a test is retired, the case
   that still catches its defect, through the same interface and at the
-  same point of failure, is named (jrp, 28 November 2026).
+  same point of failure, is named.
 - **What stays fixed:** the crossover-safety rules (a failed first load
   plays silence with no dry signal; an empty instance passes input only
   when the host's counts are equal), the real-time rule (nothing on the
@@ -92,13 +98,13 @@ suits the host, and how many states that leaves. These were read on
 
 | Plug-in | When suitability is decided | States it keeps | How a newer request wins |
 | --- | --- | --- | --- |
-| x42 convoLV2 (`0f35dfb`) | At load, on the worker. An IR at another rate is resampled to the host's rate (`audiofile_read()` in `convolution.cc`). The rate and channels are fixed per instance | One flag, `flag_reinit_in_progress`; requests that arrive meanwhile are dropped (a comment marks re-queueing them as a TODO). A block size that is not a power of two from 64 to 8192 plays silence | The flag: the second request is not taken |
-| LSP Impulse Responses (`4245722`) | In its reconfiguration task, which resamples each file to the host's rate. `update_sample_rate()` raises the reconfiguration counter, so a rate change rebuilds from the files | Per file: a three-step path handshake (pending, accepted, committed) and a status port (loading, or the loader's result code) | One request counter and one response counter (`nReconfigReq`, `nReconfigResp`) |
-| KlangFalter (`a91da61`) | At every `prepareToPlay()`: `updateConvolvers()` stops any calculation and starts another, which resamples the IRs to the host's rate, fades the old convolvers out, waits, installs and fades in | Stereo only; no failure state shown to the host | The newest calculation replaces the running one |
-| mcfx_convolver (mcfx `736eafb`) | At load, and again whenever `prepareToPlay()` brings a new rate or block size (`ReloadConfiguration()`); IRs are resampled as they are added | A load state for the window (none, failed, loaded) and a loaded flag. While reloading it unloads first, so the output is cleared (silent) until the new configuration is ready; a line whose channels do not fit marks the load failed | One loading thread at a time |
-| LSP plug-in framework's VST3 wrapper (`2c406f8`) | Not a convolver: shown for how a framework-free VST3 is built | A component (`Wrapper`) and a separate controller connected through `IConnectionPoint`, both marked distributable, with a factory-wide list of objects to synchronise (`IDataSync`) and two host workarounds chosen by the host's name (`quirks.h`: Bitwig Studio's messages, Audirvana's bus arrangements) | Not compared |
-| Surge XT (`5bc43b6`) | `setStateInformation()` only stores the state's bytes; the synth applies them at the start of its next block, or at once when audio is not running | The stored bytes until applied | The newest stored state |
-| Dragonfly Hall Reverb (`faf0322`) and Airwindows Galactic (`b2b3533`) | No file and nothing rate-specific: Dragonfly rebuilds its DSP in `sampleRateChanged()`, and Galactic scales by `getSampleRate()` inside processing | Parameters only | Not needed |
+| x42 convoLV2 (`0f35dfb`; its README says it is no longer maintained and points to x42's zconvo.lv2) | At load, on the worker. An IR at another rate is resampled to the host's rate (`audiofile_read()` in `convolution.cc`). The rate and channels are fixed per instance | One flag, `flag_reinit_in_progress`; requests that arrive meanwhile are dropped (a comment marks re-queueing them as a TODO). A block size that is not a power of two from 64 to 8192 plays silence | The flag: the second request is not taken |
+| lsp-plugins lsp-plugins-impulse-responses (`4245722`) | In its reconfiguration task, which resamples each file to the host's rate. `update_sample_rate()` raises the reconfiguration counter, so a rate change rebuilds from the files | Per file: a three-step path handshake (pending, accepted, committed) and a status port (loading, or the loader's result code) | One request counter and one response counter (`nReconfigReq`, `nReconfigResp`) |
+| HiFi-LoFi KlangFalter (`a91da61`) | At every `prepareToPlay()`: `updateConvolvers()` stops any calculation and starts another, which resamples the IRs to the host's rate, fades the old convolvers out, waits, installs and fades in | Stereo only; no failure state shown to the host | The newest calculation replaces the running one |
+| kronihias mcfx, its mcfx_convolver (`736eafb`) | At load, and again whenever `prepareToPlay()` brings a new rate or block size (`ReloadConfiguration()`); IRs are resampled as they are added | A load state for the window (none, failed, loaded) and a loaded flag. While reloading it unloads first, so the output is cleared (silent) until the new configuration is ready; a line whose channels do not fit marks the load failed | One loading thread at a time |
+| lsp-plugins lsp-plugin-fw, its VST3 wrapper (`2c406f8`) | Not a convolver: shown for how a framework-free VST3 is built | A component (`Wrapper`) and a separate controller connected through `IConnectionPoint`, both marked distributable, with a factory-wide list of objects to synchronise (`IDataSync`) and two host workarounds chosen by matching three host names (`quirks.h`: Bitwig Studio's messages; Audirvana's bus arrangements, also for a host reporting a generic name) | Not compared |
+| surge-synthesizer surge, Surge XT (`5bc43b6`) | `setStateInformation()` only stores the state's bytes; the synth applies them at the start of its next block, or at once when audio is not running | The stored bytes until applied | The newest stored state |
+| michaelwillis dragonfly-reverb, Dragonfly Hall Reverb (`faf0322`), and airwindows airwindows, Galactic (`b2b3533`) | No file and nothing rate-specific: Dragonfly rebuilds its DSP in `sampleRateChanged()`, and Galactic scales by `getSampleRate()` inside processing | Parameters only | Not needed |
 
 IR.lv2's source was not reachable from the session that wrote this plan,
 and JUCE's VST3 wrapper was not read again; PLUG-88 reads the latter.
@@ -114,10 +120,13 @@ What this shows:
   the rate half of Kept, unsuited, Mismatch and Waiting for host, and the
   plan keeps it. Channel mismatches remain in every design: mcfx_convolver
   marks a line that does not fit as a failed load.
-- **They keep the request and rebuild at each start.** KlangFalter and
-  mcfx_convolver rebuild from the saved request at a new rate, LSP at any
-  reconfiguration, and Surge defers even reading the state. None decides
-  at load time whether the host's current settings are a placeholder.
+- **Three keep the request and rebuild when the host changes.**
+  KlangFalter rebuilds from the saved request at every `prepareToPlay()`,
+  mcfx_convolver at a new rate or block size and LSP when the rate
+  changes; Surge, though not a convolver, defers even reading the state.
+  convoLV2 needs none of this, as its rate is fixed for each instance and
+  it resamples. None decides at load time whether the host's current
+  settings are a placeholder.
   Convolver keeps only the resolved filter (for a list, the entry chosen
   then), so it must judge at load time, and that judgement is where
   `HostLoadCheck`'s three answers, PLUG-27's awaiting state and PLUG-40's
@@ -127,8 +136,8 @@ What this shows:
 - **One counter is enough to let the newest request win.** LSP orders
   everything with a request and a response counter. Convolver has four
   orderings (PLUG-85).
-- **Their status is simpler, and says less.** convoLV2 writes errors to
-  standard error only; LSP has a per-file status code; mcfx_convolver has
+- **Their status is simpler, and says less.** convoLV2 writes its
+  loading errors to standard error; LSP has a per-file status code; mcfx_convolver has
   three load states. None explains a failure in the host's own status as
   Convolver does, and the diagnostics audit of 4 December 2026 (DIAG-24 to
   DIAG-30, [plug-in diagnostics](../../develop/plugin-diagnostics.md)) asked
@@ -139,8 +148,8 @@ What this shows:
   handles two hosts by name where Convolver handles each quirk by what the
   host does. That is evidence that the split, and the host workarounds,
   are the format's cost rather than Convolver's choice; PLUG-88 weighs it.
-- **Their hand-over is cruder.** convoLV2 and LSP swap engines with no
-  crossfade, and mcfx_convolver plays silence while it reloads. Convolver's
+- **They hand over without a crossfade.** convoLV2 and LSP swap engines
+  in one step, and mcfx_convolver plays silence while it reloads. Convolver's
   crossfade, direct install before the first frame and keeping the playing
   filter for the same state (PLUG-38) are audible quality and stay.
 
@@ -157,14 +166,14 @@ them.
 
 | State or value | Why it exists | Verdict |
 | --- | --- | --- |
-| `State::Holds`: nothing, failed first load, filter | The contract's Empty and Failed differ on purpose: an empty instance passes input on equal counts, a failed one plays silence, so a failed crossover never sends full-range audio to a tweeter (jrp, 7 November 2026). `native.host` `filter_contract`, lifecycle `state-failed` | Keep |
+| `State::Holds`: nothing, failed first load, filter | The contract's Empty and Failed differ on purpose: an empty instance passes input on equal counts, a failed one plays silence, so a failed crossover never sends full-range audio to a tweeter (jrp, 7 November 2026). `native.host` `filter_contract`, `native.host_lifecycle` (operation `state-failed`) | Keep |
 | `State::Start`: plays, unsuited, not started | Unsuited: REAPER starts on stereo buses before giving a track's channels (jrp's crossover retest, 7 November 2026); not started: a processor that cannot be built (ROBUST-8). `vst3.adapter` `restored_while_host_settles`, `native.host` `failure_reasons` | Keep |
 | A kept, unsuited filter passing Mix's dry share and bypass's input when its counts and the host's are equal (`unplayed_dry()`, and `kept_dry` and `dry_before` in `HostFilter::load()`) | PLUG-42 and PLUG-44 (jrp, 21 November 2026): a kept filter is waiting, not failed, so the dry share the user set still plays, and restoring the same kept preset again (GarageBand) leaves no gap. `native.host` `kept_unless_one_plays` | Candidate (PLUG-84), jrp's decision as it changes the sound: playing silence with no dry signal, as a failed load does, would remove these paths, and EDGE-1's added rule (no dry signal while any kept list entry has unequal counts) would then follow from it |
 | `State::awaiting` and `waiting()` | Audacity 4.0.2 starts its window's copy at 44.1 kHz whatever the project's rate (PLUG-27). `vst3.adapter` `chosen_before_host_plays` | Candidate (PLUG-84): with the choice made at each start, check whether the Waiting text can come from the start alone |
 | `load_failure_` and `start_failure_` | A refused request and a failed start are different facts with different lifetimes (contract, Status rule 1) | Keep; their readers are PLUG-86 |
 | `heard_` (`played_with()`) and `list_retaken_` | PLUG-40: a list refused before the host's settings were known is read again once the window sees the host playing | Remove with EDGE-1 (PLUG-84): its plan already replaces "the initial window-dependent retry with selection from the accepted list" |
 | `offered_name_` | VST3 keeps the file's name in the controller state, which can arrive before or after the component state (PLUG-22). `vst3.adapter` `saved_filter_name` | Keep while VST3 has two components; remove if PLUG-88 makes it one |
-| `estimating_`, `later_` | Estimated's search (PLUG-10, PLUG-74); `later_` is on in every in-tree adapter and off only for LV2's `work()` | Candidate (PLUG-87): `later_` exists for one exception |
+| `estimating_`, `later_` | Estimated's search (PLUG-10, PLUG-74); `later_` is off by default, every in-tree adapter turns it on, and it is turned off again for LV2's `work()` and in the in-place fallbacks of `search_estimate()` and `finish_estimate()` when no search can start | Candidate (PLUG-87): three exceptions switch a policy that one shared queue could make unnecessary |
 | Fault baselines (`faults_`, `cleared_`, `observed_`, `changed_`) | Faults counted before an accepted load belong to the old filter (DIAG-3). `native.host` `processing_faults` | Keep |
 | `next_request()` | Lets an adapter number a request before `load()`; the header says the in-tree adapters do not use it, and only tests call it | Remove (PLUG-85) |
 
@@ -233,7 +242,7 @@ them.
 
 | State or value | Why it exists | Verdict |
 | --- | --- | --- |
-| `Bridge` and `Bridges`, four messages (`ConvolverPair`, `ConvolverPairRequest`, `ConvolverPairAsk`, `ConvolverChanged`), connection numbers | VST3-26 (25 November 2026): the controller reads the processor directly; in the first seeded run of `vst3.sync`'s generated sequences, 208 steps failed on the design before it and none on this one. The factory's flags are 0, so the plug-in is not distributable | Candidate (PLUG-88) |
+| `Bridge` and `Bridges`, four messages (`ConvolverPair`, `ConvolverPairRequest`, `ConvolverPairAsk`, `ConvolverChanged`), connection numbers | VST3-26 (25 November 2026): the controller reads the processor directly; `vst3.sync`'s generated sequences, written to compare the designs, found failures on the one before it and none on this one. The factory's flags are 0, so the plug-in is not distributable | Candidate (PLUG-88) |
 | `Made`, `Unsent`, the Gain, Mix and Bypass edit stamps, `Paired`, `pairing_unfinished_`, `restored_elsewhere_` | Edits and choices made before pairing, on another thread or across a reconnection (VST3-27 to VST3-32). `vst3.adapter` `pending_choice_follows_connection`, `reconnection_starts_afresh`, `restore_elsewhere_before_pairing` | Candidate (PLUG-88): all exist because there are two objects |
 | `restarting_`, `restart_waiting_` | Ardour 8 and 9 read parameters inside `restartComponent` and pass them back; a nested restart looped. `vst3.sync` `float_host` | Keep |
 | The controller state (`CVCS`) and `name_`, `identity_` | The file's name beside the component state (PLUG-22, VST3-31) | Candidate (PLUG-88) |
@@ -255,7 +264,7 @@ them.
 | State or value | Why it exists | Verdict |
 | --- | --- | --- |
 | A fixed rate and ports from instantiation; `activate()` cannot refuse | The format | Keep |
-| Generations: `requested`, `handled`, `answered`, `installed`, `reported`, `refused_here`, and `dropped` (a generation times two, plus one) | LV2 numbers requests on the audio thread and answers them through the worker. `lv2.adapter` `worker_loads`, `rechosen_files` | Candidate (PLUG-85) |
+| Request generations (`requested`, `handled`, `answered`, `dropped`: a generation times two, plus one when the host has no worker) and the records kept by generation (`installed`, `reported`, `refused_here`) | LV2 numbers requests on the audio thread and answers them through the worker. `lv2.adapter` `worker_loads`, `rechosen_files` | Candidate (PLUG-85) |
 | `unfiltered` and `refused_mute` | `run()` refusing an empty instance's first load (no worker, or a full queue) must mute at once | Candidate (PLUG-85): check against the publication count |
 | `working`, `stopping`, `closing` | JUCE's LV2 host still runs work it queued after `cleanup()` (LV2-9) | Keep `stopping`; candidate (PLUG-89) to fold the other two |
 | `latency_queued`, `gain_mode_queued`, `fault_report_queued` and their settled values | One worker request of each kind at a time | Candidate (PLUG-89): one "newest value, one request" helper |
@@ -277,16 +286,21 @@ unless jrp decides so on a card first.
 
 ## Order and how it fits EDGE-1
 
-EDGE-1, filter lists that follow format changes, is step 1 of
+EDGE-1, filter lists that follow format changes, is next in
 [the order after 1.0](../../../TODO.md#order-after-10), and it adds state: a
-saved list and a selection at each start. The recommended order:
+saved list and a selection at each start. jrp chose this order on
+6 December 2026 (option A of three):
 
 1. **This plan** (PLUG-83), merged with no code change.
 2. **PLUG-84 inside EDGE-1 part 1.** EDGE-1's
    [saved layout review](2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)
    comes first anyway. The selection model is decided with it, for a single
    file as well as a list, so EDGE-1 removes PLUG-40's retry as it adds
-   selection instead of building on it. This adds no pull request.
+   selection instead of building on it. This adds no pull request. jrp's
+   guardrail: the simplification is the EDGE-1 branch's own first commit,
+   so a regression from it can be told apart from one in list selection,
+   and the commit can be split off into its own pull request if it
+   rewrites many adapter tests.
 3. **PLUG-85 and PLUG-86** after EDGE-1 part 1, since EDGE-1 changes both
    the requests and the messages. One pull request for the two if they
    share code (rule 3 of [full CI runs](../../develop/workflow.md#full-ci-runs)).
@@ -294,10 +308,10 @@ saved list and a selection at each start. The recommended order:
 5. **PLUG-87** with the performance step, as it starts with measurements.
 6. **PLUG-88** in Needs a decision until jrp has the report.
 
-The alternatives are to simplify first (PLUG-84 to PLUG-86 before EDGE-1,
+The alternatives were to simplify first (PLUG-84 to PLUG-86 before EDGE-1,
 which delays the main feature by about two pull requests but gives EDGE-1
 less to touch), or to finish EDGE-1 first and review afterwards (EDGE-1
-then builds on PLUG-40's retry and removes it later).
+would then build on PLUG-40's retry and remove it later).
 
 ## How to check each candidate
 
