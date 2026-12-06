@@ -42,6 +42,12 @@ default branch, branches with an open pull request, branches an open pull
 request merges into, branches with commits pushed after their last pull
 request, and branches with no pull request.
 
+In both the preview and `--apply`, the script names each worktree in this
+clone whose checked-out branch tracks a branch selected for deletion.
+After deletion, `git pull` in that worktree will fail. Your files and local
+commits stay in place. When you want updates again, switch to a maintained
+branch or use the checkout where that branch is already open.
+
 It prints the repository it read the pull requests from and every one
 `git push origin` deletes from (origin's push URLs), and stops before
 deleting anything if any of them is another repository. Each delete happens only if the branch is
