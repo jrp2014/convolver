@@ -6,6 +6,8 @@
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
 #include "host_report.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include "window_model.hpp"
 #include <chrono>
 #include <cmath>
@@ -23,10 +25,7 @@ using namespace convolver;
 using namespace convolver::view;
 
 namespace {
-void require(bool value, const std::string& message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 
 HostReport sample_report() {
     HostReport r;
@@ -463,12 +462,10 @@ void watch_tests(const fs::path& dir) {
 } // namespace
 
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-window-model-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::path dir;
     int status = 0;
     try {
-        fs::create_directories(dir);
+        dir = ::convolver::test::create_temp_folder("convolver-window-model");
         content_tests();
         output_route_tests();
         latency_tests();

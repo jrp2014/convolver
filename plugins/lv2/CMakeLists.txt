@@ -38,11 +38,7 @@ target_compile_features(convolver_lv2 PRIVATE cxx_std_20)
 set_target_properties(convolver_lv2 PROPERTIES PREFIX "" OUTPUT_NAME convolver
     LIBRARY_OUTPUT_DIRECTORY "$<1:${lv2_bundle_dir}>" CXX_EXTENSIONS OFF
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-if(MSVC)
-    target_compile_options(convolver_lv2 PRIVATE /W4 /permissive- /utf-8)
-else()
-    target_compile_options(convolver_lv2 PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+convolver_warnings(convolver_lv2)
 # Export lv2_descriptor and nothing else, so a host that also loads the VST3
 # build, or another version of this one, cannot bind to our internal symbols.
 if(APPLE)
@@ -87,27 +83,32 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(lv2.fft_symbols PROPERTIES LABELS "lv2;real-libraries" SKIP_RETURN_CODE 77)
     add_dependencies(check convolver_lv2)
     if(CONVOLVER_BUILD_IO AND TARGET convolver_cli AND TARGET convolver_preset_tool)
+        # Only the lifecycle host interposes allocation and lock checks.
+        set(lv2_test_libraries Convolver::host Convolver::io convolver_presets convolver_lv2_headers
+            PkgConfig::CONVOLVER_LILV)
+        add_library(convolver_lv2_test_host STATIC "${PROJECT_SOURCE_DIR}/tests/lv2/host.cpp")
+        target_link_libraries(convolver_lv2_test_host PUBLIC ${lv2_test_libraries})
+        target_include_directories(convolver_lv2_test_host PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
+            "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
+        convolver_warnings(convolver_lv2_test_host)
+        convolver_sanitize(convolver_lv2_test_host)
         foreach(name adapter harness lifecycle)
-            set(sources "${PROJECT_SOURCE_DIR}/tests/lv2/${name}_tests.cpp" "${PROJECT_SOURCE_DIR}/tests/lv2/host.cpp")
-            if(name STREQUAL "harness")
-                list(APPEND sources "${PROJECT_SOURCE_DIR}/tests/plugins/harness.cpp")
-            elseif(name STREQUAL "lifecycle")
-                list(APPEND sources "${PROJECT_SOURCE_DIR}/tests/plugins/lifecycle.cpp"
-                    "${PROJECT_SOURCE_DIR}/tests/plugins/load_timing.cpp"
-                    "${PROJECT_SOURCE_DIR}/tests/plugins/audio_guard.cpp")
-            endif()
-            add_executable(convolver_lv2_${name} ${sources})
+            add_executable(convolver_lv2_${name} "${PROJECT_SOURCE_DIR}/tests/lv2/${name}_tests.cpp")
             target_include_directories(convolver_lv2_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
                 "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-            target_link_libraries(convolver_lv2_${name} PRIVATE Convolver::host Convolver::io
-                convolver_presets convolver_lv2_headers PkgConfig::CONVOLVER_LILV)
+            if(name STREQUAL "lifecycle")
+                target_sources(convolver_lv2_lifecycle PRIVATE "${PROJECT_SOURCE_DIR}/tests/lv2/host.cpp")
+                target_link_libraries(convolver_lv2_lifecycle PRIVATE ${lv2_test_libraries}
+                    convolver_test_lifecycle convolver_test_load_timing)
+            else()
+                target_link_libraries(convolver_lv2_${name} PRIVATE convolver_lv2_test_host)
+            endif()
+            if(name STREQUAL "harness")
+                target_link_libraries(convolver_lv2_harness PRIVATE convolver_test_harness)
+            endif()
             convolver_sanitize(convolver_lv2_${name})
             # CI-47: the plug-in's warnings for its tests too.
-            if(MSVC)
-                target_compile_options(convolver_lv2_${name} PRIVATE /W4 /permissive- /utf-8)
-            else()
-                target_compile_options(convolver_lv2_${name} PRIVATE -Wall -Wextra -Wpedantic)
-            endif()
+            convolver_warnings(convolver_lv2_${name})
             if(name STREQUAL "lifecycle")
                 # The plug-in library must resolve operator new and
                 # pthread_mutex_lock to the guard's definitions.
@@ -147,18 +148,12 @@ if(CONVOLVER_BUILD_TESTS)
         # lilv as a host reopens a session, must reproduce the audio those
         # releases rendered. The program loads the bundle from its folder, so
         # tests/upgrade/capture_lv2.py uses it with a release's bundle too.
-        add_executable(convolver_lv2_render "${PROJECT_SOURCE_DIR}/tests/upgrade/lv2_render.cpp"
-            "${PROJECT_SOURCE_DIR}/tests/lv2/host.cpp")
+        add_executable(convolver_lv2_render "${PROJECT_SOURCE_DIR}/tests/upgrade/lv2_render.cpp")
         target_include_directories(convolver_lv2_render PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
             "${PROJECT_SOURCE_DIR}/tests/lv2" "${PROJECT_SOURCE_DIR}/portable" "${Convolver_BINARY_DIR}/generated")
-        target_link_libraries(convolver_lv2_render PRIVATE Convolver::host Convolver::io
-            convolver_presets convolver_lv2_headers PkgConfig::CONVOLVER_LILV)
+        target_link_libraries(convolver_lv2_render PRIVATE convolver_lv2_test_host)
         convolver_sanitize(convolver_lv2_render)
-        if(MSVC)
-            target_compile_options(convolver_lv2_render PRIVATE /W4 /permissive- /utf-8)
-        else()
-            target_compile_options(convolver_lv2_render PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
+        convolver_warnings(convolver_lv2_render)
         add_dependencies(convolver_lv2_render convolver_lv2)
         add_dependencies(check convolver_lv2_render)
         add_test(NAME lv2.upgrade COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"

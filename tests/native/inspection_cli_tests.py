@@ -11,30 +11,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import TOLERANCE, read_float_wav, wav_header, worst_error
+
 EXE = str(Path(sys.argv[1]).resolve())
 
 
 def wav(path, values, rate=48000, channels=1):
     data = struct.pack(f'<{len(values)}f', *values)
-    path.write_bytes(
-        struct.pack(
-            '<4sI4s4sIHHIIHH4sI',
-            b'RIFF',
-            36 + len(data),
-            b'WAVE',
-            b'fmt ',
-            16,
-            3,
-            channels,
-            rate,
-            rate * channels * 4,
-            channels * 4,
-            32,
-            b'data',
-            len(data),
-        )
-        + data
-    )
+    path.write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
 
 
 def call(args, code, cwd=None):
@@ -57,9 +42,6 @@ def zero_latency():
     """PERF-2 (jrp's review of c2edf84): inspection and validation accept the
     zero latency rendering accepts, report it, and the render at that latency
     matches the fixture's direct double-precision reference."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-    from fixtures import TOLERANCE, read_float_wav, worst_error
-
     stereo = Path(__file__).resolve().parents[2] / 'examples' / 'first-use' / 'stereo'
     cfg = str(stereo / 'filter.cfg')
     call(['--validate', cfg, '--block-size', '0'], 0)

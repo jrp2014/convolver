@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../native/cases.hpp"
+#include "../native/counted_allocation.hpp"
+#include "../native/require.hpp"
+#include "../native/riff_wave.hpp"
+#include "../native/temp_path.hpp"
 #include "../plugins/test_log.hpp"
 #include "advice.hpp"
 #include "bytes.hpp"
+#include "component_handler.hpp"
 #include "editor.hpp"
 #include "figure_cache.hpp"
 #include "host_log.hpp"
@@ -62,21 +67,15 @@ thread_local std::size_t measured_now = 0, measured_peak = 0;
 constexpr bool allocations_measured = false;
 #else
 constexpr bool allocations_measured = true;
-constexpr std::size_t size_room = 16; // Keeps operator new's alignment.
 #endif
 } // namespace
 #ifndef CONVOLVER_ADAPTER_TSAN
 void* operator new(std::size_t n) {
-    if (n > static_cast<std::size_t>(-1) - size_room)
-        throw std::bad_alloc();
-    auto* p = static_cast<unsigned char*>(std::malloc(n + size_room));
-    if (!p)
-        throw std::bad_alloc();
     const std::size_t counted = measuring ? n : 0;
-    std::memcpy(p, &counted, sizeof counted);
+    auto* p = convolver::test::allocate_counted(n, counted);
     measured_now += counted;
     measured_peak = std::max(measured_peak, measured_now);
-    return p + size_room;
+    return p;
 }
 // GCC warns that free() here mismatches the operator new above once this
 // delete is inlined; both use malloc's heap, so the pair matches.
@@ -85,14 +84,9 @@ void* operator new(std::size_t n) {
 #pragma GCC diagnostic ignored "-Wmismatched-new-delete"
 #endif
 void operator delete(void* q) noexcept {
-    if (!q)
-        return;
-    auto* p = static_cast<unsigned char*>(q) - size_room;
-    std::size_t n = 0;
-    std::memcpy(&n, p, sizeof n);
+    const auto counted = convolver::test::free_counted(q);
     if (measuring)
-        measured_now -= std::min(n, measured_now);
-    std::free(p);
+        measured_now -= std::min(counted, measured_now);
 }
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
@@ -102,12 +96,34 @@ void operator delete(void* q) noexcept {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
-void require(bool v, const char* m) {
-    if (!v)
-        throw std::runtime_error(m);
+using ::convolver::test::require;
+using convolver::vst3::test::Handler;
+bool initialize_connected(HostApplication& context, Handler& handler, Processor& p, Controller& c) {
+    return p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+           c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+           c.connect(&p) == kResultOk;
 }
-void require(bool v, const std::string& m) {
-    require(v, m.c_str());
+void activate_audio_buses(Processor& p) {
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+}
+ProcessData process_data(AudioBusBuffers& input, AudioBusBuffers& output) {
+    ProcessData data{};
+    data.symbolicSampleSize = kSample32;
+    data.numInputs = data.numOutputs = 1;
+    data.inputs = &input;
+    data.outputs = &output;
+    return data;
+}
+void write_rewound_state(MemoryStream& stream, const convolver::HostState& state,
+                         const char* message) {
+    require(write_state(&stream, state), message);
+    stream.seek(0, IBStream::kIBSeekSet, nullptr);
+}
+std::unique_ptr<MemoryStream> state_stream(const convolver::HostState& state, const char* message) {
+    auto stream = std::make_unique<MemoryStream>();
+    write_rewound_state(*stream, state, message);
+    return stream;
 }
 // The report the window would show; an empty report when there is none,
 // so a missing report fails the check that reads it.
@@ -131,87 +147,13 @@ void play_block(Processor& p, int inputs, int outputs, int frames) {
     output.numChannels = outputs;
     input.channelBuffers32 = ins.data();
     output.channelBuffers32 = outs.data();
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = frames;
     require(p.process(d) == kResultOk, "a block of silence");
 }
 // The default Latency, the delay these tests expect unless they choose another.
 constexpr uint32 latency_samples = convolver::default_host_latency;
 constexpr int L = static_cast<int>(latency_samples); // For frame indexes.
-// What a host's component handler receives from the controller: restart
-// requests (kLatencyChanged), edits and dirty marks.
-class Handler final : public IComponentHandler, public IComponentHandler2 {
-  public:
-    tresult PLUGIN_API beginEdit(ParamID id) override {
-        edits.push_back({'b', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
-        edits.push_back({'p', id, value});
-        return kResultOk;
-    }
-    tresult PLUGIN_API endEdit(ParamID id) override {
-        edits.push_back({'e', id, 0});
-        return kResultOk;
-    }
-    tresult PLUGIN_API restartComponent(int32 flags) override {
-        restarts.push_back(flags);
-        if (on_restart)
-            on_restart(flags);
-        return kResultOk;
-    }
-    tresult PLUGIN_API setDirty(TBool state) override {
-        dirty += state ? 1 : 0;
-        return dirty_result;
-    }
-    tresult PLUGIN_API requestOpenEditor(FIDString) override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API startGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API finishGroupEdit() override {
-        return kNotImplemented;
-    }
-    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
-        QUERY_INTERFACE(_iid, obj, FUnknown::iid, IComponentHandler)
-        QUERY_INTERFACE(_iid, obj, IComponentHandler::iid, IComponentHandler)
-        if (offers_dirty) {
-            QUERY_INTERFACE(_iid, obj, IComponentHandler2::iid, IComponentHandler2)
-        }
-        *obj = nullptr;
-        return kNoInterface;
-    }
-    uint32 PLUGIN_API addRef() override {
-        return 1;
-    }
-    uint32 PLUGIN_API release() override {
-        return 1;
-    }
-    // False: a host without IComponentHandler2 (Audacity 4.0.2, VST3-17).
-    // Set before setComponentHandler, which asks for it once.
-    bool offers_dirty = true;
-    tresult dirty_result = kResultOk; // What setDirty answers.
-    struct Edit {
-        char kind;
-        ParamID id;
-        ParamValue value;
-    };
-    std::vector<Edit> edits;
-    // How many restart requests asked the host to read the latency again;
-    // the Status text asks for kParamValuesChanged on every change.
-    std::size_t latency_restarts() const {
-        return static_cast<std::size_t>(std::count_if(
-            restarts.begin(), restarts.end(), [](int32 f) { return (f & kLatencyChanged) != 0; }));
-    }
-    std::vector<int32> restarts;
-    std::function<void(int32)> on_restart; // What a host does when asked to restart.
-    int dirty = 0;
-};
 // PERF-53: write_state() writes the length, then the state as
 // encode_host_state() gives it, encoding into the stream; read_state()
 // decodes from the stream, and refuses a state cut short or longer than its
@@ -301,14 +243,12 @@ void edge_cases() {
     require(p.initialize(&context) == kResultOk, "edge initialize");
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "stereo arrangement");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     convolver::HostState saved;
     saved.configuration =
         convolver::Configuration{48000, 2, 2, 3, {}, {}, {{{0, 1}, {{0, 1}}, {{1, 1}}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode routed state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode routed state");
     require(p.setState(&state) == kResultOk, "restore routed state");
     ProcessSetup setup{kOffline, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk, "offline setup");
@@ -325,11 +265,7 @@ void edge_cases() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 100;
     require(p.process(d) == kResultOk, "routed first block");
     // Flagged silent, but the left buffer still holds its impulse: input flags
@@ -468,11 +404,9 @@ void multichannel() {
                                   {{1}, {{1, 1}}, {{1, 1}}},
                                   {{0, 1}, {{1, 1}}, {{4, 1}, {5, -1}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode 2x6 state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode 2x6 state");
     require(p.setState(&state) == kResultOk, "restore 2x6 state");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 300, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "2x6 activate");
@@ -490,11 +424,7 @@ void multichannel() {
     output.numChannels = 6;
     input.channelBuffers32 = in_ptr;
     output.channelBuffers32 = out_ptr.data();
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 300;
     require(p.process(d) == kResultOk, "2x6 process");
     const std::array<std::array<float, 2>, 6> expected{
@@ -605,8 +535,7 @@ void multichannel() {
     require(p.setBusArrangements(&octo, 1, &octo, 1) == kResultOk, "8x8 after 6x6");
     convolver::HostState identity;
     MemoryStream empty;
-    require(write_state(&empty, identity), "encode identity state");
-    empty.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(empty, identity, "encode identity state");
     setup.symbolicSampleSize = kSample64;
     require(p.setState(&empty) == kResultOk && p.setupProcessing(setup) == kResultOk &&
                 p.setActive(true) == kResultOk,
@@ -632,8 +561,7 @@ void multichannel() {
     for (std::size_t c = 0; c < 9; ++c)
         too_wide.configuration->paths.push_back({{1}, {{c, 1}}, {{c, 1}}});
     MemoryStream wide_state;
-    require(write_state(&wide_state, too_wide), "encode 9x9 state");
-    wide_state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(wide_state, too_wide, "encode 9x9 state");
     require(p.setState(&wide_state) != kResultOk, "9x9 preset accepted");
     p.terminate();
 }
@@ -699,8 +627,7 @@ void restored_while_host_settles() {
         Processor p;
         need(p.initialize(&context) == kResultOk, "initialize");
         need(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "stereo buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         ProcessSetup setup{kRealtime, kSample32, 300, 48000};
         need(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
              "stereo start");
@@ -740,11 +667,7 @@ void restored_while_host_settles() {
                 input.numChannels = output.numChannels = 2;
                 input.channelBuffers32 = in_ptr;
                 output.channelBuffers32 = out_ptr;
-                ProcessData d{};
-                d.symbolicSampleSize = kSample32;
-                d.numInputs = d.numOutputs = 1;
-                d.inputs = &input;
-                d.outputs = &output;
+                auto d = process_data(input, output);
                 d.numSamples = 300;
                 need(p.process(d) == kResultOk, "stereo process");
                 if (project && k < 3)
@@ -783,11 +706,7 @@ void restored_while_host_settles() {
         input.numChannels = output.numChannels = 6;
         input.channelBuffers32 = in_ptr.data();
         output.channelBuffers32 = out_ptr.data();
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 300;
         need(p.process(d) == kResultOk, "six-channel process");
         for (int c = 0; c < 6; ++c)
@@ -833,8 +752,7 @@ void restored_while_host_settles() {
     HostApplication context;
     Processor p;
     require(p.initialize(&context) == kResultOk, "changed buses: initialize");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 300, 48000};
     require(p.setBusArrangements(&surround, 1, &surround, 1) == kResultOk &&
                 p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
@@ -847,8 +765,7 @@ void restored_while_host_settles() {
                 p.setActive(true) == kResultOk,
             "changed buses: stereo start");
     MemoryStream state;
-    require(write_state(&state, saved), "changed buses: encode the crossover");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "changed buses: encode the crossover");
     require(p.setState(&state) == kResultOk,
             "changed buses: the crossover was refused before audio played on stereo buses");
     const auto f = p.failure();
@@ -890,8 +807,7 @@ void version1_presets() {
                     "state without a layout must still be written as version 1");
             state.seek(0, IBStream::kIBSeekSet, nullptr);
             require(p.setState(&state) == kResultOk, "version-1 preset rejected by layout");
-            p.activateBus(kAudio, kInput, 0, true);
-            p.activateBus(kAudio, kOutput, 0, true);
+            activate_audio_buses(p);
             ProcessSetup setup{kRealtime, kSample32, 300, 48000};
             require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
                     "version-1 preset failed to activate on a matching count");
@@ -914,11 +830,7 @@ void version1_presets() {
             output.numChannels = 6;
             input.channelBuffers32 = in_ptr;
             output.channelBuffers32 = out_ptr.data();
-            ProcessData d{};
-            d.symbolicSampleSize = kSample32;
-            d.numInputs = d.numOutputs = 1;
-            d.inputs = &input;
-            d.outputs = &output;
+            auto d = process_data(input, output);
             d.numSamples = 300;
             require(p.process(d) == kResultOk, "version-1 process");
             for (int c = 0; c < 6; ++c)
@@ -950,8 +862,7 @@ void speaker_arrangements() {
     require(p.initialize(&context) == kResultOk, "speaker initialize");
     SpeakerArrangement cine = SpeakerArr::k71Cine, music = SpeakerArr::k71Music;
     require(p.setBusArrangements(&cine, 1, &cine, 1) == kResultOk, "7.1 Cine buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "speaker activate");
@@ -960,8 +871,7 @@ void speaker_arrangements() {
     for (std::size_t c = 0; c < 8; ++c)
         saved.configuration->paths.push_back({{1}, {{c, 1}}, {{c, 1}}});
     MemoryStream state;
-    require(write_state(&state, saved), "encode 7.1 state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode 7.1 state");
     require(p.setState(&state) == kResultOk, "7.1 filter refused on 7.1 Cine");
     const auto notice = convolver::detail::advice_text(p.notice());
     require(notice.find("output 7 is filtered for the side left (SL) speaker but plays on the "
@@ -980,8 +890,7 @@ void speaker_arrangements() {
             "back to 7.1 Cine buses");
     saved.configuration->sample_rate = 44100;
     MemoryStream wrong_rate;
-    require(write_state(&wrong_rate, saved), "encode 44.1 kHz state");
-    wrong_rate.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(wrong_rate, saved, "encode 44.1 kHz state");
     require(p.setState(&wrong_rate) == kResultFalse,
             "wrong-rate preset accepted after an arrangement change");
     MemoryStream kept;
@@ -1006,13 +915,11 @@ void placeholder_setup() {
     saved.configuration =
         convolver::Configuration{48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{1, 1}}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode 48 kHz state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode 48 kHz state");
     require(p.setState(&state) == kResultOk, "state after a placeholder setup rejected");
     setup.sampleRate = 48000;
     require(p.setupProcessing(setup) == kResultOk, "real setup");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     require(p.setActive(true) == kResultOk, "activate at the real rate");
     p.setProcessing(true);
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
@@ -1023,11 +930,7 @@ void placeholder_setup() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     require(p.process(d) == kResultOk, "placeholder process");
     for (int i = 0; i < 512; ++i)
@@ -1038,8 +941,7 @@ void placeholder_setup() {
     p.setActive(false);
     saved.configuration->sample_rate = 44100;
     MemoryStream wrong;
-    require(write_state(&wrong, saved), "encode 44.1 kHz state");
-    wrong.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(wrong, saved, "encode 44.1 kHz state");
     require(p.setState(&wrong) != kResultOk, "mismatch after activation accepted while inactive");
     p.terminate();
 }
@@ -1053,15 +955,13 @@ void restart_mid_transition() {
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "restart buses");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk, "restart setup");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     const auto load = [&](float gain) {
         convolver::HostState saved;
         saved.configuration =
             convolver::Configuration{48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
         MemoryStream state;
-        require(write_state(&state, saved), "encode restart state");
-        state.seek(0, IBStream::kIBSeekSet, nullptr);
+        write_rewound_state(state, saved, "encode restart state");
         return p.setState(&state);
     };
     require(load(1) == kResultOk, "restart first state");
@@ -1075,11 +975,7 @@ void restart_mid_transition() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     for (const int into : {64, 400}) { // Stop during the warm-up, then the crossfade.
         d.numSamples = 512;
         require(p.process(d) == kResultOk, "restart process");
@@ -1111,8 +1007,7 @@ void failed_first_loads() {
         require(p.initialize(&context) == kResultOk, "failed-load initialize");
         SpeakerArrangement stereo = SpeakerArr::kStereo;
         require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "failed-load buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
         require(p.setupProcessing(setup) == kResultOk, "failed-load setup");
         std::array<float, 512> left{}, right{}, out_left{}, out_right{};
@@ -1122,11 +1017,7 @@ void failed_first_loads() {
         input.numChannels = output.numChannels = 2;
         input.channelBuffers32 = ins;
         output.channelBuffers32 = outs;
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 512;
         left.fill(1);
         right.fill(1);
@@ -1143,8 +1034,7 @@ void failed_first_loads() {
             wrong.configuration =
                 convolver::Configuration{44100, 2, 2, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
             MemoryStream state;
-            require(write_state(&state, wrong), "encode wrong-rate state");
-            state.seek(0, IBStream::kIBSeekSet, nullptr);
+            write_rewound_state(state, wrong, "encode wrong-rate state");
             require(p.setState(&state) == kResultOk,
                     "a wrong-rate first load refused while nothing played");
         } else {
@@ -1180,8 +1070,7 @@ void failed_first_loads() {
         Processor reopened;
         require(reopened.initialize(&context) == kResultOk, "reopen initialize");
         require(reopened.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "reopen buses");
-        reopened.activateBus(kAudio, kInput, 0, true);
-        reopened.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(reopened);
         saved.seek(0, IBStream::kIBSeekSet, nullptr);
         require(reopened.setState(&saved) == kResultOk, "saved failed load rejected on reopen");
         require(reopened.setupProcessing(setup) == kResultOk &&
@@ -1206,18 +1095,14 @@ void failure_records() {
     require(p.initialize(&context) == kResultOk, "failure-record initialize");
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "failure-record buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "failure-record activate");
     play_block(p, 2, 2, 64);
     require(!p.failure(), "empty instance has a failure");
     const auto stream = [](const convolver::HostState& s) {
-        auto m = std::make_unique<MemoryStream>();
-        require(write_state(m.get(), s), "encode failure-record state");
-        m->seek(0, IBStream::kIBSeekSet, nullptr);
-        return m;
+        return state_stream(s, "encode failure-record state");
     };
     convolver::HostState good;
     good.configuration =
@@ -1281,11 +1166,6 @@ void failure_records() {
 }
 // This process's Convolver log, chosen once in main() (CI-28).
 std::filesystem::path process_log;
-// A file name of this process's own, so that concurrent runs never share it.
-std::filesystem::path private_temp(const char* name) {
-    return std::filesystem::temp_directory_path() /
-           (std::string(name) + "-" + std::to_string(std::random_device{}()));
-}
 // VST3-9: a host rate that is not a whole number of hertz (48000/1.001, a
 // pull-down rate) is accepted, and matched strictly: no filter suits it, so
 // the plug-in keeps its filter, plays silence (bypass still plays the input),
@@ -1301,8 +1181,7 @@ void fractional_rates() {
     require(p.initialize(&context) == kResultOk, "fractional initialize");
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "fractional buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     // Rates that are not finite, or outside 1 to 768000 Hz, are refused.
     const std::array<double, 6> invalid{std::numeric_limits<double>::quiet_NaN(),
                                         std::numeric_limits<double>::infinity(),
@@ -1319,8 +1198,7 @@ void fractional_rates() {
     saved.configuration = convolver::Configuration{
         48000, 2, 2, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}, {{1}, {{1, 1}}, {{1, 1}}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode fractional-rate state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode fractional-rate state");
     require(p.setState(&state) == kResultOk, "state before setup refused");
     const double pulldown = 48000 / 1.001;
     ProcessSetup setup{kRealtime, kSample32, 512, pulldown};
@@ -1346,11 +1224,7 @@ void fractional_rates() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     const auto play = [&](int calls, std::optional<bool> bypass = {}) {
         ParameterChanges changes;
@@ -1447,10 +1321,7 @@ void kept_until_channels_fit() {
     const auto state_of = [](const convolver::Configuration& c) {
         convolver::HostState s;
         s.configuration = c;
-        auto stream = std::make_unique<MemoryStream>();
-        require(write_state(stream.get(), s), "encode state");
-        stream->seek(0, IBStream::kIBSeekSet, nullptr);
-        return stream;
+        return state_stream(s, "encode state");
     };
     const auto saved_outputs = [](Processor& p) {
         MemoryStream saved;
@@ -1472,11 +1343,7 @@ void kept_until_channels_fit() {
         input.numChannels = output.numChannels = channels;
         input.channelBuffers32 = ins.data();
         output.channelBuffers32 = outs.data();
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 512;
         for (int k = 0; k < 3; ++k) // Past the latency and any transition.
             require(p.process(d) == kResultOk, "process");
@@ -1501,8 +1368,7 @@ void kept_until_channels_fit() {
         Processor p;
         require(p.initialize(&context) == kResultOk, "initialize");
         require(p.setBusArrangements(&one, 1, &one, 1) == kResultOk, "mono buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "start");
         p.setProcessing(true);
         if (working)
@@ -1557,13 +1423,9 @@ void bypassed_log_lines() {
     require(p.initialize(&context) == kResultOk, "bypassed log initialize");
     SpeakerArrangement stereo = SpeakerArr::kStereo;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "bypassed log buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     const auto stream = [](const convolver::HostState& s) {
-        auto m = std::make_unique<MemoryStream>();
-        require(write_state(m.get(), s), "encode bypassed log state");
-        m->seek(0, IBStream::kIBSeekSet, nullptr);
-        return m;
+        return state_stream(s, "encode bypassed log state");
     };
     convolver::HostState good;
     good.configuration =
@@ -1689,8 +1551,7 @@ void status_and_log() {
                 contains(log_text(), convolver::save_failure_message),
             "failed save not logged");
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "status buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "status activate");
@@ -1700,10 +1561,7 @@ void status_and_log() {
             "empty start not shown or logged");
     play_block(p, 2, 2, 64);
     const auto stream = [](const convolver::HostState& s) {
-        auto m = std::make_unique<MemoryStream>();
-        require(write_state(m.get(), s), "encode status state");
-        m->seek(0, IBStream::kIBSeekSet, nullptr);
-        return m;
+        return state_stream(s, "encode status state");
     };
     convolver::HostState good;
     good.configuration =
@@ -1768,11 +1626,7 @@ void status_and_log() {
         input.channelBuffers32 = ins;
         output.channelBuffers32 = outs;
         ParameterChanges changes(4);
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.outputParameterChanges = &changes;
         d.numSamples = 64;
         p.setProcessing(true);
@@ -1828,11 +1682,7 @@ void status_and_log() {
         input.channelBuffers32 = ins;
         output.channelBuffers32 = outs;
         ParameterChanges changes(4);
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.outputParameterChanges = &changes;
         d.numSamples = 64;
         p.setProcessing(true);
@@ -1862,11 +1712,7 @@ void status_and_log() {
         input.numChannels = output.numChannels = 2;
         input.channelBuffers32 = ins;
         output.channelBuffers32 = outs;
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 64;
         const auto play_invalid = [&](ParameterChanges& changes) {
             d.outputParameterChanges = &changes;
@@ -1956,8 +1802,7 @@ void tail_measured_at_output() {
     HostApplication context;
     Processor p;
     require(p.initialize(&context) == kResultOk, "tail initialize");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     convolver::HostState saved;
     saved.configuration = convolver::Configuration{48000, 2, 2, 3, {}, {}, {}};
     std::vector<float> taps(300, 0.f);
@@ -1965,8 +1810,7 @@ void tail_measured_at_output() {
     taps.back() = 1.f;
     saved.configuration->paths = {{taps, {{0, 1}}, {{0, 1}}}, {taps, {{1, 1}}, {{1, 1}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode tail state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode tail state");
     require(p.setState(&state) == kResultOk, "restore tail state");
     ProcessSetup setup{kRealtime, kSample32, 64, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
@@ -1981,11 +1825,7 @@ void tail_measured_at_output() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 64;
     const int stop = 11 * 64; // The input stops here; the last input sample is 1.
     float last = 0, after = 0;
@@ -2017,8 +1857,7 @@ void output_silence_flags() {
     HostApplication context;
     Processor p;
     require(p.initialize(&context) == kResultOk, "silence initialize");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     convolver::HostState saved;
     saved.configuration = convolver::Configuration{48000, 2, 2, 3, {}, {}, {}};
     std::vector<float> taps(300, 0.f);
@@ -2026,8 +1865,7 @@ void output_silence_flags() {
     taps.back() = 1.f;
     saved.configuration->paths = {{taps, {{0, 1}}, {{0, 1}}}, {taps, {{1, 1}}, {{1, 1}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode silence state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode silence state");
     require(p.setState(&state) == kResultOk, "restore silence state");
     // 100-frame calls: not a multiple or divisor of the 64-frame first block.
     constexpr int frames = 100;
@@ -2043,11 +1881,7 @@ void output_silence_flags() {
     input.numChannels = output.numChannels = 2;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = frames;
     int frame = 0;
     // One call with input from `signal` (frame number to value); the bypass
@@ -2128,15 +1962,13 @@ void output_silence_flags_64() {
     HostApplication context;
     Processor p;
     require(p.initialize(&context) == kResultOk, "64-bit silence initialize");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     convolver::HostState saved;
     // Input 0 to output 1 only: output 0 is always silent.
     saved.configuration =
         convolver::Configuration{48000, 2, 2, 3, {}, {}, {{{1, 0, .5f}, {{0, 1}}, {{1, 1}}}}};
     MemoryStream state;
-    require(write_state(&state, saved), "encode 64-bit silence state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, saved, "encode 64-bit silence state");
     require(p.setState(&state) == kResultOk, "restore 64-bit silence state");
     constexpr int frames = 100;
     ProcessSetup setup{kRealtime, kSample64, frames, 48000};
@@ -2305,14 +2137,12 @@ void settings_parameters() {
     // A one-tap filter of gain 0.5: wet is half the input, dry the input.
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "settings buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     convolver::HostState half;
     half.configuration =
         convolver::Configuration{48000, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
     MemoryStream state;
-    require(write_state(&state, half), "encode settings state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, half, "encode settings state");
     require(p.setState(&state) == kResultOk, "restore settings state");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
@@ -2325,11 +2155,7 @@ void settings_parameters() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     in.fill(1);
     const auto run = [&](ParameterChanges* changes) {
@@ -2564,8 +2390,7 @@ void settings_parameters() {
         earlier.configuration = half.configuration;
         earlier.settings = convolver::HostSettings{0, 1, frames};
         MemoryStream old_project;
-        require(write_state(&old_project, earlier), "encode an earlier project");
-        old_project.seek(0, IBStream::kIBSeekSet, nullptr);
+        write_rewound_state(old_project, earlier, "encode an earlier project");
         require(p.setState(&old_project) == kResultOk && p.settings().latency == frames,
                 "an earlier project's Latency changed in the processor");
         old_project.seek(0, IBStream::kIBSeekSet, nullptr);
@@ -2594,14 +2419,10 @@ void gain_modes() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "gain modes initialize");
+    require(initialize_connected(context, handler, p, c), "gain modes initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "gain modes buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     // 64 taps of 1/64: a constant input of 1 comes out at 1 times the gain.
     // The no-clipping figure is 0 dB; the noise estimate is well above it.
     convolver::HostState two;
@@ -2613,8 +2434,7 @@ void gain_modes() {
             "gain modes figures");
     const auto level = [](double db) { return static_cast<float>(std::pow(10.0, db / 20)); };
     MemoryStream state;
-    require(write_state(&state, two), "gain modes state");
-    state.seek(0, IBStream::kIBSeekSet, nullptr);
+    write_rewound_state(state, two, "gain modes state");
     require(p.setState(&state) == kResultOk, "gain modes restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
@@ -2627,11 +2447,7 @@ void gain_modes() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     in.fill(1);
     // Past a replacement's warm-up block and crossfade, and the gain ramp.
@@ -2708,8 +2524,7 @@ void gain_modes() {
         require(fresh.initialize(&context) == kResultOk &&
                     fresh.setBusArrangements(&mono, 1, &mono, 1) == kResultOk,
                 "gain modes fresh processor");
-        fresh.activateBus(kAudio, kInput, 0, true);
-        fresh.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(fresh);
         saved.seek(0, IBStream::kIBSeekSet, nullptr);
         require(fresh.setState(&saved) == kResultOk &&
                     fresh.settings().gain_mode == GainMode::estimate,
@@ -2784,11 +2599,7 @@ void estimate_waits() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     HostApplication context;
     SpeakerArrangement mono = SpeakerArr::kMono;
@@ -2798,8 +2609,7 @@ void estimate_waits() {
         require(p.initialize(&context) == kResultOk &&
                     p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk,
                 "estimate waits initialize");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         convolver::detail::clear_figure_cache();
         first.seek(0, IBStream::kIBSeekSet, nullptr);
         require(p.setState(&first) == kResultOk, "estimate waits restore");
@@ -2862,8 +2672,7 @@ void same_filter_restore(bool project) {
     require(p.initialize(&context) == kResultOk, "same filter initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "same filter buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     std::mt19937 random(0x38);
     std::uniform_real_distribution<float> unit(-1, 1);
     constexpr std::size_t taps = 3000, block = 100, at = 1200, frames = at + taps + 2 * block;
@@ -2901,11 +2710,7 @@ void same_filter_restore(bool project) {
         in.numChannels = out.numChannels = 1;
         in.channelBuffers32 = ins;
         out.channelBuffers32 = outs;
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &in;
-        d.outputs = &out;
+        auto d = process_data(in, out);
         d.numSamples = static_cast<int32>(block);
         require(p.process(d) == kResultOk, "same filter process");
     }
@@ -3020,14 +2825,10 @@ void latency_while_playing() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "playing latency initialize");
+    require(initialize_connected(context, handler, p, c), "playing latency initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "playing latency buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     const auto one_tap = [](float gain) {
         convolver::HostState state;
         state.configuration =
@@ -3054,11 +2855,7 @@ void latency_while_playing() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     in.fill(1);
     std::atomic<bool> stop{false}, failed{false};
@@ -3161,14 +2958,10 @@ void latency_handover_does_not_wait() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "handover initialize");
+    require(initialize_connected(context, handler, p, c), "handover initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "handover buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
                 p.setProcessing(true) == kResultOk,
@@ -3180,11 +2973,7 @@ void latency_handover_does_not_wait() {
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = ins;
     output.channelBuffers32 = outs;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     d.numSamples = 512;
     struct Unhook { // A failed check below must not leave the hooks set.
         ~Unhook() {
@@ -3255,32 +3044,7 @@ void latency_handover_does_not_wait() {
     c.terminate();
     p.terminate();
 }
-// A 16-bit WAV with an impulse of one half on every channel.
-void write_wav(const std::filesystem::path& path, int rate, int channels, int frames) {
-    std::ofstream out(path, std::ios::binary);
-    const auto put = [&](std::uint32_t value, int bytes) {
-        for (int i = 0; i < bytes; ++i)
-            out.put(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const auto data = static_cast<std::uint32_t>(frames * channels * 2);
-    out.write("RIFF", 4);
-    put(36 + data, 4);
-    out.write("WAVEfmt ", 8);
-    put(16, 4);
-    put(1, 2); // PCM
-    put(static_cast<std::uint32_t>(channels), 2);
-    put(static_cast<std::uint32_t>(rate), 4);
-    put(static_cast<std::uint32_t>(rate * channels * 2), 4);
-    put(static_cast<std::uint32_t>(channels * 2), 2);
-    put(16, 2);
-    out.write("data", 4);
-    put(data, 4);
-    for (int f = 0; f < frames; ++f)
-        for (int c = 0; c < channels; ++c)
-            put(f == 0 ? 16384 : 0, 2);
-    if (!out)
-        throw std::runtime_error("could not write " + path.string());
-}
+using ::convolver::test::write_impulse_wav;
 // PLUG-42, jrp's review of #258: an IR file or .cfg chosen in the window
 // while the host plays, with no filter that suits it playing, is kept as a
 // preset is (it was refused and the project saved a failed load), and plays
@@ -3292,23 +3056,18 @@ void chosen_file_kept_until_it_fits() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "chosen kept: initialize");
+    require(initialize_connected(context, handler, p, c), "chosen kept: initialize");
     SpeakerArrangement stereo = SpeakerArr::kStereo, surround = SpeakerArr::k51;
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "chosen kept: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "chosen kept: activate");
     p.setProcessing(true);
     play_block(p, 2, 2, 64); // The host plays: its configuration is settled.
-    const auto folder = private_temp("convolver-vst3-chosen-kept");
-    std::filesystem::create_directories(folder);
-    write_wav(folder / "slow.wav", 44100, 2, 8);
-    write_wav(folder / "band.wav", 48000, 1, 8);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-chosen-kept");
+    write_impulse_wav(folder / "slow.wav", 44100, 2, 8);
+    write_impulse_wav(folder / "band.wav", 48000, 1, 8);
     std::ofstream(folder / "crossover.cfg")
         << "48000 2 6 0\n0 0\n0 0 0 0 0 0\nband.wav\n0\n0\n0\nband.wav\n0\n1\n5\n";
     std::ofstream(folder / "slow.txt") << "slow.wav\n";
@@ -3383,8 +3142,7 @@ void report_and_files() {
             "diagnostics text");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "report buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "report activate");
@@ -3425,11 +3183,10 @@ void report_and_files() {
     require(convolver::host_reports_built() == settled,
             "a read after the Latency change built a report");
 
-    const auto folder = private_temp("convolver-vst3-files");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-files");
     const auto good = folder / "room.wav", wrong = folder / "other rate.wav";
-    write_wav(good, 48000, 1, 8);
-    write_wav(wrong, 44100, 1, 8);
+    write_impulse_wav(good, 48000, 1, 8);
+    write_impulse_wav(wrong, 44100, 1, 8);
     // Accepted: the filter plays, the report names the file, the host is told
     // the project changed, and the saved state holds the filter.
     handler.edits.clear();
@@ -3476,20 +3233,15 @@ void chosen_file_on_wider_bus() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "wider bus: initialize");
+    require(initialize_connected(context, handler, p, c), "wider bus: initialize");
     SpeakerArrangement surround = SpeakerArr::k51;
     require(p.setBusArrangements(&surround, 1, &surround, 1) == kResultOk, "wider bus: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "wider bus: activate");
-    const auto folder = private_temp("convolver-vst3-wider");
-    std::filesystem::create_directories(folder);
-    write_wav(folder / "band.wav", 48000, 1, 8);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-wider");
+    write_impulse_wav(folder / "band.wav", 48000, 1, 8);
     std::ofstream(folder / "filter.cfg")
         << "48000 2 6 0\n0 0\n0 0 0 0 0 0\nband.wav\n0\n0\n0\nband.wav\n0\n1\n5\n";
     std::ofstream(folder / "fewer outputs.cfg") << "48000 2 2 0\n0 0\n0 0\nband.wav\n0\n0\n0\n";
@@ -3555,19 +3307,14 @@ void chosen_preset(bool offers_dirty) {
     handler.offers_dirty = offers_dirty;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "chosen preset: initialize");
+    require(initialize_connected(context, handler, p, c), "chosen preset: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "chosen preset: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "chosen preset: activate");
-    const auto folder = private_temp("convolver-vst3-chosen-preset");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-chosen-preset");
     const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
         const auto path = folder / name;
         std::ofstream out(path, std::ios::binary);
@@ -3786,14 +3533,10 @@ void chosen_preset_before_activation() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "inactive preset: initialize");
+    require(initialize_connected(context, handler, p, c), "inactive preset: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "inactive preset: buses");
-    const auto folder = private_temp("convolver-vst3-inactive-preset");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-inactive-preset");
     convolver::HostState hall;
     hall.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
     hall.configuration->paths.push_back({{.5f, .25f}, {{0, 1}}, {{0, 1}}});
@@ -3814,8 +3557,7 @@ void chosen_preset_before_activation() {
                 c.getParamNormalized(latency_id) == normalized_latency(1024) &&
                 handler.edits.size() == 9 && handler.latency_restarts() == 1,
             "inactive preset: the settings were not reported to the host");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "inactive preset: activate");
@@ -3839,14 +3581,10 @@ void refused_state_keeps_parameters() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "refused state: initialize");
+    require(initialize_connected(context, handler, p, c), "refused state: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "refused state: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     const auto state_at = [](int rate, std::size_t latency, double gain_db) {
         convolver::HostState state;
         state.configuration =
@@ -3955,20 +3693,15 @@ void list_read_again() {
     handler.offers_dirty = false; // Audacity 4.0.2.
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "list read again: initialize");
+    require(initialize_connected(context, handler, p, c), "list read again: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "list read again: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup placeholder{kOffline, kSample32, 512, 44100};
     require(p.setupProcessing(placeholder) == kResultOk, "list read again: Audacity's setup");
-    const auto folder = private_temp("convolver-vst3-list-again");
-    std::filesystem::create_directories(folder);
-    write_wav(folder / "room.wav", 48000, 1, 8);
-    write_wav(folder / "slow.wav", 44100, 1, 8);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-list-again");
+    write_impulse_wav(folder / "room.wav", 48000, 1, 8);
+    write_impulse_wav(folder / "slow.wav", 44100, 1, 8);
     std::ofstream(folder / "room.cfg") << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
     std::ofstream(folder / "slow.cfg") << "44100 1 1 0\n0\n0\nslow.wav\n0\n0\n0\n";
     std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
@@ -4056,21 +3789,16 @@ void chosen_before_host_plays() {
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "before play: initialize");
+    require(initialize_connected(context, handler, p, c), "before play: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "before play: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup placeholder{kOffline, kSample32, 512, 44100};
     require(p.setupProcessing(placeholder) == kResultOk, "before play: Audacity's setup");
-    const auto folder = private_temp("convolver-vst3-before-play");
-    std::filesystem::create_directories(folder);
-    write_wav(folder / "room.wav", 48000, 1, 8);
-    write_wav(folder / "hall.wav", 48000, 1, 16);
-    write_wav(folder / "slow.wav", 44100, 1, 8);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-before-play");
+    write_impulse_wav(folder / "room.wav", 48000, 1, 8);
+    write_impulse_wav(folder / "hall.wav", 48000, 1, 16);
+    write_impulse_wav(folder / "slow.wav", 44100, 1, 8);
     std::ofstream(folder / "room.cfg") << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
     std::ofstream(folder / "slow.cfg") << "44100 1 1 0\n0\n0\nslow.wav\n0\n0\n0\n";
     std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
@@ -4137,8 +3865,7 @@ void chosen_before_host_plays() {
         require(playing.initialize(&context) == kResultOk &&
                     playing.setBusArrangements(&mono, 1, &mono, 1) == kResultOk,
                 "playing copy: initialize");
-        playing.activateBus(kAudio, kInput, 0, true);
-        playing.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(playing);
         MemoryStream saved;
         require(p.getState(&saved) == kResultOk, "playing copy: save");
         saved.seek(0, IBStream::kIBSeekSet, nullptr);
@@ -4222,11 +3949,7 @@ void chosen_before_host_plays() {
         input.channelBuffers32 = &in_channel;
         output.channelBuffers32 = &out_channel;
         ParameterChanges changes;
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 64;
         d.outputParameterChanges = &changes;
         require(p.process(d) == kResultOk && changes.getParameterCount() == 0,
@@ -4262,8 +3985,7 @@ void load_without_set_dirty(bool offers_dirty) {
     require(p.connect(&c) == kResultOk && c.connect(&p) == kResultOk, "no-dirty connect");
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "no-dirty buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "no-dirty activate");
@@ -4273,11 +3995,10 @@ void load_without_set_dirty(bool offers_dirty) {
     require(c.setParamNormalized(latency_id, latency) == kResultOk, "no-dirty Latency");
     const auto gain = c.getParamNormalized(gain_id), mix = c.getParamNormalized(mix_id),
                bypass = c.getParamNormalized(bypass_id);
-    const auto folder = private_temp("convolver-vst3-no-dirty");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-no-dirty");
     const auto good = folder / "room.wav", wrong = folder / "other rate.wav";
-    write_wav(good, 48000, 1, 8);
-    write_wav(wrong, 44100, 1, 8);
+    write_impulse_wav(good, 48000, 1, 8);
+    write_impulse_wav(wrong, 44100, 1, 8);
     handler.edits.clear();
     handler.restarts.clear();
     require(c.load_file(good.string()) && handler.dirty == (offers_dirty ? 1 : 0),
@@ -4336,10 +4057,7 @@ struct NamedInstance {
     Processor p;
     Controller c;
     explicit NamedInstance(double rate = 48000) {
-        require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                    c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                    c.connect(&p) == kResultOk,
-                "name instance");
+        require(initialize_connected(context, handler, p, c), "name instance");
         SpeakerArrangement mono = SpeakerArr::kMono;
         ProcessSetup setup{kRealtime, kSample32, 512, rate};
         require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
@@ -4389,11 +4107,10 @@ void saved_filter_name() {
         require(fresh.c.setState(&empty) == kResultOk && fresh.c.setState(nullptr) == kResultOk,
                 "an empty controller state refused");
     }
-    const auto folder = private_temp("convolver-vst3-name");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-name");
     const auto good = folder / "room.wav", other = folder / "hall.wav";
-    write_wav(good, 48000, 1, 8);
-    write_wav(other, 48000, 1, 16);
+    write_impulse_wav(good, 48000, 1, 8);
+    write_impulse_wav(other, 48000, 1, 16);
     MemoryStream component, controller, hall;
     std::string identity;
     {
@@ -4478,7 +4195,7 @@ void saved_filter_name() {
     // playing filter keeps its name in the window and in the saved state,
     // whichever order the host sends the two states in.
     const auto slow = folder / "slow.wav";
-    write_wav(slow, 44100, 1, 8);
+    write_impulse_wav(slow, 44100, 1, 8);
     MemoryStream slow_component, slow_controller, hall_controller;
     {
         NamedInstance at44(44100);
@@ -4598,10 +4315,7 @@ void preset_filter_name(const std::filesystem::path& preset_path, const std::str
     Handler handler;
     Processor p;
     Controller c;
-    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                c.connect(&p) == kResultOk,
-            "preset name instance");
+    require(initialize_connected(context, handler, p, c), "preset name instance");
     SpeakerArrangement mono = SpeakerArr::kMono;
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
@@ -4658,10 +4372,9 @@ void preset_filter_name(const std::filesystem::path& preset_path, const std::str
 // the saved project too.
 void preset_name_heading() {
     const auto expect = [](bool ok, const std::string& what) { require(ok, what.c_str()); };
-    const auto folder = private_temp("convolver-vst3-preset-name");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-preset-name");
     const auto wav = folder / "room.wav";
-    write_wav(wav, 48000, 1, 8);
+    write_impulse_wav(wav, 48000, 1, 8);
     convolver::HostState echo;
     echo.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
     echo.configuration->paths.push_back({{.5f, .25f}, {{0, 1}}, {{0, 1}}});
@@ -4872,11 +4585,10 @@ class Proxy final : public IConnectionPoint {
 // file was accepted, the project marked changed and the host asked to
 // restart must not depend on the message arriving during sendMessage().
 void messages_through_proxies() {
-    const auto folder = private_temp("convolver-vst3-proxies");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-proxies");
     const auto good = folder / "room.wav", wrong = folder / "other rate.wav";
-    write_wav(good, 48000, 1, 8);
-    write_wav(wrong, 44100, 1, 8);
+    write_impulse_wav(good, 48000, 1, 8);
+    write_impulse_wav(wrong, 44100, 1, 8);
     for (const bool defer : {false, true}) {
         const std::string how = defer ? " (deferring proxy)" : " (forwarding proxy)";
         const auto check = [&](bool v, const char* what) {
@@ -4908,8 +4620,7 @@ void messages_through_proxies() {
         check(shown(report()).status_name == "No filter", "proxy report");
         SpeakerArrangement mono = SpeakerArr::kMono;
         check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "proxy buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         ProcessSetup setup{kRealtime, kSample32, 512, 48000};
         check(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
               "proxy activate");
@@ -5267,10 +4978,7 @@ std::unique_ptr<MemoryStream> settings_state(const convolver::HostSettings& sett
     state.configuration->paths.push_back({{.5f}, {{0, 1}}, {{0, 1}}});
     state.settings = settings;
     state.bypass = bypass;
-    auto stream = std::make_unique<MemoryStream>();
-    require(write_state(stream.get(), state), "encode a state");
-    stream->seek(0, IBStream::kIBSeekSet, nullptr);
-    return stream;
+    return state_stream(state, "encode a state");
 }
 void edits_follow_connection() {
     enum class Made { on_a, before_any, between };
@@ -5762,8 +5470,7 @@ void edits_survive_late_answer() {
     };
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "late answer: buses");
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     const auto state_at = [](int rate, convolver::HostSettings settings) {
         convolver::HostState state;
         state.configuration =
@@ -5801,11 +5508,7 @@ void edits_survive_late_answer() {
         input.numChannels = output.numChannels = 1;
         input.channelBuffers32 = ins;
         output.channelBuffers32 = outs;
-        ProcessData d{};
-        d.symbolicSampleSize = kSample32;
-        d.numInputs = d.numOutputs = 1;
-        d.inputs = &input;
-        d.outputs = &output;
+        auto d = process_data(input, output);
         d.numSamples = 64;
         d.inputParameterChanges = &changes;
         require(p.process(d) == kResultOk, "late answer: a block with the host's edit");
@@ -5933,8 +5636,7 @@ void edits_before_controller_first_restore() {
         };
         SpeakerArrangement mono = SpeakerArr::kMono;
         check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
+        activate_audio_buses(p);
         const auto state_with = [&](std::size_t latency) {
             convolver::HostState state;
             state.configuration =
@@ -6039,8 +5741,7 @@ void accepted_restore_beats_queued_edit() {
             };
             SpeakerArrangement mono = SpeakerArr::kMono;
             check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
-            p.activateBus(kAudio, kInput, 0, true);
-            p.activateBus(kAudio, kOutput, 0, true);
+            activate_audio_buses(p);
             const auto state_with = [&](std::size_t latency) {
                 convolver::HostState state;
                 state.configuration =
@@ -6165,10 +5866,9 @@ void accepted_restore_beats_queued_edit() {
 // Each checks the action that should win: the filter the processor saves,
 // as well as the Latency shown, played and saved.
 void accepted_restore_follows_its_own_request() {
-    const auto folder = private_temp("convolver-vst3-own-request");
-    std::filesystem::create_directories(folder);
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-own-request");
     const auto room = folder / "room.wav";
-    write_wav(room, 48000, 1, 8);
+    write_impulse_wav(room, 48000, 1, 8);
     for (const bool controller_first : {false, true})
         for (const int sequence : {1, 2, 3, 4, 5}) {
             if (sequence == 2 && !controller_first)
@@ -6196,8 +5896,7 @@ void accepted_restore_follows_its_own_request() {
             };
             SpeakerArrangement mono = SpeakerArr::kMono;
             check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
-            p.activateBus(kAudio, kInput, 0, true);
-            p.activateBus(kAudio, kOutput, 0, true);
+            activate_audio_buses(p);
             const auto state_with = [&](int rate, float tap, std::size_t latency) {
                 convolver::HostState state;
                 state.configuration =
@@ -6318,11 +6017,7 @@ void settings_at_state_limit() {
         convolver::Configuration c{48000, 1, 1, 0, {}, {}, {}};
         c.paths.push_back({std::vector<float>(samples, 0.f), {{0, 1}}, {{0, 1}}});
         c.paths[0].impulse[0] = 1;
-        auto stream = std::make_unique<MemoryStream>();
-        require(write_state(stream.get(), convolver::HostState{std::move(c)}),
-                "encode a filter near the limit");
-        stream->seek(0, IBStream::kIBSeekSet, nullptr);
-        return stream;
+        return state_stream(convolver::HostState{std::move(c)}, "encode a filter near the limit");
     };
     HostApplication context;
     Processor p;
@@ -6453,8 +6148,7 @@ void processing(const std::filesystem::path& preset_path) {
         MemoryStream preset(bytes.data(), static_cast<TSize>(bytes.size()));
         require(PresetFile::loadPreset(&preset, processor_id, &p), "SDK preset loading");
     }
-    p.activateBus(kAudio, kInput, 0, true);
-    p.activateBus(kAudio, kOutput, 0, true);
+    activate_audio_buses(p);
     auto expected = [&](int sample) {
         return preset_path.empty() ? (sample == L ? 1. : 0.)
                                    : (sample == L       ? .5
@@ -6470,11 +6164,7 @@ void processing(const std::filesystem::path& preset_path) {
     AudioBusBuffers input{}, output{};
     input.numChannels = output.numChannels = 1;
     input.channelBuffers32 = output.channelBuffers32 = channels;
-    ProcessData d{};
-    d.symbolicSampleSize = kSample32;
-    d.numInputs = d.numOutputs = 1;
-    d.inputs = &input;
-    d.outputs = &output;
+    auto d = process_data(input, output);
     for (int k = 0; k < 8; ++k) {
         samples.fill(0);
         if (k == 0)

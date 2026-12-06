@@ -6,6 +6,7 @@
 #include "offline_engine.hpp"
 #include "oracle.hpp"
 #include "partitions.hpp"
+#include "require.hpp"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -51,10 +52,7 @@ void operator delete(void* p) noexcept {
 
 using namespace convolver;
 namespace {
-void require(bool b, const char* message) {
-    if (!b)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 template <class F> void rejects(F f) {
     try {
         f();

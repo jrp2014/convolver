@@ -2,9 +2,10 @@
 #include "bytes.hpp"
 #include "cases.hpp"
 #include "file.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
 #include "utf8.hpp"
 #include <array>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -14,10 +15,7 @@
 #include <thread>
 using namespace convolver::detail;
 namespace fs = std::filesystem;
-void require(bool value, const char* message) {
-    if (!value)
-        throw std::runtime_error(message);
-}
+using ::convolver::test::require;
 template <class F>
 void rejects(F f, const std::source_location where = std::source_location::current()) {
     try {
@@ -117,9 +115,7 @@ void utf8_test() {
             "only bytes outside well-formed characters are escaped");
 }
 int main() {
-    const auto dir = fs::temp_directory_path() /
-                     ("convolver-utilities-" +
-                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto dir = ::convolver::test::private_temp("convolver-utilities");
     const auto failed = convolver::test::run_cases({
         {"bytes_test", bytes_test},
         {"utf8_test", utf8_test},

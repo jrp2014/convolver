@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <stdexcept>
+#include <string>
+namespace convolver::test {
+// A successful check with a literal message must not allocate.
+inline void require(bool condition, const char* message) {
+    if (!condition)
+        throw std::runtime_error(message);
+}
+inline void require(bool condition, const std::string& message) {
+    if (!condition)
+        throw std::runtime_error(message);
+}
+} // namespace convolver::test
