@@ -116,7 +116,7 @@ step. A correctness regression still goes first whenever one is found.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **COMPAT-2** | From 1.0, capture only formal releases and the previews that change the saved state | The 1.0 release |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
-| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged, and jrp's confirmation that ROBUST-16 is no longer parked |
+| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 
 ### Needs a decision
@@ -464,9 +464,12 @@ upstream, or state support in FFmpeg's `lv2` filter
   unfiltered one or because the host runs it before activating or after
   deactivating it. A block the processor refuses counts a fault, which
   Status shows, in both formats. These are the counterparts of the calls
-  #573 logs for VST3. **Done when** each is counted on the audio thread
+  #573 logs for VST3, where a refused call also shows Audio fault (jrp,
+  6 December 2026). **Done when** each is counted on the audio thread
   and logged off it, as #573 does, with `au.adapter` and `lv2.adapter`
-  cases for each; the SDK's refusals where the adapter can see them.
+  cases for each; the SDK's refusals where the adapter can see them; and
+  jrp has said whether a refused call shows Audio fault in these formats
+  too.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
