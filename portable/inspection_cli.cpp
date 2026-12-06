@@ -4,7 +4,9 @@
 #include "cli_files.hpp"
 #include "convolver/io.hpp"
 #include "convolver_version.hpp"
+#include "decimal_text.hpp"
 #include "utf8.hpp"
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -50,13 +52,22 @@ std::size_t count(std::string_view s, std::size_t limit, const char* what, std::
 }
 // Shortest decimal that reads back as the same float, in the C locale.
 std::string decimal(float v) {
-    char buffer[32];
-    for (int precision = 1; precision <= 9; ++precision) {
-        std::snprintf(buffer, sizeof buffer, "%.*g", precision, static_cast<double>(v));
-        if (std::strtof(buffer, nullptr) == v)
-            break;
-    }
-    return buffer;
+    // %g switches to scientific when the exponent reaches the number of
+    // significant digits (so 10 is "1e+01"). Keep that choice in schema 1.
+    std::array<char, 32> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), v,
+                                            std::chars_format::scientific);
+    if (error != std::errc{})
+        throw std::runtime_error("cannot format a route gain");
+    const auto exponent = std::find(buffer.data(), end, 'e');
+    const auto digits = static_cast<int>(
+        std::count_if(buffer.data(), exponent, [](char c) { return c >= '0' && c <= '9'; }));
+    auto text = detail::general_text(v, digits);
+    // The rounding interval is asymmetric at a power of two. The closest
+    // decimal at this precision can lie just outside it.
+    if (std::strtof(text.c_str(), nullptr) != v)
+        text = detail::general_text(v, digits + 1);
+    return text;
 }
 const char* severity(DiagnosticSeverity s) {
     return s == DiagnosticSeverity::error ? "error" : "warning";

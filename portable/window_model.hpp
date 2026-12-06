@@ -58,25 +58,12 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 // so Return still goes to the host.
 enum class WindowAction { none, choose_filter, copy_diagnostics };
 
-// One Audio fact: "Host sample rate", "44100 Hz", a note after the value
-// (in red after a warning sign when it states a problem) and its help.
-struct AudioFact {
-    std::string label, value, note, help;
-    bool problem = false;
-    bool operator==(const AudioFact&) const = default;
-};
-// One "Label: value" line of the folded file, software and log section.
-struct ReferenceLine {
-    std::string label, value;
-    bool operator==(const ReferenceLine&) const = default;
-};
-
 // Everything the window shows, from one report. Equal contents need no
 // redraw, so a refresh keeps a selection in the text.
-struct WindowContent {
+struct WindowContent : HostWindowFacts {
     bool available = false; // False: the plug-in gave no report.
     int status = -1;        // HostStatus as a number; -1 without a report.
-    std::string title, status_name;
+    std::string status_name;
     // PLUG-52: the status word's tooltip: what it means and when it clears.
     std::string status_help;
     StatusTone tone = StatusTone::plain;
@@ -85,32 +72,11 @@ struct WindowContent {
     // when there is one), what plays, its cause and fix; then a note.
     std::string problem, plays, cause, fix, note;
     WindowAction action = WindowAction::none;
-    // The heading: the filter's file name, and under it a refused file or the
-    // drop hint.
-    std::string filter_name, filter_note;
-    // The filter's own facts under the name; shown only with a filter.
     bool facts_shown = false;
-    std::string filter_rate, filter_channels, filter_length, filter_taps, filter_speakers;
-    std::vector<AudioFact> audio;
-    std::vector<ReferenceLine> reference;
-    // PLUG-23: why Mix has no effect; empty while it applies.
-    std::string mix_note;
     // DIAG-17: the Bypass button's tooltip: what bypass plays, by the rule
     // Status follows (silence where there is no dry signal), so it never says
     // audio passes while Status says the outputs are silent.
     std::string bypass_help;
-    // PLUG-50: in Estimated and Clip-safe, the gain the mode plays, for the
-    // Gain row's box ("-7.3"), and what the box cannot say, under the row;
-    // both empty in Manual mode.
-    std::string gain_note, gain_played;
-    std::optional<double> gain_played_db; // PLUG-55: the same gain, for the slider.
-    int sample_rate = 0;                  // The host's, for the Latency row; 0 before it starts.
-    bool latency_waits = false, latency_next_start = false;
-    std::string log_path;
-    // The playing filter's file and the files it was read from, one per
-    // line, for Reload and reloading when they change.
-    std::string filter_path, filter_files;
-
     bool message_shown() const {
         return !problem.empty() || !plays.empty() || !cause.empty() || !fix.empty() ||
                !note.empty();
@@ -256,15 +222,15 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
 // and the loading.
 class FileWatch {
   public:
-    // The playing filter as the report gives it now (empty strings when
-    // there is none). A new list of files (one UTF-8 path per line) starts
+    // The playing filter as the report gives it now (empty when
+    // there is none). A new list of UTF-8 file paths starts
     // watching them as they are now; the same list keeps what was recorded.
-    void follow(std::string path, std::string files);
+    void follow(std::string path, const std::vector<std::string>& files);
     const std::string& path() const {
         return path_;
     }
-    const std::string& files() const {
-        return text_;
+    const std::vector<std::string>& files() const {
+        return files_;
     }
     // Takes the times and sizes as they are now as what plays: after a load
     // (what was read is what plays) or when watching is turned on (changes
@@ -291,7 +257,8 @@ class FileWatch {
     // Each watched file's stamp, or nullopt when it is not there.
     using Stamps = std::vector<std::optional<Stamp>>;
     Stamps stamps() const;
-    std::string path_, text_;
+    std::string path_;
+    std::vector<std::string> files_;
     std::vector<std::filesystem::path> watched_;
     Stamps loaded_;                 // When it was loaded.
     std::optional<Stamps> changed_; // A change waiting to settle.

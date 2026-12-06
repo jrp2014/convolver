@@ -381,8 +381,9 @@ convolver --filter surround.cfg --input music.wav --output out.wav --speaker-map
   FL FR FC LFE BL BR. Samples are never reordered: put the paths' outputs in that
   order in the configuration.
 - The mask must name exactly as many speakers as there are output channels, and
-  only bits 0 to 17 are accepted. Otherwise the render stops before the output is
-  created.
+  only bits 0 to 17 are accepted. Convolver also checks that libsndfile accepts
+  the map for the chosen format. If either check fails, the render stops before
+  it creates an output file or overwrites an existing one.
 - A mask of 0 (and any IR file used directly, which has no mask) means unspecified:
   the CLI says so on stderr and writes the plain header, which for `rf64-`
   output is libsndfile's default (below).

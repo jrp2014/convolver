@@ -205,6 +205,16 @@ struct SelectionCandidate {
     // which is never taken for true stereo (HeaderInspection::ambisonic).
     bool ambisonic = false;
 };
+// First take an exact match. A single file can also use its default layout
+// immediately; only the loader may accept fewer inputs for a wider host bus.
+std::optional<FilterLayout> selection_layout(const SelectionCandidate&,
+                                             const ConfigurationSelection&, bool defaults,
+                                             bool root, bool fewer_inputs = false);
+// Revisit a list for default routing only if the first traversal found no
+// match and saw a candidate that could fit. Each traversal has its own
+// resolver, budgets and source paths.
+bool select_entries(const std::vector<SelectionCandidate>&, const ConfigurationSelection&,
+                    bool allow_defaults, const std::function<bool(bool defaults)>& visit);
 // A self-contained explanation of why no candidate matches `wanted`, naming each
 // difference and what to change. `subject` says where the wanted properties came
 // from, for example "the input audio". `list` is true when `filter` is a list.
@@ -282,6 +292,7 @@ class Resolver {
         // passed over, nothing is. Called after the visitor returns true
         // if it did not call it.
         const std::function<void()>* choose = nullptr;
+        SelectionCandidate candidate(const ConfigurationSelection&) const;
     };
     // Return true to stop traversal (first match found).
     using Visitor = std::function<bool(const Leaf&)>;

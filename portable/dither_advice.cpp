@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "dither_advice.hpp"
+#include "decimal_text.hpp"
 #include <array>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
 #include <stdexcept>
 
 namespace convolver::cli {
@@ -73,9 +72,7 @@ std::string options_text(Dither d, NoiseShaping s) {
     return text;
 }
 std::string db(double value) {
-    std::ostringstream text;
-    text << std::fixed << std::setprecision(0) << value;
-    return text.str();
+    return detail::fixed_text(value, 0);
 }
 // The best measured choice at this rate, and how much less audible it is than
 // the given one; nothing when no choice is clearly better.

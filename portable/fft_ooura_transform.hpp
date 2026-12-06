@@ -3,14 +3,12 @@
 // RealFft: the OOURA backend's transform, and the PFFFT backend's for the
 // lengths PFFFT's SIMD real transform does not take.
 #pragma once
+#include "fft_setup_cache.hpp"
 #include "third_party/ooura/fftsg.hpp"
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 namespace convolver::detail {
@@ -21,7 +19,7 @@ class OouraTransform {
     // (at least `length` floats), it is used as scratch instead of allocating
     // a per-transform work buffer (PERF-51).
     explicit OouraTransform(std::size_t length, float* external_work = nullptr)
-        : n_(static_cast<int>(length)), tables_(shared_tables(length)),
+        : n_(static_cast<int>(length)), tables_(shared_fft_setup<build_tables>(length)),
           owned_work_(external_work ? 0 : length),
           work_(external_work ? external_work : owned_work_.data()) {}
     // n time samples to canonical bins 0..n/2 (n + 2 floats).
@@ -72,24 +70,6 @@ class OouraTransform {
         ooura::rdft(static_cast<int>(length), 1, dummy.data(), tables->bit_reversal.data(),
                     tables->twiddles.data());
         return tables;
-    }
-    static std::shared_ptr<const Tables> shared_tables(std::size_t length) {
-        constexpr std::size_t max_cached_log2 = 20;
-        if (!std::has_single_bit(length))
-            return build_tables(length);
-        const auto log2 = static_cast<std::size_t>(std::bit_width(length) - 1);
-        if (log2 > max_cached_log2)
-            return build_tables(length);
-        struct Cache {
-            std::mutex mutex;
-            std::array<std::shared_ptr<const Tables>, max_cached_log2 + 1> entries;
-        };
-        static Cache cache;
-        std::lock_guard lock(cache.mutex);
-        auto& slot = cache.entries[log2];
-        if (!slot)
-            slot = build_tables(length);
-        return slot;
     }
     int n_;
     std::shared_ptr<const Tables> tables_;

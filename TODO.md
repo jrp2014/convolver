@@ -115,7 +115,7 @@ Foundation items are parked by owner decision instead.
 | **PERF-7**, **PERF-8**, **PERF-16** to **PERF-19** | Profiling and measurement-only optimisations; PERF-7 and PERF-8 after 1.0 with the next row |
 | **PLUG-10**, **PLUG-45**, **PERF-50**, **PERF-55**, **VST3-33**, **IO-2**, **EDGE-1**, **EDGE-2** and **EDGE-4** to **EDGE-15** | After 1.0: features and optimisation wait while 1.0 is finished (jrp, 4 December 2026); the edges' order is in the [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | **PERF-34**, **PERF-35**, **PLUG-71**, **PLUG-72**, **LV2-10** | After 1.0: the pre-1.0 review of 0.19.21 found nothing here that 1.0 would lock in (jrp, 27 November 2026) |
-| **PLUG-81**, **ROBUST-15**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
+| **PLUG-81**, **PERF-67**, **CI-79**, **CI-80** | After 1.0: simplification and optimisation from the engineering audit of 0.22.80 (4 December 2026) |
 | **CFG-4** | After 1.0: a structured configuration format such as YAML, to think about; needs jrp's decision (6 December 2026) |
 | **CI-82** | After 1.0: fewer macOS runner-minutes, the constraint the Linux split trial found; free runners kept (jrp, 6 December 2026) |
 | **CI-88** | After 1.0: test Windows release packages on both current and older Windows (jrp, 6 December 2026) |
@@ -442,21 +442,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
-- [ ] **ROBUST-15 — Core code written once.** The engineering audit of
-  0.22.80 (4 December 2026): the configuration list's two-pass selection
-  in `config.cpp` and again in `inspection.cpp`, which can drift apart;
-  `presets.cpp`'s own UTF-8 check, stricter than `utf8.hpp`'s because it
-  refuses XML noncharacters (check that each caller uses the one its output
-  needs); three bounded file readers (`config.cpp`, `presets.cpp`,
-  `main.cpp`) and three Windows `wmain` wrappers; `HostReport`'s facts
-  copied field by field into `WindowContent`, with the filter's files
-  joined into one string only to be split again; the FFT backends' own
-  power-of-two caches; numbers formatted by trial loops where
-  `std::to_chars` or `detail::fixed_text` would do; the unused
-  `cli::audibility_gain_db()`. One behaviour to settle with it: when
-  libsndfile refuses a speaker map, `AudioWriter` leaves the output file it
-  has already created. After 1.0. **Done when** each has one home and the
-  native, inspection and CLI tests pass unchanged.
 
 ## VST3 SDK features not yet used
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // convolver-preset (PLUG-3): one filter, presets for every plug-in format.
 #include "advice.hpp"
+#include "cli_entry.hpp"
 #include "cli_files.hpp"
 #include "convolver/io.hpp"
 #include "convolver_version.hpp"
@@ -381,10 +382,6 @@ template <class Char> int run(int argc, Char** argv) {
 }
 } // namespace
 
-#ifdef _WIN32
-int wmain(int argc, wchar_t** argv) {
-#else
-int main(int argc, char** argv) {
-#endif
+int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
     return run(argc, argv);
 }

@@ -351,6 +351,7 @@ FUZZED = (
     # Compiled into the targets. The configuration parsers and the audio
     # reader (config_text, config_list, ir_file):
     'portable/config.cpp',
+    'portable/bounded_read.hpp',
     'portable/config_parse.cpp',
     'portable/config_parse.hpp',
     'portable/true_stereo.hpp',
@@ -358,6 +359,7 @@ FUZZED = (
     'portable/sound_files.hpp',
     'portable/decimal_text.hpp',  # Numbers in sound_files.cpp's messages (PLUG-55).
     'portable/io.cpp',
+    'portable/audio_output.hpp',
     'include/convolver/io.hpp',
     'portable/utf8.hpp',
     # The state decoder (host_state):

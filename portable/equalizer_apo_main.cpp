@@ -2,6 +2,7 @@
 // convolver-equalizer-apo: write a Convolver filter as an Equalizer APO
 // configuration, for system-wide playback on Windows. See docs/use/equalizer-apo.md.
 #include "advice.hpp"
+#include "cli_entry.hpp"
 #include "config_parse.hpp"
 #include "convolver/inspection.hpp"
 #include "convolver/io.hpp"
@@ -249,10 +250,6 @@ template <class Char> int run(int argc, Char** argv) {
 }
 } // namespace
 
-#ifdef _WIN32
-int wmain(int argc, wchar_t** argv) {
-#else
-int main(int argc, char** argv) {
-#endif
+int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
     return run(argc, argv);
 }

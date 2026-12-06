@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/engine.hpp"
 #include "fft.hpp"
+#include "fft_setup_cache.hpp"
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 
 namespace convolver {
@@ -27,29 +26,11 @@ struct SetupDestroy {
 };
 using SharedSetup = std::shared_ptr<std::remove_pointer_t<FFTSetup>>;
 
-SharedSetup make_setup(vDSP_Length log2) {
-    FFTSetup raw = vDSP_create_fftsetup(log2, kFFTRadix2);
+SharedSetup make_setup(std::size_t length) {
+    FFTSetup raw = vDSP_create_fftsetup(std::bit_width(length) - 1, kFFTRadix2);
     if (!raw)
         throw std::runtime_error("Accelerate FFT setup creation failed");
     return SharedSetup(raw, SetupDestroy{});
-}
-
-// PERF-43: vDSP's FFTSetup is read-only once built; share one per size up to
-// 2^20 across engines and threads.
-SharedSetup shared_setup(vDSP_Length log2) {
-    constexpr std::size_t max_cached_log2 = 20;
-    if (log2 > max_cached_log2)
-        return make_setup(log2);
-    struct Cache {
-        std::mutex mutex;
-        std::array<SharedSetup, max_cached_log2 + 1> entries;
-    };
-    static Cache cache;
-    std::lock_guard lock(cache.mutex);
-    auto& slot = cache.entries[log2];
-    if (!slot)
-        slot = make_setup(log2);
-    return slot;
 }
 
 // Offset of `imag` inside `work` so both `real` and `imag` stay 64-byte
@@ -94,7 +75,7 @@ struct RealFft::Impl {
         spectrum = active->spectrum();
         real = active->work();
         imag = active->work() + imag_at;
-        setup = shared_setup(log2);
+        setup = shared_fft_setup<make_setup>(length);
     }
 };
 RealFft::RealFft(std::size_t n, FftOptions options, FftScratch* scratch)

@@ -186,19 +186,16 @@ class Inspector {
     bool visit(const detail::Resolver::Leaf& l) {
         const auto errors = errors_;
         InspectedConfiguration result;
-        int rate = 0;
-        std::size_t inputs = 0, outputs = 0;
-        if (l.audio) {
-            const auto info = l.audio->info();
-            rate = info.sample_rate;
-            inputs = outputs = info.channels;
-            result = sound_leaf(l.path, info, l.chain);
-        } else {
-            rate = l.document->configuration.sample_rate;
-            inputs = l.document->configuration.input_channels;
-            outputs = l.document->configuration.output_channels;
+        const auto wanted = selection(options_);
+        const auto candidate = l.candidate(wanted);
+        const auto rate = candidate.sample_rate;
+        const auto inputs = candidate.input_channels, outputs = candidate.output_channels;
+        if (l.audio)
+            result = sound_leaf(l.path, l.audio->info(), l.chain);
+        else
             result = leaf(*l.document, l.chain);
-        }
+        const auto fits = detail::selection_layout(candidate, wanted, defaults_,
+                                                   l.chain.empty() && second_pass_allowed());
         // EDGE-3: the second pass, as load_configuration() runs it when no
         // entry matched exactly, takes the first entry a default routing
         // fits. Its steps were recorded by the first pass, in the same order.
@@ -210,9 +207,6 @@ class Inspector {
             if (visited_ >= leaf_steps_.size())
                 return false;
             const auto index = leaf_steps_[visited_++];
-            const auto fits = detail::candidate_layout(
-                l.audio != nullptr, l.audio && l.audio->ambisonic(), rate, inputs, outputs,
-                options_.expected_rate, options_.expected_inputs, options_.expected_outputs);
             if (!fits)
                 return false;
             if (l.choose) // PERF-46: its IRs resolved, as rendering does.
@@ -220,17 +214,9 @@ class Inspector {
             layout = *fits;
             report_.traversal[index].outcome = "selected";
             report_.selected = l.path;
-            if (layout == detail::FilterLayout::true_stereo)
-                true_stereo(result);
-            result.layout =
-                layout == detail::FilterLayout::true_stereo ? "true-stereo" : "each-channel";
         } else {
             SelectionStep step{l.path, chain(l.chain), "", rate, inputs, outputs};
-            candidates_.push_back(
-                {l.path, l.audio != nullptr, rate, inputs, outputs,
-                 detail::b_format_refused(l.audio != nullptr, l.audio && l.audio->ambisonic(),
-                                          inputs, outputs, options_.expected_inputs,
-                                          options_.expected_outputs)});
+            candidates_.push_back(candidate);
             // PERF-46: an entry checked or chosen has its IRs resolved
             // first, as rendering does; one passed over does not.
             if (options_.all_configurations && l.choose)
@@ -241,29 +227,16 @@ class Inspector {
                 return true; // Stops the traversal; the entries left are not checked.
             }
             if (!options_.all_configurations) {
-                step.outcome = mismatch(rate, inputs, outputs, options_);
-                // PERF-44: a file that is not a list is the only entry either
-                // pass visits, so it is taken now as the second pass would
-                // take it, and the file is read once.
-                const auto fits = step.outcome.empty() || !l.chain.empty() || !second_pass_allowed()
-                                      ? std::nullopt
-                                      : detail::candidate_layout(
-                                            l.audio != nullptr, l.audio && l.audio->ambisonic(),
-                                            rate, inputs, outputs, options_.expected_rate,
-                                            options_.expected_inputs, options_.expected_outputs);
-                if (!step.outcome.empty() && !fits) {
+                if (!fits) {
+                    step.outcome = mismatch(rate, inputs, outputs, options_);
                     // As in rendering, an unselected entry's IRs are not opened.
                     leaf_steps_.push_back(report_.traversal.size());
                     report_.traversal.push_back(std::move(step));
                     return false;
                 }
-                if (fits) {
+                if (*fits != detail::FilterLayout::as_is) {
                     defaults_ = true;
                     layout = *fits;
-                    if (layout == detail::FilterLayout::true_stereo)
-                        true_stereo(result);
-                    result.layout = layout == detail::FilterLayout::true_stereo ? "true-stereo"
-                                                                                : "each-channel";
                 }
                 if (l.choose)
                     (*l.choose)();
@@ -271,6 +244,12 @@ class Inspector {
             }
             step.outcome = options_.all_configurations ? "validated" : "selected";
             report_.traversal.push_back(std::move(step));
+        }
+        if (defaults_) {
+            if (layout == detail::FilterLayout::true_stereo)
+                true_stereo(result);
+            result.layout =
+                layout == detail::FilterLayout::true_stereo ? "true-stereo" : "each-channel";
         }
         if (l.document)
             portability(*l.document, l.chain);
@@ -393,34 +372,24 @@ class Inspector {
                 fail(e);
                 return true;
             };
-        detail::Resolver resolver(
-            [this](const detail::Resolver::Leaf& l) { return visit(l); }, on_error,
-            [this](const ParsedDocument& doc, const detail::IncludeChain& c) {
-                report_.traversal.push_back(
-                    {doc.source, chain(c), "list", std::nullopt, std::nullopt, std::nullopt});
-                portability(doc, c);
-            },
-            detail::Resolver::from(detail::libsndfile_files()));
+        const detail::Resolver::ListObserver on_list = [this](const ParsedDocument& doc,
+                                                              const detail::IncludeChain& c) {
+            report_.traversal.push_back(
+                {doc.source, chain(c), "list", std::nullopt, std::nullopt, std::nullopt});
+            portability(doc, c);
+        };
         bool stopped = false;
         try {
-            stopped = resolver.run(report_.path);
-            // EDGE-3: as load_configuration() does, when no entry matched
-            // exactly, the first entry a default routing fits.
-            // PERF-44: and only when an entry the first pass saw could be
-            // laid out on the channels asked for.
-            if (!stopped && second_pass_allowed() &&
-                std::any_of(candidates_.begin(), candidates_.end(), [this](const auto& c) {
-                    return detail::candidate_layout(
-                               c.sound_file, c.ambisonic, c.sample_rate, c.input_channels,
-                               c.output_channels, options_.expected_rate, options_.expected_inputs,
-                               options_.expected_outputs)
-                        .has_value();
-                })) {
-                defaults_ = true;
-                detail::Resolver again([this](const detail::Resolver::Leaf& l) { return visit(l); },
-                                       {}, {}, detail::Resolver::from(detail::libsndfile_files()));
-                stopped = again.run(report_.path);
-            }
+            stopped = detail::select_entries(
+                candidates_, selection(options_), second_pass_allowed(), [&](bool defaults) {
+                    defaults_ = defaults;
+                    detail::Resolver resolver(
+                        [this](const detail::Resolver::Leaf& l) { return visit(l); },
+                        defaults ? detail::Resolver::ErrorHandler{} : on_error,
+                        defaults ? detail::Resolver::ListObserver{} : on_list,
+                        detail::Resolver::from(detail::libsndfile_files()));
+                    return resolver.run(report_.path);
+                });
         } catch (const ConfigurationError& e) {
             fail(e);
             return;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "presets.hpp"
 #include "advice.hpp"
+#include "bounded_read.hpp"
 #include "bytes.hpp"
 #include "file.hpp"
 #include "host_report.hpp"
@@ -332,32 +333,20 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                      "case-sensitive macOS volumes).",
              {}});
     }
-    // PERF-41: in a few large reads, never beyond the limit. A file whose
-    // size is known is read whole at once; one whose size cannot be read (a
-    // pipe or other special file) in pieces that double, stopping one byte
-    // past the limit.
-    std::vector<char> text;
-    std::size_t step = std::size_t{1} << 16;
-    if (const auto size = fs::file_size(path, error); !error)
-        step =
-            static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
-            1;
-    while (text.size() <= max_vst3_preset_file_bytes) {
-        const auto have = text.size();
-        const auto want = std::min(step, max_vst3_preset_file_bytes + 1 - have);
-        text.resize(have + want);
-        file.read(text.data() + have, static_cast<std::streamsize>(want));
-        text.resize(have + static_cast<std::size_t>(file.gcount()));
-        if (file.bad())
-            throw detail::AdvisedError<std::runtime_error>(
-                {"cannot read " + name,
-                 "Reading the file failed part-way through.",
-                 "Check the disk or network share it is on, then try again.",
-                 {}});
-        if (!file)
-            break; // The end of the file.
-        step = text.size();
-    }
+    // Read a regular file in one operation, and a pipe in pieces that double.
+    const auto size = fs::file_size(path, error);
+    const auto chunk =
+        error
+            ? std::size_t{64 * 1024}
+            : static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
+                  1;
+    const auto text = detail::bounded_read(file, max_vst3_preset_file_bytes, chunk, nullptr, true);
+    if (file.bad())
+        throw detail::AdvisedError<std::runtime_error>(
+            {"cannot read " + name,
+             "Reading the file failed part-way through.",
+             "Check the disk or network share it is on, then try again.",
+             {}});
     if (text.size() > max_vst3_preset_file_bytes)
         throw too_large_preset(name);
     const std::span bytes(reinterpret_cast<const std::byte*>(text.data()), text.size());

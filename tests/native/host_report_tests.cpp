@@ -912,7 +912,7 @@ void cases() {
                 window.problem == rr.problem && !window.problem.empty() &&
                 window.fix == "Choose a filter made for 44100 Hz." && window.cause.empty() &&
                 window.plays == rr.plays && window.filter_note == rr.filter_note &&
-                window.reference.front().value == rr.explanation &&
+                window.reference.front().second == rr.explanation &&
                 window.tone == view::StatusTone::positive &&
                 window.message_tone() == view::StatusTone::failure,
             "the badge, refusal and first remedy: " + window.status_name + " / " + window.problem +

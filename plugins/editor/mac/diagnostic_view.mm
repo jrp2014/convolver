@@ -111,7 +111,7 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
 
 // The file, software and log lines: each "Label: value" as a row, the label
 // before a tab stop, wrapped lines indented under the value.
-NSAttributedString* reference_text(const std::vector<ReferenceLine>& lines) {
+NSAttributedString* reference_text(const std::vector<convolver::HostReference>& lines) {
     NSMutableParagraphStyle* row = [[NSMutableParagraphStyle alloc] init];
     row.tabStops = @[ [[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
                                                       location:fact_label
@@ -129,9 +129,9 @@ NSAttributedString* reference_text(const std::vector<ReferenceLine>& lines) {
         NSParagraphStyleAttributeName : row
     };
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
-    for (const auto& line : lines) {
-        NSString* name = ns(line.label);
-        NSString* value = ns(line.value);
+    for (const auto& [label, content] : lines) {
+        NSString* name = ns(label);
+        NSString* value = ns(content);
         if (text.length)
             [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"
                                                                          attributes:value_style]];
@@ -743,7 +743,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 // Rebuilds the Audio rows from the report's facts.
-- (void)showAudio:(const std::vector<AudioFact>&)facts {
+- (void)showAudio:(const std::vector<convolver::HostFact>&)facts {
     for (NSView* row in [audio_.arrangedSubviews copy]) {
         [audio_ removeArrangedSubview:row];
         [row removeFromSuperview];
