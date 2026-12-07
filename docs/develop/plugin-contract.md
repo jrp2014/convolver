@@ -1020,7 +1020,13 @@ The host owns the audio device, clock and scheduling. Each callback supplies
 the next section of one continuous stream; convolution history persists
 between callbacks, and processing produces one output frame per input frame
 after the reported latency (the Latency setting, none by default,
-independent of the callback length).
+independent of the callback length). Instances playing at the same time
+spread their costliest callbacks apart (PERF-55), so two of them playing one
+filter agree only to float rounding. A fresh lone instance plays as the
+command line renders, sample for sample, and keeps doing so when its filter
+is replaced; after a Latency change, whose new processor is built while the
+old one still plays, it agrees only to float rounding
+([data flow](architecture.md#processing-data-flow), step 8).
 
 Filters are prepared outside processing and transferred through a bounded
 single-producer/single-consumer pointer handoff. A filter that arrives before

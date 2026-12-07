@@ -394,8 +394,13 @@ if(CONVOLVER_BUILD_NATIVE)
         target_include_directories(convolver_estimates_at_once_benchmark PRIVATE portable)
         target_link_libraries(convolver_estimates_at_once_benchmark PRIVATE Convolver::host
                               Threads::Threads)
+        # PERF-55: many instances on one host thread, staggered.
+        add_executable(convolver_instances_benchmark tests/native/benchmarks/instances.cpp)
+        target_link_libraries(convolver_instances_benchmark PRIVATE Convolver::host
+                              Threads::Threads)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
-             convolver_estimate_benchmark convolver_estimates_at_once_benchmark)
+             convolver_estimate_benchmark convolver_estimates_at_once_benchmark
+             convolver_instances_benchmark)
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;

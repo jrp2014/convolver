@@ -98,7 +98,10 @@ cases.
   engine that prepares each path on its own, as must near-copies (one tap a
   signed zero or a step away, or shorter), and a mono
   filter on eight channels must allocate under 70% of the unshared engine
-  (PERF-35). The
+  (PERF-35). A staggered engine must match an unstaggered one fed as much
+  silence as its shift first, from construction and after a reset, bit for
+  bit with one path and within 1e-6 of the peak with several, and the first
+  eight instances' shifts must differ (PERF-55). The
   oracle cases run with the processing kernels the CPU selects (AVX2+FMA on
   most x86-64 machines) and again with the baseline set. A separate case checks
   each set's multiply-accumulate against the standard floating-point error bound
@@ -420,7 +423,9 @@ cases.
   (FFT-3), the native macOS CI job selects FFTW for its main build, and a second
   build there checks the default: it must choose Accelerate without FFTW.
 
-- `native.host`: planar/in-place float and double buffers, invalid samples,
+- `native.host`: a second processor living beside the first is staggered,
+  within rounding of it, keeps its place when its filter is replaced, and
+  one built after the first has gone is not staggered (PERF-55); planar/in-place float and double buffers, invalid samples,
   bypass/reset, concurrent and queued filter replacements, with a callback heap guard;
   the shared adapter contract's `HostFilter`, including the failure record
   (PLUG-8): its kind, request number and silence for each failure, kept across

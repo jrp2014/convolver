@@ -135,9 +135,17 @@ std::string export_fft_wisdom();
 void tune_fft(std::size_t block_frames, FftPlanning = FftPlanning::patient);
 void tune_fft(std::size_t block_frames, FftOptions);
 
+class Engine;
 namespace detail {
 struct OfflineEngine; // portable/offline_engine.hpp (PERF-23).
-}
+// PERF-55, for HostProcessor: shift the engine's schedule of spread blocks by
+// a part of its largest block chosen from `instance`, and reset it. Output
+// stays aligned to input and changes only by float rounding; instances with
+// different numbers then do their largest work in different callbacks.
+// Instance 0 is unshifted. Returns the shift in frames. portable/engine.cpp.
+// Not during processing.
+std::size_t stagger_schedule(Engine&, std::uint64_t instance) noexcept;
+} // namespace detail
 
 // Prepared single-precision non-uniformly partitioned convolution (PERF-2).
 // block_frames is the latency in frames, from 0 to max_block_frames: the
@@ -178,6 +186,7 @@ class Engine {
     // PERF-23: offline work (the noise estimate) uses stages that grow to
     // larger blocks than processing in real time does.
     friend struct detail::OfflineEngine;
+    friend std::size_t detail::stagger_schedule(Engine&, std::uint64_t) noexcept;
     Engine(const Configuration&, std::size_t block_frames, FftOptions, std::size_t largest_block);
     struct Impl;
     std::unique_ptr<Impl> impl_;

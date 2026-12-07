@@ -192,6 +192,71 @@ void lifecycle() {
     producer.join();
     host.collect();
 }
+// PERF-55: processors living at the same time are staggered, so a host's
+// instances do their largest work in different callbacks. A processor takes
+// the lowest number no living one holds: a lone one is unshifted, a second one
+// living beside it is shifted (its output differs by float rounding only), and
+// once the first has gone the next one built is unshifted again, bit for bit.
+void staggered_instances() {
+    std::mt19937 random(0x55);
+    std::uniform_real_distribution<float> sample(-.05f, .05f);
+    auto c = mono();
+    c.paths[0].impulse.resize(3 * 16384);
+    for (auto& x : c.paths[0].impulse)
+        x = sample(random);
+    const auto playback = filter_playback(c);
+    std::vector<float> input(64);
+    const auto play = [&](HostProcessor& p) {
+        std::vector<float> all, output(64);
+        const float* in[] = {input.data()};
+        float* out[] = {output.data()};
+        std::mt19937 noise(7);
+        for (int k = 0; k < 1200; ++k) {
+            for (auto& x : input)
+                x = sample(noise) * 10;
+            require(p.process(in, out, 64), "a callback failed");
+            all.insert(all.end(), output.begin(), output.end());
+        }
+        return all;
+    };
+    auto first = std::make_unique<HostProcessor>(playback, 64, 0);
+    const auto alone = play(*first);
+    auto beside = std::make_unique<HostProcessor>(playback, 64, 0);
+    const auto shifted = play(*beside);
+    bool differs = false;
+    float peak = 0;
+    for (const auto x : alone)
+        peak = std::max(peak, std::abs(x));
+    for (std::size_t i = 0; i < alone.size(); ++i) {
+        require(std::abs(alone[i] - shifted[i]) <= 2e-6f * peak,
+                "a staggered instance differs by more than rounding at sample " +
+                    std::to_string(i));
+        differs = differs || alone[i] != shifted[i];
+    }
+    require(differs, "a second living instance is not staggered");
+    first.reset();
+    HostProcessor next(playback, 64, 0);
+    require(play(next) == alone, "an instance built once the first has gone is shifted");
+    // A filter replaced in a living processor keeps that processor's place:
+    // after the change and a reset it plays as a fresh processor built from
+    // the new filter in the same place (`next` holds the first).
+    for (auto& x : c.paths[0].impulse)
+        x *= -.5f;
+    const auto other = filter_playback(c);
+    beside->replace(other);
+    {
+        std::vector<float> silent(64), output(64);
+        const float* in[] = {silent.data()};
+        float* out[] = {output.data()};
+        for (int k = 0; k < 64; ++k)
+            require(beside->process(in, out, 64), "a callback failed");
+    }
+    beside->reset();
+    const auto replaced = play(*beside);
+    beside.reset();
+    HostProcessor same_place(other, 64, 0);
+    require(play(same_place) == replaced, "a replaced filter lost its processor's stagger");
+}
 void queued_replacements() {
     auto c = mono();
     c.paths[0].impulse = {1};
@@ -3973,6 +4038,7 @@ int main() {
             {"numeric<float>", numeric<float>},
             {"numeric<double>", numeric<double>},
             {"lifecycle", lifecycle},
+            {"staggered_instances", staggered_instances},
             {"queued_replacements", queued_replacements},
             {"unequal_channels", unequal_channels},
             {"direct_installation", direct_installation},

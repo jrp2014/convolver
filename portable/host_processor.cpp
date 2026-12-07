@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -49,6 +50,33 @@ static_assert(frames_at(8000, 64) == 11 && frames_at(768000, 256) == 4096);
 // processed in chunks of this many, so the scratch does not grow with the
 // host's largest block (up to max_block_frames).
 constexpr std::size_t process_chunk = 1024;
+// PERF-55: each processor's number for detail::stagger_schedule, so that
+// instances playing together do their largest work in different callbacks.
+// A processor takes the lowest number no other living processor holds, so a
+// lone instance is number 0, unshifted, and plays as the command line does;
+// the second living one is 1, and so on. One bit each for the first 64,
+// then numbers counting up from 64.
+std::atomic<std::uint64_t> living{0}, beyond{64};
+struct Instance {
+    std::uint64_t number;
+    Instance() noexcept : number(take()) {}
+    ~Instance() {
+        if (number < 64)
+            living.fetch_and(~(std::uint64_t{1} << number), std::memory_order_acq_rel);
+    }
+    Instance(const Instance&) = delete;
+    Instance& operator=(const Instance&) = delete;
+    static std::uint64_t take() noexcept {
+        auto bits = living.load(std::memory_order_relaxed);
+        while (~bits) {
+            const auto free = static_cast<std::uint64_t>(std::countr_one(bits));
+            if (living.compare_exchange_weak(bits, bits | (std::uint64_t{1} << free),
+                                             std::memory_order_acq_rel, std::memory_order_relaxed))
+                return free;
+        }
+        return beyond.fetch_add(1, std::memory_order_relaxed);
+    }
+};
 } // namespace
 struct HostProcessor::Impl {
     struct Prepared {
@@ -67,8 +95,11 @@ struct HostProcessor::Impl {
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
-        Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains)
+        // PERF-55: every engine of one processor has the same stagger.
+        Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains,
+                 std::uint64_t instance)
             : engine(c, block), dry(dry_) {
+            detail::stagger_schedule(engine, instance);
             set_gains(gains);
         }
         // Control thread; the audio thread reads them (relaxed: each figure
@@ -89,6 +120,7 @@ struct HostProcessor::Impl {
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
     const int rate;
     const std::size_t inputs, outputs, maximum, chunk, block;
+    const Instance instance; // PERF-55.
     // PLUG-17: the ramps' and the crossfade's lengths at this rate.
     const std::size_t setting_ramp = frames_at(rate, setting_ramp_at_reference);
     const std::size_t crossfade = frames_at(rate, crossfade_at_reference);
@@ -176,7 +208,7 @@ struct HostProcessor::Impl {
             std::max(inputs, outputs) * maximum > (1U << 24) ||
             (inputs_ && inputs_ < c.input_channels) || (has_dry && outputs > inputs))
             throw std::invalid_argument("invalid host channel count or callback capacity");
-        auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains);
+        auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
         input.resize(inputs * chunk);
         if (inputs > 1)
             narrow.resize((inputs - 1) * chunk);
@@ -239,7 +271,7 @@ struct HostProcessor::Impl {
         if (c.sample_rate != rate || !c.input_channels || c.input_channels > inputs ||
             c.output_channels != outputs || (has_dry && outputs > inputs))
             throw std::invalid_argument("replacement must preserve sample rate and channels");
-        return std::make_unique<Prepared>(c, has_dry, block, gains);
+        return std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
     }
     void publish(std::unique_ptr<Prepared> prepared) noexcept {
         collect();

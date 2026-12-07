@@ -373,7 +373,10 @@ struct Engine::Impl {
         double total = 0, done = 0;
     };
     std::size_t inputs, outputs, latency, tail, first, planned, ring_mask, recent_mask;
-    std::uint64_t time = 0; // Frames processed since construction or reset.
+    std::uint64_t time = 0; // Frames processed since construction or reset, plus start.
+    // PERF-55: where time starts, a multiple of the first block below the
+    // largest (detail::stagger_schedule); 0 unless staggered.
+    std::uint64_t start = 0;
     // EDGE-11: exactly silent input frames since the last nonzero one (or
     // since construction or reset), counted in whole chunks, and how many
     // there must be before silent chunks are skipped.
@@ -744,7 +747,7 @@ struct Engine::Impl {
         time += frames;
     }
     void reset() noexcept {
-        time = 0;
+        time = start;
         silent_run = 0;
         std::fill(output_rings.begin(), output_rings.end(), 0.f);
         for (auto& d : input_delays)
@@ -813,6 +816,37 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options, std::s
           detail::check_fft_options(options);
           return std::make_unique<Impl>(c, b, analysis, options, sizes);
       }()) {}
+// PERF-55: starting at frame `start` of the schedule is the same as having
+// processed `start` frames of silence after a reset, with the work on them
+// skipped: the history holds no spectra of them (PERF-5), the rings and
+// delays hold zeros, and every later block covers the same input frames
+// relative to the reset as the silence would have shifted it to. So output
+// stays aligned to input, and matches an unstaggered engine fed `start`
+// zeros first: bit for bit with one path, and to float rounding with
+// several, because that engine's valid history counts the silent blocks'
+// spectra and spreads each block's work by that count, so a path's inverse
+// transform can fall on another boundary and the additions to the output
+// change order. Against an engine fed no silence, block boundaries fall at
+// other input frames, which also changes output by float rounding. The offset is
+// the fractional part of instance x (golden ratio - 1), which spreads any
+// run of consecutive numbers evenly, in steps of the first block, over the
+// largest block the engine uses: the one whose last boundary carries the
+// most work (docs/develop/fft-measurements.md, "Staggered instances").
+std::size_t detail::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
+    if (!e.impl_)
+        return 0;
+    auto& s = *e.impl_;
+    const auto period = s.stages.empty() ? s.first : s.stages.back().block;
+    const auto slots = period / s.first;
+    // 0x9e3779b97f4a7c15 is 2^64 x (golden ratio - 1), rounded.
+    const auto fraction = instance * 0x9e3779b97f4a7c15ULL;
+    // The top 32 bits times the slot count (at most max_block_frames / 64)
+    // fits in 64 bits without a 128-bit type, which MSVC lacks.
+    const auto slot = ((fraction >> 32) * slots) >> 32;
+    s.start = slot * s.first;
+    s.reset();
+    return static_cast<std::size_t>(s.start);
+}
 Engine::~Engine() = default;
 Engine::Engine(Engine&&) noexcept = default;
 Engine& Engine::operator=(Engine&&) noexcept = default;
