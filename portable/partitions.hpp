@@ -78,4 +78,8 @@ void probe_stage_work(StageWorkProbe probe) noexcept;
 // engine must match bit for bit. Not thread-safe: set it before constructing
 // engines.
 void disable_idle(bool disabled) noexcept;
+// Tests only (PERF-35): engines constructed while this is true prepare every
+// path's spectra separately, the reference that shared spectra must match bit
+// for bit. Not thread-safe: set it before constructing engines.
+void disable_filter_sharing(bool disabled) noexcept;
 } // namespace convolver::detail

@@ -195,8 +195,14 @@ Test programs link what they test; `convolver_native_test()` in
    least 2n).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
-   paths, plus the mixed input and the direct sum's history. Each path keeps
-   its own filter spectra and direct taps.
+   paths, plus the mixed input and the direct sum's history. Paths whose
+   impulses hold the same bits up to their last nonzero tap, such as a mono
+   filter on each channel (`on_each_channel`), share one prepared `Filter`:
+   its partition spectra and direct taps (PERF-35). Each path keeps its own
+   routes, accumulator work and inverse transforms, so sharing changes no
+   output bit; `detail::disable_filter_sharing` builds the unshared engine
+   the tests compare it with. The storage limit still counts every path's
+   spectra, so the limit admits, and the layout chosen is, as before.
 5. Every stage and the direct sum add their results into one output ring per
    output channel, ahead of the frame being produced, in path/route order; the
    ring then passes through the output delays. Caller chunk sizes do not

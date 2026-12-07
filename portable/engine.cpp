@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -33,6 +34,8 @@ struct Delay {
     std::size_t position = 0;
     explicit Delay(std::size_t delay) : samples(delay + 1) {}
     float push(float value) noexcept {
+        if (samples.size() == 1) // No delay (PERF-35): the value, as below.
+            return value;
         samples[position] = value;
         if (++position == samples.size())
             position = 0;
@@ -153,7 +156,9 @@ DeclaredResources validate(const Configuration& c, std::size_t latency,
         routes(p.outputs, c.output_channels);
         // Filter spectra and input history, complex pairs per partition. Paths
         // sharing an input mix share history, the mixed input and the direct
-        // sum's history, so this per-path count is an upper bound.
+        // sum's history, and paths with the same taps share spectra and the
+        // direct taps (PERF-35), so this per-path count is an upper bound: the
+        // limit admits, and the layout fit() picks, the same as before them.
         for (std::size_t s = 0; s < layout.stages.size(); ++s) {
             const auto count = layout.partitions(s, p.impulse.size());
             account(checked_mul(checked_mul(count, layout.stages[s].block + 1), 4));
@@ -208,6 +213,7 @@ Fitted fit(const Configuration& c, std::size_t latency, std::size_t nonfinite_pa
 }
 detail::StageWorkProbe stage_work_probe = nullptr;
 bool idle_disabled = false;
+bool sharing_disabled = false;
 } // namespace
 
 void detail::probe_stage_work(StageWorkProbe p) noexcept {
@@ -215,6 +221,9 @@ void detail::probe_stage_work(StageWorkProbe p) noexcept {
 }
 void detail::disable_idle(bool disabled) noexcept {
     idle_disabled = disabled;
+}
+void detail::disable_filter_sharing(bool disabled) noexcept {
+    sharing_disabled = disabled;
 }
 
 Configuration on_each_channel(const Configuration& c, std::size_t channels) {
@@ -331,15 +340,23 @@ struct Engine::Impl {
         std::vector<float> head_history;
         std::vector<MixStage> stages;
     };
-    struct PathStage {
+    struct FilterStage {
         std::size_t partitions = 0;
-        std::vector<float> filters;
+        std::vector<float> spectra;
+    };
+    // PERF-35: the immutable part of a path, prepared once for every path
+    // whose impulse holds the same bits up to its last nonzero tap, such as a
+    // mono filter played on each channel (on_each_channel()). The spectra of
+    // equal taps are equal, so sharing them changes no output bit; each path
+    // keeps its own routes and accumulates and transforms on its own.
+    struct Filter {
+        std::vector<float> head; // Taps summed directly.
+        std::vector<FilterStage> stages;
     };
     struct Path {
         std::vector<Route> outputs;
         std::size_t mix;
-        std::vector<float> head; // Taps summed directly.
-        std::vector<PathStage> stages;
+        std::size_t filter; // Index into filters.
     };
     struct Stage {
         std::size_t block = 0, bins = 0, offset = 0;
@@ -366,6 +383,7 @@ struct Engine::Impl {
     std::vector<float> direct;       // One path's direct sum for a chunk.
     std::vector<Delay> input_delays, output_delays;
     std::vector<Mix> mixes;
+    std::vector<Filter> filters;
     std::vector<Path> paths;
     // PERF-51: declared before `stages` so the shared scratch outlives every
     // stage's RealFft (and any FFTW plan referencing these buffers).
@@ -409,7 +427,8 @@ struct Engine::Impl {
             stage.fft = std::make_unique<detail::RealFft>(2 * s.block, options, &fft_scratch);
         }
         paths.reserve(c.paths.size());
-        bool finite = true; // Every filter spectrum (EDGE-11).
+        bool finite = true;                  // Every filter spectrum (EDGE-11).
+        std::vector<std::size_t> first_path; // Per filter, the path it was prepared from.
         for (std::size_t i = 0; i < c.paths.size(); ++i) {
             const auto& source = c.paths[i];
             std::size_t m = 0;
@@ -420,35 +439,22 @@ struct Engine::Impl {
                 mixes.back().stages.resize(stages.size());
             }
             auto& mix = mixes[m];
-            Path path{source.outputs, m, {}, {}};
             const auto taps = plan.taps[i];
-            const auto head = layout.head_taps(taps);
-            path.head.assign(source.impulse.begin(),
-                             source.impulse.begin() + static_cast<std::ptrdiff_t>(head));
-            mix.head = std::max(mix.head, head);
-            path.stages.resize(stages.size());
-            for (std::size_t s = 0; s < stages.size(); ++s) {
-                auto& stage = stages[s];
-                auto& own = path.stages[s];
-                own.partitions = layout.partitions(s, taps);
-                mix.stages[s].partitions = std::max(mix.stages[s].partitions, own.partitions);
-                own.filters.assign(own.partitions * 2 * stage.bins, 0.f);
-                float* time_data = stage.fft->time();
-                const float normalization = 1.0f / static_cast<float>(2 * stage.block);
-                for (std::size_t p = 0; p < own.partitions; ++p) {
-                    std::fill_n(time_data, 2 * stage.block, 0.f);
-                    // Output time offset + p * block + i carries tap (that - latency).
-                    const auto from = stage.offset + p * stage.block - layout.planned;
-                    const auto count = std::min(stage.block, taps - from);
-                    std::copy_n(source.impulse.data() + from, count, time_data);
-                    stage.fft->forward();
-                    float* spectrum = own.filters.data() + p * 2 * stage.bins;
-                    k.deinterleave(stage.fft->frequency(), spectrum, stage.bins, normalization);
-                    finite = finite && std::all_of(spectrum, spectrum + 2 * stage.bins,
-                                                   detail::finite_sample);
-                }
+            std::size_t f = 0;
+            while (f < filters.size() &&
+                   (sharing_disabled || !same_taps(c, plan, first_path[f], i)))
+                ++f;
+            if (f == filters.size()) {
+                first_path.push_back(i);
+                finite =
+                    prepare_filter(filters.emplace_back(), source.impulse, taps, layout) && finite;
             }
-            paths.push_back(std::move(path));
+            const auto& filter = filters[f];
+            mix.head = std::max(mix.head, filter.head.size());
+            for (std::size_t s = 0; s < stages.size(); ++s)
+                mix.stages[s].partitions =
+                    std::max(mix.stages[s].partitions, filter.stages[s].partitions);
+            paths.push_back({source.outputs, m, f});
         }
         for (auto& mix : mixes) {
             mix.recent.assign(layout.input_ring, 0.f);
@@ -459,6 +465,44 @@ struct Engine::Impl {
         }
         idle_after = finite && !idle_disabled ? quiet_frames(c, layout)
                                               : std::numeric_limits<std::uint64_t>::max();
+    }
+    // PERF-35: whether paths a and b hold the same bits up to their last
+    // nonzero tap (the padding after it is never prepared).
+    static bool same_taps(const Configuration& c, const ActivePlan& plan, std::size_t a,
+                          std::size_t b) noexcept {
+        return plan.taps[a] == plan.taps[b] &&
+               std::memcmp(c.paths[a].impulse.data(), c.paths[b].impulse.data(),
+                           plan.taps[a] * sizeof(float)) == 0;
+    }
+    // The taps summed directly and each stage's partition spectra; false if
+    // any spectrum is not finite.
+    bool prepare_filter(Filter& filter, const std::vector<float>& impulse, std::size_t taps,
+                        const detail::Partitioning& layout) {
+        const auto head = layout.head_taps(taps);
+        filter.head.assign(impulse.begin(), impulse.begin() + static_cast<std::ptrdiff_t>(head));
+        filter.stages.resize(stages.size());
+        bool finite = true;
+        for (std::size_t s = 0; s < stages.size(); ++s) {
+            auto& stage = stages[s];
+            auto& own = filter.stages[s];
+            own.partitions = layout.partitions(s, taps);
+            own.spectra.assign(own.partitions * 2 * stage.bins, 0.f);
+            float* time_data = stage.fft->time();
+            const float normalization = 1.0f / static_cast<float>(2 * stage.block);
+            for (std::size_t p = 0; p < own.partitions; ++p) {
+                std::fill_n(time_data, 2 * stage.block, 0.f);
+                // Output time offset + p * block + i carries tap (that - latency).
+                const auto from = stage.offset + p * stage.block - layout.planned;
+                const auto count = std::min(stage.block, taps - from);
+                std::copy_n(impulse.data() + from, count, time_data);
+                stage.fft->forward();
+                float* spectrum = own.spectra.data() + p * 2 * stage.bins;
+                k.deinterleave(stage.fft->frequency(), spectrum, stage.bins, normalization);
+                finite = finite &&
+                         std::all_of(spectrum, spectrum + 2 * stage.bins, detail::finite_sample);
+            }
+        }
+        return finite;
     }
     // EDGE-11: silent input frames after which every buffer that can reach
     // the output holds only zeros. Delayed input frame t of a stage's block
@@ -507,7 +551,7 @@ struct Engine::Impl {
             ++own.valid;
     }
     std::size_t used(std::size_t s, const Path& path) const noexcept {
-        return std::min(path.stages[s].partitions, mixes[path.mix].stages[s].valid);
+        return std::min(filters[path.filter].stages[s].partitions, mixes[path.mix].stages[s].valid);
     }
     void inverse(Stage& stage, const Path& path, std::size_t job) noexcept {
         k.interleave(stage.re.data(), stage.im.data(), stage.fft->sum(), stage.bins);
@@ -544,8 +588,8 @@ struct Engine::Impl {
                 stage.total += stage.transform_cost;
         for (const auto& path : paths) {
             const auto& own = mixes[path.mix].stages[s];
-            const auto count =
-                std::min(path.stages[s].partitions, std::min(own.valid + 1, own.partitions));
+            const auto count = std::min(filters[path.filter].stages[s].partitions,
+                                        std::min(own.valid + 1, own.partitions));
             if (count)
                 stage.total +=
                     static_cast<double>(count) * stage.partition_cost + stage.transform_cost;
@@ -585,7 +629,8 @@ struct Engine::Impl {
                 const auto& own = mixes[path.mix].stages[s];
                 k.accumulate(stage.re.data(), stage.im.data(), own.history.data(),
                              stage.job % own.partitions, own.partitions,
-                             path.stages[s].filters.data(), stage.next_partition, to, stage.bins);
+                             filters[path.filter].stages[s].spectra.data(), stage.next_partition,
+                             to, stage.bins);
                 stage.next_partition = to;
                 continue;
             }
@@ -650,11 +695,12 @@ struct Engine::Impl {
         const std::size_t ring = ring_mask + 1;
         const auto position = static_cast<std::size_t>(time) & ring_mask;
         for (const auto& path : paths) {
-            const auto taps = path.head.size();
+            const auto& head = filters[path.filter].head;
+            const auto taps = head.size();
             if (!taps)
                 continue;
             const auto& mix = mixes[path.mix];
-            k.direct(direct.data(), mix.head_history.data() + mix.head - 1, path.head.data(), taps,
+            k.direct(direct.data(), mix.head_history.data() + mix.head - 1, head.data(), taps,
                      frames);
             // Tap k plays at output time k + planned (planned < first here).
             const auto tap_start = static_cast<std::size_t>(time + planned) & ring_mask;

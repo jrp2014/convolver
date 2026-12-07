@@ -93,7 +93,12 @@ cases.
   Resets at five points of the history ring's cycle, at B = 1, 5, 64, 255 and
   257 with callback sizes unrelated to B, must match the oracle and a fresh
   engine bit for bit, which fails if a reset leaves stale history in use
-  (PERF-5). The
+  (PERF-5). Paths whose impulses share their bits (a mono filter on each
+  channel, copies with other padding) must give output bit-identical to an
+  engine that prepares each path on its own, while near-copies (one tap a
+  signed zero or a step away, or shorter) keep their own spectra, and a mono
+  filter on eight channels must allocate under 70% of the unshared engine
+  (PERF-35). The
   oracle cases run with the processing kernels the CPU selects (AVX2+FMA on
   most x86-64 machines) and again with the baseline set. A separate case checks
   each set's multiply-accumulate against the standard floating-point error bound
