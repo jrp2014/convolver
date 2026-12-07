@@ -95,8 +95,14 @@ entry matches, that entry’s usual bypass and Mix rules apply.
 Steps 1 to 4 are done in part 1 (with PLUG-84, 7 December 2026): what they
 built is described in the
 [adapter contract](../../develop/plugin-contract.md#configuration-lists) and
-the [state format](../../develop/plugin-state-format.md#host-state). Step 5,
-and the window and host checks below, are part 2.
+the [state format](../../develop/plugin-state-format.md#host-state). Part 2
+(7 December 2026) found step 5 already done by part 1's import, which
+watches every file the list reads and keeps the playing entry's figures,
+and pins it in `native.journeys` `list_reload`; it checks the window's
+entry in `native.journeys` and `vst3.adapter`, documents the
+[route for an IR at another rate](../../use/configuration.md#a-filter-for-another-sample-rate)
+and adds the first-use example `examples/first-use/formats/`. What remains
+is the REAPER check under [how to verify](#how-to-verify-the-change-after-10).
 
 1. **Import the list on the control thread.** Reuse the resolver and routing
    rules in [config.cpp](../../../portable/config.cpp) and

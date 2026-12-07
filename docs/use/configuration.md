@@ -399,6 +399,45 @@ symbolic link loop, stops nothing until its entry is chosen.
 `--all-configurations` instead diagnoses errors and continues to later
 entries.
 
+## A filter for another sample rate
+
+A filter plays only at the sample rate it was made for: Convolver never
+resamples it. To play at another rate, give that rate a filter of its own and
+keep the filters for every rate you use in one
+[configuration list](#paths-and-configuration-lists); the plug-in then plays
+the one for the host's rate, and the command line the one for the input's.
+
+- **Room correction or a crossover:** export the filter again from the
+  design program at the new rate: a program such as DRC, REW or Audiolense
+  designs the filter for the rate it is given, which is more accurate than
+  converting one made for another rate.
+- **A reverb recorded at one rate:** convert a copy with a resampler, and
+  multiply it by the old rate divided by the new one, so that it is as loud
+  as the original. A resampler keeps each sample's level, but a filter's
+  loudness is the sum of its samples, and the copy has more or fewer of
+  them: from 48 to 96 kHz multiply by 0.5 (-6.02 dB), from 48 to 44.1 kHz by
+  1.088 (+0.74 dB). Write the copy as 32-bit float so the change of level
+  cannot clip. With FFmpeg, for example:
+
+  ```sh
+  ffmpeg -i hall-48000.wav -af "aresample=96000,volume=48000/96000" -c:a pcm_f32le hall-96000.wav
+  ffmpeg -i hall-48000.wav -af "aresample=44100,volume=48000/44100" -c:a pcm_f32le hall-44100.wav
+  ```
+
+  A copy made at a higher rate has nothing above half the original rate (24
+  kHz for a 48 kHz original), and one made at a lower rate loses what was
+  above half its own rate. For a `.cfg`, copy the file, change its sample
+  rate and IR names, and keep its delays: they are in milliseconds, so they
+  hold at the new rate, rounded down to whole samples.
+
+Then list the copies together:
+
+```text
+hall-44100.wav
+hall-48000.wav
+hall-96000.wav
+```
+
 ## Problems and compatibility
 
 [Troubleshooting](troubleshooting.md#filters-and-configurations) lists the

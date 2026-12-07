@@ -13,6 +13,7 @@
 #include "convolver/io.hpp"
 #include "filter_file.hpp"
 #include "host_log.hpp"
+#include "host_report.hpp"
 #include "require.hpp"
 #include "sound_files.hpp"
 #include "temp_path.hpp"
@@ -62,12 +63,32 @@ struct Loaded {
 void choose(Loaded& into, const fs::path& path, const HostLayout& host) {
     FilterFileFailure why;
     const auto name = detail::utf8_string(path);
-    auto state = read_filter_file(name, host, detail::libsndfile_files(), why);
+    HostRequest request{HostFilterSource::file, name, 0};
+    // The files a window watches for Auto-Reload (VST3-11).
+    auto state = read_filter_file(name, host, detail::libsndfile_files(), why, &request.files);
     require(state.has_value(),
             path.filename().string() + " refused: " + detail::advice_text(why.message));
-    into.filter.load(std::move(*state), host, [&](const HostPlayback& p) { into.playback = p; },
-                     {HostFilterSource::file, name, 0});
+    into.playback.reset();
+    into.filter.load(
+        std::move(*state), host, [&](const HostPlayback& p) { into.playback = p; },
+        std::move(request));
     require(into.playback.has_value(), path.filename().string() + " was not installed");
+}
+// What the window's List entry line says for `host` (HOST-17 (2)): empty
+// when the filter is not a list.
+std::string list_entry(const HostFilter& f, const HostLayout& host) {
+    HostReportFacts facts;
+    facts.format = "Journey #1";
+    facts.host = host;
+    facts.max_frames = 64;
+    facts.running = true;
+    // Named first: MSVC does not extend the life of a temporary whose base
+    // class member a range-for walks.
+    const auto report = host_report(f, facts);
+    for (const auto& [label, value] : report.reference)
+        if (label == "List entry")
+            return value;
+    return {};
 }
 // Plays `inputs` (frame -> value for each host input) through `playback` in
 // callbacks of `block` frames for `frames` frames. `at`, when given, is
@@ -269,7 +290,9 @@ void check_routes(const std::vector<std::vector<float>>& out, std::size_t inputs
 // reopened from its saved state with the original files gone. The list is
 // kept whole, so each start plays its own rate's entry from the first
 // block, a rate the list lacks plays silence and names a rate that plays,
-// and nothing plays a wrong-rate or swapped entry.
+// and nothing plays a wrong-rate or swapped entry. The window's List entry
+// line names the entry that plays at the choice, after each rate change
+// and after reopening (HOST-17 (2)).
 void list_after_rate_change(const fs::path& dir) {
     const std::vector<Taps> slow{{{3, 1.f}}, {{5, .5f}}}, fast{{{7, 1.f}}, {{11, .5f}}};
     wave(dir / "slow.wav", 44100, slow, 16);
@@ -283,6 +306,15 @@ void list_after_rate_change(const fs::path& dir) {
     const std::vector<Leg> slow_routes{{&slow[0], 0, 0}, {&slow[1], 1, 1}};
     check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
                  "the list chosen at 48 kHz");
+    const std::string slow_entry = "slow.wav (entry 1; the list keeps 2 entries)",
+                      fast_entry = "fast.wav (entry 2; the list keeps 2 entries)";
+    const auto names = [&](const HostFilter& f, const HostLayout& host, const std::string& entry,
+                           const std::string& what) {
+        const auto shown = list_entry(f, host);
+        require(shown == entry,
+                what + ": the window's List entry is \"" + shown + "\", not \"" + entry + "\"");
+    };
+    names(l.filter, at48, fast_entry, "the list chosen at 48 kHz");
     const auto plays = [&](HostFilter& f, const HostLayout& host, const std::vector<Leg>& routes,
                            const std::string& what) {
         auto started = f.activation(host);
@@ -291,6 +323,7 @@ void list_after_rate_change(const fs::path& dir) {
         f.activate(std::move(started));
         require(f.filter()->sample_rate == host.sample_rate,
                 what + ": the entry recorded is for another rate");
+        names(f, host, host.sample_rate == rate ? fast_entry : slow_entry, what);
     };
     const auto silent = [&](HostFilter& f, const HostLayout& host, const std::string& what) {
         auto started = f.activation(host);
@@ -305,6 +338,9 @@ void list_after_rate_change(const fs::path& dir) {
         const auto line = host_status(f, host).text;
         require(line.find("waiting for 44100 Hz") != std::string::npos,
                 what + ": the status does not name a rate that plays: " + line);
+        // The entry it would play at the rate suggested, with no entry fitting.
+        names(f, host, "slow.wav (entry 1; the list keeps 2 entries, and none fits the host)",
+              what);
     };
     plays(l.filter, at44, slow_routes, "the list started at 44.1 kHz");
     silent(l.filter, at96, "the list started at 96 kHz");
@@ -321,6 +357,80 @@ void list_after_rate_change(const fs::path& dir) {
     plays(reopened, at48, fast_routes, "the reopened list at 48 kHz");
     plays(reopened, at44, slow_routes, "the reopened list at 44.1 kHz");
     silent(reopened, at96, "the reopened list at 96 kHz");
+}
+
+// (2b) Auto-Reload of a whole list (EDGE-1 step 5): the window watches the
+// list, every configuration it visits and the IRs of every entry it keeps.
+// Reading the list again after an edit to an entry that does not play
+// keeps the playing entry's history (its tail rings on), and the saved list
+// carries the edit, so a start at the edited entry's rate plays it, even
+// reopened without the files. An edit to the entry that plays starts it
+// afresh. A list with a kept entry's IR missing is refused when read.
+void list_reload(const fs::path& dir) {
+    const std::vector<Taps> slow{{{3, 1.f}}, {{5, .5f}}}, fast{{{7, 1.f}}, {{11, .5f}}};
+    const std::vector<Taps> edited{{{13, -1.f}}, {{17, .25f}}}, louder{{{7, 2.f}}, {{11, 1.f}}};
+    wave(dir / "slow.wav", 44100, slow, 32);
+    wave(dir / "fast.wav", rate, fast, 32);
+    text(dir / "slow.cfg", "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\nslow.wav\n1\n1\n1\n");
+    text(dir / "rates.txt", "slow.cfg\nfast.wav\n");
+    const HostLayout at48{rate, 2, 2}, at44{44100, 2, 2};
+    Loaded l;
+    choose(l, dir / "rates.txt", at48);
+    require(!l.playback->playing, "a first choice counted as the filter playing on");
+    // What Auto-Reload watches: the list, the inactive entry's .cfg and its
+    // IR, and the playing entry's IR file.
+    HostReportFacts facts;
+    facts.format = "Journey #1";
+    facts.host = at48;
+    facts.running = true;
+    const auto watched = host_report(l.filter, facts).filter_files;
+    for (const auto* name : {"rates.txt", "slow.cfg", "slow.wav", "fast.wav"})
+        require(std::any_of(
+                    watched.begin(), watched.end(),
+                    [&](const std::string& f) { return detail::utf8_path(f).filename() == name; }),
+                std::string("Auto-Reload does not watch ") + name);
+    // The list read again unchanged: the same entry plays on.
+    choose(l, dir / "rates.txt", at48);
+    require(l.playback->playing, "the list read again unchanged did not keep its tail");
+    // An edit to the 44.1 kHz entry, which does not play at 48 kHz.
+    wave(dir / "slow.wav", 44100, edited, 32);
+    choose(l, dir / "rates.txt", at48);
+    require(l.playback->playing, "an edit to an entry that does not play cut the tail");
+    const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
+    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+                 "the list reloaded at 48 kHz");
+    // A list with a kept entry's IR gone is refused when read, so a reload
+    // then has nothing to replace the list with.
+    fs::rename(dir / "slow.wav", dir / "away.wav");
+    {
+        FilterFileFailure why;
+        require(!read_filter_file(detail::utf8_string(dir / "rates.txt"), at48,
+                                  detail::libsndfile_files(), why),
+                "a list with a kept entry's IR missing was read");
+    }
+    fs::rename(dir / "away.wav", dir / "slow.wav");
+    // Saved, reopened without the files: the edit plays at 44.1 kHz.
+    const auto saved = encode_host_state(l.filter.saved_view());
+    HostFilter reopened;
+    reopened.load(decode_host_state(saved), std::nullopt, {}, {}, nullptr,
+                  HostLoadCheck::keep_until_suited);
+    for (const auto* name : {"slow.wav", "slow.cfg", "fast.wav", "rates.txt"})
+        fs::remove(dir / name);
+    auto started = reopened.activation(at44);
+    require(!started.failure, "the reopened list refused 44.1 kHz");
+    const std::vector<Leg> edited_routes{{&edited[0], 0, 0}, {&edited[1], 1, 1}};
+    check_routes(play(started.playback, at44, impulses(2), 200, 64), 2, edited_routes,
+                 "the reloaded list's edited entry at 44.1 kHz");
+    // An edit to the entry that plays: it starts afresh, louder.
+    wave(dir / "slow.wav", 44100, edited, 32);
+    wave(dir / "fast.wav", rate, louder, 32);
+    text(dir / "slow.cfg", "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\nslow.wav\n1\n1\n1\n");
+    text(dir / "rates.txt", "slow.cfg\nfast.wav\n");
+    choose(l, dir / "rates.txt", at48);
+    require(!l.playback->playing, "an edit to the playing entry kept its old history");
+    const std::vector<Leg> louder_routes{{&louder[0], 0, 0}, {&louder[1], 1, 1}};
+    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, louder_routes,
+                 "the edited playing entry at 48 kHz");
 }
 
 // (3) Gain mode Estimated on a long diffuse reverb: until the estimate is
@@ -509,6 +619,7 @@ int main(int argc, char** argv) {
                 {"long_reverb_64", [&] { long_reverb_small_buffers(dir, 64); }},
                 {"long_reverb_128", [&] { long_reverb_small_buffers(dir, 128); }},
                 {"list_after_rate_change", [&] { list_after_rate_change(dir); }},
+                {"list_reload", [&] { list_reload(dir); }},
                 {"estimated_long_reverb", [&] { estimated_long_reverb(dir); }},
                 {"moved_library", [&] { moved_library(dir); }},
                 {"routing", [&] { routing(dir); }},

@@ -51,9 +51,11 @@ generator also use.
 - `examples.first_use`: runs the commands marked `<!-- first-use-example -->` in
   the README, the examples README and
   [your first filter](../use/first-filter.md) exactly as written, with the CLI just
-  built, and compares every render with the fixture's `expected.wav` (the
-  oracle) within 1e-5. Every fixture must have a documented render. The renders
-  stay in `BUILD/first-use/` as the CLI reference for the adapters.
+  built, and compares every render with the `expected.wav` (the oracle)
+  beside its input within 1e-5. Every fixture must have a documented render;
+  the `formats` list (EDGE-1) one with the stereo, crossover and its own
+  96 kHz input, each giving that fixture's output. The renders of the three
+  filters stay in `BUILD/first-use/` as the CLI reference for the adapters.
 
 **Two references.** The independent double-precision oracle
 ([`tests/native/oracle.hpp`](../../tests/native/oracle.hpp), shared with

@@ -348,7 +348,11 @@ cases.
   48 kHz plays its 48 kHz entry, its 44.1 kHz entry when the host switches
   to 44.1 kHz, silence naming both entries at 96 kHz, and its 48 kHz entry
   again, and when reopened without the list's files plays each entry at its
-  rate (the state keeps the whole list, EDGE-1); Estimated on a 2 s diffuse
+  rate (the state keeps the whole list, EDGE-1), with the window's List
+  entry naming the entry that plays each time; reading that list again
+  after an edit to the entry that does not play keeps the playing entry's
+  history and saves the edit, which plays when reopened at its rate
+  (`list_reload`); Estimated on a 2 s diffuse
   reverb plays Clip-safe's output sample for sample until the estimate is
   found, then Clip-safe's times the difference of the two figures, history
   kept; a project saved with a `.cfg` and its WAVs plays the same output,
@@ -356,9 +360,9 @@ cases.
   four-channel true-stereo file and a 2-in, 3-out matrix with gains and
   delays give each output exactly its own paths. How late callbacks are at
   64 and 128 frames while a 30 s filter loads is for the load-timing tests'
-  `--small-blocks` entries ([load timing](load-timing.md)); the window's
-  entry for a list, deadlines while a full-history 30 s filter plays and a
-  host's exported tail remain HOST-17's.
+  `--small-blocks` entries ([load timing](load-timing.md)); deadlines
+  while a full-history 30 s filter plays, a host's exported tail and a
+  boosting impulse against the recommended gain remain HOST-17's.
 - `native.limits`: every resource limit accepted at its value and rejected just
   beyond it, using the production constants: 1 MiB per text file, 16 nesting
   levels, 4096 list visits, 16 MiB of configuration text per resolution (shared

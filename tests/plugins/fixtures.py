@@ -9,6 +9,9 @@ examples (DOC-1) and every plug-in adapter's comparison tests (PLUG-2):
              and an output delay
   crossover  a .cfg splitting stereo into six outputs (2→6): a three-band
              linear-phase crossover per side, with level trims and delays
+  formats    a configuration list (EDGE-1) of the stereo filter, its 96 kHz
+             copy and the crossover, with a 96 kHz input; the list's renders
+             of the stereo and crossover inputs match those fixtures' outputs
 
 Every route has its own response, so a swapped or misrouted channel changes
 the output instead of passing by symmetry. Coefficients come from exact
@@ -38,7 +41,10 @@ TOLERANCE = 1e-5  # Single-precision FFT convolution against the double oracle.
 RATE = 48000
 INPUT_FRAMES = 4096
 EXPECTED = 'expected.wav'
-FIXTURE_NAMES = ('mono', 'stereo', 'crossover')
+FIXTURE_NAMES = ('mono', 'stereo', 'crossover')  # The plug-in comparisons' fixtures.
+LIST_FIXTURE = 'formats'  # A list naming the others, for the documented list renders.
+# The inputs whose expected output the list's documented renders must reproduce.
+LIST_INPUTS = ('stereo', LIST_FIXTURE, 'crossover')
 REPOSITORY = Path(__file__).resolve().parents[2]
 DOCUMENTED = (
     REPOSITORY / 'README.md',
@@ -208,9 +214,9 @@ def worst_error(actual, expected):
 # --- The fixtures -----------------------------------------------------------------
 
 
-def _delay_frames(milliseconds):
+def _delay_frames(milliseconds, rate=RATE):
     # The parser converts in single precision and truncates; these values are exact.
-    return int(milliseconds * RATE / 1000)
+    return int(milliseconds * rate / 1000)
 
 
 def fixtures():
@@ -310,15 +316,51 @@ def fixtures():
         'output_delays': [0, 0, _delay_frames(0.5), 0, 0, _delay_frames(0.5)],
     }
 
+    # Formats (EDGE-1): one configuration list for three formats. The stereo
+    # filter at 48 kHz, the same echoes at 96 kHz (each at the same time, so
+    # at twice the frame, and the right output still 1 ms late), and the
+    # crossover, which plays when the host gives the plug-in six outputs at
+    # 48 kHz. Its own input and expected output are at 96 kHz; the stereo
+    # and crossover inputs, rendered through the list, give those fixtures'
+    # expected outputs.
+    fast = 2 * RATE
+    left96 = sparse_ir(6001, [(0, 0.5), (2, -0.25), (200, 0.25), (1400, 0.0625), (4000, -0.125)])
+    right96 = sparse_ir(6001, [(0, 0.375), (74, 0.125), (510, -0.25), (512, 0.1875), (6000, 0.03125)])
+    stereo96_cfg = (
+        stereo_cfg.replace('48 kHz', '96 kHz')
+        .replace('48000 2 2 3', f'{fast} 2 2 3')
+        .replace('room.wav', 'room-96000.wav')
+    )
+    formats_list = 'stereo-96000.cfg\n../stereo/filter.cfg\n../crossover/filter.cfg\n'
+    result[LIST_FIXTURE] = {
+        'filter': 'formats.txt',
+        'rate': fast,
+        'inputs': 2,
+        'outputs': 2,
+        'files': {
+            'room-96000.wav': float_wav_bytes(fast, [left96, right96]),
+            'stereo-96000.cfg': stereo96_cfg.encode('utf-8'),
+            'formats.txt': formats_list.encode('utf-8'),
+        },
+        'paths': [
+            {'ir': left96, 'inputs': [(0, 1.0)], 'outputs': [(0, 1.0)]},
+            {'ir': right96, 'inputs': [(1, 1.0)], 'outputs': [(1, 1.0)]},
+            {'ir': right96, 'inputs': [(0, 0.5)], 'outputs': [(1, 1.0)]},
+        ],
+        'input_delays': [0, 0],
+        'output_delays': [0, _delay_frames(1, fast)],
+    }
+
     for seed_base, (_name, fixture) in enumerate(result.items()):
+        rate = fixture.get('rate', RATE)
         inputs = [noise(INPUT_FRAMES, 10 * (seed_base + 1) + c) for c in range(fixture['inputs'])]
         inputs = [[to_float32(v) for v in channel] for channel in inputs]
         fixture['input'] = inputs
-        fixture['files']['input.wav'] = float_wav_bytes(RATE, inputs)
+        fixture['files']['input.wav'] = float_wav_bytes(rate, inputs)
         expected = render(
             inputs, fixture['paths'], fixture['outputs'], fixture['input_delays'], fixture['output_delays']
         )
-        fixture['files'][EXPECTED] = float_wav_bytes(RATE, expected)
+        fixture['files'][EXPECTED] = float_wav_bytes(rate, expected)
     return result
 
 
@@ -328,7 +370,7 @@ def write(directory):
         folder.mkdir(parents=True, exist_ok=True)
         for file, data in fixture['files'].items():
             (folder / file).write_bytes(data)
-    print(f'Wrote {len(FIXTURE_NAMES)} fixtures to {directory}')
+    print(f'Wrote {len(FIXTURE_NAMES) + 1} fixtures to {directory}')
 
 
 def check(directory):
@@ -346,7 +388,7 @@ def check(directory):
         problems.extend(f'{folder / e}: not written by the generator' for e in sorted(extra))
     if problems:
         sys.exit('\n'.join(problems) + '\nRegenerate with: python3 tests/plugins/fixtures.py write examples/first-use')
-    print(f'{len(FIXTURE_NAMES)} committed fixtures match the generator')
+    print(f'{len(FIXTURE_NAMES) + 1} committed fixtures match the generator')
 
 
 # --- Documented commands ------------------------------------------------------------
@@ -382,6 +424,7 @@ def run_documented(cli, work, examples):
         shutil.rmtree(work)
     shutil.copytree(examples, work / 'examples' / 'first-use')
     renders = {}
+    listed = set()
     worst = 0.0
     for page, tokens in documented_commands():
         # A source build's path, or a package's (DOC-62: the first-filter
@@ -393,29 +436,38 @@ def run_documented(cli, work, examples):
         if '--output' not in tokens:
             continue
         options = dict(zip(tokens[1::2], tokens[2::2]))
-        unknown = set(options) - {'--filter', '--input', '--output'}
+        unknown = set(options) - {'--filter', '--input', '--output', '--output-channels'}
         if unknown:
-            raise ValueError(f'{page}: first-use renders use only --filter, --input and --output')
-        filter_path = Path(options['--filter'])
-        name = filter_path.parent.name
-        if filter_path.parent != Path('examples/first-use') / name or name not in FIXTURE_NAMES:
+            raise ValueError(f'{page}: first-use renders use only --filter, --input, --output and --output-channels')
+        filter_path, input_path = Path(options['--filter']), Path(options['--input'])
+        name, source = filter_path.parent.name, input_path.parent.name
+        if filter_path.parent != Path('examples/first-use') / name or name not in (*FIXTURE_NAMES, LIST_FIXTURE):
             raise ValueError(f'{page}: {filter_path} is not a first-use fixture')
+        # A fixture's own input, or for the list (EDGE-1) the input of each
+        # format it holds a filter for, which gives that fixture's output.
+        if input_path.parent != Path('examples/first-use') / source or source not in (
+            LIST_INPUTS if name == LIST_FIXTURE else (name,)
+        ):
+            raise ValueError(f'{page}: {input_path} is not an input for {filter_path}')
         rendered = read_float_wav(work / options['--output'])
-        expected = read_float_wav(work / filter_path.parent / EXPECTED)
-        error = worst_error(rendered, expected)
+        expected = read_float_wav(work / input_path.parent / EXPECTED)
+        error = worst_error(rendered, expected) if len(rendered) == len(expected) else math.inf
+        label = name if name == source else f'{name} with the {source} input'
         print(
-            f'  {name}: {len(rendered)} channels x {len(rendered[0])} frames, '
+            f'  {label}: {len(rendered)} channels x {len(rendered[0])} frames, '
             f'worst error against the oracle {error:.3g}'
         )
         if error > TOLERANCE:
-            raise AssertionError(f'{name}: error {error} exceeds {TOLERANCE}')
+            raise AssertionError(f'{label}: error {error} exceeds {TOLERANCE}')
         worst = max(worst, error)
-        renders[name] = (work / filter_path, work / options['--input'], work / options['--output'])
-    missing = set(FIXTURE_NAMES) - set(renders)
+        if name == LIST_FIXTURE:
+            listed.add(source)
+        else:
+            renders[name] = (work / filter_path, work / options['--input'], work / options['--output'])
+    missing = sorted(set(FIXTURE_NAMES) - set(renders))
+    missing += [f'{LIST_FIXTURE} with the {s} input' for s in LIST_INPUTS if s not in listed]
     if missing:
-        raise ValueError(
-            f'no documented render for {sorted(missing)}; document one in {DOCUMENTED[1].relative_to(REPOSITORY)}'
-        )
+        raise ValueError(f'no documented render for {missing}; document one in {DOCUMENTED[1].relative_to(REPOSITORY)}')
     with (work / 'fixtures.txt').open('w', encoding='utf-8', newline='\n') as listing:
         for name in FIXTURE_NAMES:
             listing.write('\t'.join([name, *(str(p) for p in renders[name])]) + '\n')

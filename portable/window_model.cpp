@@ -307,7 +307,7 @@ const char* const reload_help = "Reads the filter file again, for example after 
                                 "another program. Available for a file loaded in this window, "
                                 "not for a filter from the saved project or a preset.";
 const char* const watch_help = "While this window is open, reads the filter again when its file, "
-                               "or a file a .cfg names, changes.";
+                               "or a file a .cfg or list names, changes.";
 const char* const choose_prompt = "Choose an IR file, .cfg, configuration list or Convolver "
                                   ".vstpreset to use as the filter";
 const char* const choose_button = "Load";

@@ -236,7 +236,19 @@ For example, a list naming `room-44100.cfg`, `room-48000.cfg` and
 `room-96000.cfg` keeps all three. On a 48 kHz project the 48 kHz filter
 plays; switch the project to 96 kHz and the 96 kHz filter plays; the saved
 project holds all three, so it plays at any of those rates when reopened,
-even on another computer without the files.
+even on another computer without the files. To make a filter for a rate you
+lack, see [a filter for another sample rate](configuration.md#a-filter-for-another-sample-rate).
+
+To try it, choose `examples/first-use/formats/formats.txt` from the
+package: on a 48 kHz stereo track the stereo example plays, at 96 kHz its
+96 kHz copy (the same echoes), and on a track that gives the plug-in two
+inputs and six outputs at 48 kHz the crossover example, each named in
+Technical details as the List entry. Its `input.wav` and `expected.wav`
+are at 96 kHz; the stereo and crossover folders hold the 48 kHz ones.
+
+With Auto-Reload on, an edit to any file the list names, or to an IR of an
+entry it keeps, reloads the whole list
+([Auto-Reload](plugin-window.md#what-the-window-shows)).
 
 If no entry suits the host, the plug-in plays silence and Status reads
 Mismatch; the message lists the entries and says which host setting would

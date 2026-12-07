@@ -501,6 +501,13 @@ def main():
             'examples/first-use/crossover/first-use-crossover.vstpreset',
             'examples/first-use/crossover/input.wav',
             'examples/first-use/crossover/expected.wav',
+            # EDGE-1: one list for three formats, and its preset.
+            'examples/first-use/formats/formats.txt',
+            'examples/first-use/formats/stereo-96000.cfg',
+            'examples/first-use/formats/room-96000.wav',
+            'examples/first-use/formats/input.wav',
+            'examples/first-use/formats/expected.wav',
+            'examples/first-use/formats/first-use-formats.vstpreset',
             # REL-41: the listening clip at both rates.
             'examples/host-audio/transients-48000-stereo.wav',
             'examples/host-audio/transients-44100-stereo.wav',

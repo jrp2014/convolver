@@ -17,6 +17,7 @@
 *.png   binary
 # Generated fixtures are checked byte for byte against their generator.
 examples/first-use/*/*.cfg -text
+examples/first-use/*/*.txt -text
 
 # Historical recovery provenance hashes refer to the exact archive bytes.
 docs/historical/convolver-4.4/** -text

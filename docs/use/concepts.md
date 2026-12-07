@@ -172,7 +172,9 @@ An IR's sample rate must match the configured processing rate. An IR file
 used directly needs one channel per input channel, except that a mono IR
 file filters every channel on its own and a four-channel one plays as true
 stereo on stereo input ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)). A configuration can route channels any other
-way. Convolver does not resample or design a replacement IR automatically.
+way. Convolver does not resample or design a replacement IR automatically:
+[a filter for another sample rate](configuration.md#a-filter-for-another-sample-rate)
+shows how to make one and keep it beside the original.
 
 Floating-point samples normally use -1 to +1 as full scale, but a float WAV can
 store larger finite values. Filters and summed routes can raise the level.
