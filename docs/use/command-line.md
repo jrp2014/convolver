@@ -635,7 +635,8 @@ not opened). Partitions per path and the largest FFT describe the stages the
 engine prepares after trimming trailing zero taps. The FIR/delay tail uses the
 declared IR length and is reported separately from latency.
 `accounted_buffer_bytes` gives the storage charged against the engine limit.
-It includes declared zero padding and counts shared input history per path.
+It includes declared zero padding and counts shared input history, and the
+spectra of paths that use the same filter, once per path.
 It excludes FFT plan internals, allocator overhead and file decoding buffers. Diagnostics carry a `code`,
 severity, message, file, line, column and the chain of enclosing list entries.
 Resolved paths are machine-specific; source spellings are kept as written.

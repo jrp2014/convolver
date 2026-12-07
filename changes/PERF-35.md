@@ -8,7 +8,9 @@
   instead of once per channel, with the same output bit for bit. A 30 s
   mono reverb on a 7.1 track prepared in about half the time, held 43% less
   memory and cost 16% less CPU on a Linux machine; on a stereo track it
-  prepared a third quicker in a quarter less memory. Any configuration
+  prepared in 30% less time and a quarter less memory. Each channel still
+  keeps its own input history, as large as the filter, so totals fall by
+  less than the channel count. Any configuration
   whose paths use the same filter shares it the same way.
 
 ## For contributors
@@ -24,7 +26,11 @@
 ## Done
 
 - [x] **PERF-35 — One spectrum for a mono filter on each channel.**
-  7 December 2026 ([measurements](../docs/develop/fft-measurements.md#one-filter-shared-by-several-paths)).
+  7 December 2026, [PR #579](https://github.com/jrp2014/convolver/pull/579):
+  the filter's spectra and their preparation fall by the channel count; the
+  totals fall by less, for the per-channel histories and the tap copy, which
+  stays until a measurement shows it matters
+  ([measurements](../docs/develop/fft-measurements.md#one-filter-shared-by-several-paths)).
 
 ## Decisions: Direction
 

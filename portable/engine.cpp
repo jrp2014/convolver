@@ -467,7 +467,10 @@ struct Engine::Impl {
                                               : std::numeric_limits<std::uint64_t>::max();
     }
     // PERF-35: whether paths a and b hold the same bits up to their last
-    // nonzero tap (the padding after it is never prepared).
+    // nonzero tap (the padding after it is never prepared). Each path is
+    // compared with every distinct filter before it, and memcmp stops at the
+    // first difference, so this is cheap unless many long filters share a
+    // long identical start; it runs only while preparing.
     static bool same_taps(const Configuration& c, const ActivePlan& plan, std::size_t a,
                           std::size_t b) noexcept {
         return plan.taps[a] == plan.taps[b] &&

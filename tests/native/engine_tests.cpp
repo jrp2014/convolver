@@ -658,11 +658,11 @@ void idle_after_tail() {
     run_both(idling, reference, g, g.frames, random);
 }
 // PERF-35: paths whose impulses hold the same bits up to their last nonzero
-// tap share one prepared filter. Copies with other trailing padding share it;
-// near-copies that differ in one tap's bits (a signed zero included) or in
-// length must not. Over random routing, delays, latencies, host callback
-// sizes and a reset, the output must match the oracle (short filters) and be
-// bit-identical to an engine that prepares every path on its own.
+// tap share one prepared filter. Copies with other trailing padding share it,
+// and neither they nor near-copies that differ in one tap's bits (a signed
+// zero included) or in length may change the output. Over random routing, delays, latencies, host
+// callback sizes and a reset, the output must match the oracle (short filters) and be bit-identical
+// to an engine that prepares every path on its own.
 void shared_filters() {
     std::mt19937 random(0x9e2f35);
     std::uniform_real_distribution<float> sample(-.6f, .6f);

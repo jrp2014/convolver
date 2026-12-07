@@ -1423,7 +1423,7 @@ candidate. The table gives medians of the five runs: preparation from the
 | 1 | mono | 16.5 → 16.3 | 23.1 → 23.1 | 111 → 108 | 54.5 → 54.2 |
 | 2 | mono on each channel | 35.0 → 24.4 | 45.5 → 34.5 | 216 → 214 | 73.8 → 74.2 |
 | 2 | a different filter per channel | 20.6 → 20.5 | 45.5 → 45.5 | 225 → 225 | 75.3 → 77.1 |
-| 8 | mono on each channel | 158 → 81 | 180 → 103 | 1,364 → 1,146 | 162 → 146 |
+| 8 | mono on each channel | 158 → 80 | 180 → 103 | 1,364 → 1,146 | 162 → 146 |
 | 8 | a different filter per channel | 137 → 126 | 180 → 180 | 1,334 → 1,275 | 155 → 153 |
 
 On eight channels a mono filter prepares in half the time and holds 43%
@@ -1436,10 +1436,22 @@ Before the change, a mono filter on each channel took longer to prepare than
 different filters, because `on_each_channel` copies the taps for each
 channel first; that copy remains, only while preparing.
 
-The same change skips a delay line of zero frames. With a 4,096-tap mono
-filter on eight channels (Latency 0, 64-frame callbacks, `warm`, six
-alternating rounds of 2 s), warm callbacks cost 202 → 198 ns per frame
-(medians), lower in every round.
+The filter's own spectra and their transforms fall by the channel count,
+eight sets to one, but the totals cannot: each channel's input history is
+allocated and cleared as before, and is as large as the spectra, and the
+per-channel tap copy remains. The independent review timed the parts on the
+same machine with FFTW: the copy took about 13 ms of an eight-channel
+preparation, and building the shared eight-channel engine took 53 ms
+against 16 ms for one channel, most of the difference the histories and
+comparing the copies. Removing the copy would mean preparing straight from
+the mono filter, a change to how `HostProcessor` lays a filter out, worth
+doing only if a measurement shows the 13 ms matters.
+
+The same change skips a delay line of zero frames. Against the branch
+without that skip (filter sharing in both), with a 4,096-tap mono filter on
+eight channels (Latency 0, 64-frame callbacks, `warm`, six alternating
+rounds of 2 s), warm callbacks cost 202 → 198 ns per frame (medians), lower
+in every round ([raw data](../benchmarks/2026-12-07-perf35-zero-delay.csv)).
 
 ## Supported workloads
 

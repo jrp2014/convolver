@@ -95,8 +95,8 @@ cases.
   engine bit for bit, which fails if a reset leaves stale history in use
   (PERF-5). Paths whose impulses share their bits (a mono filter on each
   channel, copies with other padding) must give output bit-identical to an
-  engine that prepares each path on its own, while near-copies (one tap a
-  signed zero or a step away, or shorter) keep their own spectra, and a mono
+  engine that prepares each path on its own, as must near-copies (one tap a
+  signed zero or a step away, or shorter), and a mono
   filter on eight channels must allocate under 70% of the unshared engine
   (PERF-35). The
   oracle cases run with the processing kernels the CPU selects (AVX2+FMA on

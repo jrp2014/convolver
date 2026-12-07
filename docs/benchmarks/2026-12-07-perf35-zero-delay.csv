@@ -1,0 +1,13 @@
+round,build,backend,kernels,scenario,layout,taps,channels,latency,callback,ns_per_frame
+1,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,219.624
+1,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,201.113
+2,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,212.716
+2,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,201.111
+3,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,201.553
+3,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,197.783
+4,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,197.526
+4,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,194.897
+5,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,201.629
+5,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,197.587
+6,without-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,198.683
+6,with-skip,PFFFT,AVX2+FMA,warm,each,4096,8,0,64,194.674
