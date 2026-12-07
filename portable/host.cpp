@@ -409,9 +409,11 @@ void find_estimate(FilterGains& g, const Configuration& c, double worst_peak,
         g.estimate_failed = true;
     }
 }
-// filter_gains() with the bound already found (HostFilter has it).
-FilterGains gains_for(const Configuration& c, double worst_peak, bool estimate) {
+// filter_gains() with the bound and the noise gain already found (HostFilter
+// has them).
+FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain, bool estimate) {
     FilterGains g;
+    g.bound_far_above_music = bound_far_above_music(worst_peak, noise_gain);
     // As the CLI's no-clip refuses a bound beyond the largest float.
     g.no_clipping_db =
         worst_peak <= std::numeric_limits<float>::max() ? figure_db(worst_peak) : std::nullopt;
@@ -422,9 +424,15 @@ FilterGains gains_for(const Configuration& c, double worst_peak, bool estimate) 
 }
 } // namespace
 
+bool bound_far_above_music(double peak, double noise) noexcept {
+    constexpr double far_above = 21;
+    return noise > 0 && peak > 0 && 20 * std::log10(peak / noise) > far_above;
+}
+
 FilterGains filter_gains(const Configuration& c, bool estimate) {
     validate_configuration(c);
-    return gains_for(c, detail::kernel_sums(c).peak, estimate);
+    const auto sums = detail::kernel_sums(c);
+    return gains_for(c, sums.peak, sums.noise_gain, estimate);
 }
 
 void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path, bool estimating,
@@ -453,7 +461,7 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path, bool e
     noise = sums.noise_gain;
     // Validates the filter, which throws for one HostFilter must refuse.
     tail = detail::configuration_tail_frames(*filter, nonfinite_path);
-    gains = gains_for(*filter, peak, false);
+    gains = gains_for(*filter, peak, noise, false);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, gains, false});
     if (estimating && search)
