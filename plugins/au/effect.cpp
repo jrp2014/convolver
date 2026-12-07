@@ -203,6 +203,8 @@ Effect::Effect(AudioComponentInstance instance)
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
     filter_.find_estimates_later(true); // PLUG-74: estimator_ finds them.
+    // ROBUST-17: the SDK's refusals before Render reach the unit only here.
+    AUBase::SetRenderNotification(&Effect::render_notice, this);
 }
 
 Effect::~Effect() {
@@ -242,7 +244,9 @@ OSStatus Effect::Initialize() {
     bool bypassed = false; // Read once, so the log says the bypass the processor starts with.
     {
         const Locked lock(*this);
-        faults = observe_faults(); // Before the processor that counted them goes.
+        // Before the processor that counted them goes; ROBUST-17: every
+        // render while not initialized too, at each start and stop.
+        faults = observe_faults(true);
         try {
             const auto now = layout();
             current = settings();
@@ -305,8 +309,8 @@ void Effect::Cleanup() {
     std::string faults;
     {
         const Locked lock(*this);
-        faults = observe_faults(); // Before the processor that counted them goes.
-        settling_.stopped();       // Binds the formats if audio rendered with them.
+        faults = observe_faults(true); // Before the processor that counted them goes.
+        settling_.stopped();           // Binds the formats if audio rendered with them.
         // The host does not render while it uninitializes the unit, so the
         // processor is freed here; were Render still running, it would be
         // freed by the next control call instead, without waiting under the
@@ -574,23 +578,29 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // Atomic loads and stores only.
     const auto held = playing_.hold<0>();
     auto* const host = held.get();
-    if (!host)
+    if (!host) { // Not initialized: logged by the next control call (ROBUST-17).
+        if (frames)
+            skipped_.count(0);
         return kAudioUnitErr_Uninitialized;
+    }
     auto& input = GetInput0();
     auto& output = GetOutput0();
+    // ROBUST-17: each refusal below is counted as a fault and logged.
     if (!input.IsActive())
-        return kAudioUnitErr_NoConnection;
+        return refuse_render(host, refused_unconnected, frames, 0, 0), kAudioUnitErr_NoConnection;
     if (const auto result = input.PullInput(flags, time, 0, frames); result != noErr)
-        return result;
+        return refuse_render(host, refused_pull, frames, 0, 0, result), result;
     // The source may mark its buffers silent instead of zeroing them.
     const bool silent_input = (flags & kAudioUnitRenderAction_OutputIsSilence) != 0;
     const auto in_list = input.GetBufferListOrError();
     const auto out_list = output.GetBufferListOrError();
     if (!in_list || !out_list)
-        return kAudio_ParamError;
+        return refuse_render(host, refused_buffers, frames, in_list ? in_list->mNumberBuffers : 0,
+                             out_list ? out_list->mNumberBuffers : 0),
+               kAudio_ParamError;
     const auto inputs = in_list->mNumberBuffers, outputs = out_list->mNumberBuffers;
     if (inputs > max_channels || outputs > max_channels)
-        return kAudio_ParamError;
+        return refuse_render(host, refused_buffers, frames, inputs, outputs), kAudio_ParamError;
     std::array<const float*, max_channels> in{};
     std::array<float*, max_channels> out{};
     for (UInt32 c = 0; c < inputs; ++c)
@@ -611,16 +621,8 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     host->set_gain_mode(gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter)));
     host->set_mix(Globals()->GetParameterRT(mix_parameter) / 100.0);
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
-    // DIAG-1: a new processing fault shows as Status Fault at once, with no
-    // logging or allocation here (an existing parameter's value is an atomic
-    // store); the host's next request for its text explains it.
-    // Not over a load failure, which comes first (hold_fault_signal).
-    if (host->fault_to_signal()) {
-        Globals()->SetParameter(status_parameter,
-                                static_cast<AudioUnitParameterValue>(HostStatus::fault), true);
-        host->fault_signalled();
-    }
     AUSDK_RT_UNSAFE_END
+    signal_fault(*host);
     if (!processed)
         return kAudio_ParamError;
     // Only a render with frames is the host playing audio (as in the VST3's
@@ -638,6 +640,70 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
         flags |= kAudioUnitRenderAction_OutputIsSilence;
     else
         flags &= ~kAudioUnitRenderAction_OutputIsSilence;
+    return noErr;
+}
+
+void Effect::signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE {
+    // DIAG-1: a new processing fault shows as Status Fault at once, with no
+    // logging or allocation here (an existing parameter's value is an atomic
+    // store); the host's next request for its text explains it.
+    // Not over a load failure, which comes first (hold_fault_signal).
+    AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+    if (host.fault_to_signal()) {
+        Globals()->SetParameter(status_parameter,
+                                static_cast<AudioUnitParameterValue>(HostStatus::fault), true);
+        host.fault_signalled();
+    }
+    AUSDK_RT_UNSAFE_END
+}
+
+void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
+                           UInt32 outputs, OSStatus status) noexcept AUSDK_RTSAFE {
+    if (!host) { // Not initialized: nothing to count it as a fault.
+        if (frames)
+            skipped_.count(0);
+        return;
+    }
+    constexpr auto relaxed = std::memory_order_relaxed;
+    refused_frames_.store(frames, relaxed);
+    refused_largest_.store(GetMaxFramesPerSlice(), relaxed);
+    refused_inputs_.store(inputs, relaxed);
+    refused_outputs_.store(outputs, relaxed);
+    refused_status_.store(status, relaxed);
+    render_refusal_.store(why, relaxed);
+    // Last: observe_faults() reads it first, then the figures above.
+    refused_renders_.fetch_add(1, std::memory_order_release);
+    AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+    host->refuse_call();
+    AUSDK_RT_UNSAFE_END
+    signal_fault(*host);
+}
+
+OSStatus Effect::render_notice(void* self, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*,
+                               UInt32, UInt32 frames, AudioBufferList* list) noexcept {
+    auto& e = *static_cast<Effect*>(self);
+    if (*flags & kAudioUnitRenderAction_PreRender) {
+        e.render_checked_ = true; // The SDK's checks passed: Render runs next.
+        return noErr;
+    }
+    if (!(*flags & kAudioUnitRenderAction_PostRender))
+        return noErr;
+    const bool refused_before_render =
+        (*flags & kAudioUnitRenderAction_PostRenderError) && !e.render_checked_;
+    e.render_checked_ = false;
+    if (!refused_before_render)
+        return noErr;
+    // ROBUST-17: AUBase::DoRender refused the render before Render: not
+    // initialized, more frames than the slice, or buffers that do not match
+    // the output format. Render does not run, so the processor is free to
+    // hold here.
+    const auto held = e.playing_.hold<0>();
+    auto* const host = held.get();
+    const auto buffers = list ? list->mNumberBuffers : 0;
+    if (host && frames > e.GetMaxFramesPerSlice())
+        e.refuse_render(host, refused_frames, frames, 0, buffers);
+    else
+        e.refuse_render(host, refused_format, frames, 0, buffers);
     return noErr;
 }
 } // namespace convolver::au

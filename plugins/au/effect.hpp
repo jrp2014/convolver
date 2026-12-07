@@ -8,6 +8,7 @@
 #include "host_estimator.hpp"
 #include "host_report.hpp"
 #include "host_settling.hpp"
+#include "host_skipped.hpp"
 #include "playing_processor.hpp"
 #include "view_properties.hpp"
 #include <AudioUnitSDK/AUBase.h>
@@ -308,7 +309,10 @@ class Effect final : public ausdk::AUBase {
     std::uint64_t poll(HostReport* report);
     // DIAG-1, under `control_`: takes the processor's fault counts into
     // filter_ and returns their explanation, to log; empty if none are new.
-    std::string observe_faults() noexcept;
+    // ROBUST-17: with what the last refused render held, and a line for
+    // renders while not running that skipped_.take() says are due (`now`:
+    // at Initialize and Cleanup, every one not yet logged), one line each.
+    std::string observe_faults(bool now = false) noexcept;
     // AU-6, under `control_`: the snapshot the report is made from, as it
     // stands; `faults` receives the explanation of faults counted since the
     // last look, to log. The window reads it twice a second, so while faults
@@ -405,6 +409,44 @@ class Effect final : public ausdk::AUBase {
     // offer at its next call and holds it for that call; a later control
     // call (Locked) frees a replaced one Render no longer holds.
     PlayingProcessor<HostProcessor, 1> playing_;
+    // ROBUST-17: renders answered without playing the filter, counted on
+    // the audio thread (relaxed, never reset) and logged by the next control
+    // call (observe_faults()). A render refused while a processor exists
+    // is a fault (HostProcessor::refuse_call()), shown as Audio fault as in
+    // VST3 (jrp, 6 December 2026), and the last one's reason and figures are
+    // kept for the log: Render's own refusals (input not connected, input
+    // the host could not pull, no buffer list or more than max_channels
+    // buffers) and the Audio Unit SDK's, which it answers before Render
+    // (more frames than the slice, or buffers that do not match the output
+    // format), seen through the unit's own render notification. A render
+    // with no processor (not initialized) has nothing to count it as a
+    // fault: `skipped_` counts it.
+    enum RenderRefusal : std::int32_t {
+        refused_unconnected = 1,
+        refused_pull,
+        refused_buffers,
+        refused_frames,
+        refused_format,
+    };
+    std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
+    std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
+        refused_outputs_{0};
+    std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
+    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control_.
+    detail::SkippedCalls<1> skipped_;
+    // Audio thread: the SDK's checks passed for the render in progress (its
+    // pre-render notification came), so an error after it is Render's own.
+    bool render_checked_ = false;
+    // The unit's own render notification: an error with no pre-render
+    // notification before it is the SDK's refusal.
+    static OSStatus render_notice(void* self, AudioUnitRenderActionFlags*, const AudioTimeStamp*,
+                                  UInt32 bus, UInt32 frames, AudioBufferList*) noexcept;
+    // Audio thread: counts a refused render as above, and shows Fault.
+    void refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
+                       UInt32 outputs, OSStatus status = noErr) noexcept AUSDK_RTSAFE;
+    // Audio thread: writes Fault to Status for new faults, unless a load
+    // failure holds the signal (HostProcessor::fault_to_signal()).
+    void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;
     std::atomic<bool> bypass_{false};
     std::atomic<bool> reset_requested_{false};
     // What GetLatency, GetTailTime and the report read without `control_`,

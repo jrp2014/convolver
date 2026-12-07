@@ -63,6 +63,7 @@
 #include "filter_file.hpp"
 #include "host_estimator.hpp"
 #include "host_log.hpp"
+#include "host_skipped.hpp"
 #include "playing_processor.hpp"
 #include "presets.hpp"
 #include <algorithm>
@@ -228,6 +229,12 @@ struct Instance {
     // one and by work() when it has logged, never both at once (one report at
     // a time); reset with the processor.
     std::atomic<std::uint64_t> faults_reported{0};
+    // ROBUST-17: blocks run() played with no processor, writing silence:
+    // before activation, after deactivation, or when activation could not
+    // build even the unfiltered processor. No fault counts them, so they are
+    // counted here (run()) and logged by the next control call (log_faults(),
+    // under `control`).
+    detail::SkippedCalls<1> skipped;
 
     // Audio side: run() and work_response(), and restore(), which never
     // runs at the same time as them.
@@ -295,6 +302,7 @@ struct Instance {
     // earlier call explained.
     // Returns the processor's fault total it explained up to.
     std::uint64_t log_faults() noexcept {
+        log_skipped(false);
         const auto* const newest = host();
         if (!newest)
             return 0;
@@ -305,6 +313,17 @@ struct Instance {
         } catch (...) { // Out of memory for the message: the status port still shows it.
         }
         return totals.total();
+    }
+    // ROBUST-17, control side: the blocks run() played with no processor
+    // that skipped.take() says are due (`now`, at activation, deactivation
+    // and cleanup: every one not yet logged).
+    void log_skipped(bool now) noexcept {
+        if (const auto n = skipped.take(now)[0]) {
+            try {
+                log_error(detail::not_running_line(n, true));
+            } catch (...) { // Out of memory for the line: the count moves on.
+            }
+        }
     }
     // Why the newest request failed, or the saved failure it restored.
     void log_rejection() noexcept {
@@ -678,7 +697,8 @@ void activate_gain_mode(Instance& p) noexcept {
 
 void activate_locked(Instance& p) {
     p.record_dropped();
-    p.log_faults(); // Before the processor that counted them goes.
+    p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
+    p.log_faults();      // Before the processor that counted them goes.
     p.drop_processors();
     read_settings(p);
     const auto settings = p.settings();
@@ -1266,6 +1286,10 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     const bool bypass = p.enabled && *p.enabled < .5f;
     p.bypass.store(bypass, std::memory_order_relaxed);
     if (!host) {
+        // ROBUST-17: logged by the next control call. Hosts run() with no
+        // frames to read output ports, which is not counted.
+        if (frames)
+            p.skipped.count(0);
         for (std::size_t c = 0; c < no; ++c)
             if (p.out[c])
                 std::fill_n(p.out[c], frames, 0.f);
@@ -1306,6 +1330,7 @@ void deactivate(LV2_Handle handle) {
             lock.lock();
         }
         p.record_dropped();
+        p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
         p.log_faults();
         p.drop_processors();
     } catch (...) {
@@ -1343,6 +1368,7 @@ void cleanup(LV2_Handle handle) {
             std::lock_guard lock(p->control);
             p->closing = true;
             p->stopping.store(true, std::memory_order_relaxed);
+            p->log_skipped(true); // ROBUST-17: run() after deactivation.
             p->drop_processors();
         }
         // LV2 requires the host to stop calling work() before cleanup(), but

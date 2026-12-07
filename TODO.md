@@ -117,7 +117,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
-| **ROBUST-17** | Logging the Audio Unit and LV2 calls that play no filter, as #573 does for VST3 | #573 (CI-87, ROBUST-16) merged |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **PLUG-85**, **PLUG-86** | One ordering for the newest request; the status from one derivation | EDGE-1 part 1 |
 | **PLUG-89** | The adapters' own flags against the shared records | EDGE-1 part 2 |
@@ -452,26 +451,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   operation tested for gain, delay, length and metadata, with a mismatch
   still refused by default; jrp decides whether Convolver resamples
   ([edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#1-a-filter-for-every-sample-rate)).
-- [ ] **ROBUST-17 — Name the Audio Unit and LV2 calls that play no
-  filter.** The Audio Unit's `Render` returns an error to the host, with no
-  log line and no change to Status, when it has no processor
-  (`kAudioUnitErr_Uninitialized`), when its input is not connected
-  (`kAudioUnitErr_NoConnection`), when pulling the input fails (the
-  host's error passed on) and when a buffer list is missing or holds more
-  than 8 channels (`kAudio_ParamError`); the Audio Unit SDK's own
-  refusals before `Render`, such as more frames than the slice allows
-  (`kAudioUnitErr_TooManyFramesToProcess`), are not logged either. The LV2
-  plug-in's `run()` never refuses: it writes zeros without a log line when
-  no processor exists, because activation could not build even the
-  unfiltered one or because the host runs it before activating or after
-  deactivating it. A block the processor refuses counts a fault, which
-  Status shows, in both formats. These are the counterparts of the calls
-  #573 logs for VST3, where a refused call also shows Audio fault (jrp,
-  6 December 2026). **Done when** each is counted on the audio thread
-  and logged off it, as #573 does, with `au.adapter` and `lv2.adapter`
-  cases for each; the SDK's refusals where the adapter can see them; and
-  jrp has said whether a refused call shows Audio fault in these formats
-  too.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.

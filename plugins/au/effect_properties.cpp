@@ -172,22 +172,90 @@ void Effect::log(const std::string& message, bool problem) noexcept {
 void Effect::log_faults(const std::string& message) noexcept {
     try {
         std::lock_guard lock(logging_);
-        if (message.empty())
-            return;
-        host_log(tag_.c_str(), message);
-        logged_ = message; // Repeats are logged: the log counts each episode.
-    } catch (...) {        // Out of memory: the line is dropped.
+        // One log line for each line of the message (ROBUST-17).
+        for (std::size_t begin = 0; begin < message.size();) {
+            auto end = message.find('\n', begin);
+            if (end == std::string::npos)
+                end = message.size();
+            if (end > begin) {
+                logged_ = message.substr(begin, end - begin);
+                host_log(tag_.c_str(), logged_); // Repeats are logged: the log counts them.
+            }
+            begin = end + 1;
+        }
+    } catch (...) { // Out of memory: the line is dropped.
     }
 }
 
-std::string Effect::observe_faults() noexcept {
-    if (!host())
-        return {};
+namespace {
+void add_line(std::string& lines, const std::string& line) {
+    if (line.empty())
+        return;
+    if (!lines.empty())
+        lines += '\n';
+    lines += line;
+}
+} // namespace
+
+std::string Effect::observe_faults(bool now) noexcept {
+    std::string lines;
     try {
-        return fault_message(filter_.observe(host()->faults()));
-    } catch (...) { // Out of memory for the message: the status still shows it.
-        return {};
+        if (const auto n = skipped_.take(now)[0]) // ROBUST-17: renders while not running.
+            add_line(lines, detail::not_running_line(n, false));
+    } catch (...) { // Out of memory for the line: the count moves on.
     }
+    if (!host())
+        return lines;
+    try {
+        const auto fresh = filter_.observe(host()->faults());
+        add_line(lines, fault_message(fresh));
+        // ROBUST-17: what the last render refused before it played held,
+        // which the shared explanation cannot know.
+        const auto refused = refused_renders_.load(std::memory_order_acquire);
+        if (fresh.faults.invalid_call && refused != refused_logged_) {
+            refused_logged_ = refused;
+            constexpr auto relaxed = std::memory_order_relaxed;
+            const auto frames = std::to_string(refused_frames_.load(relaxed));
+            const auto outputs = std::to_string(refused_outputs_.load(relaxed));
+            switch (render_refusal_.load(relaxed)) {
+            case refused_unconnected:
+                add_line(lines, "The last render it refused had no input connected: connect "
+                                "Convolver's input in the host.");
+                break;
+            case refused_pull:
+                add_line(lines, "The last render it refused could not get its input: the "
+                                "host's source returned error " +
+                                    std::to_string(refused_status_.load(relaxed)) + ".");
+                break;
+            case refused_buffers: {
+                const auto inputs = refused_inputs_.load(relaxed);
+                add_line(lines, inputs == 0 || outputs == "0"
+                                    ? std::string("The last render it refused had no input or "
+                                                  "no output buffers from the host.")
+                                    : "The last render it refused had " + std::to_string(inputs) +
+                                          " input and " + outputs +
+                                          " output buffers; Convolver takes up to " +
+                                          std::to_string(max_channels) + " of each.");
+                break;
+            }
+            case refused_frames:
+                add_line(lines, "The last render it refused had " + frames +
+                                    " frames; the host had set up slices of up to " +
+                                    std::to_string(refused_largest_.load(relaxed)) + ".");
+                break;
+            case refused_format:
+                add_line(lines, "The last render it refused had " + outputs +
+                                    (outputs == "1" ? " output buffer" : " output buffers") +
+                                    ", or buffers too small for its " + frames +
+                                    " frames, for the output format the host had set.");
+                break;
+            default:
+                break;
+            }
+        }
+    } catch (...) { // Out of memory for the message: the status still shows it.
+    }
+    return lines;
 }
 
 void Effect::update_status() noexcept {

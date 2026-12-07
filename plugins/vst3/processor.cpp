@@ -472,48 +472,29 @@ bool Processor::observe_faults() noexcept {
     }
     return true;
 }
-namespace {
-std::string blocks(std::uint64_t n) {
-    return n == 1 ? "1 block" : std::to_string(n) + " blocks";
-}
-} // namespace
 void Processor::observe_skipped(bool now) noexcept {
-    constexpr auto relaxed = std::memory_order_relaxed;
-    const std::array<std::uint64_t, 3> counts{skipped_.inactive.load(relaxed),
-                                              skipped_.no_input.load(relaxed),
-                                              skipped_.no_output.load(relaxed)};
-    const auto time = std::chrono::steady_clock::now();
-    for (std::size_t kind = 0; kind < counts.size(); ++kind) {
-        if (counts[kind] <= skipped_logged_[kind])
+    const auto due = skipped_.take(now);
+    for (std::size_t kind = 0; kind < due.size(); ++kind) {
+        const auto n = due[kind];
+        if (!n)
             continue;
-        // The first of a kind at once; later ones gathered, so that a
-        // lasting condition adds a line every few minutes at most.
-        if (!now && skipped_logged_[kind] != 0 &&
-            time - skipped_logged_at_[kind] < skipped_log_interval)
-            continue;
-        const auto n = counts[kind] - skipped_logged_[kind];
-        skipped_logged_[kind] = counts[kind];
-        skipped_logged_at_[kind] = time;
         try {
             std::string line;
-            if (kind == 0)
-                line = "The host asked Convolver to process " + blocks(n) +
-                       " while it was not running (not started, or starting it failed), and "
-                       "Convolver refused them, writing no output. If the host did not start "
-                       "Convolver first, this is a fault in the host: report it to its "
-                       "developers, with the diagnostics.";
-            else if (kind == 1)
-                line = "The host gave Convolver no input audio for " + blocks(n) +
+            if (kind == skipped_inactive)
+                line = detail::not_running_line(n, false);
+            else if (kind == skipped_no_input)
+                line = "The host gave Convolver no input audio for " + detail::blocks(n) +
                        " (its input bus was switched off or absent, or a channel had no "
                        "buffer), so the filter heard silence there. If the track should have "
                        "been heard, check its routing and Convolver's input pins in the host.";
             else
-                line = "The host gave Convolver nowhere to write its output for " + blocks(n) +
+                line = "The host gave Convolver nowhere to write its output for " +
+                       detail::blocks(n) +
                        " (its output bus was switched off or absent, or a channel had no "
                        "buffer), so what Convolver played there did not reach the host.";
             logged_.clear(); // A repeat is logged too: the log counts them.
             // A note, not a problem, where the host may have meant it.
-            log(line, kind == 0);
+            log(line, kind == skipped_inactive);
         } catch (...) { // Out of memory for the line: the counts move on.
         }
     }
@@ -1186,7 +1167,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
 }
 void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {
     if (!host) { // Not running (inactive or failed start): not a fault, a skipped block.
-        Skipped::count(skipped_.inactive);
+        skipped_.count(skipped_inactive);
         return;
     }
     constexpr auto relaxed = std::memory_order_relaxed;
@@ -1214,9 +1195,9 @@ void Processor::count_missing_buffers(const ProcessData& d) noexcept {
         return true;
     };
     if (!present(d.numInputs, d.inputs, getAudioInput(0), inputs_))
-        Skipped::count(skipped_.no_input);
+        skipped_.count(skipped_no_input);
     if (!present(d.numOutputs, d.outputs, getAudioOutput(0), outputs_))
-        Skipped::count(skipped_.no_output);
+        skipped_.count(skipped_no_output);
 }
 // VST3-10: flag each output channel that this call left all zero, so a host
 // can skip work downstream. Input flags are never copied: a filter's tail and
