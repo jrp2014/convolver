@@ -5,7 +5,7 @@
 
 - Plug-ins (DIAG-31): Clip-safe now says when it plays a filter far quieter
   than music needs, as it does a long reverb. The note under the window's
-  Gain row reads "Far quieter than music needs: try Auto (Estimated)", or
+  Gain row reads "Plays far quieter than music needs: try Auto (Estimated).", or
   gives Estimated's figure once it is known; the log line for choosing
   Clip-safe adds the same advice; and the Theoretical peak note in Clip-safe
   says the bound is rarely reached by music. Nothing that plays changes. A

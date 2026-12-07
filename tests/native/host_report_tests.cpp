@@ -832,8 +832,9 @@ void cases() {
                         "(rarely reached by music: Gain mode Auto (Estimated) plays " + played +
                             "; won't clip input up to full scale in this Gain mode and Mix)",
                 "far bound in Clip-safe: " + fact(clip_safe, "Theoretical peak").note);
-        require(clip_safe.gain_note == "Far quieter than music needs: Estimated plays " +
-                                           setting_text(*estimate, -1e9, 1e9) + " dB.",
+        require(clip_safe.gain_note ==
+                    "Plays far quieter than music needs: Auto (Estimated) plays " +
+                        setting_text(*estimate, -1e9, 1e9) + " dB.",
                 "Gain row note for a far bound in Clip-safe: " + clip_safe.gain_note);
     }
     // PLUG-44: hosts without Convolver's window show only the Gain setting,

@@ -792,8 +792,9 @@ the plan's Gain modes (12 November 2026); its meters follow later
   slider and box are disabled, the box shows the report's `gain_played`
   (`gain_played()`) and the slider sits at its number, `gain_played_db`
   (PLUG-55: never parsed back from the text), and `gain_note` (`gain_note()`) says under the row
-  what the box cannot (no filter, no figure, or Clip-safe until
-  estimated).
+  what the box cannot (no filter, no figure, Clip-safe until
+  estimated, or DIAG-31: Clip-safe for a filter whose bound is far above
+  what music makes through it, `FilterGains::bound_far_above_music`).
   Not automatable, like Latency, since Estimated may need time before it can
   play.
 - **Mix** is the filtered share, 0 to 1, of the output before bypass; the

@@ -2600,7 +2600,7 @@ void gain_modes() {
     MemoryStream plain;
     require(p.getState(&plain) == kResultOk && version(plain) == 3,
             "Set at the defaults not saved as state version 3");
-    // DIAG-31 (Justin's 7 s cathedral, bound +37.9 dB): a large Clip-safe cut
+    // DIAG-31 (a user's 7 s cathedral reverb, bound +37.9 dB): a large Clip-safe cut
     // plays exactly as Manual at the same gain (the checks above have a 0 dB
     // bound), and the log says such a filter plays far quieter than music
     // needs. 4096 taps of 1/8: the bound is 512 (+54.2 dB), 36 dB over its

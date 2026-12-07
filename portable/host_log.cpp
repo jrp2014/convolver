@@ -353,7 +353,7 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
         applied_gain_db(s, gains))
         line += " That rules out clipping for any input up to full scale, but this filter's "
                 "worst case is far above what music makes through it, so it plays far quieter "
-                "than music needs; for a reverb, choose Auto (Estimated)" +
+                "than music needs; for music, choose Auto (Estimated)" +
                 (gains.estimate_db ? ", which plays " + figure_text(*gains.estimate_db)
                                    : std::string()) +
                 ".";
@@ -445,9 +445,9 @@ std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_
     // Estimated, which sounds like silence; the box shows only the figure.
     if (s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music)
         return gains.estimate_db
-                   ? "Far quieter than music needs: Estimated plays " +
+                   ? "Plays far quieter than music needs: Auto (Estimated) plays " +
                          figure_text(*gains.estimate_db) + "."
-                   : std::string("Far quieter than music needs: try Auto (Estimated).");
+                   : std::string("Plays far quieter than music needs: try Auto (Estimated).");
     return {};
 }
 

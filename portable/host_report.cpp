@@ -614,7 +614,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // through it (bound_far_above_music()), so following the bound alone
         // leaves it almost silent. The note then names Estimated first, with
         // its figure once found.
-        const bool far = bound_far_above_music(peak, filter.filter_noise_gain());
+        const bool far = filter.gains().bound_far_above_music;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =
             !far       ? std::string()
@@ -625,7 +625,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         if (within_full_scale) {
             // DIAG-28: the bound holds for input up to full scale.
             // DIAG-31: Clip-safe on such a filter is far quieter than music
-            // needs (Justin's 7 s cathedral: -37.9 dB, 35 dB below Estimated).
+            // needs (a user's 7 s cathedral reverb: -37.9 dB, 35 dB below Estimated).
             note = set ? "won't clip input up to full scale at this Gain and Mix"
                    : facts.settings.gain_mode == GainMode::no_clipping
                        ? rarely + "won't clip input up to full scale in this Gain mode and Mix"
