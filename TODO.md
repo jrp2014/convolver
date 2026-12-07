@@ -118,7 +118,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
-| **PLUG-89** | The adapters' own flags against the shared records | EDGE-1 part 2 |
 | **PLUG-87** | A simpler search for Estimated's figure | Measurements, with the performance step |
 | **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
 
@@ -313,13 +312,6 @@ done once for all three formats:
   a controller class and its state, and how JUCE's VST3 wrapper pairs its
   halves. **Done when** jrp has the report and has decided; a plug-in
   identity or saved state changes only by his decision.
-- [ ] **PLUG-89 — The adapters' own flags against the shared records.**
-  VST3's `active_`, the Audio Unit's `reset_requested_` and
-  `applied_gain_mode_`, LV2's queued and settled pairs, `working` and
-  `closing`, against `HostSettling` and `PlayingProcessor`. **Done when**
-  duplicates are merged, each that stays says why, and the adapter tests
-  pass unchanged.
-
 LV2 (Linux first; also PipeWire system audio):
 
 - [ ] **LV2-12 — Mismatch on the LV2 status port.** The port's values

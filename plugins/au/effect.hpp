@@ -448,6 +448,10 @@ class Effect final : public ausdk::AUBase {
     // failure holds the signal (HostProcessor::fault_to_signal()).
     void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;
     std::atomic<bool> bypass_{false};
+    // The host's Reset, which it may call from any thread, even while
+    // rendering: Render performs it before its next block, as it applies
+    // bypass (PLUG-89: VST3 resets in setProcessing, which no render runs
+    // beside, so it needs no such flag).
     std::atomic<bool> reset_requested_{false};
     // What GetLatency, GetTailTime and the report read without `control_`,
     // in frames, written only by publish_timing(): the newest processor's
@@ -459,7 +463,11 @@ class Effect final : public ausdk::AUBase {
     // frames); 0 while a processor plays, whose tail is at the host's rate.
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
-    // PLUG-10, under control_: the Gain mode the queue last applied and logged.
+    // PLUG-10, under control_: the Gain mode the queue last applied and
+    // logged. The parameter is the mode Render plays, so this record says
+    // whether the queue has caught up with it (PLUG-89: LV2 keeps the same
+    // record for its worker; VST3's processor is told of each change on the
+    // control side and needs none).
     GainMode applied_gain_mode_ = GainMode::set;
     // PLUG-39 step 2: when the host has settled its formats. An
     // initialization binds them only once audio has rendered with it; then,

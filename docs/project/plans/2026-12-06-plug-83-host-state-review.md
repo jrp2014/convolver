@@ -220,6 +220,29 @@ Mismatch value, so a kept LV2 filter that does not suit still shows Load
 failed there while the log says it is kept; whether to add a value is
 LV2-12, for jrp.
 
+## PLUG-89 outcome
+
+On 7 December 2026: VST3's processor no longer keeps its own `active_`;
+`HostSettling::active()`, which records the same start and stop, answers
+whether a new rate or layout comes while the plug-in is active. LV2's
+`closing` is folded into `stopping`, which cleanup() sets at the same
+moment under the same lock. The Latency and the Gain mode share one
+`WorkerSetting` (the value seen on the port, the value last applied, and
+whether a request waits) and one function that asks the worker, in place
+of two copies of each.
+
+The rest stay, each with its reason in the code. LV2's `working` counts
+work() calls in progress, which cleanup() waits for: file requests can
+queue several at a time, so no flag says when they are done. LV2's
+`fault_report_queued` is due by a fault total, not by a value seen on a
+port, so it is not a `WorkerSetting`. The Audio Unit's `reset_requested_`
+carries a Reset the host may call from any thread, even while rendering,
+to the next render; VST3 resets in setProcessing, which no render runs
+beside. Its `applied_gain_mode_` is the same record as LV2's settled Gain
+mode, kept by each adapter because each reads the parameter on the audio
+side; VST3's processor is told of each change on the control side and
+needs none. The adapter tests are unchanged.
+
 ## Inventory
 
 Each table gives the state or transition, why it exists (the host behaviour,

@@ -252,7 +252,7 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
         }
         return kResultFalse;
     };
-    if (active_)
+    if (settling_.active())
         return refuse(
             [] { return std::string("the host changed it while the plug-in was active."); });
     if (ni != 1 || no != 1 || !in || !out)
@@ -318,7 +318,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
         // DIAG-1: say why the host's settings were refused (log() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
-        if (active_)
+        if (settling_.active())
             why = "the host changed them while the plug-in was active.";
         // VST3-9: a rate that is not a whole number of hertz (a pull-down
         // rate) is accepted; no filter suits it, so the plug-in plays
@@ -413,7 +413,6 @@ tresult Processor::activate(TBool state) {
             publish_timing();
             settling_.stopped();
         }
-        active_ = state != 0;
         return AudioEffect::setActive(state);
     } catch (const std::exception& e) {
         record_activation_failure(&e);

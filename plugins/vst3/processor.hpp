@@ -385,11 +385,11 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     int inputs_ = 2, outputs_ = 2;
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
-    bool active_ = false;
     // PLUG-39 step 2, PLUG-84: when the host's rate and buses count as
-    // known, and whether it plays audio through the plug-in now
-    // (setupProcessing alone is not a start). Under control_, except
-    // played(), which process() calls.
+    // known, whether the host has the plug-in active (PLUG-89: the bus
+    // arrangements and setupProcessing are refused then), and whether it
+    // plays audio through the plug-in now (setupProcessing alone is not a
+    // start). Under control_, except played(), which process() calls.
     HostSettling settling_;
     // VST3-26, under control_: PairView::generation. PairView::restored_at.
     std::uint64_t generation_ = 0;
