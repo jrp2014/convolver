@@ -1769,6 +1769,27 @@ void kept_list() {
             r.gain_played.empty() && r.mix_note.empty() && r.bypass_silence.empty() &&
             contains(r.plays, "The list's entry for the host's sample rate and channels"),
         "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
+    // A list of crossovers, one per rate, has no dry signal whichever entry
+    // plays, so that is said before the start too; its length is its
+    // longest entry in time (48 kHz, 1000 taps: 20.8 ms), its taps the most
+    // of any entry (96 kHz, 1500 taps, only 15.6 ms).
+    Configuration fast_x = filter(96000, 2), slow_x = filter(48000, 2);
+    fast_x.output_channels = slow_x.output_channels = 6;
+    fast_x.paths[0].impulse.assign(1500, 0.F);
+    fast_x.paths[0].impulse[0] = 1;
+    slow_x.paths[0].impulse.assign(1000, 0.F);
+    slow_x.paths[0].impulse[0] = 1;
+    HostState crossovers;
+    crossovers.list = std::make_shared<const HostList>(
+        HostList{{1, false, false, "x48.cfg", std::make_shared<const Configuration>(slow_x)},
+                 {2, false, false, "x96.cfg", std::make_shared<const Configuration>(fast_x)}});
+    HostFilter both(8);
+    both.load(crossovers, std::nullopt);
+    r = host_report(both, facts(std::nullopt, HostSettings{0, .5, 0, GainMode::set}));
+    require(contains(r.mix_note, "no dry signal") && r.filter_taps == "up to 1500 taps" &&
+                contains(r.filter_length, "up to 20.8 ms"),
+            "a list of crossovers before the host is known: " + r.mix_note + "; " +
+                r.filter_length + "; " + r.filter_taps);
 }
 
 // PLUG-39 step 5: the report's one encoding for a format's transport (the

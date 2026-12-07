@@ -1242,8 +1242,9 @@ inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcep
 }
 // Before the host is known: failed_load when nothing can give a dry signal
 // whatever the host (no filter kept after a failure), otherwise the filter's
-// own counts (present with no filter, and for a list kept whole, whose
-// entry, chosen at the start, decides). Status and the report both use it.
+// own counts (present with no filter; for a list, whose entry is not chosen
+// yet, present unless no entry has as many inputs as outputs). Status and
+// the report both use it.
 HostDrySignal dry_signal_before_host(const HostFilter&) noexcept;
 // Why there is no dry signal, in words completing "..., so there is no dry
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.
