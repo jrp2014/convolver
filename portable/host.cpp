@@ -479,6 +479,11 @@ HostPlayback unfiltered_playback(const HostLayout& host, bool failed, bool dry) 
             {}};
 }
 
+bool suits_host(const Configuration& c, const HostLayout& host) noexcept {
+    return c.sample_rate == host.sample_rate && host.fractional_rate == 0 &&
+           detail::channels_fit(c.input_channels, c.output_channels, host);
+}
+
 Configuration unfiltered_configuration(const HostLayout& host, bool failed) {
     Configuration c;
     c.sample_rate = host.sample_rate;

@@ -41,9 +41,6 @@ class Vst3 final : public test::Adapter {
         check(process({ins, outs, setup.max_block, 0}), "first block");
         deactivate();
     }
-    bool keeps_restored_state() const override {
-        return true; // PLUG-42, PLUG-84.
-    }
     bool create_unconfigured() override {
         destroy();
         processor_ = std::make_unique<convolver::vst3::Processor>();

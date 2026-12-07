@@ -102,16 +102,6 @@ class Adapter {
         return false;
     }
     virtual void configure(const Setup&) {}
-    // PLUG-42, PLUG-84: formats whose hosts may start the plug-in with another
-    // rate or layout later (VST3, the Audio Unit) keep well-formed restored
-    // state that does not suit the host, rather than refusing it, whether or
-    // not another filter plays: it plays silence with the reason, is saved as
-    // the filter, and plays at a start that suits it. A filter with more
-    // channels than the format takes is still refused. LV2, whose
-    // configuration never changes, refuses any mismatch.
-    virtual bool keeps_restored_state() const {
-        return false;
-    }
     // Outputs marked silent by the last process call, where the format has flags.
     virtual std::optional<std::uint64_t> silent_outputs() {
         return std::nullopt;

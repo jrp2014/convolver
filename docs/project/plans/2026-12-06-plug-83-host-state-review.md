@@ -155,7 +155,7 @@ What this shows:
 
 ## PLUG-84 outcome
 
-jrp decided both questions on 6 December 2026: valid restored state is
+jrp decided both questions on 6 December 2026, and LV2 on 7 December: valid restored state is
 always kept and judged at each start (malformed, unreadable or newer state
 is still refused at once, and a file chosen in Convolver's window while the
 host plays can still be refused), and a kept filter that does not suit the
@@ -172,8 +172,11 @@ verdicts below that named PLUG-84 came out as follows:
   `keep_until_suited` for restored state, sessions and files chosen while
   it does not; PLUG-27's `awaiting`, which a chosen file still needs in
   Audacity (`vst3.adapter` `chosen_before_host_plays`).
-- Kept for LV2: `refuse_mismatch`, as LV2's rate and ports never change,
-  so there is nothing to wait for and the refusal keeps the working filter.
+- LV2 keeps restored state too (jrp, 7 December 2026), so saving a session
+  opened at another rate never loses its filter; an embedded copy that does
+  not suit gives way first to the saved file, whose list may have an entry
+  that suits. `refuse_mismatch` stays for LV2's `patch:Set` file choice and
+  for the host layer's reference driver.
 - PLUG-40's list retry goes with EDGE-1's list code, the next commit in the
   same pull request.
 

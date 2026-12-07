@@ -315,6 +315,19 @@ struct Instance {
         } catch (...) { // Out of memory for the line: the status port still shows it.
         }
     }
+    // PLUG-84: restored state kept although it does not suit this
+    // instance's fixed rate or ports: what was loaded, why it is silent,
+    // and that the session keeps it.
+    void log_kept() noexcept {
+        try {
+            log_error(accepted_line(filter, layout, layout, HostRequestKind::restore,
+                                    HostLoadCheck::refuse_mismatch, false, settings(),
+                                    bypass.load(std::memory_order_relaxed)) +
+                      " Convolver keeps it and saves it with the session, which plays it when "
+                      "opened at the rate and with the channels it was made for.");
+        } catch (...) {
+        }
+    }
     // Never throws, so a line that cannot be built (out of memory) never
     // interrupts the state change it explains; the line is then dropped.
     // A change that is not a problem (LV2-7: a new Latency plays).
@@ -1558,27 +1571,46 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         } catch (...) {
         }
     }
-    if (embedded) {
-        if (auto next = read_state(p, embedded, state_size, state_type, from_state, status)) {
-            try {
-                // Bypass is the lv2:enabled port, which the host restores
-                // itself; the state's bypass flag is ignored.
-                p.filter.load(std::move(*next), p.layout, install, from_state, p.host());
-                loaded = true;
-            } catch (...) {
-                status = LV2_STATE_ERR_UNKNOWN;
-            }
+    // PLUG-84 (jrp, 7 December 2026): restored state that is well formed is
+    // kept even when it does not suit this instance's rate or ports, as in
+    // VST3 and the Audio Unit: it plays silence with the reason (the port
+    // shows Load failed) and is saved, so saving a session opened at
+    // another rate never loses its filter. An embedded copy that does not
+    // suit gives way first to the saved file, whose list may hold an entry
+    // that does; only if the file gives none is the copy kept.
+    std::optional<HostState> next;
+    if (embedded)
+        next = read_state(p, embedded, state_size, state_type, from_state, status);
+    const bool embedded_suits =
+        next && (!next->configuration || suits_host(*next->configuration, p.layout));
+    const auto keep_embedded = [&] {
+        try {
+            // Bypass is the lv2:enabled port, which the host restores
+            // itself; the state's bypass flag is ignored.
+            p.filter.load(std::move(*next), p.layout, install, from_state, p.host(),
+                          HostLoadCheck::keep_until_suited);
+            loaded = true;
+        } catch (...) {
+            status = LV2_STATE_ERR_UNKNOWN;
         }
-    }
-    if (!loaded && path) { // No usable embedded copy: the file.
-        if (embedded)
+    };
+    // A copy that does not suit, held back for the file to try first.
+    const bool held_back = next && !embedded_suits && path;
+    if (next && !held_back)
+        keep_embedded();
+    if (!loaded && path) { // The file: no usable embedded copy, or one held back.
+        if (embedded && !held_back)
             p.log_rejection();
         HostRequest from_file{HostFilterSource::file, *path, generation};
         FilterFileFailure why;
-        if (auto next = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
-                                         &from_file.wider_entry)) {
+        // With no copy to fall back on, a single filter that does not suit is
+        // read as it is and kept; a list still needs an entry that suits.
+        if (auto read = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
+                                         &from_file.wider_entry, true, !held_back)) {
             try {
-                p.filter.load(std::move(*next), p.layout, install, from_file, p.host());
+                p.filter.load(std::move(*read), p.layout, install, from_file, p.host(),
+                              held_back ? HostLoadCheck::refuse_mismatch
+                                        : HostLoadCheck::keep_until_suited);
                 loaded = true;
                 p.note_wider_entry();
             } catch (...) {
@@ -1586,7 +1618,17 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         } else {
             p.filter.reject(why.kind, std::move(why.message), from_file, why.filter());
         }
+        if (!loaded && held_back) {
+            // The file's reason, unless it is the copy's own mismatch again.
+            if (const auto& r = p.filter.rejection(); r &&
+                                                      r->kind != HostFailureKind::sample_rate &&
+                                                      r->kind != HostFailureKind::channels)
+                p.log_rejection();
+            keep_embedded();
+        }
     }
+    if (loaded && p.filter.kept_unsuited())
+        p.log_kept();
     if (loaded) {
         p.installed = generation;
         p.installed_path = std::move(kept_path);

@@ -208,12 +208,12 @@ void restore(const Context& x, Model& m, std::optional<Which> filter, bool faile
     if (malformed)
         return reject(m, HostFailureKind::state_unreadable, request);
     const auto kind = filter ? mismatch(configuration(x.filters, *filter), m.host) : std::nullopt;
-    // PLUG-84 (jrp, 6 December 2026): where a later start may bring
-    // another configuration (VST3, the Audio Unit), restored state that does
-    // not suit is never refused: it is kept silent with the reason, as
-    // below, and judged at each start.
-    const bool later_start_may_suit = x.format.known == Known::rendering;
-    if (kind && known(x, m) && !later_start_may_suit)
+    // PLUG-84 (jrp, 6 and 7 December 2026): every plug-in format keeps
+    // restored state that does not suit, silent with the reason, as below,
+    // and judges it at each start; only the host layer's reference driver
+    // keeps HostLoadCheck's default, refuse_mismatch.
+    const bool refuses = x.format.known == Known::activation;
+    if (kind && known(x, m) && refuses)
         return reject(m, *kind, request);
     const bool kept = kind && known(x, m);
     accept(x, m, filter, failed, request, false);
@@ -333,6 +333,11 @@ void apply(const Context& x, Model& m, Op op) {
         next.gain_db = m.gain_db;
         next.latency = m.latency;
         accept(x, next, m.filter, m.failed, ++next.requests, m.path);
+        // PLUG-84: a saved filter that does not suit is kept, judged at once
+        // where the configuration is known (LV2), as restore() judges it.
+        if (next.filter && known(x, next))
+            if (auto kind = mismatch(configuration(x.filters, *next.filter), next.host))
+                next.activation_failure = Failure{*kind, next.requests, true};
         next.bypass = m.bypass;
         m = next;
         if (was_active)

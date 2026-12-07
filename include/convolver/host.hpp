@@ -310,6 +310,10 @@ struct HostPlayback {
 // inputs as outputs (PLUG-23), never because the host's counts are equal.
 HostPlayback filter_playback(std::shared_ptr<const Configuration>);
 HostPlayback filter_playback(Configuration);
+// Whether `c` plays on `host` as it is: its rate, at least its inputs and
+// exactly its outputs, or one input and one output on each channel (EDGE-3).
+// HostFilter::load() checks the same and gives the reason when it does not.
+bool suits_host(const Configuration& c, const HostLayout& host) noexcept;
 
 // What an instance plays without a usable filter, under the shared adapter
 // contract: identity (input c to output c) for an empty instance with equal

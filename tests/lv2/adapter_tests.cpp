@@ -89,10 +89,12 @@ Configuration wrong_rate(Configuration c) {
     c.sample_rate = c.sample_rate == 44100 ? 48000 : 44100;
     return c;
 }
-Configuration wrong_outputs(Configuration c) {
-    ++c.output_channels;
-    if (!c.output_delays.empty())
-        c.output_delays.push_back(0);
+// More inputs than the plug-in takes: refused whatever the instance's rate
+// and ports, where a filter that only does not suit them is kept (PLUG-84).
+Configuration too_wide(Configuration c) {
+    c.input_channels = static_cast<std::size_t>(identity::max_channels) + 1;
+    if (!c.input_delays.empty())
+        c.input_delays.resize(c.input_channels, 0);
     return c;
 }
 // Another valid filter: two frames later, inverted and scaled.
@@ -397,19 +399,21 @@ void status_and_log(host::World& world, const Fixture& f) {
           label + "failed save is logged");
     p->store_fails = false;
 
-    check(p->restore(state_of(wrong_rate(a)), chunk(world)) != LV2_STATE_SUCCESS,
-          label + "first load at the wrong rate is rejected");
+    // A first filter the plug-in can never take (more inputs than any
+    // layout has) is refused and saved as a failure.
+    check(p->restore(state_of(too_wide(a)), chunk(world)) != LV2_STATE_SUCCESS,
+          label + "a first load with too many inputs is rejected");
     p->run_empty();
     check(p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed first load: status load failed");
-    check(p->log.contains(LV2_LOG__Error, "never resamples"),
+    check(p->log.contains(LV2_LOG__Error, "which this plug-in cannot take"),
           label + "failed first load: the explanation reaches log:log");
     // DIAG-30: the line names the instance, so two instances' lines differ.
     check(p->log.contains(LV2_LOG__Error, "Convolver LV2 #"),
           label + "failed first load: the log line names the instance");
     {
         const auto r = p->failure();
-        check(r && r->kind == HostFailureKind::sample_rate && r->request.number == 1 && r->silent &&
+        check(r && r->kind == HostFailureKind::channels && r->request.number == 1 && r->silent &&
                   p->log.contains(LV2_LOG__Error, detail::advice_line(r->message)),
               label + "failed first load: recorded, and the log carries its message");
     }
@@ -419,26 +423,48 @@ void status_and_log(host::World& world, const Fixture& f) {
     }
     check(silent(render(*p, f.input, 2000, 300)), label + "failed first load plays silence");
 
+    // PLUG-84 (jrp, 7 December 2026): a filter that only does not suit the
+    // instance's rate is kept: silent, Load failed on the port (Mismatch),
+    // explained in log:log, and saved, so saving a session opened at
+    // another rate keeps its filter.
+    p->log.messages.clear();
+    check(p->restore(state_of(wrong_rate(a)), chunk(world)) == LV2_STATE_SUCCESS,
+          label + "a first load at the wrong rate is kept");
+    p->run_empty();
+    check(p->status == static_cast<float>(lv2::Status::load_failed),
+          label + "kept wrong rate: status load failed");
+    {
+        const auto r = p->failure();
+        check(r && r->kind == HostFailureKind::sample_rate && r->request.number == 2 && r->silent,
+              label + "kept wrong rate: recorded as the sample rate, silent");
+    }
+    check(p->log.contains(LV2_LOG__Error, "never resamples") &&
+              p->log.contains(LV2_LOG__Error, "saves it with the session"),
+          label + "kept wrong rate: explained in log:log");
+    check(same(decode_host_state(p->save().bytes).configuration, wrong_rate(a)),
+          label + "kept wrong rate: saved as the filter");
+    check(silent(render(*p, f.input, 2000, 300)), label + "kept wrong rate plays silence");
+
     check(p->restore(state_of(a), chunk(world)) == LV2_STATE_SUCCESS, label + "valid load");
     p->run_empty();
     check(p->status == static_cast<float>(lv2::Status::running), label + "status running");
     check(!p->failure(), label + "a valid load clears the failure");
 
     p->log.messages.clear();
-    check(p->restore(state_of(wrong_outputs(a)), chunk(world)) != LV2_STATE_SUCCESS,
-          label + "replacement with the wrong outputs is rejected");
+    check(p->restore(state_of(too_wide(a)), chunk(world)) != LV2_STATE_SUCCESS,
+          label + "replacement with too many inputs is rejected");
     p->run_empty();
     check(p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed replacement: status load failed");
     check(p->log.contains(LV2_LOG__Error, "the previous filter keeps playing"),
           label + "failed replacement: logged, previous filter kept");
     check(p->failure() && p->failure()->kind == HostFailureKind::channels &&
-              p->failure()->request.number == 3 && !p->failure()->silent,
+              p->failure()->request.number == 4 && !p->failure()->silent,
           label + "failed replacement: recorded as channels, not silent");
     p->deactivate();
     p->activate();
     p->run_empty();
-    check(p->failure() && p->failure()->request.number == 3 &&
+    check(p->failure() && p->failure()->request.number == 4 &&
               p->status == static_cast<float>(lv2::Status::load_failed),
           label + "failed replacement: still recorded after reactivation");
     check(same(decode_host_state(p->save().bytes).configuration, a),
@@ -448,7 +474,7 @@ void status_and_log(host::World& world, const Fixture& f) {
     p->enabled = 0.f;
     p->run_empty();
     p->log.messages.clear();
-    check(p->restore(state_of(wrong_outputs(a)), chunk(world)) != LV2_STATE_SUCCESS &&
+    check(p->restore(state_of(too_wide(a)), chunk(world)) != LV2_STATE_SUCCESS &&
               p->log.contains(LV2_LOG__Error, "the previous filter is kept (bypass is on)") &&
               !p->log.contains(LV2_LOG__Error, "keeps playing"),
           label + "failed replacement while bypassed: logged as playing");
@@ -460,14 +486,14 @@ void status_and_log(host::World& world, const Fixture& f) {
           label + "state of the wrong type is rejected");
     check(p->log.contains(LV2_LOG__Error, "wrong type"), label + "wrong type is logged");
     check(p->failure() && p->failure()->kind == HostFailureKind::state_unreadable &&
-              p->failure()->request.number == 5,
+              p->failure()->request.number == 6,
           label + "wrong type: recorded as unreadable state");
     const std::vector<std::byte> garbage(40, std::byte{0x5a});
     p->log.messages.clear();
     check(p->restore(garbage, chunk(world)) != LV2_STATE_SUCCESS, label + "corrupt state rejected");
     check(p->log.contains(LV2_LOG__Error, "could not be read"), label + "corrupt state is logged");
     check(p->failure() && p->failure()->kind == HostFailureKind::state_unreadable &&
-              p->failure()->request.number == 6,
+              p->failure()->request.number == 7,
           label + "corrupt state: recorded as unreadable state");
     const auto newer =
         std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 6, 0, 0, 0, 0, 0, 0, 0});
@@ -550,8 +576,10 @@ void status_and_log(host::World& world, const Fixture& f) {
     host::Features quiet;
     quiet.log = false;
     auto q = instance(world, a, quiet);
-    check(q->restore(state_of(wrong_rate(a)), chunk(world)) != LV2_STATE_SUCCESS,
+    check(q->restore(state_of(too_wide(a)), chunk(world)) != LV2_STATE_SUCCESS,
           label + "rejected without log:log too");
+    check(q->restore(state_of(wrong_rate(a)), chunk(world)) == LV2_STATE_SUCCESS,
+          label + "kept without log:log too");
 }
 
 // --- Presets and lilv's state -------------------------------------------------------
@@ -716,11 +744,15 @@ void callback_sizes(host::World& world, const Fixture& f) {
 struct Model {
     std::optional<Configuration> saved;
     bool failed = false, error = false, bypass = false;
+    // PLUG-84: the saved filter is kept although it does not suit the
+    // instance: silent, bypassed or not, and shown as Load failed.
+    bool unsuited = false;
     // PLUG-8: requests made to this instance, and the failure it keeps.
     std::uint64_t requests = 0;
     std::optional<HostFailureKind> kind;
     std::uint64_t failed_request = 0;
-    std::string path; // The file the saved filter came from, if it did.
+    bool kind_silent = false; // Whether the failure kept says nothing plays.
+    std::string path;         // The file the saved filter came from, if it did.
     lv2::Status status() const {
         if (error)
             return lv2::Status::load_failed;
@@ -728,7 +760,8 @@ struct Model {
     }
 };
 
-// Operation codes: 0 load A, 1 load B, 2 failed load, 3 audio, 4 toggle bypass,
+// Operation codes: 0 load A, 1 load B, 2 a load for another rate (kept,
+// PLUG-84), 3 audio, 4 toggle bypass,
 // 5 reset, 6 save and reopen, 7 restore an empty map (LV2's reset to defaults:
 // an empty instance again), 8 choose A's file
 // (through the worker, synchronously as when a host free-wheels), 9 choose a
@@ -752,8 +785,11 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
     // one plays (identity for equal counts, silence otherwise or after a
     // failure), wet or bypassed. Bypass passes the input only with equal
     // counts, and not after a failed load with no filter kept, with one
-    // output too (PLUG-23, jrp, 7 November 2026).
+    // output too (PLUG-23, jrp, 7 November 2026), nor with a kept filter
+    // that does not suit (PLUG-84), which plays silence.
     const auto fresh_output_ok = [&] {
+        if (m.unsuited)
+            return silent(render(*p, f.input, frames + 2 * latency, 300));
         const auto c = m.saved ? *m.saved : unfiltered_configuration(layout, m.failed);
         const auto length = frames + test::tail(c) + 2 * latency;
         const auto out = render(*p, f.input, length, 300);
@@ -781,7 +817,7 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             check(p->restore(state_of(c), chunk(world)) == LV2_STATE_SUCCESS,
                   label() + ": accepted");
             m.saved = c;
-            m.failed = m.error = false;
+            m.failed = m.error = m.unsuited = false;
             ++m.requests;
             m.kind.reset();
             m.path.clear(); // From state alone: no file.
@@ -792,7 +828,7 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             p->set_filter(f.source.string());
             p->run_empty(); // The synchronous worker loads it inside this run().
             m.saved = a;
-            m.failed = m.error = false;
+            m.failed = m.error = m.unsuited = false;
             ++m.requests;
             m.kind.reset();
             m.path = f.source.string();
@@ -801,19 +837,28 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             trace << " file-missing";
             p->set_filter((f.source.parent_path() / "missing.cfg").string());
             p->run_empty();
+            ++m.requests;
+            // The contract's "From Kept": the record still says why the kept
+            // filter is silent; the log gives the refusal.
+            if (m.unsuited)
+                break;
             m.failed = !m.saved;
             m.error = true;
             m.kind = HostFailureKind::filter_file;
-            m.failed_request = ++m.requests;
+            m.kind_silent = !m.saved;
+            m.failed_request = m.requests;
             break;
-        case 2: // A load that does not suit the host.
+        case 2: // A load that does not suit the host: kept (PLUG-84).
             trace << " load-wrong-rate";
-            check(p->restore(state_of(wrong_rate(a)), chunk(world)) != LV2_STATE_SUCCESS,
-                  label() + ": rejected");
-            m.failed = !m.saved;
-            m.error = true;
+            check(p->restore(state_of(wrong_rate(a)), chunk(world)) == LV2_STATE_SUCCESS,
+                  label() + ": kept");
+            m.saved = wrong_rate(a);
+            m.failed = false;
+            m.error = m.unsuited = true;
             m.kind = HostFailureKind::sample_rate;
+            m.kind_silent = true;
             m.failed_request = ++m.requests;
+            m.path.clear();
             break;
         case 3: // Some audio, which may start a crossfade.
             trace << " process";
@@ -838,9 +883,14 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             p = instance(world, a);
             p->enabled = m.bypass ? 0.f : 1.f; // The host restores its port values.
             check(p->restore(saved.all) == LV2_STATE_SUCCESS, label() + ": reopened");
-            m.error = m.failed; // A saved failure is reported again; a kept filter is not.
-            m.requests = 1;     // A new instance, whose first request is the restore.
-            m.kind = m.failed ? std::optional(HostFailureKind::saved_failure) : std::nullopt;
+            // A saved failure is reported again, and a kept filter that does
+            // not suit is judged again; a kept filter that suits is not.
+            m.error = m.failed || m.unsuited;
+            m.requests = 1; // A new instance, whose first request is the restore.
+            m.kind = m.failed     ? std::optional(HostFailureKind::saved_failure)
+                     : m.unsuited ? std::optional(HostFailureKind::sample_rate)
+                                  : std::nullopt;
+            m.kind_silent = true;
             m.failed_request = 1;
             check(p->log.contains(LV2_LOG__Error, "had failed to load when it was saved") ==
                       m.failed,
@@ -852,7 +902,7 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
             trace << " restore-nothing";
             check(p->restore_empty() == LV2_STATE_SUCCESS, label() + ": empty restore");
             m.saved.reset();
-            m.failed = m.error = false;
+            m.failed = m.error = m.unsuited = false;
             ++m.requests;
             m.kind.reset();
             m.path.clear();
@@ -874,7 +924,7 @@ void lifecycle(host::World& world, const Fixture& f, unsigned seed,
         const auto r = p->failure();
         check(r.has_value() == m.kind.has_value() &&
                   (!r || (r->kind == *m.kind && r->request.number == m.failed_request &&
-                          r->silent == !m.saved)),
+                          r->silent == m.kind_silent)),
               label() + ": failure record");
     }
     p->deactivate();
@@ -2036,10 +2086,45 @@ void path_state(host::World& world, const fs::path& work) {
                   q->failure()->kind == HostFailureKind::filter_file && q->failure()->silent &&
                   silent(play_constant(*q, 1024)),
               "neither copy usable: a failed first load, silent");
-        check(q->restore({path_property(files.wrong_rate.string(), atom_path)}) !=
+        // PLUG-84 (jrp, 7 December 2026): restored state is kept, silent,
+        // when it only does not suit the instance's rate or ports.
+        check(q->restore({path_property(files.wrong_rate.string(), atom_path)}) ==
                       LV2_STATE_SUCCESS &&
-                  q->failure()->kind == HostFailureKind::sample_rate,
-              "a saved path to a filter for another rate is recorded as such");
+                  q->failure() && q->failure()->kind == HostFailureKind::sample_rate &&
+                  q->failure()->silent && saved_path(*q) == files.wrong_rate.string() &&
+                  silent(play_constant(*q, 1024)),
+              "a saved path to a filter for another rate is kept, silent, and recorded as such");
+    }
+    // PLUG-84: an embedded copy for another rate gives way to the saved
+    // file when the file (a list) has an entry that suits; otherwise the copy
+    // is kept, explained once, and saved.
+    {
+        HostState other_rate;
+        other_rate.configuration =
+            Configuration{44100, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
+        const auto copy = host::Property{state_key, chunk(world), encode_host_state(other_rate), 0};
+        const auto list = folder / "rates.txt";
+        write_text(list, "44100.cfg\na.cfg\n");
+        auto p = worker_instance(world, host::Worker::none);
+        check(p->restore({copy, path_property(list.string(), atom_path)}) == LV2_STATE_SUCCESS,
+              "a copy for another rate with a list: restores");
+        p->activate();
+        check(near(play_constant(*p, 2048).back(), .25f) && !p->failure() &&
+                  status_of(*p) == as_float(lv2::Status::running),
+              "a copy for another rate with a list: the list's entry for 48000 Hz plays");
+        auto q = worker_instance(world, host::Worker::none);
+        check(q->restore({copy, path_property(files.wrong_rate.string(), atom_path)}) ==
+                  LV2_STATE_SUCCESS,
+              "a copy and a file both for another rate: restores");
+        q->activate();
+        check(q->failure() && q->failure()->kind == HostFailureKind::sample_rate &&
+                  q->failure()->silent && status_of(*q) == as_float(lv2::Status::load_failed) &&
+                  silent(play_constant(*q, 1024)) &&
+                  same(decode_host_state(q->save().bytes).configuration, other_rate.configuration),
+              "a copy and a file both for another rate: the copy is kept, silent, and saved");
+        check(q->log.contains(LV2_LOG__Error, "saves it with the session") &&
+                  !q->log.contains(LV2_LOG__Error, "Not loaded"),
+              "a copy and a file both for another rate: explained once, as kept");
     }
     // lilv saves the path in its own state files and maps it back.
     {

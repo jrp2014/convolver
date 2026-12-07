@@ -306,9 +306,10 @@ playing for hours with the window closed. Convolver is built for that:
   takes the entry for the host's rate when you choose the list, and the
   project keeps that one. If the player later runs at another rate, the
   filter stops processing and the plug-in says why, rather than playing
-  the wrong filter: you hear silence, at any Mix and in bypass too. VST3
-  and the Audio Unit play the filter again when the rate returns; LV2
-  refuses it
+  the wrong filter: you hear silence, at any Mix and in bypass too. The
+  plug-in keeps the filter and plays it again when the rate returns; an
+  LV2 session reopened at another rate reads the list's entry for it, if
+  the list's file is still there
   ([another rate](docs/use/plugins.md#when-a-filter-does-not-fit)). To
   play at the new rate, choose the list again.
 - **Reverb on a send.** Choose the reverb's IR file and leave Mix at its

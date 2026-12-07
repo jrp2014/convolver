@@ -257,9 +257,9 @@ the Convolver log says so in a sentence.
 | No filter loaded yet, equal input and output counts | The input, after the latency, at the level Gain and Mix give it: unchanged at their defaults or with bypass on ([settings](#settings)) |
 | No filter loaded yet, different counts | Silence |
 | The host gives more inputs than the filter needs, and the outputs match | The filter, from a preset, a saved project or a chosen file, reading the first inputs; the rest are ignored ([channels](#channels)) |
-| The first filter does not fit, or its preset is damaged | Silence, in bypass and at any Mix too ([bypass](#bypass)). VST3 and Audio Unit keep a filter that does not fit and save it with the project: it plays when the host next starts the plug-in at its rate and with its channels. A configuration list with no entry for the host is refused |
+| The first filter does not fit, or its preset is damaged | Silence, in bypass and at any Mix too ([bypass](#bypass)). A filter that does not fit is kept and saved with the project: it plays when the host next starts the plug-in at its rate and with its channels. A configuration list with no entry for the host is refused |
 | A file chosen in Convolver's window does not fit while another filter is playing | The working filter, unchanged; the project keeps saving it, and keeps it when the host restarts the plug-in, even with settings that fit the refused filter |
-| A preset or project from the host does not fit while another filter is playing | VST3 and Audio Unit: the new filter is kept and saved, and plays silence until the host's settings suit it, as for a first filter. LV2: refused, and the working filter plays on |
+| A preset or project from the host does not fit while another filter is playing | The new filter is kept and saved, and plays silence until the host's settings suit it, as for a first filter (in LV2, until the session is opened at its rate and with its channels) |
 | The filter is too large to save with the project | Refused in every format: silence for a first filter, with no dry signal ([bypass](#bypass)), otherwise the working filter |
 
 **Size limit.** The host saves the whole filter in the project, and
@@ -312,16 +312,19 @@ happens next depends on the format:
   plays when the host starts the plug-in with them. A configuration list
   with no entry for the host's rate and channels is refused, since there is
   no entry to keep.
-- **LV2** refuses the filter as soon as the session opens, and `status` shows
-  Load failed. **Do not save the session**: saving records the failure and
-  drops the filter. Close it without saving and reopen it at the filter's rate,
-  or load the filter again.
+- **LV2** keeps the filter too, and `status` shows Load failed, with the
+  reason in the host's log. An LV2 plug-in's rate and channels are fixed
+  for the session, so it plays silence until the session is opened at the
+  filter's rate and with its channels; saving in between keeps the filter.
+  If the session saved a configuration list's file, the list's entry for
+  the new rate plays instead, when it has one. A filter file chosen while
+  the session plays that does not fit is refused, and the working filter
+  plays on.
 
 **Saving after a first filter failed** saves the failure, so reopening the
 project plays silence again rather than unfiltered audio. Choose or load a
-matching filter to replace it. In VST3 and Audio Unit this applies to a
-damaged preset or file; a filter that only does not fit is kept and saved,
-as above.
+matching filter to replace it. This applies to a damaged preset or file; a
+filter that only does not fit is kept and saved, as above.
 
 How each format reports a refusal:
 
@@ -910,7 +913,9 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 | last | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
 
 Load failed stays shown until a filter loads successfully, also after the
-host reactivates the plug-in; Loading is shown while the newest file choice
+host reactivates the plug-in. It also shows for a kept filter that does not
+fit the session's rate or channels (Mismatch in the other formats), which
+plays silence. Loading is shown while the newest file choice
 is being loaded. While a new Latency is applied or the estimate is
 found, the filter plays on and the port stays at Active; the host's log
 says so (`Latency 256 frames chosen; the plug-in keeps 0 frames while a
