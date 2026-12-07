@@ -82,7 +82,10 @@ std::string list_entry(const HostFilter& f, const HostLayout& host) {
     facts.host = host;
     facts.max_frames = 64;
     facts.running = true;
-    for (const auto& [label, value] : host_report(f, facts).reference)
+    // Named first: MSVC does not extend the life of a temporary whose base
+    // class member a range-for walks.
+    const auto report = host_report(f, facts);
+    for (const auto& [label, value] : report.reference)
         if (label == "List entry")
             return value;
     return {};

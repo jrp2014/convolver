@@ -3991,7 +3991,10 @@ void list_window_entry() {
                                                "crossover.wav\n4\n1\n4\ncrossover.wav\n5\n1\n5\n";
     std::ofstream(folder / "formats.txt") << "stereo-96000.wav\nstereo-48000.wav\ncrossover.cfg\n";
     const auto entry = [](Controller& c) {
-        for (const auto& [label, value] : shown(c.report()).reference)
+        // Named first: MSVC does not extend the life of a temporary whose
+        // base class member a range-for walks.
+        const auto report = shown(c.report());
+        for (const auto& [label, value] : report.reference)
             if (label == "List entry")
                 return value;
         return std::string();
