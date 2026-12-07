@@ -59,9 +59,9 @@
   is (`detail::read_as_is()`), or the state is refused, and `HostFilter`
   lays out no entry that is not, so damaged state cannot reach a default
   routing (the independent review; `native.state`, `native.filter_file`
-  `list_import`, fuzz seed `list` and regression
-  `list-sound-file-not-as-read`). Before the host's settings are known,
-  Status and the window name no entry (`native.host_report` `kept_list`).
+  `list_import`, and the fuzz seed `list`). Before the host's settings are
+  known, Status and the window name no entry and show no entry's tail,
+  gain figure or dry signal (`native.host_report` `kept_list`).
   The resolver's chosen sources now include the IRs of every entry a
   visitor chooses, so a list's watched files leave out IRs of entries it
   never uses. See [configuration lists](../docs/develop/plugin-contract.md#configuration-lists).

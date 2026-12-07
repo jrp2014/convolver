@@ -258,6 +258,9 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
         if (!host && filter.awaiting()) // PLUG-27, jrp's words (20 November 2026).
             m.plays = "Filter selected. Waiting for the host's audio settings. Convolver checks "
                       "the filter when the host plays audio through the plug-in.";
+        else if (!host && filter.list()) // EDGE-1.
+            m.plays = "Waiting for audio settings from the host. The list's entry for the host's "
+                      "sample rate and channels then plays.";
         else if (!host)
             m.plays = "Waiting for audio settings from the host. The filter then plays if it fits "
                       "the host's sample rate and channels.";
@@ -580,9 +583,12 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                           : tail_rate && facts.tail_frames * 20000.0 >= tail_rate
                               ? duration(facts.tail_frames, tail_rate)
                               : frames(facts.tail_frames);
-    const bool says_more = c && !unchosen ? facts.tail_frames + 1 != longest_taps(*c) ||
-                                                (tail_rate && tail_rate != c->sample_rate)
-                                          : facts.tail_frames != 0;
+    // EDGE-1: before a list's entry is chosen, no tail is shown: the one
+    // published is the first entry's.
+    const bool says_more = unchosen ? false
+                           : c      ? facts.tail_frames + 1 != longest_taps(*c) ||
+                                          (tail_rate && tail_rate != c->sample_rate)
+                                    : facts.tail_frames != 0;
     if (says_more)
         audio.push_back({"Tail", ring_out, "", false,
                          "How long the output goes on after the input stops (the filter's tail)."});
@@ -770,7 +776,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const bool unchosen = c && filter.list() && !facts.host;
     if (unchosen) {
         std::vector<std::string> rates, layouts;
-        std::size_t taps = 0;
+        std::size_t taps = 0, most_taps = 0; // The longest in time; the most taps.
         int taps_rate = 0;
         for (const auto& e : *filter.list()) {
             const auto& f = *e.filter;
@@ -780,7 +786,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
             };
             add(rates, std::to_string(f.sample_rate) + " Hz");
             add(layouts, arrow_ports(f.input_channels, f.output_channels));
-            if (const auto t = longest_taps(f); t > taps) {
+            // The longest in time, at each entry's own rate.
+            const auto t = longest_taps(f);
+            most_taps = std::max(most_taps, t);
+            if (!taps ||
+                (f.sample_rate > 0 && taps_rate > 0 &&
+                 static_cast<double>(t) / f.sample_rate > static_cast<double>(taps) / taps_rate)) {
                 taps = t;
                 taps_rate = f.sample_rate;
             }
@@ -794,7 +805,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_rate = joined(rates);
         r.filter_channels = joined(layouts);
         const auto length = duration(taps, taps_rate);
-        r.filter_taps = "up to " + std::to_string(taps) + " taps";
+        r.filter_taps = "up to " + std::to_string(most_taps) + " taps";
         r.filter_length = length.empty() ? r.filter_taps : "up to " + length;
         r.filter_identity = filter_identity_text(filter.saved_identity());
         r.filter_saved_name = filter_file_name(accepted);
@@ -848,7 +859,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.bypass_silence = shown && shown->kind == HostFailureKind::activation
                            ? "the plug-in could not start the filter"
                            : no_dry_reason(dry);
-    const auto* gains = filter.filter() ? &filter.gains() : nullptr;
+    // EDGE-1: no gain figure before a list's entry is chosen.
+    const auto* gains = filter.filter() && !unchosen ? &filter.gains() : nullptr;
     r.settings = settings_words(facts.settings, dry, gains);
     r.gain_note = gain_note(facts.settings, filter.gains(), gains != nullptr);
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);

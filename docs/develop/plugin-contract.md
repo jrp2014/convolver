@@ -359,8 +359,9 @@ format changes without being chosen again.
   settings are known no entry is chosen, so Status says "Configuration list
   loaded (2 entries); waiting for audio settings from the host to choose
   one.", the List entry line says none is chosen yet, the facts under the
-  filter's name give the entries' rates and channels, and no entry's
-  routing, tail or headroom is shown (`native.host_report` `kept_list`).
+  filter's name give the entries' rates and channels and the longest
+  length, and no entry's routing, tail, headroom, gain figure or dry-signal
+  note is shown (`native.host_report` `kept_list`).
   Saving writes the
   whole list, state version 6 ([state format](plugin-state-format.md#host-state)),
   never which entry played. `filter_identity` and name offers use the

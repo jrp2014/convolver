@@ -1733,15 +1733,26 @@ void kept_list() {
     require(f.list_entry()->label == "stereo48.cfg" && f.snapshot().list == list,
             "a start at 48 kHz stereo does not play the stereo entry");
     // Restored before the host's settings are known: no entry is chosen
-    // yet, so neither Status nor the window names one (the review of
-    // 5f19c07), and the facts describe the entries kept.
+    // yet, so neither Status nor the window names one or gives its tail,
+    // gain or dry signal (the reviews of 5f19c07 and b86c246), and the facts
+    // describe the entries kept. The crossover comes first, as the entry
+    // whose figures would show.
+    HostState crossover_first;
+    auto first = (*list)[1], second = (*list)[0];
+    first.position = 1;
+    second.position = 2;
+    crossover_first.list = std::make_shared<const HostList>(HostList{first, second});
     HostFilter unknown(8);
-    unknown.load(state, std::nullopt);
+    unknown.load(crossover_first, std::nullopt);
     s = host_status(unknown, std::nullopt, true, {});
     require(s.text == "Configuration list loaded (2 entries); waiting for audio settings from "
                       "the host to choose one.",
             "status before the host is known: " + s.text);
-    r = host_report(unknown, facts(std::nullopt));
+    auto unknown_facts = facts(std::nullopt, HostSettings{0, .5, 0, GainMode::no_clipping});
+    const auto tail = published_tail(nullptr, unknown); // As the adapters give it.
+    unknown_facts.tail_frames = tail.frames;
+    unknown_facts.tail_rate = tail.rate;
+    r = host_report(unknown, unknown_facts);
     const auto fact = [&](const std::string& label) -> std::string {
         for (const auto& [name, value] : r.reference)
             if (name == label)
@@ -1752,8 +1763,11 @@ void kept_list() {
         fact("List entry") ==
                 "none yet: chosen when the host starts the plug-in (the list keeps 2 entries)" &&
             r.filter_rate == "48000 Hz" && contains(r.filter_channels, ", ") &&
-            std::none_of(r.audio.begin(), r.audio.end(),
-                         [](const HostFact& a) { return a.label == "Routing"; }),
+            std::none_of(
+                r.audio.begin(), r.audio.end(),
+                [](const HostFact& a) { return a.label == "Routing" || a.label == "Tail"; }) &&
+            r.gain_played.empty() && r.mix_note.empty() && r.bypass_silence.empty() &&
+            contains(r.plays, "The list's entry for the host's sample rate and channels"),
         "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
 }
 

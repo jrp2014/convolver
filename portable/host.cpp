@@ -1627,6 +1627,8 @@ HostDrySignal dry_signal_before_host(const HostFilter& filter) noexcept {
     if (!c)
         return filter.failed() || (f && f->silent) ? HostDrySignal::failed_load
                                                    : HostDrySignal::present;
+    if (filter.list()) // EDGE-1: no entry is chosen yet.
+        return HostDrySignal::present;
     return c->input_channels == c->output_channels ? HostDrySignal::present
                                                    : HostDrySignal::filter_counts;
 }
