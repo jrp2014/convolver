@@ -487,9 +487,11 @@ struct HostRequest {
     std::uint64_t number = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
-    // and the chosen configuration's IRs, but not the IRs of list entries
-    // passed over), as read_filter_file() gives them, so a window can reload
-    // the filter when one changes. Empty for state and for a refused file.
+    // and the IRs of each entry kept, but not the IRs of list entries passed
+    // over), as read_filter_file() gives them, so a window can reload the
+    // filter when one changes (EDGE-1: the whole list, so an edit to an entry
+    // that does not play now is kept too). Empty for state and for a refused
+    // file.
     std::vector<std::string> files{};
     // PLUG-22: for state, the name saved beside it for the window to show
     // (UTF-8, at most max_filter_name_bytes): the file's name with its

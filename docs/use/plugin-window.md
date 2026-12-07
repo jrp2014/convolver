@@ -169,7 +169,11 @@ From the top, the window has:
   is refused (say, a `.cfg` that names a file not written yet): press
   Reload once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
-  host the project has changed, as choosing the file does.
+  host the project has changed, as choosing the file does. A reloaded list
+  is kept whole: an edit to an entry that does not play now is saved with
+  the project and plays once the host's sample rate and channels call for
+  it, and an entry that plays and has not changed plays on, its tail
+  unbroken.
 - **Refusal note and message**, immediately under Choose Filter, shown only
   when there is something to say and collapsing again once resolved so
   Choose Filter stays in place and normal playback leaves no empty gap. When

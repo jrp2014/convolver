@@ -368,10 +368,24 @@ format changes without being chosen again.
   never which entry played. `filter_identity` and name offers use the
   list's identity (`list_identity()`). An LV2 preset cannot hold a list,
   so `convolver-preset` refuses to make one from such a state.
+- **Reloading.** The files a chosen list was read from
+  (`HostRequest::files`) are every list and configuration it visits and
+  the IRs of every entry it keeps, so Auto-Reload reads the whole list
+  again when any of them changes, and a reload is a chosen file like any
+  other: the host is told the project changed, and a refused reload keeps
+  the last complete list. An entry that plays and has not changed keeps
+  its figures and plays on with its history (`figures_for()` takes the
+  playing filter's, then PLUG-38); an edited entry that does not play is
+  saved and plays at the next start that chooses it.
 - Tests: `native.filter_file` `list_import` (which entries are kept,
   which plays for each host, per-entry figures and estimates, the 256 cap)
   and `before_host_settles`; `native.journeys` `list_after_rate_change`
-  (48, 44.1, 96 and 48 kHz, then reopened without the files);
+  (48, 44.1, 96 and 48 kHz, then reopened without the files, with the
+  window's List entry after each) and `list_reload` (what Auto-Reload
+  watches, an inactive entry's edit kept and saved, the playing entry's
+  history kept, a refused reload); `vst3.adapter` `list_window_entry`
+  (the window's name and List entry at the choice, after a rate change and
+  reopened on six outputs, in REAPER's order);
   `native.state` (the version 6 layout and its refusals);
   `vst3.adapter` and `au.editor` `list_follows_host`; `lv2.adapter`
   `restored_list`; `native.presets` (no LV2 preset from a list).

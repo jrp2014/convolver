@@ -2,18 +2,23 @@
 # First-use examples
 
 Three small filters to try the command-line renderer on, each with an input
-and the output it should produce. The same files drive every plug-in adapter's
-comparison tests, so a filter sounds the same in the CLI, VST3, LV2 and AU.
+and the output it should produce, and a configuration list that holds a
+filter for each of three formats. The three filters drive every plug-in
+adapter's comparison tests, so a filter sounds the same in the CLI, VST3, LV2
+and AU.
 
 | Folder | Filter | What it shows |
 | --- | --- | --- |
 | `mono/` | `impulse.wav`, a mono IR used directly | The simplest filter: one IR file, no configuration |
 | `stereo/` | `filter.cfg` with the two-channel `room.wav` | A different response per side, left fed into the right output at gain 0.5, and the right output delayed by 1 ms |
 | `crossover/` | `filter.cfg` with the six-channel `crossover.wav` | Stereo in, six outputs out (2→6): low, mid and high bands per side, tweeters 6 dB lower and 0.5 ms later |
+| `formats/` | `formats.txt`, a configuration list of `stereo-96000.cfg`, the stereo filter and the crossover | One filter file for three formats: the stereo filter at 48 kHz, the same echoes at 96 kHz, and the crossover when there are six outputs |
 
-Each folder also holds `input.wav` (85 ms of white noise per input channel,
-peaking at half full scale, so turn the volume down before listening) and `expected.wav`, the result of filtering that input with a direct
-double-precision convolution, the project's reference for correctness.
+Each folder also holds `input.wav` (4096 frames of white noise per input
+channel, 85 ms at 48 kHz and 43 ms at 96 kHz, peaking at half full scale, so
+turn the volume down before listening) and `expected.wav`, the result of
+filtering that input with a direct double-precision convolution, the
+project's reference for correctness. In `formats/` they are at 96 kHz.
 
 ## Try them
 
@@ -38,6 +43,39 @@ configuration is read before rendering with it:
 ./build/convolver --inspect examples/first-use/stereo/filter.cfg
 ```
 
+## One list for several formats
+
+`formats/formats.txt` names three filters, one per line, each resolved beside
+the list:
+
+```text
+stereo-96000.cfg
+../stereo/filter.cfg
+../crossover/filter.cfg
+```
+
+Convolver plays the entry made for the audio's sample rate and channels.
+Through the list, the stereo input gives the stereo filter's output, the
+96 kHz input gives the 96 kHz copy's, and the crossover's input gives the
+crossover's when six outputs are asked for (`--output-channels 6`; without
+it, the stereo filter, listed first, plays at 48 kHz stereo):
+
+<!-- first-use-example -->
+```sh
+./build/convolver --filter examples/first-use/formats/formats.txt --input examples/first-use/stereo/input.wav --output formats-stereo.wav
+./build/convolver --filter examples/first-use/formats/formats.txt --input examples/first-use/formats/input.wav --output formats-96000.wav
+./build/convolver --filter examples/first-use/formats/formats.txt --input examples/first-use/crossover/input.wav --output-channels 6 --output formats-crossover.wav
+```
+
+So `formats-stereo.wav` matches `stereo/expected.wav`, `formats-96000.wav`
+matches `formats/expected.wav` and `formats-crossover.wav` matches
+`crossover/expected.wav`. In a plug-in, choose `formats.txt` once: the
+plug-in keeps the whole list and plays the entry for the host's sample rate
+and channels each time the host starts it
+([configuration lists in a plug-in](../../docs/use/plugins.md#configuration-lists)).
+
+## Reading the files
+
 The `.cfg` files are commented line by line; the
 [configuration reference](../../docs/use/configuration.md) explains every field. The
 crossover's bands are deliberately simple near-Gaussian filters that add back
@@ -47,8 +85,8 @@ speakers.
 ## How these files are checked
 
 The `examples.first_use` test runs the commands above exactly as written, with
-the CLI that was just built, and compares every output with `expected.wav`
-(at most 1e-5 apart). The plug-in tests then load the same filters through each
+the CLI that was just built, and compares every output with the
+`expected.wav` beside its input (at most 1e-5 apart). The plug-in tests then load the three filters through each
 plug-in format and require output identical to those CLI renders, once the
 plug-in's 256-frame latency is allowed for, and within 1e-5 of the reference;
 see [plug-in comparisons](../../docs/develop/plugin-testing.md#plug-in-comparisons).

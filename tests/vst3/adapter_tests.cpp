@@ -3976,6 +3976,101 @@ void list_follows_host() {
     p.terminate();
 }
 
+// HOST-17 (2), in REAPER's order: the window's List entry line and name
+// for a list chosen while the host plays, after a rate change and after
+// reopening the project, without the list's files, on other channels. Each
+// start names the entry it plays; the window keeps the list's own name.
+void list_window_entry() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-list-entry");
+    write_impulse_wav(folder / "stereo-96000.wav", 96000, 2, 16);
+    write_impulse_wav(folder / "stereo-48000.wav", 48000, 2, 8);
+    write_impulse_wav(folder / "crossover.wav", 48000, 6, 8);
+    std::ofstream(folder / "crossover.cfg") << "48000 2 6 0\n0 0\n0 0 0 0 0 0\n"
+                                               "crossover.wav\n0\n0\n0\ncrossover.wav\n1\n0\n1\n"
+                                               "crossover.wav\n2\n0\n2\ncrossover.wav\n3\n1\n3\n"
+                                               "crossover.wav\n4\n1\n4\ncrossover.wav\n5\n1\n5\n";
+    std::ofstream(folder / "formats.txt") << "stereo-96000.wav\nstereo-48000.wav\ncrossover.cfg\n";
+    const auto entry = [](Controller& c) {
+        for (const auto& [label, value] : shown(c.report()).reference)
+            if (label == "List entry")
+                return value;
+        return std::string();
+    };
+    const auto names = [&](Controller& c, const std::string& expected, const char* when) {
+        const auto r = shown(c.report());
+        require(
+            r.filter_name == "formats.txt",
+            ("list entry: " + std::string(when) + ", the window names " + r.filter_name).c_str());
+        require(entry(c) == expected + "; the list keeps 3 entries)",
+                ("list entry: " + std::string(when) + ", the window's List entry is " + entry(c))
+                    .c_str());
+    };
+    MemoryStream component, controller;
+    {
+        HostApplication context;
+        Handler handler;
+        Processor p;
+        Controller c;
+        require(initialize_connected(context, handler, p, c), "list entry: initialize");
+        SpeakerArrangement stereo = SpeakerArr::kStereo;
+        require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "list entry: buses");
+        activate_audio_buses(p);
+        ProcessSetup at48{kRealtime, kSample32, 512, 48000};
+        require(p.setupProcessing(at48) == kResultOk && p.setActive(true) == kResultOk,
+                "list entry: the host starts at 48 kHz");
+        play_block(p, 2, 2, 64);
+        require(c.load_file((folder / "formats.txt").string()) && !p.failure(),
+                "list entry: the list refused while the host plays");
+        names(c, "stereo-48000.wav (entry 2", "chosen at 48 kHz");
+        // The project's rate changes: the host stops, sets up, starts again.
+        require(p.setActive(false) == kResultOk, "list entry: the host stops");
+        ProcessSetup at96{kRealtime, kSample32, 512, 96000};
+        require(p.setupProcessing(at96) == kResultOk && p.setActive(true) == kResultOk,
+                "list entry: the host starts at 96 kHz");
+        play_block(p, 2, 2, 64);
+        require(!p.failure() && p.status().text.find("Filter loaded: 96000 Hz, 2 in, 2 out") == 0,
+                ("list entry: at 96 kHz, status " + p.status().text).c_str());
+        names(c, "stereo-96000.wav (entry 1", "at 96 kHz");
+        require(p.getState(&component) == kResultOk && c.getState(&controller) == kResultOk,
+                "list entry: save the project");
+        p.setActive(false);
+        p.disconnect(&c);
+        c.disconnect(&p);
+        c.terminate();
+        p.terminate();
+    }
+    std::filesystem::remove_all(folder);
+    // Reopened on a track with two inputs and six outputs at 48 kHz, as
+    // REAPER reopens: component state, then the controller's, then a start.
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    require(initialize_connected(context, handler, p, c), "list entry: reopen");
+    SpeakerArrangement stereo = SpeakerArr::kStereo, surround = SpeakerArr::k51;
+    require(p.setBusArrangements(&stereo, 1, &surround, 1) == kResultOk,
+            "list entry: 2-in, 6-out buses");
+    activate_audio_buses(p);
+    component.seek(0, IBStream::kIBSeekSet, nullptr);
+    controller.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(p.setState(&component) == kResultOk, "list entry: reopen the component");
+    component.seek(0, IBStream::kIBSeekSet, nullptr);
+    require(c.setComponentState(&component) == kResultOk && c.setState(&controller) == kResultOk,
+            "list entry: reopen the controller");
+    ProcessSetup at48{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(at48) == kResultOk && p.setActive(true) == kResultOk,
+            "list entry: the reopened project starts");
+    play_block(p, 2, 6, 64);
+    require(!p.failure() && p.status().text.find("Filter loaded: 48000 Hz, 2 in, 6 out") == 0,
+            ("list entry: reopened, status " + p.status().text).c_str());
+    names(c, "crossover.cfg (entry 3", "reopened on six outputs");
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
 // PLUG-27: Audacity 4.0.2's order for the copy behind its window. Until it
 // first plays, it sets the copy up at 44.1 kHz whatever the project's rate,
 // and starts it only for a moment, with one block of silence, to pass on a
@@ -6428,6 +6523,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_preset_before_activation", chosen_preset_before_activation},
         {"chosen_before_host_plays", chosen_before_host_plays},
         {"list_follows_host", list_follows_host},
+        {"list_window_entry", list_window_entry},
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},

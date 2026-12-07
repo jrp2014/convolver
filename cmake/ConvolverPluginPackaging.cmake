@@ -111,16 +111,20 @@ set(first_use_presets "${CMAKE_CURRENT_BINARY_DIR}/first-use-presets/$<CONFIG>")
 add_custom_command(OUTPUT "${first_use_presets}/stamp"
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "${first_use_presets}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${first_use_presets}/mono" "${first_use_presets}/stereo"
-        "${first_use_presets}/crossover"
+        "${first_use_presets}/crossover" "${first_use_presets}/formats"
     COMMAND convolver_preset_tool "${first_use_source}/mono/impulse.wav" "${first_use_presets}/mono/first-use-mono.vstpreset"
     COMMAND convolver_preset_tool "${first_use_source}/stereo/filter.cfg" "${first_use_presets}/stereo/first-use-stereo.vstpreset"
     COMMAND convolver_preset_tool "${first_use_source}/crossover/filter.cfg"
         "${first_use_presets}/crossover/first-use-crossover.vstpreset"
+    # EDGE-1: the whole list, for a host without a file chooser.
+    COMMAND convolver_preset_tool "${first_use_source}/formats/formats.txt"
+        "${first_use_presets}/formats/first-use-formats.vstpreset"
     COMMAND "${CMAKE_COMMAND}" -E touch "${first_use_presets}/stamp"
     # This file too, so a renamed preset reaches an existing build folder.
     DEPENDS convolver_preset_tool "${CMAKE_CURRENT_LIST_FILE}" "${first_use_source}/mono/impulse.wav" "${first_use_source}/stereo/filter.cfg"
         "${first_use_source}/stereo/room.wav" "${first_use_source}/crossover/filter.cfg"
-        "${first_use_source}/crossover/crossover.wav"
+        "${first_use_source}/crossover/crossover.wav" "${first_use_source}/formats/formats.txt"
+        "${first_use_source}/formats/stereo-96000.cfg" "${first_use_source}/formats/room-96000.wav"
     VERBATIM)
 add_custom_target(convolver_first_use_presets ALL DEPENDS "${first_use_presets}/stamp")
 install(DIRECTORY "${first_use_source}/" DESTINATION examples/first-use COMPONENT PluginDistribution

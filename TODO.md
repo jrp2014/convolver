@@ -82,20 +82,19 @@ weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
-Steps 1 to 3 each start once the one before is merged, except PERF-35
-and PERF-55, which ran beside step 1 (jrp, 6 December 2026); step 4
-follows them, one item at a time, and step 5 fits into free CI slots
-beside any step. A correctness regression still goes first whenever one is found.
+Steps 1 and 2 each start once the one before is merged; step 3 follows
+them, one item at a time, and step 4 fits into free CI slots beside any
+step. A correctness regression still goes first whenever one is found.
 The groundwork that came first is merged: Codex's four pull requests
-(ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10.
+(ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10, then
+EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **EDGE-1**, part 1, with **PLUG-84** | Implemented on one branch: PLUG-84, then the plan's steps 1 to 4 with the [saved layout](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation) jrp approved, removing PLUG-40's list retry: the whole list imported and saved, its entry chosen at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, silence when none fits, the messages and the guides. Left: full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
-| 2 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Then a first-use example (jrp, 6 December 2026): a configuration list holding filters for several rates and channels, with its fixtures, expected output and guide text. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 3 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
-| 4 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 5 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Implemented on one branch: Auto-Reload of the whole list pinned by tests (the plan's step 5), the window's entry for a list at selection, after a rate change and after reopening in `native.journeys` and `vst3.adapter`, the [route for an IR at another rate](docs/use/configuration.md#a-filter-for-another-sample-rate), and jrp's first-use example (6 December 2026), `examples/first-use/formats/`. Left: full CI, then jrp's REAPER check of a list on his Mac, from the [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10). Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 2 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
+| 3 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 4 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -133,7 +132,7 @@ The groundwork that came first is merged: Codex's four pull requests
 | **CFG-4** | A structured configuration format such as YAML, to think about (jrp, 6 December 2026) | Whether to add one, and which |
 | **CI-91** | A merge of documentation alone carrying the previous merge's run on `main` while it is still going ([CI throughput](docs/archive/reviews/2026-12-06-ci-throughput.md)) | Whether a commit on `main` may show as passed before the run it relies on has finished |
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
-| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, after step 2's documented route | Whether Convolver resamples |
+| **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
@@ -233,13 +232,16 @@ Media Foundation items are parked by owner decision instead.
   moved IR library; and routing. The load-timing tests' `--small-blocks`
   time callbacks at those buffers while the 30 s filter loads, outside CI
   ([load timing](docs/develop/load-timing.md)). No defect was found.
+  Since EDGE-1 part 2 (7 December 2026), `native.journeys`
+  `list_after_rate_change` and `vst3.adapter` `list_window_entry` check
+  the window's entry for a list at selection, after a rate change and
+  after reopening.
   **Remains:** (1) callback deadlines, not average CPU, while a
   full-history 30 s filter plays at 64 and 128 frames, which needs a
   machine the load-timing tests qualify (for example `--small-blocks
   --warm` in the [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification),
   or [check 9](docs/project/status.md#checks-left-before-publication)), and a
-  host's exported tail; (2) the window's entry for a list at selection,
-  after a rate change and after reopening; (3) for a boosting impulse, the
+  host's exported tail; (2) for a boosting impulse, the
   full-scale output against the gain the window recommends. Use the
   command line, HOST-11's REAPER script or the adapter tests wherever they
   reach the same behaviour. **Done when** each is tested automatically or
@@ -442,7 +444,10 @@ upstream, or state support in FFmpeg's `lv2` filter
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
-  documented route for an IR at one rate and a host at another. **Done
+  documented route for an IR at one rate and a host at another: documented
+  since EDGE-1 part 2 (7 December 2026) in
+  [a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate),
+  with the level rule checked against FFmpeg's resampler. **Done
   when** that route is documented and any conversion is an explicit
   operation tested for gain, delay, length and metadata, with a mismatch
   still refused by default; jrp decides whether Convolver resamples
@@ -695,9 +700,12 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
   Part 1 keeps the whole list and plays the entry for each host start
   ([configuration lists](docs/develop/plugin-contract.md#configuration-lists));
-  part 2 is Auto-Reload of the whole list, the window checks in a host and
-  the first-use example below. The main feature after 1.0
-  (jrp, 6 December 2026), in steps 1 and 2 of the
+  part 2 pins Auto-Reload of the whole list and the window's entry in tests
+  and adds the first-use example, `examples/first-use/formats/`.
+  **Remains:** jrp's REAPER check of a list on his Mac, as the
+  [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10)
+  describes. The main feature after 1.0
+  (jrp, 6 December 2026), in step 1 of the
   [order after 1.0](#order-after-10), for native-rate playlists and tracks
   whose input or output counts change.
   **Done when** one saved project plays the matching entries after rate and
