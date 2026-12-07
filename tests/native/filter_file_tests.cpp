@@ -295,7 +295,7 @@ void run(const fs::path& dir) {
             "watched.txt refused: " + detail::advice_text(why.message));
     require(files.size() >= 4 && fs::path(files[0]).filename() == "watched.txt" &&
                 fs::path(files[1]).filename() == "stereo.cfg" && named("mono.wav") &&
-                named("shadowed-missing.cfg"),
+                named("shadowed-missing.cfg") && !named("not-installed.wav"),
             "a list's files: " + std::to_string(files.size()));
     require(!read_filter_file((dir / "missing.txt").string(), stereo, detail::libsndfile_files(),
                               why, &files) &&
@@ -477,6 +477,105 @@ void wider_bus(const fs::path& dir) {
         require(false, "the command line took a 2-in filter for 6 inputs");
     } catch (const std::runtime_error&) {
     }
+}
+
+// EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
+// counting into nested lists, each entry that some host at a rate it names
+// with 1 to 8 inputs and outputs would play, and no other: not one after
+// another with the same rate and channels (whose IR need not be there), nor
+// one with more channels than a plug-in takes. A four-channel IR file that
+// plays only as true stereo is kept for that. The control side then chooses
+// among the entries kept what the whole list would give, each with its own
+// figures, and a list imported again plays on with its history.
+void list_import(const fs::path& dir) {
+    impulse(dir / "imp48.wav", 48000, 1);
+    impulse(dir / "imp44.wav", 44100, 1);
+    impulse(dir / "imp-hall44.wav", 44100, 4);
+    const auto write = [&](const std::string& name, const std::string& text) {
+        std::ofstream(dir / name) << text;
+    };
+    write("imp-s48.cfg", "48000 2 2 0\n0 0\n0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n1\n");
+    write("imp-s48b.cfg", "48000 2 2 0\n0 0\n0 0\nnot-installed.wav\n0\n0\n0\n");
+    write("imp-x48.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n5\n");
+    write("imp-q44.cfg", "44100 4 4 0\n0 0 0 0\n0 0 0 0\nimp44.wav\n0\n0\n0\nimp44.wav\n0\n1\n1\n"
+                         "imp44.wav\n0\n2\n2\nimp44.wav\n0\n3\n3\n");
+    write("imp-wide.cfg", "48000 1 9 0\n0\n0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
+    write("imp-inner.txt", "imp-x48.cfg\nimp-s48b.cfg\n");
+    write("imp-list.txt",
+          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\n");
+    FilterFileFailure why;
+    std::vector<std::string> files;
+    auto state = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
+                                  detail::libsndfile_files(), why, &files);
+    require(state && state->list, "the list not imported: " + detail::advice_text(why.message));
+    const auto& list = *state->list;
+    std::string kept;
+    for (const auto& e : list)
+        kept += std::to_string(e.position) + ":" + e.label + (e.sound_file ? "(file)" : "") + " ";
+    require(kept == "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) ",
+            "the entries kept: " + kept);
+    // What plays for each host: the entry, and how.
+    HostFilter filter;
+    filter.load(std::move(*state), std::nullopt);
+    const auto plays = [&](const HostLayout& host, const std::string& label, bool true_stereo) {
+        auto start = filter.activation(host);
+        require(!start.failure && start.entry && (*filter.list())[*start.entry].label == label &&
+                    start.true_stereo == true_stereo,
+                "at " + std::to_string(host.sample_rate) + " Hz, " + std::to_string(host.inputs) +
+                    " in, " + std::to_string(host.outputs) + " out: not " + label);
+        filter.activate(std::move(start));
+        require(filter.list_entry()->label == label && filter.entry_true_stereo() == true_stereo &&
+                    filter.gains().no_clipping_db ==
+                        filter_gains(*filter.filter(), false).no_clipping_db,
+                label + ": not playing with its own figures");
+    };
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
+    plays(HostLayout{48000, 6, 6}, "imp-x48.cfg", false); // PLUG-33's fewer inputs.
+    plays(HostLayout{44100, 4, 4}, "imp-q44.cfg", false);
+    plays(HostLayout{44100, 2, 2}, "imp-hall44.wav", true);
+    require(true_stereo_routing(*filter.filter()), "the four-channel file not as true stereo");
+    const auto mono = filter.activation(HostLayout{48000, 1, 1});
+    require(mono.failure && mono.failure->list && mono.failure->kind == HostFailureKind::channels &&
+                has(mono.failure->message.fix, "Give the plug-in 2 inputs and 2 outputs"),
+            "a mono host with no entry for it");
+    // Imported again for the same host, the entry that plays plays on.
+    FilterFileFailure again_why;
+    auto again = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
+                                  detail::libsndfile_files(), again_why);
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    std::optional<HostPlayback> installed;
+    filter.load(std::move(*again), HostLayout{48000, 2, 2},
+                [&](const HostPlayback& p) { installed = p; },
+                {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
+    require(installed && installed->playing, "the same list imported again restarts its entry");
+    // Estimated: each entry's estimate, found when it is chosen, is kept
+    // for it, so returning to it finds it at once.
+    static_cast<void>(filter.estimate(true));
+    require(filter.gains().estimate_db.has_value(), "no estimate for the stereo entry");
+    plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
+    require(filter.gains().estimate_db.has_value(), "no estimate for the crossover");
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    require(filter.gains().estimate_db.has_value(), "the stereo entry's estimate lost");
+    // A list with nothing a plug-in takes is refused, saying why.
+    write("imp-none.txt", "imp-wide.cfg\n");
+    require(!read_filter_file((dir / "imp-none.txt").string(), std::nullopt,
+                              detail::libsndfile_files(), why) &&
+                has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
+            "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // More than 256 entries kept: refused, saying how many.
+    std::string many;
+    for (int rate = 8000; rate < 8000 + 257; ++rate) {
+        const auto name = "imp-rate" + std::to_string(rate) + ".wav";
+        impulse(dir / name, rate, 1);
+        many += name + "\n";
+    }
+    write("imp-many.txt", many);
+    require(!read_filter_file((dir / "imp-many.txt").string(), std::nullopt,
+                              detail::libsndfile_files(), why) &&
+                has(why.message.problem, "the list keeps 257 entries, more than a plug-in saves"),
+            "a list keeping 257 entries: " + detail::advice_text(why.message));
 }
 
 // DIAG-7: a name with characters from no single Windows ANSI code page
@@ -937,6 +1036,7 @@ int main() {
         {"run", [&] { run(dir); }},
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
+        {"list_import", [&] { list_import(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
         {"single_read", [&] { single_read(dir); }},

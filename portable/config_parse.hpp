@@ -299,6 +299,8 @@ class Resolver {
     // each list and configuration visited up to it, then its own IRs, but not
     // the IRs of entries it passed over, which need not be installed
     // (VST3-11: the files a window watches). Empty until a visitor chooses.
+    // A visitor that calls a leaf's choose() and walks on (EDGE-1's import)
+    // adds that leaf's IRs and goes on adding what it visits.
     const std::vector<std::filesystem::path>& chosen_sources() const noexcept {
         return chosen_sources_;
     }

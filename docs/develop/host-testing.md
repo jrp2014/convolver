@@ -744,14 +744,13 @@ preparation and steps 2, 3 and 9 below include what it found.
     check a configuration list: in a new project, choose a list (a text
     file in the package folder naming `examples/echo-44100-stereo/filter.cfg`
     and then `examples/first-use/stereo/filter.cfg`) before playing; it must
-    be refused with "Play audio once…". With the window still open, turn
-    on looping and play for at least two seconds, then stop. The example
-    lasts 85 ms and the window checks the host's settings every half
-    second, so a single play can end before the window sees them and fail
-    the check falsely. The window must show the list loaded
-    (Active, 48000 Hz) without choosing it again (PLUG-40). Leave the list
-    selected, then export and compare as above: the list's 48000 Hz entry
-    must play.
+    be accepted, not refused. Turn on looping and play for at least two
+    seconds, then stop. The example lasts 85 ms and the window checks the
+    host's settings every half second, so a single play can end before the
+    window sees them. The window must show Active, 48000 Hz, and its List
+    entry line the 48000 Hz entry, without choosing the list again
+    (EDGE-1). Leave the list selected, then export and compare as above:
+    the list's 48000 Hz entry must play.
 
 ### GarageBand (Audio Unit)
 

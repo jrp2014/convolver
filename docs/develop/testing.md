@@ -337,10 +337,10 @@ cases.
   (`native.journeys.long_reverb_64` and `native.journeys.long_reverb_128`,
   tests of their own so that CTest runs them side by side, CI-74); a
   configuration list with different left and right echoes at 44.1 and
-  48 kHz plays its 48 kHz entry, then at 44.1 or 96 kHz plays silence and
-  names 48000 Hz, plays again at 48 kHz, and when reopened plays the same
-  entry at 48 kHz and refuses 44.1 kHz (the state keeps the entry chosen,
-  EDGE-1); Estimated on a 2 s diffuse
+  48 kHz plays its 48 kHz entry, its 44.1 kHz entry when the host switches
+  to 44.1 kHz, silence naming both entries at 96 kHz, and its 48 kHz entry
+  again, and when reopened without the list's files plays each entry at its
+  rate (the state keeps the whole list, EDGE-1); Estimated on a 2 s diffuse
   reverb plays Clip-safe's output sample for sample until the estimate is
   found, then Clip-safe's times the difference of the two figures, history
   kept; a project saved with a `.cfg` and its WAVs plays the same output,

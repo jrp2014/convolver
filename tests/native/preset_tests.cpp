@@ -289,6 +289,19 @@ int main() {
                 "LV2 layouts explained");
         rejects([&] { presets::check_writable(Format::lv2, empty, "x"); }, "LV2 empty");
         presets::check_writable(Format::au, empty, "x");
+        // EDGE-1: a list kept whole converts to formats that keep it, never
+        // to LV2, whose plug-in it is for cannot be known.
+        HostState kept_list;
+        kept_list.list = std::make_shared<const HostList>(
+            HostList{{1, false, false, "a.cfg",
+                      std::make_shared<const Configuration>(*routed(2, 2).configuration)},
+                     {2, false, false, "b.cfg",
+                      std::make_shared<const Configuration>(*routed(2, 6).configuration)}});
+        presets::check_writable(Format::vst3, kept_list, "x");
+        presets::check_writable(Format::au, kept_list, "x");
+        require(rejects([&] { presets::check_writable(Format::lv2, kept_list, "x"); }, "LV2 list")
+                        .find("--input-channels") != std::string::npos,
+                "an LV2 preset from a list kept whole is refused with a way on");
         HostState failed;
         failed.failed = true;
         for (auto format : {Format::vst3, Format::au, Format::lv2})

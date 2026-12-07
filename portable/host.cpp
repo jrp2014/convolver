@@ -1195,6 +1195,23 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     changed_ = false;
 }
 
+void HostFilter::choose_entry(const HostLayout& host) {
+    if (!list_)
+        return;
+    const auto pick = pick_list(*list_, host);
+    if (!pick)
+        return;
+    const auto& e = entries_[pick->entry];
+    auto chosen = pick->true_stereo ? e.true_stereo : e.as_read;
+    if (estimating_ && !chosen.gains.estimate_db && !chosen.gains.estimate_failed)
+        chosen.find_estimate(chosen.gains, !later_);
+    touch();
+    current_ = std::move(chosen);
+    entry_ = pick->entry;
+    entry_stereo_ = pick->true_stereo;
+    remember_gains();
+}
+
 std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::size_t max_frames,
                                                  const HostSettings& settings, bool bypassed) {
     touch();

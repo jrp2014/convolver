@@ -496,7 +496,7 @@ void status_and_log(host::World& world, const Fixture& f) {
               p->failure()->request.number == 7,
           label + "corrupt state: recorded as unreadable state");
     const auto newer =
-        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 6, 0, 0, 0, 0, 0, 0, 0});
+        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 7, 0, 0, 0, 0, 0, 0, 0});
     p->log.messages.clear();
     check(p->restore(std::as_bytes(std::span(newer)), chunk(world)) != LV2_STATE_SUCCESS &&
               p->failure() && p->failure()->kind == HostFailureKind::state_newer &&
@@ -1753,6 +1753,51 @@ void refused_first_loads(host::World& world, const fs::path& work) {
     }
 }
 
+// EDGE-1 (jrp, 7 December 2026): state holding a list kept whole restores,
+// plays the entry that suits the instance and is saved again whole; a list
+// with no entry for it is kept too (jrp, 7 December 2026), silent, recorded
+// as a list's mismatch, and saved.
+void restored_list(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    const auto entry = [](std::uint32_t position, std::string label, Configuration c) {
+        return HostListEntry{position, false, false, std::move(label),
+                             std::make_shared<const Configuration>(std::move(c))};
+    };
+    // The list a saved state holds, alone, to compare.
+    const auto list_of = [](const HostState& saved) {
+        HostState s;
+        s.list = saved.list;
+        return s.list ? encode_host_state(s) : std::vector<std::byte>{};
+    };
+    HostState state;
+    state.list = std::make_shared<const HostList>(
+        HostList{entry(1, "44100.cfg", load_configuration(files.wrong_rate)),
+                 entry(2, "b.cfg", load_configuration(files.b))});
+    auto p = worker_instance(world, host::Worker::none);
+    check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+          "a list kept whole: restores");
+    p->activate();
+    check(near(play_constant(*p, 4096).back(), .75f) && !p->failure() &&
+              status_of(*p) == as_float(lv2::Status::running),
+          "a list kept whole: the entry for 48000 Hz plays");
+    check(list_of(decode_host_state(p->save().bytes)) == encode_host_state(state),
+          "a list kept whole: saved again whole");
+    HostState other;
+    other.list = std::make_shared<const HostList>(
+        HostList{entry(1, "44100.cfg", load_configuration(files.wrong_rate)),
+                 entry(3, "44100-again.cfg", load_configuration(files.wrong_rate))});
+    auto q = worker_instance(world, host::Worker::none);
+    check(q->restore(encode_host_state(other), chunk(world)) == LV2_STATE_SUCCESS,
+          "a list with no entry for the instance: restores");
+    q->activate();
+    check(q->failure() && q->failure()->list && q->failure()->silent &&
+              q->failure()->kind == HostFailureKind::sample_rate &&
+              status_of(*q) == as_float(lv2::Status::load_failed) &&
+              silent(play_constant(*q, 1024)) &&
+              list_of(decode_host_state(q->save().bytes)) == encode_host_state(other),
+          "a list with no entry for the instance: kept, silent, and saved");
+}
+
 // PLUG-53 (jrp, 26 November 2026: one shared field): a restored state's
 // preset name is saved again with its filter, also after a restart, and a
 // filter file chosen afterwards saves none.
@@ -2588,6 +2633,7 @@ int main(int argc, char** argv) {
         path_state(world, work);
         refused_first_loads(world, work);
         preset_name_state(world, work);
+        restored_list(world, work);
         empty_state_resets(world, work);
         for (const auto& f : fixtures)
             if (f.name == "crossover")

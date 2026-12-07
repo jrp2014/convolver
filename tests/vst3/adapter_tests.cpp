@@ -1152,9 +1152,9 @@ void failure_records() {
     require(f && f->kind == HostFailureKind::state_unreadable && f->request.number == 3,
             "damaged state not recorded");
     MemoryStream newer;
-    const std::array<unsigned char, 16> v6{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
-                                           6,  0, 0, 0, 0,    0,    0,    0};
-    newer.write(const_cast<unsigned char*>(v6.data()), 16, nullptr);
+    const std::array<unsigned char, 16> v7{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
+                                           7,  0, 0, 0, 0,    0,    0,    0};
+    newer.write(const_cast<unsigned char*>(v7.data()), 16, nullptr);
     newer.seek(0, IBStream::kIBSeekSet, nullptr);
     require(p.setState(&newer) == kResultFalse, "newer state accepted");
     f = p.failure();
@@ -3278,8 +3278,9 @@ using ::convolver::test::write_impulse_wav;
 // while the host plays, with no filter that suits it playing, is kept as a
 // preset is (it was refused and the project saved a failed load), and plays
 // once the host starts the plug-in with buses that suit it; one chosen while
-// a suiting filter plays is still refused. A list with no entry for the
-// host's configuration is still refused: it has no entry to keep.
+// a suiting filter plays is still refused. EDGE-1: a list with no entry for
+// the host's configuration is kept the same way (here one keeping a single
+// entry, so that filter alone).
 void chosen_file_kept_until_it_fits() {
     HostApplication context;
     Handler handler;
@@ -3306,8 +3307,10 @@ void chosen_file_kept_until_it_fits() {
         state.seek(0, IBStream::kIBSeekSet, nullptr);
         return read_state(&state);
     };
-    // A list with no 48 kHz entry: refused, as before.
-    require(!c.load_file((folder / "slow.txt").string()), "a list with no fitting entry kept");
+    // A list with no 48 kHz entry: kept, silent with the reason.
+    require(c.load_file((folder / "slow.txt").string()) &&
+                p.status().text.find("Silent, waiting for 44100 Hz") == 0,
+            ("a list with no fitting entry: " + p.status().text).c_str());
     // The WAV for another rate: kept, silent with the reason, saved.
     require(c.load_file((folder / "slow.wav").string()),
             "a 44.1 kHz WAV chosen with nothing playing refused");
@@ -3499,8 +3502,8 @@ void chosen_file_on_wider_bus() {
                 p.status().text.find("previous filter kept") != std::string::npos,
             ("the refused file: " + p.status().text).c_str());
     // A list with no 6-input entry: the 2-in entry plays, and the window's
-    // reference lines say which entry and why (jrp, 12 November 2026: the
-    // choice must be clear to the user).
+    // reference lines say which entry (jrp, 12 November 2026: the choice
+    // must be clear to the user).
     std::ofstream(folder / "mono.cfg") << "48000 1 6 0\n0\n0 0 0 0 0 0\nband.wav\n0\n0\n0\n";
     std::ofstream(folder / "layouts.txt") << "mono.cfg\nfilter.cfg\n";
     require(c.load_file((folder / "layouts.txt").string()) && !p.failure(),
@@ -3509,9 +3512,8 @@ void chosen_file_on_wider_bus() {
     std::string reference;
     for (const auto& [label, value] : report.reference)
         reference += label + ": " + value + "\n";
-    require(reference.find("List entry: ") != std::string::npos &&
-                reference.find("filter.cfg (when the list was chosen, no entry had") !=
-                    std::string::npos,
+    require(reference.find("List entry: filter.cfg (entry 2; the list keeps 2 entries)\n") !=
+                std::string::npos,
             ("the report does not name the list entry: " + reference).c_str());
     std::filesystem::remove_all(folder);
     p.setActive(false);
@@ -3894,119 +3896,93 @@ void refused_state_keeps_parameters() {
     c.terminate();
     p.terminate();
 }
-// PLUG-27: Audacity 4.0.2's order for the copy behind its window. Until it
-// first plays, it sets the copy up at 44.1 kHz whatever the project's rate,
-// and starts it only for a moment, with one block of silence, to pass on a
-// parameter edit (FlushParameters); exports run in other copies made from
-// the state this one saves. A single filter chosen there is kept and checked
-// when the host starts the plug-in, so the saved state holds it. A list
-// waits for the host's rate, with jrp's words (20 November 2026); once the
-// host has played at 48 kHz and stopped, it chooses its 48 kHz entry. While
-// the host plays, a file that does not suit is refused, as before.
-// PLUG-40 (jrp, 21 November 2026): a list refused before the host's settings
-// were known. After Audacity's flush at 44.1 kHz, which plays no audio for
-// the window to see, the window's report says the settings are known now,
-// naming that 44.1 kHz, and nothing is read again. Once the window reads its
-// report while the host plays at 48 kHz, the list is read again by itself,
-// as if chosen: its 48 kHz entry is saved, and a host without setDirty
-// (Audacity) is told the project changed by the Latency edit (VST3-17).
-void list_read_again() {
+// EDGE-1 (jrp, 6 December 2026), in Audacity 4.0.2's order: a list chosen
+// in the window before the host has played is kept whole, as a single
+// filter is, and saved as the list (state version 6). Audacity's flush at
+// its placeholder 44.1 kHz plays the 44.1 kHz entry; the host playing at
+// 48 kHz plays the 48 kHz one, and handing back the state it read (as
+// Audacity does at each playback start) keeps it. PLUG-40's list waiting for
+// the host's settings and read again, which this replaces, is gone.
+void list_follows_host() {
     HostApplication context;
     Handler handler;
     handler.offers_dirty = false; // Audacity 4.0.2.
     Processor p;
     Controller c;
-    require(initialize_connected(context, handler, p, c), "list read again: initialize");
+    require(initialize_connected(context, handler, p, c), "list follows: initialize");
     SpeakerArrangement mono = SpeakerArr::kMono;
-    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "list read again: buses");
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "list follows: buses");
     activate_audio_buses(p);
     ProcessSetup placeholder{kOffline, kSample32, 512, 44100};
-    require(p.setupProcessing(placeholder) == kResultOk, "list read again: Audacity's setup");
-    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-list-again");
+    require(p.setupProcessing(placeholder) == kResultOk, "list follows: Audacity's setup");
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-list-follows");
     write_impulse_wav(folder / "room.wav", 48000, 1, 8);
-    write_impulse_wav(folder / "slow.wav", 44100, 1, 8);
+    write_impulse_wav(folder / "slow.wav", 44100, 1, 16);
     std::ofstream(folder / "room.cfg") << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
     std::ofstream(folder / "slow.cfg") << "44100 1 1 0\n0\n0\nslow.wav\n0\n0\n0\n";
     std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
-    convolver::forget_recent_files();
-    require(!c.load_file((folder / "rates.txt").string()), "list read again: refused at first");
-    require(convolver::recent_files().empty(), "list read again: a refused list is a recent file");
-    const auto edits = handler.edits.size();
-    // FlushParameters: started at 44.1 kHz with one block, then stopped.
-    require(p.setActive(true) == kResultOk, "list read again: the flush starts");
+    require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
+            "list follows: a list chosen before the host played refused");
+    const auto saved = [&] {
+        MemoryStream state;
+        require(p.getState(&state) == kResultOk, "list follows: save");
+        state.seek(0, IBStream::kIBSeekSet, nullptr);
+        return read_state(&state);
+    };
+    auto state = saved();
+    require(state.list && state.list->size() == 2 && !state.configuration &&
+                (*state.list)[1].label == "room.cfg",
+            "list follows: the list is not what is saved");
+    // FlushParameters at 44.1 kHz: the 44.1 kHz entry, the list still saved.
+    require(p.setActive(true) == kResultOk, "list follows: the flush starts");
     play_block(p, 1, 1, 64);
-    require(p.setActive(false) == kResultOk, "list read again: the flush stops");
-    // The flush's 44.1 kHz is not taken as the host's settings (the
-    // independent review): the Fix still says to play first, and nothing is
-    // read again.
-    auto r = c.report();
-    require(r && r->fix.find("Play audio once") != std::string::npos &&
-                r->fix.find("now known") == std::string::npos && p.failure() &&
-                handler.edits.size() == edits,
-            ("list read again: after the flush, the window's Fix: " +
-             (r ? r->fix : std::string("none")))
-                .c_str());
-    require(p.status().text.find("play audio once") != std::string::npos,
-            ("list read again: after the flush, Status: " + p.status().text).c_str());
-    // The host plays at 48 kHz and something other than the window reads
-    // the Status while it plays, then it stops: the settings are known now,
-    // and the window says so, but reads nothing again while stopped.
+    require(p.setActive(false) == kResultOk, "list follows: the flush stops");
+    state = saved();
+    require(state.list && state.list->size() == 2, "list follows: the flush lost the list");
+    // The host plays at 48 kHz: the 48 kHz entry plays.
     ProcessSetup project{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(project) == kResultOk && p.setActive(true) == kResultOk,
-            "list read again: the host starts at 48 kHz");
+            "list follows: the host starts at 48 kHz");
     play_block(p, 1, 1, 64);
-    (void)p.status();
-    require(p.setActive(false) == kResultOk, "list read again: the host stops");
-    r = c.report();
-    require(r &&
-                r->fix == "The host's settings are now known (48000 Hz, 1 in, 1 out): choose the "
-                          "configuration list again." &&
-                p.failure() && handler.edits.size() == edits,
-            ("list read again: after playing at 48 kHz, the window's Fix: " +
-             (r ? r->fix : std::string("none")))
-                .c_str());
-    require(p.status().text.find("settings now known (48000 Hz, 1 in, 1 out)") != std::string::npos,
-            ("list read again: after playing at 48 kHz, Status: " + p.status().text).c_str());
-    // It plays again, starting as Audacity 4.0.2 starts real-time playback
-    // (VST3Wrapper::Initialize): it hands back the state it last read from
-    // the plug-in, then starts it. That state holds no list, which must
-    // still wait (jrp's live session, 22 November 2026: restoring it forgot
-    // the list, and the export was silent). Then the window reads its
-    // report: the list is read again.
+    auto status = p.status();
+    require(status.status == convolver::HostStatus::active &&
+                status.text.find("Filter loaded: 48000 Hz, 1 in, 1 out") == 0,
+            ("list follows: at 48 kHz, status " + status.text).c_str());
+    const auto entry = [&] {
+        const auto r = c.report();
+        for (const auto& [label, value] : r ? r->reference : decltype(r->reference){})
+            if (label == "List entry")
+                return value;
+        return std::string();
+    };
+    require(entry() == "room.cfg (entry 2; the list keeps 2 entries)",
+            ("list follows: the window names " + entry()).c_str());
+    // Audacity hands back the state it read, then starts again: unchanged.
+    require(p.setActive(false) == kResultOk, "list follows: the host stops");
     MemoryStream own;
-    require(p.getState(&own) == kResultOk, "list read again: Audacity reads the state");
+    require(p.getState(&own) == kResultOk, "list follows: Audacity reads the state");
     own.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(p.setState(&own) == kResultOk, "list read again: Audacity restores it");
-    own.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(c.setComponentState(&own) == kResultOk, "list read again: and the controller's");
-    require(p.setActive(true) == kResultOk, "list read again: the host starts again");
+    require(p.setState(&own) == kResultOk, "list follows: Audacity restores it");
+    require(p.setActive(true) == kResultOk, "list follows: the host starts again");
     play_block(p, 1, 1, 64);
-    r = c.report();
-    require(!p.failure() && r && r->status_name == "Active",
-            ("list read again: the list was not read again while playing: " +
-             (r ? r->status_name + ": " + r->explanation : std::string("none")))
-                .c_str());
-    // PLUG-47: it joins the windows' recent files, as when chosen, whichever
-    // window reads the report (jrp's review, 22 November 2026).
-    require(convolver::recent_files() == std::vector<std::string>{(folder / "rates.txt").string()},
-            "list read again: not the recent file");
-    MemoryStream saved;
-    require(p.getState(&saved) == kResultOk, "list read again: save");
-    saved.seek(0, IBStream::kIBSeekSet, nullptr);
-    const auto state = read_state(&saved);
-    require(state.configuration && state.configuration->sample_rate == 48000 && !state.failed,
-            "list read again: the 48 kHz entry is not in the saved state");
-    require(handler.edits.size() == edits + 3 && handler.edits[edits].kind == 'b' &&
-                handler.edits[edits].id == latency_id,
-            "list read again: Audacity was not told the project changed");
-    // Read once: a later read changes nothing.
-    r = c.report();
-    require(handler.edits.size() == edits + 3, "list read again: read again twice");
+    status = p.status();
+    require(!p.failure() && status.text.find("Filter loaded: 48000 Hz") == 0,
+            ("list follows: after Audacity's restore, status " + status.text).c_str());
+    state = saved();
+    require(state.list && state.list->size() == 2, "list follows: the restore lost the list");
     p.setActive(false);
+    std::filesystem::remove_all(folder);
     c.terminate();
     p.terminate();
 }
 
+// PLUG-27: Audacity 4.0.2's order for the copy behind its window. Until it
+// first plays, it sets the copy up at 44.1 kHz whatever the project's rate,
+// and starts it only for a moment, with one block of silence, to pass on a
+// parameter edit (FlushParameters); exports run in other copies made from
+// the state this one saves. A single filter chosen there is kept and checked
+// when the host starts the plug-in, so the saved state holds it. While the
+// host plays, a file that does not suit is refused, as before.
 void chosen_before_host_plays() {
     HostApplication context;
     Handler handler;
@@ -4031,17 +4007,6 @@ void chosen_before_host_plays() {
         saved.seek(0, IBStream::kIBSeekSet, nullptr);
         return read_state(&saved);
     };
-    // A list waits for the host's rate: refused as any file is, saying what
-    // to do.
-    require(!c.load_file((folder / "rates.txt").string()), "a list chosen before the host played");
-    auto f = p.failure();
-    require(f && f->message.problem.find("no entry selected") != std::string::npos &&
-                f->message.fix ==
-                    "Play audio once so Convolver can check the host's sample rate and channel "
-                    "counts, then choose the configuration list again.",
-            ("a waiting list's message: " +
-             (f ? convolver::detail::advice_text(f->message) : std::string("none")))
-                .c_str());
     // jrp's Audacity run on 0.14.0 (20 November 2026): refused here, against
     // 44.1 kHz, and the failure was what the project saved.
     require(c.load_file((folder / "room.cfg").string()) && !p.failure(),
@@ -4103,7 +4068,8 @@ void chosen_before_host_plays() {
         playing.setActive(false);
         playing.terminate();
     }
-    // Played once at 48 kHz, then stopped: the list chooses its 48 kHz entry.
+    // Played once at 48 kHz, then stopped: a list chosen now is kept whole
+    // and plays its 48 kHz entry (EDGE-1).
     ProcessSetup project{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(project) == kResultOk && p.setActive(true) == kResultOk,
             "before play: the host starts at 48 kHz");
@@ -4112,17 +4078,14 @@ void chosen_before_host_plays() {
     require(c.load_file((folder / "rates.txt").string()) && !p.failure(),
             "the list refused after the host played");
     state = saved_filter(p);
-    require(state.configuration && state.configuration->sample_rate == 48000 &&
-                state.configuration->paths.at(0).impulse.size() == 8,
-            "the list's 48 kHz entry was not chosen");
+    require(state.list && state.list->size() == 2, "the list is not what is saved");
     // While the host plays, a 44.1 kHz file is refused and the list's filter
     // keeps playing.
     require(p.setActive(true) == kResultOk, "before play: playback starts again");
     play_block(p, 1, 1, 64);
     require(!c.load_file((folder / "slow.wav").string()), "a 44.1 kHz file accepted while playing");
     state = saved_filter(p);
-    require(state.configuration && state.configuration->sample_rate == 48000 &&
-                p.status().text.find("previous filter kept") != std::string::npos,
+    require(state.list && p.status().text.find("previous filter kept") != std::string::npos,
             ("a refused file replaced the playing filter: " + p.status().text).c_str());
     // Stopped, the 44.1 kHz file is kept, waiting; the window's read while
     // the host plays at 48 kHz says Silent with both rates, and Status still
@@ -6464,7 +6427,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"chosen_preset_without_set_dirty", [] { chosen_preset(false); }},
         {"chosen_preset_before_activation", chosen_preset_before_activation},
         {"chosen_before_host_plays", chosen_before_host_plays},
-        {"list_read_again", list_read_again},
+        {"list_follows_host", list_follows_host},
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},

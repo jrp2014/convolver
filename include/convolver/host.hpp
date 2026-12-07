@@ -946,6 +946,13 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
+    // EDGE-1: before a start, makes filter() the entry of list() that a start
+    // under `host` plays, with its figures (an estimate any instance found
+    // since taken from the cache), so that the adapter can finish that
+    // entry's estimate before the first block (finish_estimate()) and then
+    // start(), which chooses the same entry. Changes nothing without a list
+    // or when no entry fits. May throw std::bad_alloc, changing nothing.
+    void choose_entry(const HostLayout& host);
     // PLUG-61: every adapter's processor start, for a host start or a new
     // Latency. Builds the processor for what activation(host) finds, sets
     // its bypass and resets it (fully bypassed or fully wet, without a ramp),

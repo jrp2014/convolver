@@ -119,18 +119,6 @@ Configuration wrong_rate(Configuration c) {
     c.sample_rate = c.sample_rate == 44100 ? 48000 : 44100;
     return c;
 }
-Configuration wrong_outputs(Configuration c) {
-    ++c.output_channels;
-    if (!c.output_delays.empty())
-        c.output_delays.push_back(0);
-    return c;
-}
-Configuration wrong_inputs(Configuration c) {
-    ++c.input_channels;
-    if (!c.input_delays.empty())
-        c.input_delays.push_back(0);
-    return c;
-}
 // More inputs than any format takes: refused whatever the host's settings.
 Configuration too_wide(Configuration c) {
     c.input_channels = static_cast<std::size_t>(convolver::identity::max_channels) + 1;

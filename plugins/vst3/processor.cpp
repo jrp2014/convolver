@@ -389,7 +389,9 @@ tresult Processor::activate(TBool state) {
             const auto now = layout();
             // Read once, so the log says the bypass the processor starts with.
             const bool bypassed = bypass_.load();
-            // PLUG-74: a render never depends on how long the search took.
+            // EDGE-1: a list's entry for this start first, then PLUG-74: a
+            // render never depends on how long the search took.
+            filter_.choose_entry(now);
             finish_estimate(estimator_, filter_);
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
@@ -967,9 +969,9 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     // host plays audio through the plug-in. Otherwise its rate and channels
     // may be a placeholder (Audacity sets its window's copy up at 44.1 kHz
     // whatever the project's rate), so a single filter is read as it is and
-    // kept, checked when the host starts the plug-in; a list chooses its
-    // entry for the configuration the host last started with, or waits for
-    // one (read_filter_file()). PLUG-42: settled, with nothing suiting
+    // kept, checked when the host starts the plug-in; a list is kept whole
+    // and chooses its entry at each start (EDGE-1). PLUG-42: settled, with
+    // nothing suiting
     // playing, a single filter that does not suit is kept as a preset would
     // be, not refused. PLUG-71: read as the Audio Unit reads it.
     const auto check =

@@ -1202,13 +1202,15 @@ void files() {
     wide.uninitialize();
 }
 
-// PLUG-40 (jrp, 21 November 2026), as in VST3: a list refused before the
-// unit rendered is read again by itself, as if chosen, once the window reads
-// its report while the host renders; until then the report says what to do.
-void list_read_again() {
+// EDGE-1 (jrp, 6 December 2026), as vst3.adapter list_follows_host: a list
+// chosen before the unit has rendered is kept whole and saved as the list;
+// each initialization plays the entry for its formats, and the window names
+// it. PLUG-40's list waiting for the formats and read again, which this
+// replaces, is gone.
+void list_follows_host() {
     TemporaryFolder folder;
     write_impulse_wav(folder / "room.wav", 48000, 2, 8);
-    write_impulse_wav(folder / "slow.wav", 44100, 2, 8);
+    write_impulse_wav(folder / "slow.wav", 44100, 2, 16);
     std::ofstream(folder / "slow.cfg") << "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\n"
                                        << "slow.wav\n1\n1\n1\n";
     std::ofstream(folder / "room.cfg") << "48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n0\n"
@@ -1216,83 +1218,41 @@ void list_read_again() {
     std::ofstream(folder / "rates.txt") << "slow.cfg\nroom.cfg\n";
     Unit unit;
     // Initialized at 44.1 kHz and uninitialized with nothing rendered (a
-    // JUCE host's probe): the formats are not known. (While initialized,
-    // the list would take the entry for that initialization's formats.)
+    // JUCE host's probe).
     check(unit.configure(44100, 2, 2, 512), "44.1 kHz formats for the list");
     check(unit.initialize(), "44.1 kHz initialization for the list");
     unit.uninitialize();
-    // Chosen in a window that then closes (PLUG-47, jrp's review of 22
-    // November 2026): refused, so not a recent file yet.
-    const auto list = (folder / "rates.txt").string();
-    convolver::forget_recent_files();
-    @autoreleasepool {
-        Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
-        id<AUCocoaUIBase> factory = [[factory_class alloc] init];
-        CONVOLVER_DIAGNOSTIC_VIEW* view =
-            (CONVOLVER_DIAGNOSTIC_VIEW*)[factory uiViewForAudioUnit:unit.get()
-                                                           withSize:NSMakeSize(0, 0)];
-        require(![view loadFile:@(list.c_str())], "a list chosen before rendering");
+    check(choose(unit, (folder / "rates.txt").string()), "a list chosen before rendering");
+    auto saved = unit.saved();
+    require(saved.list && saved.list->size() == 2 && !saved.configuration && !saved.failed,
+            "the list is not what is saved");
+    const auto entry = [](const HostReport& r) {
+        for (const auto& [label, value] : r.reference)
+            if (label == "List entry")
+                return value;
+        return std::string();
+    };
+    for (const auto& [rate, named] :
+         {std::pair{48000.0, "room.cfg (entry 2; the list keeps 2 entries)"},
+          std::pair{44100.0, "slow.cfg (entry 1; the list keeps 2 entries)"}}) {
+        check(unit.configure(rate, 2, 2, 512), "formats for the list's entry");
+        check(unit.initialize(), "initialization for the list's entry");
+        render_block(unit, 2, 2);
+        const auto r = report(unit);
+        require(r.status_name == "Active" && entry(r) == named,
+                "the list at " + std::to_string(static_cast<int>(rate)) +
+                    " Hz: " + text(r.status_name) + ": " + entry(r));
+        unit.uninitialize();
     }
-    require(convolver::recent_files().empty(), "a refused list is a recent file");
-    auto r = report(unit);
-    require(r.fix.find("Play audio once") != std::string::npos,
-            "before rendering, the list's Fix: " + r.fix);
-    // The host renders at 48 kHz and reads Status with the window closed,
-    // then stops: the report says the settings are known now, and nothing
-    // is read again while stopped.
-    check(unit.configure(48000, 2, 2, 512), "48 kHz formats for the list");
-    check(unit.initialize(), "48 kHz initialization for the list");
-    render_block(unit, 2, 2);
-    {
-        AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
-        UInt32 bytes = sizeof request;
-        check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterStringFromValue,
-                                   kAudioUnitScope_Global, 0, &request, &bytes),
-              "the host's Status read");
-        if (request.outString)
-            CFRelease(request.outString);
-    }
-    unit.uninitialize();
-    r = report(unit);
-    require(r.fix == "The host's settings are now known (48000 Hz, 2 in, 2 out): choose the "
-                     "configuration list again.",
-            "after a Status read while rendering, the list's Fix: " + r.fix);
-    check(unit.initialize(), "48 kHz initialization again for the list");
-    render_block(unit, 2, 2);
-    for (const auto id : {kAudioUnitProperty_ClassInfo, kAudioUnitProperty_PresentPreset})
-        check(AudioUnitAddPropertyListener(unit.get(), id, state_changed, nullptr),
-              "state listener for the list");
-    class_info_changes = 0;
-    preset_changes = 0;
-    // A window opened since reads the report, which reads the list again.
-    r = report(unit);
-    // The list joins the recent files, as when chosen, although the window
-    // that chose it has closed (PLUG-47).
-    require(convolver::recent_files() == std::vector<std::string>{list},
-            "the list read again is not the recent file: " +
-                std::to_string(convolver::recent_files().size()) + " files");
-    const auto saved = unit.saved();
-    require(r.status_name == "Active" && saved.configuration && !saved.failed &&
-                saved.configuration->sample_rate == 48000,
-            "the list was not read again while rendering: " + r.status_name + ": " + r.explanation);
-    // The project is marked changed, as for a chosen file.
-    require(class_info_changes > 0 && preset_changes > 0,
-            "the list read again sent no ClassInfo or PresentPreset notification");
-    // Read once: a later read loads nothing.
-    const int changes = class_info_changes;
-    (void)report(unit);
-    require(class_info_changes == changes, "the list was read again twice");
-    for (const auto id : {kAudioUnitProperty_ClassInfo, kAudioUnitProperty_PresentPreset})
-        AudioUnitRemovePropertyListenerWithUserData(unit.get(), id, state_changed, nullptr);
-    unit.uninitialize();
+    saved = unit.saved();
+    require(saved.list && saved.list->size() == 2, "a start changed what is saved");
 }
 
 // PLUG-27, as vst3.adapter chosen_before_host_plays: a single filter chosen
 // before the host renders is kept and saved, and checked when the host
-// initializes the unit; a list waits for formats the host has rendered
-// with, with jrp's words (20 November 2026), and once it has rendered at
-// 48 kHz and stopped, chooses its 48 kHz entry; while the host renders, a
-// file that does not suit is refused and the playing filter stays.
+// initializes the unit; a list is kept whole (EDGE-1); while the host
+// renders, a file that does not suit is refused and the playing filter
+// stays.
 void chosen_before_rendering() {
     TemporaryFolder folder;
     write_impulse_wav(folder / "room.wav", 48000, 2, 8);
@@ -1321,20 +1281,9 @@ void chosen_before_rendering() {
                 r.status.text == "Filter selected. Waiting for the host's audio settings.",
             "chosen before rendering: " + text(r.status_name) + ": " + text(r.status.text));
     unit.uninitialize();
-    // Nothing rendered: a list waits, refused as any file is, saying what
-    // to do.
-    require(choose(unit, (folder / "rates.txt").string()) != noErr,
-            "a list chosen before the host rendered");
-    // The kept room.cfg's silence at the 44.1 kHz start still comes first in
-    // the failure record; the window shows the refusal, as room.cfg awaits
-    // validation (HostFilter::shown_failure()).
-    r = report(unit);
-    const std::string waits = text(r.explanation);
-    require(waits.find("no entry selected") != std::string::npos &&
-                waits.find("Play audio once so Convolver can check the host's sample rate and "
-                           "channel counts, then choose the configuration list again.") !=
-                    std::string::npos,
-            "a waiting list's message: " + waits);
+    // Nothing rendered: a list is kept whole, as a single filter is.
+    check(choose(unit, (folder / "rates.txt").string()), "a list chosen before the host rendered");
+    require(unit.saved().list, "the list chosen before rendering is not what is saved");
     // Stopped: another single filter is kept too.
     check(choose(unit, (folder / "hall.wav").string()), "a second file chosen while stopped");
     auto saved = unit.saved();
@@ -1361,15 +1310,13 @@ void chosen_before_rendering() {
             "read while rendering a 48 kHz file at 44.1 kHz: " + text(r.status_name) + ": " +
                 silent);
     unit.uninitialize();
-    // Rendered at 48 kHz, then stopped: the list chooses its 48 kHz entry.
+    // Rendered at 48 kHz, then stopped: the list is kept whole again.
     check(unit.configure(48000, 2, 2, 512), "48 kHz formats");
     check(unit.initialize(), "48 kHz initialization");
     render_block(unit, 2, 2);
     unit.uninitialize();
     check(choose(unit, (folder / "rates.txt").string()), "the list refused after rendering");
-    saved = unit.saved();
-    require(rate_of(unit) == 48000 && saved.configuration->paths.at(0).impulse.size() == 8,
-            "the list's 48 kHz entry was not chosen");
+    require(unit.saved().list, "the list chosen after rendering is not what is saved");
     // While the host renders, a 44.1 kHz file is refused; the list's filter
     // stays.
     check(unit.initialize(), "48 kHz initialization again");
@@ -1377,7 +1324,7 @@ void chosen_before_rendering() {
     require(choose(unit, (folder / "slow.wav").string()) != noErr,
             "a 44.1 kHz file accepted while rendering");
     const auto f = unit.failure();
-    require(f.present && !f.silent && rate_of(unit) == 48000,
+    require(f.present && !f.silent && unit.saved().list,
             "a refused file replaced the playing filter: " + std::string(f.problem));
     unit.uninitialize();
 
@@ -1525,7 +1472,7 @@ int main() {
             window();
             files();
             chosen_before_rendering();
-            list_read_again();
+            list_follows_host();
             responsive();
             faults(log);
         } catch (const std::exception& e) {

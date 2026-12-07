@@ -172,14 +172,14 @@ settings when chosen in the window (PLUG-35, 0.13.20); the quicker restore
 of the playing filter (PLUG-39 step 1a) and the idle after the tail
 (EDGE-11), both 0.14.0; the rest of PLUG-39's consolidation of the load
 and restore path (0.15.0 to 0.17.x), whose REAPER and GarageBand check is
-checks 2, 5 and 8 on 1.0.0; and, in 0.18.x, a
-configuration list loading by itself once the host plays (PLUG-40), a
+checks 2, 5 and 8 on 1.0.0; in 0.18.x, a
 chosen file waiting for audio in the current start (PLUG-41), a filter
 that does not suit the host kept until it does (PLUG-42), Status
 naming a setting not in use (DIAG-10), the window's plainer wording
 (PLUG-44), the stopped tail at the filter's own rate (PLUG-46), a
-Latency chosen while stopped (AU-19) and a list loaded by itself joining
-Recent (PLUG-47). **Unverified, not defects:** listening in every
+Latency chosen while stopped (AU-19); and, since EDGE-1, a configuration
+list kept whole that plays the entry for each host start's rate and
+channels. **Unverified, not defects:** listening in every
 host, VoiceOver, playback while REAPER refuses a preset, and the Audacity
 steps not yet run; the required ones among them need running or a scope
 decision from jrp. The Audio Unit in REAPER, other hosts and two instances
@@ -275,9 +275,9 @@ routing behaviour ([other programs](../use/other-programs.md)).
 **Not yet tried by a person in a host**, although the plug-in guides
 describe it:
 
-- A configuration list loading by itself once the host plays, with the
-  window open: automated tests check it, including Audacity 4.0.2's way
-  of starting playback.
+- A configuration list kept whole, playing the entry for each sample rate
+  the host switches to (EDGE-1): automated tests check it in every format,
+  including Audacity 4.0.2's way of starting playback.
 - In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
   with Ardour 9 by automated tests, not in Ardour's window); Convolver's
   window in Ardour on macOS or Windows; the Audio Unit in Ardour on macOS.

@@ -1097,6 +1097,9 @@ bool Resolver::visit(const std::filesystem::path& path) {
             if (!resolved)
                 for (auto k = irs; k < sources_.size(); ++k)
                     unresolved_.push_back(k);
+            else // EDGE-1: the import decodes entries and walks on.
+                chosen_sources_.insert(chosen_sources_.end(), sources_.begin() + irs,
+                                       sources_.end());
             return false;
         }
         choose();
@@ -1343,8 +1346,10 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
     resolver.run(path);
     if (at != entries.size())
         throw changed();
+    // The lists, configurations and IR files visited, without the IRs of
+    // entries not kept, which need not be there (for the window's watch).
     if (sources)
-        *sources = resolver.sources();
+        *sources = resolver.chosen_sources();
     return imported;
 }
 } // namespace convolver::detail

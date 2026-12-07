@@ -119,7 +119,7 @@ the plug-in, for example when the sample rate changes.
 | A Windows drive path fails on a Mac or Linux | Copy the IRs beside the configuration and replace the drive path with a relative path |
 | An old configuration is rejected for missing delays | Add input and output delay lines ([old Windows configurations](other-programs.md#configurations-from-the-old-windows-convolver)) |
 | The output is too loud | Check summed routes and lower the [gain](command-line.md#gain-and-attenuation); integer output clips |
-| Unsure which list entry was used | Run `--inspect` with the same rate and channel options and read which entries it skipped and why |
+| Unsure which list entry was used | In a plug-in, read the List entry line under the window's Technical details, or the loaded line in the Convolver log ([configuration lists](plugins.md#configuration-lists)). On the command line, run `--inspect` with the same rate and channel options and read which entries it skipped and why |
 
 ## A tool will not write its output
 

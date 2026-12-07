@@ -76,8 +76,11 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
   convolver-preset --sample-rate 48000 --input-channels 2 room.txt room-48000.vstpreset
   ```
 
-  A preset holds one filter, so it plays only at its own rate; choosing
-  the list itself in the window takes the entry for the host's rate.
+  A preset made this way holds one filter, so it plays only at its own
+  rate. Choosing the list itself in the window keeps the whole list, which
+  follows the host's rate ([configuration lists](plugins.md#configuration-lists));
+  a `.vstpreset` a host saved from it holds the whole list too, and converts
+  to an `.aupreset` but not to an LV2 preset.
 - **Name:** `--name` sets the preset's name. Hosts show it for AU and LV2
   presets, and every format stores it with the filter, so Convolver's window
   shows it as the heading once the preset is loaded (`Stereo echo`). Without

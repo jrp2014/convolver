@@ -207,61 +207,10 @@ before they set the sample rate and channel layout (VST3 `setState` before
   `HostFilter::waiting()`, `shown_failure()`); the log still says what each
   start found. Once played, a mismatch shows as Mismatch (`Silent, waiting
   for …`) with both rates; the window keeps Waiting for host during a
-  placeholder start even after a later refusal (DIAG-28). A configuration list cannot be read
-  without a configuration: it chooses its entry for the one the host last
-  started with (`known_layout()`), and before any start it is refused as
-  any file is, with jrp's words, "No entry selected. ... Play audio once so
-  Convolver can check the host's sample rate and channel counts, then
-  choose the configuration list again." (`HostFailureKind::settings_unknown`).
-  PLUG-40 (jrp, 21 November 2026: "don't make the user choose again
-  unnecessarily"): such a list is read again by itself, as if chosen, once,
-  when the window reads its report while the host plays audio through the
-  plug-in (`HostSettling::playing()`, `HostFilter::take_unsettled_list()`),
-  on the window's thread: VST3's controller in its `report()`
-  (`poll_window()`), marking the project changed as for a chosen
-  file (setDirty, or VST3-17's Latency edit), and the Audio Unit in
-  its `report()`, through `load_file()`. An accepted list joins the
-  windows' recent files there, as a chosen file does, so it does not matter
-  which window reads the report (PLUG-47). PLUG-49: Audacity 4.0.2 restores
-  the state it last read from the plug-in at every playback start
-  (`VST3Wrapper::Initialize` calls `FetchSettings`), and that state holds
-  no list, so in jrp's live session of 22 November 2026 the list was
-  forgotten, never read again, and the export was silent. While a list
-  waits (`HostFilter::list_waits()`), VST3's `setState` with state that is
-  exactly what `getState` would save now (`Processor::unchanged_state()`,
-  compared encoded) changes nothing; a project the host says it is
-  opening still replaces everything. A restore of that same state meant
-  to choose the filter already there (an undo back to before the list,
-  say) is then also ignored, and the list, still waiting, is read at the
-  next playback with the window open. Audacity's flush plays no audio a
-  window could see, so it never triggers this. Until then, once a control
-  call has seen the host playing with the configuration it still has
-  (`HostFilter::confirm()` with it, `HostFilter::played_with()`; not a
-  configuration a brief start only passed, such as Audacity's flush at
-  44.1 kHz, which following the advice would load the wrong entry for; the
-  independent review), Status and the window say so with it,
-  from the same layout: the window's Fix "The host's settings are now
-  known (48000 Hz, 2 in, 2 out): choose the configuration list again."
-  (`settings_now_known()`, `shown_failure_message()`), Status "now known:
-  48000 Hz, 2 in, 2 out; choose the list again.". The window offers its drop
-  hint only when nothing was refused. The saved state format is
-  unchanged. One case stays wrong: in Audacity, a list chosen after a
-  parameter edit (choosing a file reports one, VST3-17) but before the
-  first playback chooses its 44.1 kHz entry,
-  since that moment's start is indistinguishable from a real one; it then
-  plays silence at the project's rate, with the reason, until chosen again
-  after playing; and a list with no 44.1 kHz entry is refused there as a
-  normal mismatch naming 44100 Hz, whose fix adds, whenever the host is
-  not playing at that moment (`settled` false; also when only the channels
-  do not match), "If the host has not played audio at your project's rate yet,
-  play audio once so Convolver can check the host's sample rate and channel
-  counts, then choose the configuration list again." (jrp, 21 November
-  2026; no guess at whether a start was Audacity's) (`vst3.adapter` `chosen_before_host_plays` replays
-  Audacity's order; `native.filter_file` `before_host_settles`,
-  `native.host_settling` `chosen_file`; in a host, jrp's
-  [Audacity pass](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md)
-  on 0.16.14: a list refused before playback, then its 48 kHz entry after
-  one).
+  placeholder start even after a later refusal (DIAG-28). A configuration list needs no configuration: it is kept
+  whole and chooses its entry at each start
+  ([configuration lists](#configuration-lists)), so it is neither refused
+  nor read again for want of one (EDGE-1 removed PLUG-40's second read).
 - One shared record holds both formats' rules: `HostSettling` in
   [`host_settling.hpp`](../../portable/host_settling.hpp) (PLUG-39 step 2,
   `native.host_settling`), which each adapter tells when the host starts
@@ -306,8 +255,8 @@ before they set the sample rate and channel layout (VST3 `setState` before
   that is heard. A chosen IR
   file or `.cfg` is kept the same way: `read_chosen_file()`'s
   `keep_unsuited` reads a single filter that does not suit as it is,
-  rather than refusing it; a configuration list with no entry for the
-  host's configuration is still refused, having no entry to keep. The
+  rather than refusing it, and a configuration list with no entry for the
+  host's configuration is kept whole the same way. The
   log adds "No other filter was playing, so it was not refused: it waits
   for audio settings that suit it, ..." and the window's report "The
   filter is kept and waits for audio settings that suit it". The latest
@@ -348,6 +297,69 @@ before they set the sample rate and channel layout (VST3 `setState` before
   holds the rule (each load names its kind, `HostRequestKind`: a chosen
   file, restored state or a session the host is opening), and
   `vst3.adapter`'s `restored_while_host_settles` replays REAPER's order.
+
+### Configuration lists
+
+EDGE-1 (part 1; [plan](../project/plans/2026-12-05-edge-1-portable-filter-lists.md),
+jrp's decisions of 6 and 7 December 2026): a configuration list, chosen in
+the window, given through LV2's file parameter or restored, is kept whole
+(`HostState::list`), and each start plays the entry that suits the host's
+rate and channels, so a list made for several formats follows the host's
+format changes without being chosen again.
+
+- **Import** (`read_filter_file()`, `detail::import_configuration_list()`).
+  A first walk reads every entry's rate and channel counts from the lists,
+  the `.cfg` text and the IR files' headers. The entries kept are those
+  some host would play: for each rate the list names and every count from
+  1 to 8 inputs and outputs, the winner of the rule below. A second walk
+  decodes only those, as a chosen entry is decoded; a file that changed in
+  between refuses the list. So an entry after another with the same rate
+  and counts is never read, and its IR need not be there, while a missing
+  or unreadable IR in an entry some host would play refuses the list. A
+  list with no entry for 1 to 8 channels is refused naming its entries,
+  and one that keeps more than 256 is refused (the state's cap). A list
+  that keeps one entry is that filter, saved as a single filter; a
+  four-channel IR file kept alone is laid out as true stereo when the
+  host is known to give two inputs and two outputs, as a file chosen alone.
+- **Choosing the entry** (`detail::pick_entry()` in
+  [`list_selection.hpp`](../../portable/list_selection.hpp), the one rule the
+  import, the loader and `HostFilter` share): an exact rate and channel
+  match; otherwise (PLUG-33) the entry at the host's rate and outputs with
+  the most inputs below the host's; otherwise a default routing (EDGE-3:
+  one channel on each channel, a four-channel IR file as true stereo unless
+  marked B-format); the first entry wins ties, and nothing plays at a rate
+  that is not whole hertz. `HostFilter::load()` chooses for a known
+  configuration and `activation()` at each start; adapters call
+  `choose_entry()` before `finish_estimate()`, so the estimate the start
+  needs is the new entry's. Every entry's figures are found when the list
+  is accepted, and each estimate is kept with its entry
+  (`remember_gains()`), so returning to an entry needs no new search. A
+  list accepted again (the same entries, compared in full) plays on with
+  its history (PLUG-38).
+- **No entry fits.** The list is kept or refused as a single filter that
+  does not suit (PLUG-84 and PLUG-42 above): kept, it plays silence with no
+  dry share, Mismatch. The message names the list's entries, up to eight,
+  as "label (rate, counts)", and its fix offers the first entry at the
+  host's rate ("Give the plug-in 2 inputs and 2 outputs to play …"),
+  otherwise the first whose channels fit ("Set the host to 48000 Hz to play
+  …"), otherwise the first entry (`HostFailure::list`; the short status
+  reason says "no list entry is for the host's …" or "no list entry fits
+  the host's …").
+- **What is shown and saved.** The log's loaded line says how many entries
+  the list keeps and which plays ("… (the list's entry 2, as true
+  stereo)"); the window's "List entry" reference line names the entry, its
+  place and the number kept, and whether none fits. Saving writes the
+  whole list, state version 6 ([state format](plugin-state-format.md#host-state)),
+  never which entry played. `filter_identity` and name offers use the
+  list's identity (`list_identity()`). An LV2 preset cannot hold a list,
+  so `convolver-preset` refuses to make one from such a state.
+- Tests: `native.filter_file` `list_import` (which entries are kept,
+  which plays for each host, per-entry figures and estimates, the 256 cap)
+  and `before_host_settles`; `native.journeys` `list_after_rate_change`
+  (48, 44.1, 96 and 48 kHz, then reopened without the files);
+  `native.state` (the version 6 layout and its refusals);
+  `vst3.adapter` and `au.editor` `list_follows_host`; `lv2.adapter`
+  `restored_list`; `native.presets` (no LV2 preset from a list).
 
 ### States and transitions
 
@@ -394,9 +406,9 @@ host layer's own tests.
 | Empty state; LV2's empty state map | Empty | Empty | Empty | Empty | Lifecycle `state-empty`, `empty-map`; `lv2.adapter` `empty_state_resets` |
 | Saved failed state | Failed | Failed: silence replaces the filter | Failed | Failed | Lifecycle `state-failed`; `native.host` `processing_faults` (the saved failure holds the fault signal) |
 | Chosen filter file accepted (VST3 and the Audio Unit while the host is not playing: checked at once against a configuration the host is known to have, and again when it starts; PLUG-27) | Active; Kept if it does not suit a configuration the host is known to have | The same | The same | The same | Lifecycle `file-A` then `work` (LV2); `vst3.adapter` `chosen_preset`, `chosen_preset_before_activation`, `chosen_before_host_plays`, `chosen_file_on_wider_bus`; `au.adapter` `chosen_preset`; `lv2.adapter` `worker_loads`, `rechosen_files` |
-| Chosen filter file refused (missing, unreadable, a list before the host has started, or not suiting a host that is playing, in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Failed | Active, previous filter kept | Kept | Failed, with the new reason | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
+| Chosen filter file refused (missing, unreadable, or not suiting a host that is playing, in VST3 and the Audio Unit only while a suiting filter plays: PLUG-42; and an Ambisonic B-format file once the host's two inputs and two outputs are known: [default routings](#default-routings)) | Failed | Active, previous filter kept | Kept | Failed, with the new reason | Lifecycle `file-missing`, `file-refused`; `lv2.adapter` `refused_first_loads`; `vst3.adapter` `report_and_files`, `chosen_preset` |
 | Activation after a rate or bus change | Empty: identity or silence by the new counts | Active if the filter suits, otherwise Kept | Active if the filter now suits, otherwise Kept | Failed | Lifecycle `rate`, `layout`, `start`; harness `restore-before-setup-mismatch`; `native.host` `status_lines` ("kept, then suited"), `processing_faults` |
-| Reopening the project (the saved state restored into a new instance) | Empty | Active | Waiting for host, then Kept at activation (LV2: Kept at once, or the saved list's entry for the new rate when its file is there) | Failed | Lifecycle `reopen`; `lv2.adapter` `path_state` |
+| Reopening the project (the saved state restored into a new instance) | Empty | Active | Waiting for host, then Kept at activation (LV2: Kept at once; a list kept whole plays its entry for the new rate) | Failed | Lifecycle `reopen`; `lv2.adapter` `path_state` |
 | Bypass | Unchanged. The untouched input where the host's counts are equal, else silence | Unchanged. The input where the filter's counts are equal, else silence | Unchanged. Silence (PLUG-84) | Unchanged. Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
 | Mix below 100% | Unchanged. The input at the level Gain and Mix give it, where the counts are equal | Unchanged. The filter with the dry share, where its counts are equal | Unchanged. Silence (PLUG-84) | Unchanged. Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
 | Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | Unchanged; the affected samples or call play silence | Unchanged; the same, and an overflow restarts the filter | Unchanged | Unchanged | `native.host` `processing_faults`; harness `nonfinite-input` |
@@ -981,11 +993,10 @@ rule (PLUG-33, `read_filter_file()`): it is read for the host's exact
 counts first and, when nothing matches, for the most inputs below the
 host's among the single filter or list entries for the host's rate and
 outputs, so a list's exact entry always wins
-([decision](../project/decisions.md#plug-in-behaviour)). When a list's
-entry is chosen that way, `HostRequest::wider_entry` names it, and the
-loaded line in the Convolver log (LV2 writes it as a note to the host's
-log, for that choice only) and the window's reference lines ("List
-entry") say which entry plays and why. The command line still selects
+([decision](../project/decisions.md#plug-in-behaviour)). A list kept whole
+makes that choice at each start ([configuration lists](#configuration-lists)),
+and the window's reference lines ("List entry") and the log say which entry
+plays. The command line still selects
 exactly, apart from the default routings below. With no filter, Status names choosing a filter before a
 preset where the plug-in has a window (`host_status()`'s `chooses_files`).
 
@@ -1006,7 +1017,9 @@ when it is read for a host known to give two inputs and two outputs
 is), because that is decided in `load_configuration()`'s
 `default_layout()`; the state then holds the 2→2 configuration. A
 four-channel file read before any start and started on two channels is
-refused with a note to choose it again. A WAV, RF64, BW64 or Wave64 file
+refused with a note to choose it again. A list's four-channel IR file is
+kept as read and played as true stereo at each start on two channels
+(below). A WAV, RF64, BW64 or Wave64 file
 marked as Ambisonic B-format is never taken for true stereo (each reader
 reads the marking once as it opens the file, `SoundFile::ambisonic()`;
 libsndfile does not open BW64): chosen while the host's two

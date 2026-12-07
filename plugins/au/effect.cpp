@@ -250,7 +250,9 @@ OSStatus Effect::Initialize() {
             // that correcting the rate or channels brings it back. Gain and Mix
             // apply from the first frame, and the Latency is the block size.
             bypassed = bypass_.load();
-            // PLUG-74: a render never depends on how long the search took.
+            // EDGE-1: a list's entry for this start first, then PLUG-74: a
+            // render never depends on how long the search took.
+            filter_.choose_entry(now);
             finish_estimate(estimator_, filter_);
             playing_.offer(filter_.start(now, GetMaxFramesPerSlice(), current, bypassed));
             (void)publish_timing(); // Notified below, with the tail.

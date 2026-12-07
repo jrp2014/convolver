@@ -303,15 +303,13 @@ playing for hours with the window closed. Convolver is built for that:
   make one filter per rate with your design tool and name them in a
   [configuration list](docs/use/configuration.md#paths-and-configuration-lists).
   The command-line tool takes the entry for each file's rate. A plug-in
-  takes the entry for the host's rate when you choose the list, and the
-  project keeps that one. If the player later runs at another rate, the
-  filter stops processing and the plug-in says why, rather than playing
-  the wrong filter: you hear silence, at any Mix and in bypass too. The
-  plug-in keeps the filter and plays it again when the rate returns; an
-  LV2 session reopened at another rate reads the list's entry for it, if
-  the list's file is still there
-  ([another rate](docs/use/plugins.md#when-a-filter-does-not-fit)). To
-  play at the new rate, choose the list again.
+  keeps the whole list in the project and plays the entry for the host's
+  rate and channels each time the host starts it, so switching the
+  project's rate needs no new choice
+  ([configuration lists](docs/use/plugins.md#configuration-lists)). At a
+  rate the list has no entry for, the plug-in plays silence and says why,
+  rather than playing the wrong filter
+  ([another rate](docs/use/plugins.md#when-a-filter-does-not-fit)).
 - **Reverb on a send.** Choose the reverb's IR file and leave Mix at its
   fully wet default. A stereo file plays as it is on a stereo send, a mono
   file on each channel, and a four-channel file as true stereo (left to

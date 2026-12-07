@@ -92,6 +92,12 @@ entry matches, that entry’s usual bypass and Mix rules apply.
 
 ## Work needed
 
+Steps 1 to 4 are done in part 1 (with PLUG-84, 7 December 2026): what they
+built is described in the
+[adapter contract](../../develop/plugin-contract.md#configuration-lists) and
+the [state format](../../develop/plugin-state-format.md#host-state). Step 5,
+and the window and host checks below, are part 2.
+
 1. **Import the list on the control thread.** Reuse the resolver and routing
    rules in [config.cpp](../../../portable/config.cpp) and
    [filter_file.cpp](../../../portable/filter_file.cpp), including the
@@ -148,13 +154,12 @@ entry matches, that entry’s usual bypass and Mix rules apply.
    separately from the playing entry. Restore and format switches read the
    embedded entries even when the original paths are gone.
 
-## Saved representation still to review with jrp
+## Saved representation
 
-Review the exact CNVS layout before coding it (version 6 if still available).
-Specify flags, field order, lengths, padding, optional settings, unnamed lists
-and validation. Keep the settings prefix bounded and entry metadata in the
-list body. Update the version list in [identities.json](../../../plugins/identities.json)
-with the codec.
+jrp approved state version 6 on 7 December 2026: written only for a list of
+two or more entries, at most 256 entries, labels of at most 255 bytes from
+the file name. The layout is in the
+[state format](../../develop/plugin-state-format.md#host-state).
 
 The proposed scope keeps today's count-based speaker selection, existing
 chooser availability and clean restart at a host rate change. Selecting by
