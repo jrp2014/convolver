@@ -810,51 +810,6 @@ void render_requires_initialization() {
 // and au.harness share another), set once in main() (CI-22, CI-27).
 std::filesystem::path process_log;
 
-// ROBUST-17: renders answered without playing the filter are logged, with
-// how many and why. One before initialization, which the SDK refuses with
-// no processor to count a fault, is logged at the next start; one with more
-// frames than the slice, which the SDK refuses before Render too and the
-// unit sees through its own render notification, shows Audio fault, and
-// the next save logs it with its frames; one whose buffers do not match the
-// output format, likewise, with its buffers.
-void refused_renders_logged() {
-    Unit unit;
-    check(unit.configure(48000, 2, 2, 512), "refused renders: formats");
-    Buffers b(2, 2, 1024);
-    bool silent = false;
-    const au_test::LogSince log(process_log);
-    require(render(unit, b, 64, false, silent) == kAudioUnitErr_Uninitialized,
-            "refused renders: rendered without initialization");
-    check(unit.initialize(), "refused renders: initialization");
-    require(contains(log.text(),
-                     "The host asked Convolver to process 1 block while it was not running (not "
-                     "started, or starting it failed), and Convolver refused them, writing no "
-                     "output."),
-            "refused renders: a render before initialization was not logged: " + log.text());
-    check(unit.load(state_of(stereo(48000))), "refused renders: filter");
-    check(render(unit, b, 512, false, silent), "refused renders: a good render");
-    require(!contains(log.text(), "The last render it refused"),
-            "refused renders: a good render was logged as refused: " + log.text());
-    require(render(unit, b, 1024, false, silent) == kAudioUnitErr_TooManyFramesToProcess,
-            "refused renders: a render of more frames than the slice was not refused");
-    require(parameter(unit, au::status_parameter) ==
-                static_cast<AudioUnitParameterValue>(HostStatus::fault),
-            "refused renders: a refused render did not show Audio fault");
-    static_cast<void>(unit.saved()); // SaveState explains the faults.
-    require(contains(log.text(), "audio that does not match its setup") &&
-                contains(log.text(), "The last render it refused had 1024 frames; the host had "
-                                     "set up slices of up to 512."),
-            "refused renders: the oversized render was not logged with its frames: " + log.text());
-    const std::array<float*, 1> one{b.outs[0]};
-    require(unit.render(b.ins, one, 512, false, silent) != noErr,
-            "refused renders: a render with one output buffer for two channels was played");
-    static_cast<void>(unit.saved());
-    require(contains(log.text(), "The last render it refused had 1 output buffer, or buffers "
-                                 "too small for its 512 frames"),
-            "refused renders: the render with too few buffers was not logged: " + log.text());
-    unit.uninitialize();
-}
-
 // PLUG-39 step 4: with bypass on, the log lines say what bypass plays, not
 // the filter: a refused replacement and the start line (Initialize).
 void bypassed_log_lines() {
@@ -2667,6 +2622,54 @@ void report_while_latency_work_holds_lock() {
             "the report while the lock was held does not follow bypass");
     release(hold);
     require(latency_settled(*unit), "the Latency work did not finish");
+}
+
+// ROBUST-17: renders answered without playing the filter are logged, with
+// how many and why. One before initialization, which the SDK refuses with
+// no processor to count a fault, is logged at the next start; one with more
+// frames than the slice, which the SDK refuses before Render too and the
+// unit sees through its own render notification, shows Audio fault, and
+// the next save logs it with its frames; one whose buffers do not match the
+// output format, likewise, with its buffers.
+void refused_renders_logged() {
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "refused renders: formats");
+    Buffers b(2, 2, 1024);
+    bool silent = false;
+    const au_test::LogSince log(process_log);
+    const auto contains = [](const std::string& text, const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
+    require(render(unit, b, 64, false, silent) == kAudioUnitErr_Uninitialized,
+            "refused renders: rendered without initialization");
+    check(unit.initialize(), "refused renders: initialization");
+    require(contains(log.text(),
+                     "The host asked Convolver to process 1 block while it was not running (not "
+                     "started, or starting it failed), and Convolver refused them, writing no "
+                     "output."),
+            "refused renders: a render before initialization was not logged: " + log.text());
+    check(unit.load(state_of(stereo(48000))), "refused renders: filter");
+    check(render(unit, b, 512, false, silent), "refused renders: a good render");
+    require(!contains(log.text(), "The last render it refused"),
+            "refused renders: a good render was logged as refused: " + log.text());
+    require(render(unit, b, 1024, false, silent) == kAudioUnitErr_TooManyFramesToProcess,
+            "refused renders: a render of more frames than the slice was not refused");
+    require(parameter(unit, au::status_parameter) ==
+                static_cast<AudioUnitParameterValue>(HostStatus::fault),
+            "refused renders: a refused render did not show Audio fault");
+    static_cast<void>(unit.saved()); // SaveState explains the faults.
+    require(contains(log.text(), "audio that does not match its setup") &&
+                contains(log.text(), "The last render it refused had 1024 frames; the host had "
+                                     "set up slices of up to 512."),
+            "refused renders: the oversized render was not logged with its frames: " + log.text());
+    const std::array<float*, 1> one{b.outs[0]};
+    require(unit.render(b.ins, one, 512, false, silent) != noErr,
+            "refused renders: a render with one output buffer for two channels was played");
+    static_cast<void>(unit.saved());
+    require(contains(log.text(), "The last render it refused had 1 output buffer, or buffers "
+                                 "too small for its 512 frames"),
+            "refused renders: the render with too few buffers was not logged: " + log.text());
+    unit.uninitialize();
 }
 
 int main(int argc, char** argv) {
