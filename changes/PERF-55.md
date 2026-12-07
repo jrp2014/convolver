@@ -8,9 +8,9 @@
   apart instead of all having them on the same callback. With eight to 32
   instances on one host thread at 64-frame buffers, the slowest 1% of
   callbacks took 35–53% less time on a Linux machine, and 37% less at 128
-  frames. A lone instance plays exactly as before, and exactly as the
-  command line does, until its Latency is changed; an instance playing
-  beside others, or after a Latency change, differs from it only by float
+  frames. An instance started while no other is playing plays exactly as
+  before, and exactly as the command line does; one started beside others,
+  or given a new Latency while playing, differs from it only by float
   rounding, far below anything audible (a few times 1e-7 of the peak).
 
 ## For contributors
@@ -34,8 +34,7 @@
   [PR #579](https://github.com/jrp2014/convolver/pull/579):
   the p99 callback of instances playing together fell by 35–53% at
   64-frame callbacks; a lone instance's peaks, set by its largest
-  transforms, are unchanged and moved to PERF-68, which needs jrp's
-  decision on rounding
+  transforms, are unchanged and moved to PERF-68
   ([measurements](../docs/develop/fft-measurements.md#staggered-instances)).
 
 ## Decisions: Configuration and sound

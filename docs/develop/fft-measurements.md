@@ -1515,11 +1515,12 @@ which staggering cannot move. A prototype that finished each block size's
 spread work a different number of boundaries early lowered a lone 30 s
 stereo reverb's costliest callback position (the mean over 4 s of each
 position in the largest block) at 64 frames by 9% in six alternating
-rounds, medians 99.9 → 90.7 µs, while the mean callback rose from 16.5 to
-18.3 µs ([raw data](../benchmarks/2026-12-07-perf68-early-finish.csv)); a
+rounds, medians 99.9 → 90.7 µs, while the median of each round's mean
+callback rose from 16.5 to 18.3 µs (lower in two rounds) ([raw data](../benchmarks/2026-12-07-perf68-early-finish.csv)); a
 first run of three rounds that morning, not kept, gave 96–102 → 78–81 µs.
-It changes the command line's output by float rounding too; it is PERF-68
-in [TODO](../../TODO.md#fft-libraries-and-performance), for jrp to decide.
+It changes the command line's output by float rounding too. It is PERF-68
+in [TODO](../../TODO.md#fft-libraries-and-performance), which needs more
+work before jrp decides on the rounding.
 
 ## Supported workloads
 

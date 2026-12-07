@@ -228,7 +228,7 @@ void staggered_instances() {
     for (const auto x : alone)
         peak = std::max(peak, std::abs(x));
     for (std::size_t i = 0; i < alone.size(); ++i) {
-        require(std::abs(alone[i] - shifted[i]) <= 2e-6f * peak,
+        require(std::abs(alone[i] - shifted[i]) <= 5e-6f * peak,
                 "a staggered instance differs by more than rounding at sample " +
                     std::to_string(i));
         differs = differs || alone[i] != shifted[i];

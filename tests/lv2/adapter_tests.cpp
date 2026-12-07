@@ -1769,8 +1769,8 @@ void wider_inputs(host::World& world, const Fixture& f) {
                 two[t * 2 + c] = v;
         }
     const auto a = render(wide, six, frames, 256), b = render(*narrow, two, frames, 256);
-    // Exact although both live at once (PERF-55): the filter is too short to use
-    // a block larger than the first, so neither is staggered.
+    // Exact although both live at once (PERF-55): at Latency 0 the filter is too
+    // short to use a block larger than the first, so neither is staggered.
     check(a == b, label + "inputs 3-6 changed the output");
     check(std::any_of(a.begin(), a.end(), [](float v) { return v != 0; }), label + "plays nothing");
     wide.enabled = 0;

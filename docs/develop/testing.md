@@ -425,8 +425,8 @@ cases.
 
 - `native.host`: a second processor living beside the first is staggered,
   within rounding of it, keeps its place when its filter is replaced, and
-  one built after the first has gone is not staggered (PERF-55); planar/in-place float and double buffers, invalid samples,
-  bypass/reset, concurrent and queued filter replacements, with a callback heap guard;
+  one built after the first has gone is not staggered (PERF-55);
+  planar/in-place float and double buffers, invalid samples, bypass/reset, concurrent and queued filter replacements, with a callback heap guard;
   the shared adapter contract's `HostFilter`, including the failure record
   (PLUG-8): its kind, request number and silence for each failure, kept across
   activations until a later request succeeds, and an activation that never

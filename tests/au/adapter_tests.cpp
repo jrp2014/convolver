@@ -448,8 +448,8 @@ void same_output(Unit& a, Unit& b, std::size_t inputs, std::size_t outputs) {
         bool s = false;
         check(render(a, x, 300, false, s), "render");
         check(render(b, y, 300, false, s), "render");
-        // Exact although both live at once (PERF-55): the filter is too short to use
-        // a block larger than the first, so neither is staggered.
+        // Exact although both live at once (PERF-55): at Latency 0 the filter is too
+        // short to use a block larger than the first, so neither is staggered.
         require(x.out == y.out, "restored unit sounds different from the original");
     }
 }
@@ -1516,8 +1516,8 @@ void wider_inputs() {
             bool s = false;
             check(render(wide, x, 512, false, s), "6 to 6 render");
             check(render(narrow, y, 512, false, s), "2 to 6 render");
-            // Exact although both live at once (PERF-55): the filter is too short to use
-            // a block larger than the first, so neither is staggered.
+            // Exact although both live at once (PERF-55): at Latency 0 the filter is too
+            // short to use a block larger than the first, so neither is staggered.
             require(x.out == y.out, what + ": inputs 3-6 changed the output");
             heard = heard || !x.output_silent();
         }
