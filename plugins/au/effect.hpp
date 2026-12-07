@@ -12,6 +12,7 @@
 #include "playing_processor.hpp"
 #include "view_properties.hpp"
 #include <AudioUnitSDK/AUBase.h>
+#include <AudioUnitSDK/ComponentBase.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -199,6 +200,13 @@ class Effect final : public ausdk::AUBase {
 
     OSStatus Render(AudioUnitRenderActionFlags&, const AudioTimeStamp&,
                     UInt32) noexcept AUSDK_RTSAFE override;
+    // ROBUST-17: the component's Render method (EffectLookup), in place of
+    // the SDK's: it calls AUBase::DoRender as the SDK's does, and counts a
+    // render DoRender refuses before Render runs, which the unit sees nowhere
+    // else (its own render notification reaches it only once a render has
+    // passed those checks). `self` is the component instance.
+    static OSStatus render_entry(void* self, AudioUnitRenderActionFlags*, const AudioTimeStamp*,
+                                 UInt32 bus, UInt32 frames, AudioBufferList*) noexcept AUSDK_RTSAFE;
 
     // AU-7: the settings the parameters hold, within their ranges.
     HostSettings settings();
@@ -417,33 +425,31 @@ class Effect final : public ausdk::AUBase {
     // kept for the log: Render's own refusals (input not connected, input
     // the host could not pull, no buffer list or more than max_channels
     // buffers) and the Audio Unit SDK's, which it answers before Render
-    // (more frames than the slice, or buffers that do not match the output
-    // format), seen through the unit's own render notification. A render
-    // with no processor (not initialized) has nothing to count it as a
-    // fault: `skipped_` counts it.
+    // (more frames than the slice, buffers that do not match the output
+    // format, or a bus the unit does not have), seen by render_entry(). A
+    // render with no processor (not initialized) has nothing to count it as
+    // a fault: `skipped_` counts it.
     enum RenderRefusal : std::int32_t {
         refused_unconnected = 1,
         refused_pull,
         refused_buffers,
         refused_frames,
         refused_format,
+        refused_bus,
     };
     std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
-        refused_outputs_{0};
+        refused_outputs_{0}, refused_bus_{0};
     std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
     std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control_.
     detail::SkippedCalls<1> skipped_;
-    // Audio thread: the SDK's checks passed for the render in progress (its
-    // pre-render notification came), so an error after it is Render's own.
-    bool render_checked_ = false;
-    // The unit's own render notification: an error with no pre-render
-    // notification before it is the SDK's refusal.
-    static OSStatus render_notice(void* self, AudioUnitRenderActionFlags*, const AudioTimeStamp*,
-                                  UInt32 bus, UInt32 frames, AudioBufferList*) noexcept;
+    // Audio thread: Render ran in the render in progress (render_entry()),
+    // so an error from it is Render's own, already counted.
+    bool render_reached_ = false;
     // Audio thread: counts a refused render as above, and shows Fault.
     void refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
-                       UInt32 outputs, OSStatus status = noErr) noexcept AUSDK_RTSAFE;
+                       UInt32 outputs, OSStatus status = noErr,
+                       UInt32 bus = 0) noexcept AUSDK_RTSAFE;
     // Audio thread: writes Fault to Status for new faults, unless a load
     // failure holds the signal (HostProcessor::fault_to_signal()).
     void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;
@@ -508,4 +514,13 @@ class Effect final : public ausdk::AUBase {
         estimate_ready(found, why);
     }};
 };
+
+// ROBUST-17: the component's methods, as the SDK's AUBaseLookup gives them,
+// except Render, which goes through Effect::render_entry(). The bundle's
+// entry point and the tests' registration both use EffectFactory.
+struct EffectLookup {
+    static AudioComponentMethod Lookup(SInt16 selector);
+};
+template <class Implementor>
+class EffectFactory : public ausdk::APFactory<EffectLookup, Implementor> {};
 } // namespace convolver::au

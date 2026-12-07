@@ -2626,11 +2626,13 @@ void report_while_latency_work_holds_lock() {
 
 // ROBUST-17: renders answered without playing the filter are logged, with
 // how many and why. One before initialization, which the SDK refuses with
-// no processor to count a fault, is logged at the next start; one with more
-// frames than the slice, which the SDK refuses before Render too and the
-// unit sees through its own render notification, shows Audio fault, and
-// the next save logs it with its frames; one whose buffers do not match the
-// output format, likewise, with its buffers.
+// no processor to count a fault, is logged at the next start. One with more
+// frames than the slice, which the SDK refuses before Render and the unit
+// sees through Effect::render_entry() even before any render was accepted,
+// shows Audio fault, and the next save logs it with its frames; one whose
+// buffers do not match the output format, likewise, with its buffers; and
+// one Render refuses itself, as its input could not be pulled, with the
+// source's error.
 void refused_renders_logged() {
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "refused renders: formats");
@@ -2649,9 +2651,8 @@ void refused_renders_logged() {
                      "output."),
             "refused renders: a render before initialization was not logged: " + log.text());
     check(unit.load(state_of(stereo(48000))), "refused renders: filter");
-    check(render(unit, b, 512, false, silent), "refused renders: a good render");
-    require(!contains(log.text(), "The last render it refused"),
-            "refused renders: a good render was logged as refused: " + log.text());
+    // Before any render the SDK accepted, as with a host whose every render
+    // is refused.
     require(render(unit, b, 1024, false, silent) == kAudioUnitErr_TooManyFramesToProcess,
             "refused renders: a render of more frames than the slice was not refused");
     require(parameter(unit, au::status_parameter) ==
@@ -2662,6 +2663,13 @@ void refused_renders_logged() {
                 contains(log.text(), "The last render it refused had 1024 frames; the host had "
                                      "set up slices of up to 512."),
             "refused renders: the oversized render was not logged with its frames: " + log.text());
+    {
+        const au_test::LogSince after(process_log);
+        check(render(unit, b, 512, false, silent), "refused renders: a good render");
+        static_cast<void>(unit.saved());
+        require(!contains(after.text(), "The last render it refused"),
+                "refused renders: a good render was logged as refused: " + after.text());
+    }
     const std::array<float*, 1> one{b.outs[0]};
     require(unit.render(b.ins, one, 512, false, silent) != noErr,
             "refused renders: a render with one output buffer for two channels was played");
@@ -2669,6 +2677,15 @@ void refused_renders_logged() {
     require(contains(log.text(), "The last render it refused had 1 output buffer, or buffers "
                                  "too small for its 512 frames"),
             "refused renders: the render with too few buffers was not logged: " + log.text());
+    // Render's own refusal: the test host's source fails a pull for one
+    // input buffer where the format has two.
+    const std::array<const float*, 1> one_in{b.ins[0]};
+    require(unit.render(one_in, b.outs, 512, false, silent) == kAudio_ParamError,
+            "refused renders: a render whose input could not be pulled was played");
+    static_cast<void>(unit.saved());
+    require(contains(log.text(), "The last render it refused could not get its input: the "
+                                 "host's source returned error -50."),
+            "refused renders: the render without its input was not logged: " + log.text());
     unit.uninitialize();
 }
 

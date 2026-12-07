@@ -7,6 +7,7 @@
 #include "advice.hpp"
 #include "convolver_sdk.hpp"
 #include "host_log.hpp"
+#include <AudioUnitSDK/AUPlugInDispatch.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -203,8 +204,6 @@ Effect::Effect(AudioComponentInstance instance)
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
     filter_.find_estimates_later(true); // PLUG-74: estimator_ finds them.
-    // ROBUST-17: the SDK's refusals before Render reach the unit only here.
-    AUBase::SetRenderNotification(&Effect::render_notice, this);
 }
 
 Effect::~Effect() {
@@ -576,9 +575,10 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // The processor to use: the newest offer, held for the length of this
     // call so that the control side does not free it (PlayingProcessor).
     // Atomic loads and stores only.
+    render_reached_ = true; // ROBUST-17: refusals from here on are counted here.
     const auto held = playing_.hold<0>();
     auto* const host = held.get();
-    if (!host) { // Not initialized: logged by the next control call (ROBUST-17).
+    if (!host) { // No processor: logged by the next control call (ROBUST-17).
         if (frames)
             skipped_.count(0);
         return kAudioUnitErr_Uninitialized;
@@ -658,7 +658,7 @@ void Effect::signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE {
 }
 
 void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
-                           UInt32 outputs, OSStatus status) noexcept AUSDK_RTSAFE {
+                           UInt32 outputs, OSStatus status, UInt32 bus) noexcept AUSDK_RTSAFE {
     if (!host) { // Not initialized: nothing to count it as a fault.
         if (frames)
             skipped_.count(0);
@@ -670,6 +670,7 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
     refused_inputs_.store(inputs, relaxed);
     refused_outputs_.store(outputs, relaxed);
     refused_status_.store(status, relaxed);
+    refused_bus_.store(bus, relaxed);
     render_refusal_.store(why, relaxed);
     // Last: observe_faults() reads it first, then the figures above.
     refused_renders_.fetch_add(1, std::memory_order_release);
@@ -679,31 +680,40 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
     signal_fault(*host);
 }
 
-OSStatus Effect::render_notice(void* self, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*,
-                               UInt32, UInt32 frames, AudioBufferList* list) noexcept {
-    auto& e = *static_cast<Effect*>(self);
-    if (*flags & kAudioUnitRenderAction_PreRender) {
-        e.render_checked_ = true; // The SDK's checks passed: Render runs next.
-        return noErr;
+OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
+                              const AudioTimeStamp* time, UInt32 bus, UInt32 frames,
+                              AudioBufferList* data) noexcept AUSDK_RTSAFE {
+    // As the SDK's AUBase dispatch finds its instance (ComponentBase.h).
+    auto& e = *reinterpret_cast<Effect*>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        &static_cast<ausdk::AudioComponentPlugInInstance*>(self)->mInstanceStorage);
+    if (!time || !data) { // The SDK's answer, counted as a render with no buffers.
+        e.refuse_render(e.playing_.hold<0>().get(), refused_buffers, frames, 0, 0);
+        return kAudio_ParamError;
     }
-    if (!(*flags & kAudioUnitRenderAction_PostRender))
-        return noErr;
-    const bool refused_before_render =
-        (*flags & kAudioUnitRenderAction_PostRenderError) && !e.render_checked_;
-    e.render_checked_ = false;
-    if (!refused_before_render)
-        return noErr;
-    // ROBUST-17: AUBase::DoRender refused the render before Render: not
-    // initialized, more frames than the slice, or buffers that do not match
-    // the output format. Render does not run, so the processor is free to
-    // hold here.
+    AudioUnitRenderActionFlags none{};
+    e.render_reached_ = false;
+    const auto result = e.DoRender(flags ? *flags : none, *time, bus, frames, *data);
+    if (result == noErr || e.render_reached_)
+        return result;
+    // AUBase::DoRender refused it before Render: not initialized, more
+    // frames than the slice, buffers that do not match the output format,
+    // or a bus the unit does not have. Render did not run, so the processor
+    // is free to hold here.
     const auto held = e.playing_.hold<0>();
     auto* const host = held.get();
-    const auto buffers = list ? list->mNumberBuffers : 0;
-    if (host && frames > e.GetMaxFramesPerSlice())
-        e.refuse_render(host, refused_frames, frames, 0, buffers);
+    if (host && bus != 0)
+        e.refuse_render(host, refused_bus, frames, 0, data->mNumberBuffers, result, bus);
+    else if (host && frames > e.GetMaxFramesPerSlice())
+        e.refuse_render(host, refused_frames, frames, 0, data->mNumberBuffers, result);
     else
-        e.refuse_render(host, refused_format, frames, 0, buffers);
-    return noErr;
+        e.refuse_render(host, refused_format, frames, 0, data->mNumberBuffers, result);
+    return result;
+}
+
+AudioComponentMethod EffectLookup::Lookup(SInt16 selector) {
+    if (selector == kAudioUnitRenderSelect)
+        return reinterpret_cast<AudioComponentMethod>( // NOLINT: the SDK's own cast
+            &Effect::render_entry);
+    return ausdk::AUBaseLookup::Lookup(selector);
 }
 } // namespace convolver::au

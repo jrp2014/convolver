@@ -5,8 +5,8 @@
 
 - Audio Unit (ROBUST-17): a render Convolver refuses while it runs (its
   input not connected or not fetched, missing or too many buffers, more
-  frames than the host set up, or buffers that do not match the output
-  format) now shows Audio fault, as VST3's refused calls do since
+  frames than the host set up, buffers that do not match the output
+  format, or an output bus it does not have) now shows Audio fault, as VST3's refused calls do since
   ROBUST-16, and the Convolver log says how often and what the last one
   held; before, the render failed with Status and the log as in a good run.
   See [Status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log).
@@ -21,8 +21,12 @@
 - Plug-ins (ROBUST-17): `detail::SkippedCalls` (`portable/host_skipped.hpp`)
   counts calls that played no filter on the audio thread and decides when
   each kind is logged, for all three adapters; VST3's ROBUST-16 counts now
-  use it. The Audio Unit registers its own render notification, the only
-  way it sees `AUBase::DoRender`'s refusals before `Render`.
+  use it. The Audio Unit's component routes its Render method through
+  `Effect::render_entry()` (`EffectLookup` and `EffectFactory`, the
+  SDK's `AUBaseLookup` and `AUBaseFactory` otherwise), the only way it sees
+  `AUBase::DoRender`'s refusals before `Render` from its first render: a
+  render notification reaches the unit only after a render the SDK
+  accepted. The bundle's entry point keeps its name.
 - Tests (ROBUST-17): `au.adapter`'s `refused_renders_logged` and
   `lv2.adapter`'s `skipped_runs_logged`.
 
@@ -32,5 +36,5 @@
   filter.** 7 December 2026, PR #583: each is counted on the audio thread and
   logged off it, and a render refused while running shows Audio fault, as
   jrp chose for VST3 on 6 December 2026; the SDK's refusals before
-  `Render` are seen through the unit's render notification
+  `Render` are seen by the unit's own Render method entry
   ([Status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log)).

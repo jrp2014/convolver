@@ -45,14 +45,6 @@ template <std::size_t Kinds> class SkippedCalls {
         }
         return due;
     }
-    // Control side, as take(): whether some calls are counted that take()
-    // has not returned yet.
-    bool pending() const noexcept {
-        for (std::size_t kind = 0; kind < Kinds; ++kind)
-            if (counts_[kind].load(std::memory_order_relaxed) > logged_[kind])
-                return true;
-        return false;
-    }
 
   private:
     std::array<std::atomic<std::uint64_t>, Kinds> counts_{};

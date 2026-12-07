@@ -507,12 +507,13 @@ played the filter, and Status does not change, since nothing was running
 to show it. The VST3 plug-in also logs audio calls that gave it no input
 or nowhere to write its output (as notes), which play no filter there and
 leave Status unchanged. The first of each kind is logged at the next save,
-start or stop, or within ten seconds while the VST3 window is open; later
+start or stop, or within ten seconds while the VST3 or Audio Unit window
+is open; later
 ones at most every five minutes, and at each start and stop. A call the
 host makes that Convolver must refuse while it runs, because it does not
 match what the host set up (more frames than the largest block, other
 channels, or, in the Audio Unit, an input that is not connected or could
-not be fetched), shows Audio fault, and the log says what the last one
+not be fetched, or an output bus it does not have), shows Audio fault, and the log says what the last one
 held. A save that fails is logged in every format,
 since some hosts do not say so: the project or preset saved then does not
 hold the filter. The first line each

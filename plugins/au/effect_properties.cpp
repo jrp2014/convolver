@@ -210,9 +210,11 @@ std::string Effect::observe_faults(bool now) noexcept {
         const auto fresh = filter_.observe(host()->faults());
         add_line(lines, fault_message(fresh));
         // ROBUST-17: what the last render refused before it played held,
-        // which the shared explanation cannot know.
+        // which the shared explanation cannot know. Read by its own count:
+        // the fault count is read without ordering against it, so a refusal
+        // may be explained one control call before the fault line counts it.
         const auto refused = refused_renders_.load(std::memory_order_acquire);
-        if (fresh.faults.invalid_call && refused != refused_logged_) {
+        if (refused != refused_logged_) {
             refused_logged_ = refused;
             constexpr auto relaxed = std::memory_order_relaxed;
             const auto frames = std::to_string(refused_frames_.load(relaxed));
@@ -248,6 +250,11 @@ std::string Effect::observe_faults(bool now) noexcept {
                                     (outputs == "1" ? " output buffer" : " output buffers") +
                                     ", or buffers too small for its " + frames +
                                     " frames, for the output format the host had set.");
+                break;
+            case refused_bus:
+                add_line(lines, "The last render it refused asked for output bus " +
+                                    std::to_string(refused_bus_.load(relaxed)) +
+                                    "; Convolver has only bus 0.");
                 break;
             default:
                 break;
