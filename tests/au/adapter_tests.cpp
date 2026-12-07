@@ -2114,7 +2114,7 @@ void status_parameter() {
     // PLUG-62: worded as every format words it.
     require(contains(log_text(), "The filter does not suit the host's present audio settings, "
                                  "so Convolver keeps it until they do. Convolver plays silence. "
-                                 "The filter is for "
+                                 "The saved filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz.") &&
                 contains(log_text(), convolver::kept_restored_sentence),
             "kept first load not logged: " + log_text());

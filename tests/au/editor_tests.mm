@@ -478,6 +478,20 @@ void window() {
                 view.explanationView.selectable,
             "explanation text");
 
+    // PLUG-84 (jrp, 6 December 2026): Mismatch plays silence with no dry
+    // share, so Mix is dimmed and its note says why. Then the track becomes
+    // stereo again and the filter plays, with a dry signal, for the
+    // settings below.
+    require(!view.mixNoteField.superview.hidden &&
+                contains(view.mixNoteField.stringValue, "Mix has no effect"),
+            "no Mix note in Mismatch: " + text(view.mixNoteField.stringValue));
+    unit.uninitialize();
+    check(unit.configure(44100, 2, 2, 512), "stereo formats");
+    check(unit.initialize(), "stereo initialization");
+    [view refresh];
+    require([view.statusField.stringValue isEqualToString:@"Active"],
+            "window status on stereo " + text(view.statusField.stringValue));
+
     // Gain and Mix as sliders with their values typed beside them (jrp's
     // GarageBand run: a host that shows this window no longer shows its
     // generic sliders). Moving one or typing sets the parameter; a change
@@ -754,6 +768,14 @@ void window() {
     require(shows(@"Adds 5.8 ms") && latency.indexOfSelectedItem == 3 &&
                 !contains(view.explanationView.string, "is chosen"),
             "the Latency menu did not follow the host");
+
+    // Back on the mono track: the stereo filter is kept, Mismatch again.
+    unit.uninitialize();
+    check(unit.configure(44100, 1, 1, 512), "mono formats again");
+    check(unit.initialize(), "mono initialization again");
+    [view refresh];
+    require([view.statusField.stringValue isEqualToString:@"Mismatch"],
+            "window status back on mono " + text(view.statusField.stringValue));
 
     // Copy diagnostics, to a pasteboard of the test's own.
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
