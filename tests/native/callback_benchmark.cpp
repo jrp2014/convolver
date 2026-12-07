@@ -7,7 +7,10 @@
 // PERF-15: --filter decaying uses the load-timing tests' filter shape (noise
 // fading at 35 dB a second, so a long one reaches the subnormal range), and
 // --thread-denormals sets the calling thread's flush mode as a host might
-// leave it; processing should cost the same either way.
+// leave it; processing should cost the same either way. PERF-35: --layout
+// each plays one mono filter on every channel, as a host does for a mono
+// filter on a wider track, and prepared_mib is the heap the processor holds
+// after preparation where the platform reports it (glibc, macOS).
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
 #include "convolver/io.hpp"
@@ -24,9 +27,27 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#elif defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 namespace {
 using Clock = std::chrono::steady_clock;
+// Bytes of heap in use, or -1 where the platform does not say.
+double heap_in_use() {
+#if defined(__APPLE__)
+    malloc_statistics_t stats{};
+    malloc_zone_statistics(nullptr, &stats);
+    return static_cast<double>(stats.size_in_use);
+#elif defined(__GLIBC__)
+    const auto info = mallinfo2();
+    return static_cast<double>(info.uordblks + info.hblkhd);
+#else
+    return -1;
+#endif
+}
 double microseconds(Clock::duration d) {
     return std::chrono::duration<double, std::micro>(d).count();
 }
@@ -38,7 +59,7 @@ struct Options {
 };
 const char* usage =
     "usage: convolver_callback_benchmark [--scenario warm|startup|reset|replace|load]\n"
-    "  [--taps N] [--inputs N] [--outputs N] [--layout diagonal|matrix|crossover]\n"
+    "  [--taps N] [--inputs N] [--outputs N] [--layout diagonal|matrix|crossover|each]\n"
     "  [--block B] [--callback FRAMES] [--seconds S] [--filter noise|decaying]\n"
     "  [--thread-denormals gradual|flush]\n"
     "warm: callbacks after the history is full. startup: the first callbacks of a new\n"
@@ -46,6 +67,7 @@ const char* usage =
     "the callbacks after it. Each costly-moment scenario times the callbacks that cover\n"
     "the filter length plus two blocks, repeated for the given seconds. load: decode a\n"
     "crossover whose paths each name a channel of one outputs-channel WAV file.\n"
+    "each: one mono filter on every channel (inputs and outputs equal).\n"
     "decaying: noise fading at 35 dB a second. --thread-denormals: the calling thread's\n"
     "subnormal mode while it runs (gradual: IEEE gradual underflow, the default; flush: flush "
     "to zero).";
@@ -80,7 +102,8 @@ Options parse(int argc, char** argv) {
     }
     if (!o.taps || !o.inputs || !o.outputs || !o.callback || !std::isfinite(o.seconds) ||
         o.seconds <= 0 || o.seconds > 600 || (o.filter != "noise" && o.filter != "decaying") ||
-        (o.thread_denormals != "gradual" && o.thread_denormals != "flush"))
+        (o.thread_denormals != "gradual" && o.thread_denormals != "flush") ||
+        (o.layout == "each" && o.inputs != o.outputs))
         throw std::invalid_argument(usage);
     return o;
 }
@@ -90,7 +113,7 @@ float random_value() {
     return float(state >> 8) / 16777216.f - .5f;
 }
 bool connected(const Options& o, std::size_t in, std::size_t out) {
-    if (o.layout == "diagonal")
+    if (o.layout == "diagonal" || o.layout == "each")
         return in == out;
     if (o.layout == "crossover")
         return out % o.inputs == in;
@@ -98,7 +121,9 @@ bool connected(const Options& o, std::size_t in, std::size_t out) {
         return true;
     throw std::invalid_argument(usage);
 }
-convolver::Configuration configuration(const Options& o, float scale) {
+convolver::Configuration configuration(Options o, float scale) {
+    if (o.layout == "each")
+        o.inputs = o.outputs = 1; // Laid out on each channel by playback().
     convolver::Configuration config{48000, o.inputs, o.outputs, 0, {}, {}, {}};
     for (std::size_t in = 0; in < o.inputs; ++in)
         for (std::size_t out = 0; out < o.outputs; ++out) {
@@ -116,6 +141,12 @@ convolver::Configuration configuration(const Options& o, float scale) {
             config.paths.push_back(std::move(path));
         }
     return config;
+}
+convolver::HostPlayback playback(const Options& o, float scale) {
+    auto p = convolver::filter_playback(configuration(o, scale));
+    if (o.layout == "each")
+        p.each_channel = o.inputs;
+    return p;
 }
 struct Callbacks {
     std::vector<double> us;
@@ -158,7 +189,7 @@ class Driver {
     double checksum_ = 0;
 };
 void report(const Options& o, std::size_t paths, Callbacks& c, double event_us, double prepare_ms,
-            std::size_t repetitions, double checksum) {
+            std::size_t repetitions, double checksum, double prepared_bytes = -1) {
     if (!std::isfinite(checksum))
         throw std::runtime_error("nonfinite benchmark output");
     std::sort(c.us.begin(), c.us.end());
@@ -168,14 +199,15 @@ void report(const Options& o, std::size_t paths, Callbacks& c, double event_us, 
     // New columns go at the end, so rows from older builds still line up.
     std::cout << "backend,kernels,scenario,block,callback,taps,channels,paths,repetitions,"
                  "ns_per_frame,p50_us,p99_us,p999_us,max_us,event_us,prepare_ms,filter,"
-                 "thread_denormals,callbacks\n"
+                 "thread_denormals,callbacks,layout,prepared_mib\n"
               << std::setprecision(6) << convolver::fft_backend_name() << ','
               << convolver::detail::kernels().name << ',' << o.scenario << ',' << o.block << ','
               << o.callback << ',' << o.taps << ',' << o.inputs << "->" << o.outputs << ',' << paths
               << ',' << repetitions << ',' << c.total_us * 1e3 / c.frames << ',' << percentile(.5)
               << ',' << percentile(.99) << ',' << percentile(.999) << ','
               << (c.us.empty() ? 0.0 : c.us.back()) << ',' << event_us << ',' << prepare_ms << ','
-              << o.filter << ',' << o.thread_denormals << ',' << c.us.size() << '\n';
+              << o.filter << ',' << o.thread_denormals << ',' << c.us.size() << ',' << o.layout
+              << ',' << (prepared_bytes < 0 ? -1.0 : prepared_bytes / (1024.0 * 1024.0)) << '\n';
 }
 void write_crossover(const Options& o, const std::filesystem::path& dir) {
     std::filesystem::create_directories(dir);
@@ -228,13 +260,20 @@ int main(int argc, char** argv) {
         }
         // Built once, outside the timed preparation, as an adapter's
         // HostFilter shares its accepted filter.
-        const auto config = convolver::filter_playback(configuration(o, .02f));
+        const auto config = playback(o, .02f);
+        const auto paths =
+            config.filter->paths.size() * (config.each_channel ? config.each_channel : 1);
         // Callbacks covering the whole filter and two blocks: long enough for
         // the history to fill after a costly moment.
         const auto span = (o.taps + 2 * o.block + o.callback - 1) / o.callback;
         Driver driver(o);
         Callbacks callbacks;
-        double event_us = 0, prepare_ms = 0;
+        double event_us = 0, prepare_ms = 0, prepared_bytes = -1;
+        // The heap one processor holds once prepared, from the first one built.
+        const auto measured = [&](double before) {
+            if (prepared_bytes < 0 && before >= 0)
+                prepared_bytes = heap_in_use() - before;
+        };
         std::size_t repetitions = 0;
         auto start = Clock::now();
         const auto elapsed = [&] {
@@ -242,16 +281,20 @@ int main(int argc, char** argv) {
         };
         if (o.scenario == "startup") {
             do {
+                const auto heap = heap_in_use();
                 const auto before = Clock::now();
                 convolver::HostProcessor p(config, o.callback, o.block);
                 prepare_ms += microseconds(Clock::now() - before) / 1e3;
+                measured(heap);
                 for (std::size_t i = 0; i < span; ++i)
                     callbacks.add(driver.call(p), o.callback);
                 ++repetitions;
             } while (elapsed() < o.seconds);
             prepare_ms /= double(repetitions);
         } else {
+            const auto heap = heap_in_use();
             convolver::HostProcessor p(config, o.callback, o.block);
+            measured(heap);
             for (std::size_t i = 0; i < span; ++i)
                 driver.call(p);
             // The timed seconds start after preparation and warm-up, so a
@@ -265,7 +308,7 @@ int main(int argc, char** argv) {
                     ++repetitions;
                 } while (elapsed() < o.seconds);
             } else if (o.scenario == "reset" || o.scenario == "replace") {
-                const auto replacement = convolver::filter_playback(configuration(o, .01f));
+                const auto replacement = playback(o, .01f);
                 do {
                     const auto before = Clock::now();
                     if (o.scenario == "reset") {
@@ -287,8 +330,8 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument(usage);
             }
         }
-        report(o, config.filter->paths.size(), callbacks, event_us, prepare_ms, repetitions,
-               driver.checksum());
+        report(o, paths, callbacks, event_us, prepare_ms, repetitions, driver.checksum(),
+               prepared_bytes);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

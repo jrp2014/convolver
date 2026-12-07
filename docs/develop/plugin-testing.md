@@ -61,6 +61,10 @@ generator also use.
 that the adapter is wired to the engine as the CLI is: a fresh instance must
 reproduce it exactly, sample for sample, once the 256-frame latency is allowed
 for. Both run the same engine, so the CLI alone could hide a shared defect.
+A fresh instance is the only one living in the test, so it is unstaggered
+([data flow](architecture.md#processing-data-flow), step 8); a check that
+compares two instances living at the same time allows float rounding,
+PLUG-2's 1e-5.
 
 **Cases**, for each fixture (case names as printed, for example
 `bypass[crossover]`):

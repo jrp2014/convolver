@@ -344,7 +344,9 @@ void estimated_long_reverb(const fs::path& dir) {
     require(shown_before == gain_played(clip_safe, l.filter.gains(), true) &&
                 note_before.find("Clip-safe") != std::string::npos,
             "before its estimate, the window shows " + shown_before + " (" + note_before + ")");
-    // Noise in, as music would be, through both: equal before the estimate.
+    // Noise in, as music would be, through both: equal before the estimate,
+    // but for float rounding: two processors living together are staggered
+    // (PERF-55), and a different gain would part them far more than 1e-5.
     std::vector<float> left(64), right(64), a0(64), a1(64), b0(64), b1(64);
     std::uint32_t seed = 99;
     const auto block = [&](std::vector<float>& out0, std::vector<float>& out1) {
@@ -361,7 +363,7 @@ void estimated_long_reverb(const fs::path& dir) {
     for (std::size_t done = 0; done < length; done += 64) {
         block(b0, b1);
         for (std::size_t t = 0; t < 64; ++t)
-            require(a0[t] == b0[t] && a1[t] == b1[t],
+            require(std::abs(a0[t] - b0[t]) <= 1e-5f && std::abs(a1[t] - b1[t]) <= 1e-5f,
                     "before its estimate, Estimated differs from Clip-safe at frame " +
                         std::to_string(done + t));
         if (done + 64 >= length)

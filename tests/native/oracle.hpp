@@ -37,6 +37,10 @@ inline std::vector<double> oracle(const Configuration& c, const std::vector<floa
     for (const auto& p : c.paths)
         for (const auto& i : p.inputs)
             for (const auto& o : p.outputs) {
+                // A route with a zero gain adds nothing and, as tail() leaves
+                // it out, may reach past the output (found by PERF-35's test).
+                if (i.gain == 0 || o.gain == 0)
+                    continue;
                 const auto start = b + (c.input_delays.empty() ? 0 : c.input_delays[i.channel]) +
                                    (c.output_delays.empty() ? 0 : c.output_delays[o.channel]);
                 const float* impulse = p.impulse.data();

@@ -195,8 +195,14 @@ Test programs link what they test; `convolver_native_test()` in
    least 2n).
 4. `same_mix` groups identical **ordered** input routes, including gain bits.
    Each `Mix` owns, per stage, one forward-transform history shared by its
-   paths, plus the mixed input and the direct sum's history. Each path keeps
-   its own filter spectra and direct taps.
+   paths, plus the mixed input and the direct sum's history. Paths whose
+   impulses hold the same bits up to their last nonzero tap, such as a mono
+   filter on each channel (`on_each_channel`), share one prepared `Filter`:
+   its partition spectra and direct taps (PERF-35). Each path keeps its own
+   routes, accumulator work and inverse transforms, so sharing changes no
+   output bit; `detail::disable_filter_sharing` builds the unshared engine
+   the tests compare it with. The storage limit still counts every path's
+   spectra, so the limit admits, and the layout chosen is, as before.
 5. Every stage and the direct sum add their results into one output ring per
    output channel, ahead of the frame being produced, in path/route order; the
    ring then passes through the output delays. Caller chunk sizes do not
@@ -221,6 +227,26 @@ Test programs link what they test; `convolver_native_test()` in
    `idle_after_tail` compares an idling engine with one built under
    `detail::disable_idle`. A filter whose spectrum overflows to infinity
    never idles.
+8. A spread block's last units, an inverse transform among them, run on the
+   boundary before its next block, and every block size's last boundary
+   falls on the same callback, the one before each largest-block boundary;
+   instances a host starts or resets together would all do it in the same
+   callback. So each `HostProcessor` staggers its engines
+   (`detail::stagger_schedule`, PERF-55): the engine's schedule starts
+   part of the way through its largest block, as if after that much
+   silence, chosen from the processor's number by the golden ratio. A
+   processor takes the lowest number no living processor of the same
+   loaded library holds, and keeps it when its filter is replaced, so a
+   fresh lone instance is number 0, unshifted, and plays exactly as the
+   CLI's engine does, which is never staggered. Instances living together
+   play alike only to float rounding, and so does a lone instance after a
+   Latency change, whose new processor is built while the old one still
+   plays and so takes another number. `native.engine`'s `staggered_schedule`
+   compares a staggered engine with one fed that much silence first (bit
+   for bit with one path; with several, the silent blocks count in the
+   reference's history and move where spread work falls, so within 1e-6 of
+   the peak), and `native.host`'s `staggered_instances` checks the
+   numbering, including after a replacement.
 
 ### Subnormal numbers
 

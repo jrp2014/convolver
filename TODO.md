@@ -82,9 +82,10 @@ weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
 item ([full CI runs](docs/develop/workflow.md#full-ci-runs), rule 3).
-Steps 1 to 3 each start once the one before is merged; step 4 follows
-them, one item at a time, and step 5 fits into free CI slots beside any
-step. A correctness regression still goes first whenever one is found.
+Steps 1 to 3 each start once the one before is merged, except PERF-35
+and PERF-55, which ran beside step 1 (jrp, 6 December 2026); step 4
+follows them, one item at a time, and step 5 fits into free CI slots
+beside any step. A correctness regression still goes first whenever one is found.
 The groundwork that came first is merged: Codex's four pull requests
 (ROBUST-15, PLUG-81, PERF-67, CI-80), then PLUG-72, PLUG-71 and LV2-10.
 
@@ -92,7 +93,7 @@ The groundwork that came first is merged: Codex's four pull requests
 | --- | --- | --- | --- |
 | 1 | **EDGE-1**, part 1, with **PLUG-84** | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)), with PLUG-84's two decisions (whether restored state is always kept and judged at a start, and whether a kept unsuited filter keeps its dry share; [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1)); PLUG-84's simplification as the branch's first commit (jrp, 6 December 2026); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | 2 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Then a first-use example (jrp, 6 December 2026): a configuration list holding filters for several rates and channels, with its fixtures, expected output and guide text. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 3 | **PERF-7**, **PERF-8**, **PERF-34**; then **PERF-35**, **PERF-50**, **PERF-55** | Two pull requests: the audio path's checks and kernels, then memory and callback peaks. Each change measured, output bit-identical or within its bound, the oracle tests passing | Performance once the feature is in; the first is the hot path every user runs |
+| 3 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 4 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
 | 5 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
@@ -545,8 +546,8 @@ relevant to a convolver unless the product changes.
   repeated work, while parallel preparation still does every transform at
   every Play. The deciding question is whether prepared data can outlive an
   instance under a bounded memory policy while each instance keeps its own
-  convolution history. Build on PERF-35's sharing within one engine, or
-  build that first step here if PERF-29 comes first, and share PERF-43's FFT
+  convolution history. Build on PERF-35's sharing within one engine, and
+  share PERF-43's FFT
   tables under the same design: key shared data by coefficient content and
   the preparation settings that shape it (FFT backend, rate, partition
   layout), let simultaneous loads of one filter share one preparation, as
@@ -623,26 +624,6 @@ relevant to a convolver unless the product changes.
   `accumulate()` reaches those runs too, but each is short, so it helps the
   offline engine and larger Latency settings most; measure the spread
   blocks on their own.
-- [ ] **PERF-35 — One spectrum for a mono filter on each channel.** A mono
-  filter played on each channel (`on_each_channel`) is copied once per
-  channel, so the engine prepares and streams 2 identical spectra in stereo
-  and 8 in 7.1. A 30 s mono filter at 48 kHz on 1, 2 and 8 channels took
-  5.2, 9.3 and 31.0 ms to prepare and held 22.7, 44.9 and 178.0 MiB of float
-  buffers (Apple M5 Max, Release, Accelerate; the engine's buffers only,
-  without the configuration's expansion, allocator overhead or FFT plans;
-  jrp's review of 0.22.17, 29 November 2026). Prepare the immutable taps and
-  partition spectra once and share them, starting with this case: a
-  1-in/1-out filter on a track of equal width already says the coefficients
-  are identical, unlike per-speaker correction or four-path true stereo.
-  Each input keeps its own history, scratch, overlap and convolution work.
-  This sharing is the first step of PERF-29's sharing across instances. Also
-  skip the delay line where the delay is zero. Benchmark one shared response
-  beside genuinely different responses on 1, 2 and 8 channels, recording
-  preparation time, prepared memory and callback median and p99, and compare
-  every channel's output with today's bit for bit. After 1.0 (§4.4). **Done
-  when** preparation time and filter memory for such filters fall by about
-  the channel count, output is bit-identical, and the engine and host tests
-  pass.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
@@ -668,41 +649,28 @@ relevant to a convolver unless the product changes.
   without the 100 ms wait. Also: the engine is freed promptly in all three
   formats, and `lv2.lifecycle` takes about as long as before (9 s on the
   Linux candidate).
-- [ ] **PERF-55 — Smoother callbacks at small buffers.** The engine spreads
-  each large block's work over the 64-frame boundaries of its slack
-  (`Engine::Impl::advance()` in `portable/engine.cpp`), but its units
-  cannot be split: a forward transform, one partition's multiply-add, a
-  path's inverse transform. A block with few partitions therefore does its
-  transforms as lumps, and the last boundary of every spread block size
-  falls on the same callback, the one before each largest-block boundary,
-  each with an inverse transform, because the last unit of a block runs
-  only on its last boundary. Hosts start and reset instances together, so
-  their lumps coincide too. On a Linux cloud machine on 28 November 2026
-  (Ooura, Latency 0, 64-frame callbacks) the costliest callback position
-  was 4.3 times the mean for a 65,536-tap stereo correction and 4.4 times
-  for a 30 s stereo reverb, and 32 correction instances on one thread had
-  a p99 callback of 2,400 µs against a period of 1,333 µs, or 1,040 µs with
-  each instance's schedule shifted. These figures are not yet in the
-  [measurements](docs/develop/fft-measurements.md), and Ooura is no longer
-  a plug-in FFT, so the item measures again first. Hosts drop out on the
-  peak, not the mean. A design sketch for jrp first: choosing the boundary
-  for each forward transform and multiply-add is bit-identical, since they
-  never touch the output rings, as long as every inverse transform keeps
-  its boundary and its place in `boundary()`'s order and each path's
-  multiply-adds still follow the previous path's inverse (a block size
-  has one accumulator); that cannot move the inverse transforms that share
-  the callback, the largest part of the peak. Finishing each block size's
-  work a different number of boundaries early, or shifting each instance's
-  schedule, can change the order of additions to the output, so output
-  can change by float rounding and the PLUG-2 comparison of plug-in and command line needs an
-  offset of 0 or a tolerance (jrp decides). Measure with PFFFT and
-  Accelerate, the plug-ins' FFTs now. From the resource audit of 29
-  November 2026, which confirmed the performance-wins finding of the day
-  before. **Done when** the p99 and longest callback of the supported
-  workloads at 64-frame callbacks fall by a measured amount, for one
-  instance and for many, with output bit-identical or within
-  `native.kernel_divergence`'s bound as jrp chose, and the oracle tests
-  passing.
+- [ ] **PERF-68 — Smoother callbacks for a lone instance.** PERF-55
+  spread the costliest callbacks of instances playing together, but one
+  instance's costliest callback is still the one before each
+  largest-block boundary, where the last boundary of every spread block
+  size falls, each with an inverse transform
+  ([staggered instances](docs/develop/fft-measurements.md#staggered-instances)).
+  A prototype of 28 November 2026 that finished each block size's spread
+  work a different number of boundaries early lowered a lone 30 s
+  reverb's costliest callback position by 9% at 64 frames, and raised the
+  mean callback by 11% (PFFFT, a Linux cloud machine, 7 December 2026:
+  [measurements](docs/develop/fft-measurements.md#staggered-instances)), so
+  the design needs more work before it is worth jrp's decision. It changes the
+  order of additions to the output, so output changes by float rounding,
+  the command line's too: jrp decides whether that is acceptable, and the
+  PLUG-2 comparison of plug-in and command line still holds, since both
+  would change alike. Choosing the boundary of each forward transform and
+  multiply-add alone is bit-identical but cannot move the inverse
+  transforms that make most of the peak. Measure with PFFFT and
+  Accelerate. **Done when** a lone instance's p99 and costliest callback
+  position at 64-frame callbacks fall by a measured amount for the
+  supported workloads, with the oracle tests passing and jrp's choice on
+  rounding recorded.
 
 ### Kernel rounding
 

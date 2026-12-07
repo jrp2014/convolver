@@ -627,6 +627,18 @@ void presets(host::World& world, const Fixture& f, const fs::path& tool, const f
           label + "lilv's saved state restores the filter");
 }
 
+bool near(float a, float b) {
+    return std::abs(a - b) < 1e-5f;
+}
+// PERF-55: instances living at the same time are staggered, so two of them
+// play the same filter alike only to float rounding, well inside PLUG-2's
+// 1e-5; what the checks below tell apart (a restarted tail, another gain)
+// differs far more.
+bool near(const std::vector<float>& a, const std::vector<float>& b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](float x, float y) { return near(x, y); });
+}
+
 // --- Callback sizes -----------------------------------------------------------------
 // PLUG-39 step 1b: an LV2 instance's settings are its ports, which the host
 // restores, so settings a restored state carries (a VST3 state's) neither
@@ -681,7 +693,7 @@ void foreign_settings(host::World& world, const Fixture& f) {
     }
     check(std::ranges::any_of(started, [](float v) { return std::abs(v) > 1e-3f; }),
           f.name + ": the filter restored in Estimated plays");
-    check(played[0] == started,
+    check(near(played[0], started),
           f.name + ": state restored while active plays as when restored before the activation" +
               parted(played[0], started));
     check(played[1] == played[0],
@@ -958,9 +970,6 @@ std::vector<float> play_constant(host::Plugin& p, std::size_t frames) {
     for (std::size_t t = 0; t < frames; ++t)
         left[t] = out[t * 2];
     return left;
-}
-bool near(float a, float b) {
-    return std::abs(a - b) < 1e-5f;
 }
 std::string saved_path(host::Plugin& p) {
     const auto s = p.save();
@@ -1513,7 +1522,7 @@ void rechosen_files(host::World& world, const fs::path& work) {
     settle(*chosen_again);
     const auto kept = render(*chosen_again, silence, 4096, 256);
     const auto reference = render(*untouched, silence, 4096, 256);
-    check(kept[0] > .1f && kept == reference,
+    check(kept[0] > .1f && near(kept, reference),
           "re-choosing the playing file keeps its tail ringing as if nothing arrived (first " +
               std::to_string(kept[0]) + ", uninterrupted " + std::to_string(reference[0]) + ")");
     check(chosen_again->status == as_float(lv2::Status::running) && !chosen_again->failure() &&
@@ -1760,6 +1769,8 @@ void wider_inputs(host::World& world, const Fixture& f) {
                 two[t * 2 + c] = v;
         }
     const auto a = render(wide, six, frames, 256), b = render(*narrow, two, frames, 256);
+    // Exact although both live at once (PERF-55): at Latency 0 the filter is too
+    // short to use a block larger than the first, so neither is staggered.
     check(a == b, label + "inputs 3-6 changed the output");
     check(std::any_of(a.begin(), a.end(), [](float v) { return v != 0; }), label + "plays nothing");
     wide.enabled = 0;

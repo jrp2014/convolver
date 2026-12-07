@@ -28,8 +28,10 @@
 // and scratch storage have already been prepared before this guard is enabled.
 constexpr std::size_t unlimited = std::numeric_limits<std::size_t>::max();
 static std::size_t allocation_limit = unlimited;
+static std::size_t allocated_bytes = 0; // Every allocation's size (PERF-35).
 void* operator new(std::size_t bytes) {
     bytes = std::max(bytes, std::size_t{1});
+    allocated_bytes += bytes;
     if (bytes > allocation_limit)
         throw std::bad_alloc();
     if (auto* p = std::malloc(bytes))
@@ -654,6 +656,186 @@ void idle_after_tail() {
     g.silent[0] = false;
     g.frames = g.input.size();
     run_both(idling, reference, g, g.frames, random);
+}
+// PERF-35: paths whose impulses hold the same bits up to their last nonzero
+// tap share one prepared filter. Copies with other trailing padding share it,
+// and neither they nor near-copies that differ in one tap's bits (a signed
+// zero included) or in length may change the output. Over random routing, delays, latencies, host
+// callback sizes and a reset, the output must match the oracle (short filters) and be bit-identical
+// to an engine that prepares every path on its own.
+void shared_filters() {
+    std::mt19937 random(0x9e2f35);
+    std::uniform_real_distribution<float> sample(-.6f, .6f);
+    const auto& layout = detail::partition_layout();
+    const bool long_blocks = layout.largest > 1024;
+    const auto build = [](const Configuration& c, std::size_t latency, bool sharing) {
+        detail::disable_filter_sharing(!sharing);
+        Engine e(c, latency);
+        detail::disable_filter_sharing(false);
+        return e;
+    };
+    const std::size_t trials = long_blocks ? 4 : 18;
+    for (std::size_t trial = 0; trial < trials; ++trial) {
+        const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
+        const auto latency = latencies[trial % std::size(latencies)];
+        std::vector<float> base(
+            1 + random() % ((long_blocks ? 2 : 5) * layout.largest + 2 * layout.first));
+        for (auto& x : base)
+            x = sample(random);
+        Configuration c;
+        if (trial % 3 == 0) {
+            c = on_each_channel(mono(base), 2 + random() % 7);
+            for (auto& d : c.input_delays)
+                d = random() % 9;
+        } else {
+            c = Configuration{48000, 2, 3, 0, {random() % 9, random() % 9}, {}, {}};
+            if (trial % 2)
+                c.output_delays = {random() % 9, random() % 9, random() % 9};
+            const auto at = random() % base.size();
+            for (std::size_t path = 0, count = 3 + random() % 6; path < count; ++path) {
+                FilterPath p;
+                p.impulse = base;
+                switch (random() % 5) {
+                case 0: // An exact copy.
+                    break;
+                case 1: // Other trailing padding, of either sign.
+                    p.impulse.resize(base.size() + 1 + random() % 9, random() % 2 ? 0.f : -0.f);
+                    break;
+                case 2: // One tap +0 or -0: equal values, different bits.
+                    p.impulse[at] = random() % 2 ? 0.f : -0.f;
+                    break;
+                case 3: // One tap a step away.
+                    p.impulse[at] = std::nextafter(p.impulse[at], 1.f);
+                    break;
+                default: // Shorter.
+                    p.impulse.resize(1 + random() % base.size());
+                }
+                p.inputs = {{random() % 2, random() % 5 ? sample(random) : 0.f}};
+                p.outputs = {{random() % 3, sample(random)}};
+                if (random() % 2)
+                    p.outputs.push_back({random() % 3, sample(random)});
+                c.paths.push_back(std::move(p));
+            }
+        }
+        std::vector<float> in((1 + random() % (long_blocks ? 3 * layout.largest : 400)) *
+                              c.input_channels);
+        for (auto& x : in)
+            x = sample(random);
+        if (!long_blocks)
+            scenario(c, latency, in);
+        Engine shared = build(c, latency, true), separate = build(c, latency, false);
+        const auto frames = in.size() / c.input_channels + latency + tail(c) + 1;
+        const std::vector<std::size_t> chunks{1 + random() % 300, 64, 1 + random() % 7};
+        require(same_bits(run(shared, in, frames, chunks), run(separate, in, frames, chunks)),
+                "shared filters changed the output");
+        shared.reset();
+        separate.reset();
+        require(same_bits(run(shared, in, frames, {frames}), run(separate, in, frames, {frames})),
+                "shared filters changed the output after a reset");
+    }
+}
+// PERF-35: a mono filter on each of eight channels prepares one filter, not
+// eight. Each channel keeps its own input history, as large as the filter's
+// spectra, so the engine holds about nine sets rather than sixteen.
+void shared_filter_memory() {
+    std::vector<float> impulse(48000);
+    std::mt19937 random(0x35);
+    std::uniform_real_distribution<float> sample(-.5f, .5f);
+    for (auto& x : impulse)
+        x = sample(random);
+    const auto each = on_each_channel(mono(impulse), 8);
+    const auto bytes = [&](bool sharing) {
+        detail::disable_filter_sharing(!sharing);
+        const auto before = allocated_bytes;
+        Engine e(each, 0);
+        detail::disable_filter_sharing(false);
+        return allocated_bytes - before;
+    };
+    const auto shared = bytes(true), separate = bytes(false);
+    std::cout << "8-channel mono filter: " << shared << " bytes prepared, " << separate
+              << " without sharing\n";
+    require(shared * 10 < separate * 7, "a mono filter on 8 channels is prepared more than once");
+}
+// PERF-55: a staggered engine starts its schedule part of the way through its
+// largest block, as if after that much silence. Its output must match an
+// unstaggered engine (not idling, so it convolves the silence) fed that many
+// zeros first, from construction and after a reset, over random routing,
+// delays, latencies and host callback sizes: bit for bit with one path, and
+// within 1e-6 of the peak with several, since the silent blocks' spectra
+// count in the reference's valid history and so move where each path's
+// spread work falls, which changes the order of additions. A frame out of
+// place would be far larger. Instance 0 is unshifted, and the first
+// instances' shifts differ from one another.
+void staggered_schedule() {
+    std::mt19937 random(0x57a99e);
+    std::uniform_real_distribution<float> sample(-.6f, .6f);
+    const auto& layout = detail::partition_layout();
+    const bool long_blocks = layout.largest > 1024;
+    for (std::size_t trial = 0; trial < (long_blocks ? 4 : 16); ++trial) {
+        const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
+        const auto latency = latencies[trial % std::size(latencies)];
+        Configuration c{48000, 1 + random() % 2, 1 + random() % 3, 0, {}, {}, {}};
+        if (trial % 2)
+            for (std::size_t i = 0; i < c.input_channels; ++i)
+                c.input_delays.push_back(random() % 9);
+        for (std::size_t path = 0, count = 1 + trial % 3; path < count; ++path) {
+            FilterPath p;
+            p.impulse.resize(1 + random() % ((long_blocks ? 2 : 5) * layout.largest));
+            for (auto& x : p.impulse)
+                x = sample(random);
+            p.inputs = {{random() % c.input_channels, sample(random)}};
+            p.outputs = {{random() % c.output_channels, sample(random)}};
+            c.paths.push_back(std::move(p));
+        }
+        Engine staggered(c, latency);
+        const auto shift = detail::stagger_schedule(staggered, 1 + random() % 1000);
+        require(shift % layout.first == 0 && shift < layout.largest, "stagger out of range");
+        detail::disable_idle(true);
+        Engine reference(c, latency);
+        detail::disable_idle(false);
+        std::vector<float> in((1 + random() % (long_blocks ? 3 * layout.largest : 400)) *
+                              c.input_channels);
+        for (auto& x : in)
+            x = sample(random);
+        const auto frames = in.size() / c.input_channels + latency + tail(c) + 1;
+        std::vector<float> padded(shift * c.input_channels, 0.f);
+        padded.insert(padded.end(), in.begin(), in.end());
+        const std::vector<std::size_t> chunks{1 + random() % 300, 64, 1 + random() % 7};
+        for (int round = 0; round < 2; ++round) {
+            auto expected = run(reference, padded, shift + frames, chunks);
+            expected.erase(expected.begin(), expected.begin() + static_cast<std::ptrdiff_t>(
+                                                                    shift * c.output_channels));
+            const auto got = run(staggered, in, frames, chunks);
+            bool same = same_bits(got, expected);
+            if (!same && c.paths.size() > 1 && got.size() == expected.size()) {
+                float peak = 0, worst = 0;
+                for (std::size_t i = 0; i < got.size(); ++i) {
+                    peak = std::max(peak, std::abs(expected[i]));
+                    worst = std::max(worst, std::abs(got[i] - expected[i]));
+                }
+                same = worst <= 1e-6f * std::max(peak, 1e-3f);
+            }
+            require(same,
+                    round ? "a staggered engine after a reset differs from one fed silence first"
+                          : "a staggered engine differs from one fed silence first");
+            staggered.reset();
+            reference.reset();
+        }
+    }
+    // A long filter's first instances: 0 unshifted, the rest apart. Only in
+    // the default layout, whose 30 s filter's largest block of 16384 frames
+    // gives 256 places; in the small test layouts the filter's largest block
+    // in use leaves as few as 4.
+    if (!long_blocks)
+        return;
+    Engine probe(mono(std::vector<float>(48000 * 30, .01f)), 0);
+    std::vector<std::size_t> shifts;
+    for (std::uint64_t instance = 0; instance < 8; ++instance)
+        shifts.push_back(detail::stagger_schedule(probe, instance));
+    require(shifts[0] == 0, "instance 0 is shifted");
+    std::sort(shifts.begin(), shifts.end());
+    require(std::adjacent_find(shifts.begin(), shifts.end()) == shifts.end(),
+            "two of the first eight instances share a shift");
 }
 void no_processing_allocation() {
     Engine engine(mono(std::vector<float>(71, .01f)), 7);
@@ -1410,6 +1592,7 @@ int main(int argc, char** argv) {
         detail::force_partition_layout(nullptr);
         detail::force_baseline_kernels(false);
         detail::disable_idle(false);
+        detail::disable_filter_sharing(false);
         detail::force_storage_limit(0);
     };
     std::vector<convolver::test::Case> list;
@@ -1438,6 +1621,9 @@ int main(int argc, char** argv) {
             if (layout)
                 list.push_back({"layouts" + where, oracle("layouts", layouts)});
             list.push_back({"idle_after_tail" + where, oracle("idle_after_tail", idle_after_tail)});
+            list.push_back({"shared_filters" + where, oracle("shared_filters", shared_filters)});
+            list.push_back(
+                {"staggered_schedule" + where, oracle("staggered_schedule", staggered_schedule)});
         }
     const auto with_defaults = [&](void (*test)()) {
         return [=] {
@@ -1449,6 +1635,7 @@ int main(int argc, char** argv) {
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
+    list.push_back({"shared_filter_memory", with_defaults(shared_filter_memory)});
     list.push_back({"offline_blocks", [=] {
                         defaults();
                         oracle_group = "offline_blocks";

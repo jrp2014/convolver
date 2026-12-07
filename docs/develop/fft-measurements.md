@@ -43,6 +43,17 @@
   [on the x86-64 runners](#largest-block-on-the-x86-64-runners)), and room correction
   costs about half as much as on 21 November, on runners with other CPUs
   ([again at 0.22.17](#again-at-02217-with-pffft)).
+- A mono filter on each channel (PERF-35, 7 December 2026): prepared
+  once instead of once per channel, a 30 s filter on eight channels
+  prepared in about half the time and held 43% less memory, with output
+  the same bit for bit
+  ([one filter shared](#one-filter-shared-by-several-paths)).
+- Many instances on one host thread (PERF-55, 7 December 2026): with each
+  living instance's schedule started at its own point, the 99th-percentile
+  callback of eight to 32 instances fell by 35–53% in 64-frame callbacks,
+  and by 37% in 128-frame callbacks; a lone instance is unchanged, and
+  instances playing together differ from the command line only by float
+  rounding ([staggered instances](#staggered-instances)).
 - Then and now (22 November 2026, jrp's M5 Max): with a 65,536-tap stereo
   filter in large blocks, the historical 4.3 and current engines both ran
   at about 1,540 times real time, against 40 times for 2.19 on a 2006
@@ -1388,6 +1399,129 @@ peak at 356 MiB, one at 26.
   while it waits, so a project with repeated filters is not held up behind
   the duplicates; `native.host`'s `estimates_limited` checks it.
 
+## One filter shared by several paths
+
+PERF-35 (7 December 2026): paths whose impulses hold the same bits up to
+their last nonzero tap share one prepared filter, its partition spectra and
+directly summed taps, as a mono filter played on each channel of a wider
+track does ([how it works](architecture.md#processing-data-flow), step 4).
+Output is bit-identical. Each channel keeps its own input history, which is
+as large as the filter's spectra, so the engine holds about one set of
+spectra more than the channel count instead of twice the channel count:
+memory falls by less than the channel count. Paths with different filters
+are unchanged.
+
+Baseline: `main` at `052e262`. Candidate: the PERF-35 branch. Both were
+built with the branch's `convolver_callback_benchmark` source, which gained
+`--layout each` (one mono filter laid out on each channel by
+`HostProcessor`, as the plug-ins play it) and a `prepared_mib` column (the
+heap the processor holds once prepared, from glibc's `mallinfo2`). Machine:
+a 4-vCPU Intel Xeon cloud VM at 2.30 GHz, Ubuntu 24.04, Clang 18.1,
+Release, PFFFT 1.3.2 (the Linux and Windows plug-ins' FFT), AVX2+FMA
+kernels. A 30 s filter at 48 kHz (1,440,000 taps of noise), Latency 0,
+64-frame callbacks, 2 s per run, five rounds alternating baseline and
+candidate. The table gives medians of the five runs: preparation from the
+`startup` scenario, callbacks from `warm`
+([raw data](../benchmarks/2026-12-07-perf35-shared-filters.csv)).
+
+| Channels | Filter | Preparation, ms | Prepared heap, MiB | Warm, ns per frame | Warm p99 callback, µs |
+| --- | --- | --- | --- | --- | --- |
+| 1 | mono | 16.5 → 16.3 | 23.1 → 23.1 | 111 → 108 | 54.5 → 54.2 |
+| 2 | mono on each channel | 35.0 → 24.4 | 45.5 → 34.5 | 216 → 214 | 73.8 → 74.2 |
+| 2 | a different filter per channel | 20.6 → 20.5 | 45.5 → 45.5 | 225 → 225 | 75.3 → 77.1 |
+| 8 | mono on each channel | 158 → 80 | 180 → 103 | 1,364 → 1,146 | 162 → 146 |
+| 8 | a different filter per channel | 137 → 126 | 180 → 180 | 1,334 → 1,275 | 155 → 153 |
+
+On eight channels a mono filter prepares in half the time and holds 43%
+less, and its callbacks cost 16% less, since the multiply-adds read one
+filter's spectra instead of eight. On two channels the saving is a third of
+the preparation and a quarter of the memory, with callbacks unchanged within
+the spread. The different-filter rows change only within the run-to-run
+spread (the eight-channel candidate's runs span 1,132 to 1,397 ns per frame).
+Before the change, a mono filter on each channel took longer to prepare than
+different filters, because `on_each_channel` copies the taps for each
+channel first; that copy remains, only while preparing.
+
+The filter's own spectra and their transforms fall by the channel count,
+eight sets to one, but the totals cannot: each channel's input history is
+allocated and cleared as before, and is as large as the spectra, and the
+per-channel tap copy remains. The independent review timed the parts on the
+same machine with FFTW: the copy took about 13 ms of an eight-channel
+preparation, and building the shared eight-channel engine took 53 ms
+against 16 ms for one channel, most of the difference the histories and
+comparing the copies. Removing the copy would mean preparing straight from
+the mono filter, a change to how `HostProcessor` lays a filter out, worth
+doing only if a measurement shows the 13 ms matters.
+
+The same change skips a delay line of zero frames. Against the branch
+without that skip (filter sharing in both), with a 4,096-tap mono filter on
+eight channels (Latency 0, 64-frame callbacks, `warm`, six alternating
+rounds of 2 s), warm callbacks cost 202 → 198 ns per frame (medians), lower
+in every round ([raw data](../benchmarks/2026-12-07-perf35-zero-delay.csv)).
+
+## Staggered instances
+
+PERF-55 (7 December 2026): every block size's last spread boundary falls
+on the same 64-frame callback, the one before each largest-block boundary,
+so an instance's costliest callbacks come once per largest block, and
+instances that start together have them on the same callbacks. Each
+`HostProcessor` now starts its engines' schedules at a point set by its
+place among the processors living at that moment, a multiple of 64 frames
+within the largest block
+([how it works](architecture.md#processing-data-flow), step 8). The first,
+or only, living instance is not shifted, so it plays exactly as the command
+line does; others, and a lone instance after a Latency change, differ by
+float rounding only, since the shift matches having played that much
+silence first.
+
+Baseline: the PERF-35 branch at `3c3cc91`. Candidate: the PERF-55 branch.
+Machine: the 4-vCPU Intel Xeon cloud VM at 2.30 GHz of
+[one filter shared](#one-filter-shared-by-several-paths), Clang 18.1,
+Release, PFFFT 1.3.2. Each instance played a stereo filter of noise
+(65,536 taps, as room correction) or a 30 s stereo reverb (1,440,000 taps
+fading at 35 dB a second), one path per channel, at Latency 0. All
+instances ran in series on one thread once every period of real time, as a
+host's audio thread does, for 4 s a run, three rounds alternating baseline
+and candidate. The table gives medians of the three rounds for the time of
+one callback of all the instances
+([raw data](../benchmarks/2026-12-07-perf55-staggered-instances.csv), from the
+prototype the repository's `convolver_instances_benchmark` came from).
+
+| Instances | Filter | Callback, frames | p99 callback, µs | p99.9, µs | Longest, µs | Mean, ns per frame and instance |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | correction | 64 | 38 → 41 | 84 → 104 | 187 → 299 | 193 → 181 |
+| 8 | correction | 64 | 293 → 164 | 525 → 308 | 1,711 → 1,538 | 188 → 175 |
+| 16 | correction | 64 | 561 → 323 | 867 → 440 | 2,043 → 611 | 196 → 176 |
+| 32 | correction | 64 | 1,031 → 665 | 1,422 → 2,132 | 2,407 → 4,718 | 177 → 203 |
+| 1 | 30 s reverb | 64 | 114 → 114 | 160 → 185 | 311 → 464 | 397 → 394 |
+| 8 | 30 s reverb | 64 | 917 → 432 | 1,263 → 840 | 3,545 → 1,920 | 386 → 435 |
+| 8 | 30 s reverb | 128 | 1,124 → 706 | 1,394 → 1,421 | 2,001 → 3,498 | 376 → 386 |
+
+The period is 1,333 µs at 64 frames and 2,667 µs at 128. Staggering lowered
+the p99 of every many-instance row, in every round: by 35–53% at 64 frames
+and 37% at 128. A lone instance is unchanged within the spread, since its
+schedule is not shifted. The p99.9, the longest callback and the mean
+moved both ways between rounds on this shared machine, so they show no
+effect either way; the 32-instance rows' worse p99.9 and longest came from
+two of the three candidate rounds. The repository's benchmark gave the same
+picture in a second run, with three more alternating rounds: 32
+correction instances 1,130 → 689 µs p99 and 11 → 7 late callbacks in 4 s,
+eight reverbs 1,079 → 456 µs and 9 → 3 late, with the mean 195 → 200 and
+476 → 459 ns per frame
+([raw data](../benchmarks/2026-12-07-perf55-instances-benchmark.csv)).
+
+A lone instance's costliest callback is set by its largest transforms,
+which staggering cannot move. A prototype that finished each block size's
+spread work a different number of boundaries early lowered a lone 30 s
+stereo reverb's costliest callback position (the mean over 4 s of each
+position in the largest block) at 64 frames by 9% in six alternating
+rounds, medians 99.9 → 90.7 µs, while the median of each round's mean
+callback rose from 16.5 to 18.3 µs (lower in two rounds) ([raw data](../benchmarks/2026-12-07-perf68-early-finish.csv)); a
+first run of three rounds that morning, not kept, gave 96–102 → 78–81 µs.
+It changes the command line's output by float rounding too. It is PERF-68
+in [TODO](../../TODO.md#fft-libraries-and-performance), which needs more
+work before jrp decides on the rounding.
+
 ## Supported workloads
 
 PERF-3's one measurement exercise (21 November 2026): callback times,
@@ -2276,6 +2410,38 @@ for run in 1 2 3; do for n in 4 8 12 16; do for b in build-before build; do
   $b/convolver_estimates_at_once_benchmark $n 30 1 | tail -n +2
 done; done; done
 for n in 1 4 8 16; do build/convolver_estimates_at_once_benchmark $n 30 0 manual | tail -1; done
+```
+
+### One filter shared by several paths
+
+Build `convolver_callback_benchmark` (Release, `-DCONVOLVER_BUILD_BENCHMARKS=ON`)
+from each revision, giving a revision from before PERF-35 the branch's
+`tests/native/callback_benchmark.cpp` first. Then alternate the two:
+
+```sh
+for round in 1 2 3 4 5; do for ch in 1 2 8; do for layout in each diagonal; do
+  for scenario in startup warm; do for build in build-main build-candidate; do
+    $build/convolver_callback_benchmark --scenario $scenario --layout $layout \
+      --taps 1440000 --inputs $ch --outputs $ch --block 0 --callback 64 --seconds 2 | tail -1
+  done; done
+done; done; done
+```
+
+### Staggered instances
+
+Build `convolver_instances_benchmark` (Release,
+`-DCONVOLVER_BUILD_BENCHMARKS=ON`) from each revision, giving a revision
+from before PERF-55 the branch's `tests/native/benchmarks/instances.cpp`
+and its `CMakeLists.txt` target first. Then alternate the two:
+
+```sh
+for round in 1 2 3; do
+  for args in "--instances 32" "--instances 8 --taps 1440000 --filter decaying"; do
+    for build in build-base build-candidate; do
+      $build/convolver_instances_benchmark $args --seconds 4 | tail -1
+    done
+  done
+done
 ```
 
 ### Supported workloads
