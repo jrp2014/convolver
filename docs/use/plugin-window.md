@@ -170,7 +170,7 @@ From the top, the window has:
   Reload once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
   host the project has changed, as choosing the file does. A reloaded list
-  is kept whole: an edit to an entry that does not play now is saved with
+  is kept whole: an edit to an entry that is not playing is saved with
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.

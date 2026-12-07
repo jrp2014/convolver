@@ -15,7 +15,7 @@
 
 - Plug-ins (EDGE-1): the window's Auto-Reload tooltip names lists as well
   as `.cfg` files, and the guides say that a reloaded list is kept whole:
-  an edit to an entry that does not play now is saved with the project, and
+  an edit to an entry that is not playing is saved with the project, and
   the entry that plays, unchanged, plays on without a break. See
   [the window](../docs/use/plugin-window.md#what-the-window-shows).
 
@@ -23,8 +23,8 @@
 
 - Tests (EDGE-1): `native.journeys` `list_reload` checks what Auto-Reload
   watches for a list, that an edit to an entry that does not play is kept
-  and saved while the playing entry keeps its history, and that a refused
-  reload keeps the last list. `examples.first_use` runs the list's
+  and saved while the playing entry keeps its history, and that a list
+  with a kept entry's IR missing is refused when read. `examples.first_use` runs the list's
   documented renders, each against the `expected.wav` beside its input
   (`--output-channels` is now allowed there), and the package smoke test
   renders the list and compares its shipped preset.

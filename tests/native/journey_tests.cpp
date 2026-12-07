@@ -362,7 +362,7 @@ void list_after_rate_change(const fs::path& dir) {
 // keeps the playing entry's history (its tail rings on), and the saved list
 // carries the edit, so a start at the edited entry's rate plays it, even
 // reopened without the files. An edit to the entry that plays starts it
-// afresh; a reload that fails keeps the last complete list.
+// afresh. A list with a kept entry's IR missing is refused when read.
 void list_reload(const fs::path& dir) {
     const std::vector<Taps> slow{{{3, 1.f}}, {{5, .5f}}}, fast{{{7, 1.f}}, {{11, .5f}}};
     const std::vector<Taps> edited{{{13, -1.f}}, {{17, .25f}}}, louder{{{7, 2.f}}, {{11, 1.f}}};
@@ -396,7 +396,8 @@ void list_reload(const fs::path& dir) {
     const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
     check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
                  "the list reloaded at 48 kHz");
-    // A reload that fails (an entry's IR gone) keeps the last complete list.
+    // A list with a kept entry's IR gone is refused when read, so a reload
+    // then has nothing to replace the list with.
     fs::rename(dir / "slow.wav", dir / "away.wav");
     {
         FilterFileFailure why;

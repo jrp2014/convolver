@@ -277,9 +277,10 @@ describe it:
 
 - A configuration list kept whole, playing the entry for each sample rate
   the host switches to (EDGE-1): automated tests check it in every format,
-  including Audacity 4.0.2's way of starting playback, the window's List
-  entry after a rate change and after reopening in REAPER's order, and
-  Auto-Reload of the whole list; the first-use list
+  including Audacity 4.0.2's way of starting playback. The shared layer's
+  tests and the VST3 tests also check the window's List entry after a rate
+  change and after reopening, in REAPER's order for VST3, and the shared
+  layer's Auto-Reload of the whole list. The first-use list
   (`examples/first-use/formats/`) is the one to try.
 - In Ardour: a mono filter on a Flexible-I/O track's VST3 plug-in (checked
   with Ardour 9 by automated tests, not in Ardour's window); Convolver's

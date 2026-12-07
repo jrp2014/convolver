@@ -203,12 +203,16 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
         # converter's output for its filter, under the shipped preset's own
         # name (PLUG-53: the tool stores the preset's name, by default its
         # file's, so a differently named output differs by that name only).
-        # EDGE-1: formats/ is a list; its own input picks its 96 kHz entry.
+        # EDGE-1: formats/ is a list; its own input picks its 96 kHz entry. A
+        # pull request's publishing dry run checks a candidate built before it
+        # with these scripts, so a package without it passes here;
+        # verify_artifact.py holds every new candidate to it.
+        listed = current or (relocated / 'examples/first-use/formats').is_dir()
         for name, source in (
             ('mono', 'impulse.wav'),
             ('stereo', 'filter.cfg'),
             ('crossover', 'filter.cfg'),
-            ('formats', 'formats.txt'),
+            *((('formats', 'formats.txt'),) if listed else ()),
         ):
             folder = relocated / 'examples/first-use' / name
             assert not (folder / 'README.md').exists() and not (folder.parent / 'README.md').exists()

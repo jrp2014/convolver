@@ -58,7 +58,8 @@ Convolver plays the entry made for the audio's sample rate and channels.
 Through the list, the stereo input gives the stereo filter's output, the
 96 kHz input gives the 96 kHz copy's, and the crossover's input gives the
 crossover's when six outputs are asked for (`--output-channels 6`; without
-it, the stereo filter, listed first, plays at 48 kHz stereo):
+it, the stereo filter, listed before the crossover, plays at 48 kHz
+stereo):
 
 <!-- first-use-example -->
 ```sh
