@@ -665,25 +665,6 @@ class Refused : public std::invalid_argument {
 };
 } // namespace
 
-namespace {
-// The dry signal when no filter plays (dry_signal_rule()), from what is kept:
-// a filter that does not suit (its counts decide too), or none after a failed
-// load (jrp, 7 November 2026): a kept crossover must not send full-range audio
-// to a driver, and nothing shows that a filter that failed to load was not
-// one. The same with one output: after a failed load Convolver stays silent
-// (jrp's answer, 7 November 2026, 19:42). An untouched instance passes its
-// input.
-HostDrySignal unplayed_dry(const Configuration* kept, bool failed,
-                           const HostLayout& host) noexcept {
-    if (host.inputs != host.outputs)
-        return HostDrySignal::host_counts;
-    if (kept)
-        return kept->input_channels == kept->output_channels ? HostDrySignal::present
-                                                             : HostDrySignal::filter_counts;
-    return failed ? HostDrySignal::failed_load : HostDrySignal::present;
-}
-} // namespace
-
 void HostFilter::refuse(HostFailureKind kind, Advice why, const HostRequest& request,
                         const Configuration* carried) {
     record(kind, std::move(why), request, carried);
@@ -849,29 +830,20 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             saved_failure = std::move(f);
         }
         if (host && install) {
-            // A kept filter that does not suit plays silence, with the dry
-            // signal dry_signal_rule() gives it once committed.
-            const bool kept_dry = kept_failure && unplayed_dry(accepted.filter.get(), true,
-                                                               *host) == HostDrySignal::present;
-            const auto unfiltered = kept_failure ? unfiltered_playback(*host, true, kept_dry)
+            // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
+            // suit plays silence, with no dry share and no bypass, as a
+            // failed first load does.
+            const auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
                                     : accepted.filter
                                         ? HostPlayback{}
                                         : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for
             // the new playback's warm-up (the Latency); the silent playback
-            // then takes over, with its dry share. Only a filter that suits
-            // the host, or an empty instance's input, is heard there: a
-            // filter kept before, or a failure, plays silence with at most
-            // a dry share and bypass, which muting would cut for the
-            // warm-up where the kept one carries them on (a host restoring
-            // the same preset again, as GarageBand does). Where the kept one
-            // has no dry signal and the one before had, those mute too.
-            const bool dry_before =
-                current_.filter && !plays_suiting() &&
-                unplayed_dry(&*current_.filter, true, *host) == HostDrySignal::present;
-            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing ||
-                                      (dry_before && !kept_dry);
+            // then takes over. Only a filter that suits the host, or an
+            // empty instance's input, is heard there: a filter kept before,
+            // or a failure, already plays silence.
+            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing;
             const auto before = counting ? counting->publications() : 0;
             try {
                 if (accepted.filter && !kept_failure) {
@@ -967,9 +939,8 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
     }
     if (auto m = mismatch(*filter, host, "the saved filter")) {
         a.failure = unsuited_failure(std::move(*m), accepted_, *filter);
-        // What dry_signal() gives once this failure is recorded.
-        a.playback = unfiltered_playback(
-            host, true, unplayed_dry(&*filter, true, host) == HostDrySignal::present);
+        // PLUG-84: silence, with no dry share or bypass (dry_signal_rule()).
+        a.playback = unfiltered_playback(host, true, false);
         return a;
     }
     a.notice = filter_notice(*filter, host, current_.silent);
@@ -1376,18 +1347,31 @@ std::string played_gain_words(GainMode mode, double db) {
 } // namespace
 
 HostDrySignal dry_signal_rule(const HostFilter& filter, const HostLayout& host) noexcept {
+    // PLUG-84 (jrp, 6 December 2026): a kept filter that does not suit the
+    // host has none, whatever the counts, as after a failed load.
+    if (filter.kept_unsuited())
+        return HostDrySignal::mismatch;
     const auto& f = filter.failure();
     const auto& c = filter.filter();
-    const auto counts = [](std::size_t inputs, std::size_t outputs) {
-        return inputs == outputs ? HostDrySignal::present : HostDrySignal::filter_counts;
-    };
     if (c && !(f && f->silent)) // A filter plays: its own counts (PLUG-23).
-        return counts(c->input_channels, c->output_channels);
-    // No filter plays; an empty instance passes its input.
-    return unplayed_dry(c ? &*c : nullptr, filter.failed() || (f && f->silent), host);
+        return c->input_channels == c->output_channels ? HostDrySignal::present
+                                                       : HostDrySignal::filter_counts;
+    // No filter plays. jrp, 7 November 2026: none after a failed load, as
+    // nothing shows that the filter that failed was not a crossover, also
+    // with one output (his answer of 19:42). A filter that could not be
+    // started has no processor at all. An empty instance passes its input.
+    if (host.inputs != host.outputs)
+        return HostDrySignal::host_counts;
+    if (c)
+        return c->input_channels == c->output_channels ? HostDrySignal::present
+                                                       : HostDrySignal::filter_counts;
+    return filter.failed() || (f && f->silent) ? HostDrySignal::failed_load
+                                               : HostDrySignal::present;
 }
 
 HostDrySignal dry_signal_before_host(const HostFilter& filter) noexcept {
+    if (filter.kept_unsuited())
+        return HostDrySignal::mismatch;
     const auto& f = filter.failure();
     const auto& c = filter.filter();
     if (!c)
@@ -1405,6 +1389,8 @@ const char* no_dry_reason(HostDrySignal rule) noexcept {
         return "the filter's inputs and outputs differ";
     case HostDrySignal::failed_load:
         return "a load failed and no filter is kept";
+    case HostDrySignal::mismatch:
+        return "the filter does not suit the host's audio settings";
     case HostDrySignal::host_counts:
         return "inputs and outputs differ";
     }
@@ -1530,15 +1516,14 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             break;
         }
         if (filter.waits_for_settings() && f) {
-            // PLUG-44 (jrp, 21 November 2026): what plays first, as for a
-            // load failure, then what the kept filter waits for.
-            line.text =
-                (bypass_dry ? std::string("Bypass is on: only the dry signal plays. Waiting for ")
-                 : !host    ? std::string("Filter kept, waiting for ")
-                 : dry_known && !unfiltered_sound(settings, false).silent
-                     ? std::string("Only the dry signal plays, waiting for ")
-                     : std::string("Silent, waiting for ")) +
-                waited_for(*f, host) + details;
+            // PLUG-44 (jrp, 21 November 2026): what plays first, then what
+            // the kept filter waits for. PLUG-84 (jrp, 6 December 2026):
+            // silence, also with bypass on, which the line says so that
+            // the user does not look for a fault in bypass.
+            line.text = (!host      ? std::string("Filter kept, waiting for ")
+                         : bypassed ? std::string("Silent, bypass too, waiting for ")
+                                    : std::string("Silent, waiting for ")) +
+                        waited_for(*f, host) + details;
             break;
         }
         const auto ignored = host ? ignored_inputs(*c, *host, "-") : std::string();

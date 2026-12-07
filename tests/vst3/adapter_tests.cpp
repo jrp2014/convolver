@@ -290,7 +290,21 @@ void edge_cases() {
     MemoryStream wrong;
     write_state(&wrong, mismatch);
     wrong.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(p.setState(&wrong) != kResultOk, "active sample rate mismatch accepted");
+    // PLUG-84 (jrp, 6 December 2026): valid restored state is kept, silent,
+    // even while active, and judged at each start; restoring the earlier
+    // state brings it back.
+    require(p.setState(&wrong) == kResultOk, "active sample rate mismatch refused");
+    {
+        MemoryStream kept;
+        require(p.getState(&kept) == kResultOk, "kept state snapshot");
+        kept.seek(0, IBStream::kIBSeekSet, nullptr);
+        require(read_state(&kept).configuration->sample_rate == 44100,
+                "the kept 44.1 kHz state is not what is saved");
+        MemoryStream back;
+        write_state(&back, saved);
+        back.seek(0, IBStream::kIBSeekSet, nullptr);
+        require(p.setState(&back) == kResultOk, "the 48 kHz state refused again");
+    }
     MemoryStream damaged;
     unsigned zero = 0;
     damaged.write(&zero, 4, nullptr);
@@ -726,33 +740,27 @@ void restored_while_host_settles() {
                 const float want = i == L ? expected[c][0] : i == L + 1 ? expected[c][1] : 0.f;
                 need(std::abs(outs[c][i] - want) < 1e-5, "routing on six channels");
             }
-        // Once the host has played with its buses, a preset that does not
-        // suit them is refused and the crossover keeps playing.
+        // Before PLUG-84, once the host had played with its buses, a preset
+        // that did not suit them was refused and the crossover kept
+        // playing. PLUG-84 (jrp, 6 December 2026): it is kept, silent with
+        // the reason, and saved, as the host's preset menu then shows it.
         convolver::HostState stereo_filter;
         stereo_filter.configuration =
             convolver::Configuration{48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{1, 1}}}}};
         MemoryStream preset;
         need(write_state(&preset, stereo_filter), "encode a stereo preset");
         preset.seek(0, IBStream::kIBSeekSet, nullptr);
-        need(p.setState(&preset) == kResultFalse,
-             "a stereo preset was accepted on six settled outputs");
+        need(p.setState(&preset) == kResultOk,
+             "a stereo preset was refused on six settled outputs");
         const auto f = p.failure();
-        need(f && !f->silent, "the refused preset silenced the crossover");
-        // Restarted on the same buses, the host has still played with
-        // them: the preset is refused before any new audio too.
-        p.setProcessing(false);
-        p.setActive(false);
-        need(p.setActive(true) == kResultOk, "restart on six channels");
-        p.setProcessing(true);
-        preset.seek(0, IBStream::kIBSeekSet, nullptr);
-        need(p.setState(&preset) == kResultFalse,
-             "a stereo preset was accepted after a restart on the same buses");
+        need(f && f->silent && f->kind == convolver::HostFailureKind::channels,
+             "the kept stereo preset gives no reason for its silence");
         MemoryStream kept;
         need(p.getState(&kept) == kResultOk, "save");
         kept.seek(0, IBStream::kIBSeekSet, nullptr);
         const auto restored = read_state(&kept).configuration;
-        need(restored && restored->input_channels == 2 && restored->output_channels == 6,
-             "the crossover is not what is saved");
+        need(restored && restored->input_channels == 2 && restored->output_channels == 2,
+             "the kept stereo preset is not what is saved");
         p.setProcessing(false);
         p.setActive(false);
         p.terminate();
@@ -896,25 +904,27 @@ void speaker_arrangements() {
             "7.1 Music buses kept the notice");
     play_block(p, 8, 8, 64);
     // Changing only the arrangement keeps the host's configuration known: a
-    // preset at the wrong rate is still refused and the working filter kept.
+    // preset at the wrong rate is judged at once. PLUG-84: it is kept,
+    // silent with the reason, rather than refused.
     require(p.setActive(false) == kResultOk &&
                 p.setBusArrangements(&cine, 1, &cine, 1) == kResultOk,
             "back to 7.1 Cine buses");
     saved.configuration->sample_rate = 44100;
     MemoryStream wrong_rate;
     write_rewound_state(wrong_rate, saved, "encode 44.1 kHz state");
-    require(p.setState(&wrong_rate) == kResultFalse,
-            "wrong-rate preset accepted after an arrangement change");
+    require(p.setState(&wrong_rate) == kResultOk && p.failure() && p.failure()->silent &&
+                p.failure()->kind == convolver::HostFailureKind::sample_rate,
+            "wrong-rate preset not judged at once after an arrangement change");
     MemoryStream kept;
-    require(p.getState(&kept) == kResultOk, "save after refused preset");
+    require(p.getState(&kept) == kResultOk, "save after the kept preset");
     kept.seek(0, IBStream::kIBSeekSet, nullptr);
-    require(read_state(&kept).configuration->sample_rate == 48000,
-            "refused preset replaced the working filter");
+    require(read_state(&kept).configuration->sample_rate == 44100,
+            "the kept preset is not what is saved");
     p.terminate();
 }
 // JUCE-based hosts (and pluginval) call setupProcessing with placeholder values
 // before restoring a project's state at its real rate. Until the plug-in has
-// been activated, setupProcessing is not binding: the state must be kept.
+// been activated, setupProcessing is not binding: the state is kept unjudged.
 void placeholder_setup() {
     HostApplication context;
     Processor p;
@@ -948,13 +958,16 @@ void placeholder_setup() {
     for (int i = 0; i < 512; ++i)
         require(out_left[i] == 0 && std::abs(out_right[i] - (i == L ? .5f : 0.f)) < 1e-6,
                 "state restored after a placeholder setup does not play");
-    // Now the rate is committed: a mismatch while inactive is rejected at once.
+    // Now audio has played at that rate: a mismatch while inactive is judged
+    // at once, and (PLUG-84) kept, silent with the reason.
     p.setProcessing(false);
     p.setActive(false);
     saved.configuration->sample_rate = 44100;
     MemoryStream wrong;
     write_rewound_state(wrong, saved, "encode 44.1 kHz state");
-    require(p.setState(&wrong) != kResultOk, "mismatch after activation accepted while inactive");
+    require(p.setState(&wrong) == kResultOk && p.failure() &&
+                p.failure()->kind == convolver::HostFailureKind::sample_rate,
+            "mismatch after audio played not judged at once while inactive");
     p.terminate();
 }
 // A host that stops and restarts processing during a crossfade resets the
@@ -1150,10 +1163,12 @@ void failure_records() {
             "newer state not recorded");
     require(p.setState(stream(good).get()) == kResultOk && !p.failure(),
             "a good state did not clear the failure");
-    // A failed replacement keeps the working filter and says so.
+    // A failed replacement keeps the working filter and says so (PLUG-84:
+    // restored state is refused only for itself, here for more inputs than
+    // this plug-in takes).
     auto crossover = good;
-    crossover.configuration->output_channels = 6;
-    require(p.setState(stream(crossover).get()) == kResultFalse, "2->6 state accepted on 2x2");
+    crossover.configuration->input_channels = 9;
+    require(p.setState(stream(crossover).get()) == kResultFalse, "9-input state accepted");
     f = p.failure();
     require(f && f->kind == HostFailureKind::channels && f->request.number == 6 && !f->silent,
             "failed replacement not recorded");
@@ -1180,7 +1195,7 @@ void failure_records() {
 std::filesystem::path process_log;
 // VST3-9: a host rate that is not a whole number of hertz (48000/1.001, a
 // pull-down rate) is accepted, and matched strictly: no filter suits it, so
-// the plug-in keeps its filter, plays silence (bypass still plays the input),
+// the plug-in keeps its filter, plays silence (bypass too, PLUG-84),
 // names both rates, and plays the filter again when the host returns to its
 // rate. Only floating-point rounding of a whole rate counts as that rate.
 void fractional_rates() {
@@ -1225,7 +1240,8 @@ void fractional_rates() {
                 f->message.cause.find("whole number of hertz") != std::string::npos,
             "fractional rate mismatch not explained with both rates");
     require(logged("Started at 47952.04795 Hz, 2 in, 2 out"), "fractional rate not logged");
-    // Silence, and bypass still plays the input (delayed by the latency).
+    // Silence, with bypass on too (PLUG-84, jrp, 6 December 2026: a kept
+    // filter that does not suit the host has no dry signal).
     p.setProcessing(true);
     std::array<float, 512> left{}, right{}, out_left{}, out_right{};
     left.fill(1);
@@ -1260,7 +1276,7 @@ void fractional_rates() {
     play(2);
     require(all(0, 0), "a fractional rate played the filter");
     play(3, true);
-    require(all(1, -1), "bypass at a fractional rate does not play the input");
+    require(all(0, 0), "bypass at a fractional rate plays the input");
     play(1, false);
     play(2);
     require(all(0, 0), "not silent again after bypass");
@@ -1320,11 +1336,13 @@ void fractional_rates() {
 // PLUG-42 (jrp, 21 November 2026), jrp's two tests through VST3. Ardour 8.4
 // restarts the plug-in with the outputs set in Pin Connections a little after
 // they are set, and a preset loaded in between met the old stereo buses while
-// the host played. With nothing playing it is kept, saved as the filter, and
-// plays once the host restarts the plug-in with buses that suit it. With a
-// filter playing, a preset that does not suit is refused, the refusal says the
-// playing filter stays selected, and a restart with the refused preset's
-// buses does not switch to it.
+// the host played. It is kept, saved as the filter, and plays once the host
+// restarts the plug-in with buses that suit it. PLUG-84 (jrp, 6 December
+// 2026): so also with a filter playing, as restored state is never refused
+// for the host's settings; before PLUG-84 it was refused there, and the
+// refusal of a file chosen in the window while a filter plays is what keeps
+// that rule (native.host kept_unless_one_plays, and this file's report case,
+// "a wrong-rate file accepted").
 void kept_until_channels_fit() {
     const convolver::test_log::LogSince log(process_log);
     const auto contains = [](const std::string& text, const char* part) {
@@ -1392,8 +1410,8 @@ void kept_until_channels_fit() {
                     "a stereo preset refused with nothing playing");
             require(contains(p.status().text, "Silent, waiting for 2 in, 2 out"),
                     ("kept stereo preset: " + p.status().text).c_str());
-            require(contains(log.text(), "No other filter was playing, so it was not refused: it "
-                                         "waits for audio settings that suit it"),
+            require(contains(log.text(), "Convolver keeps a restored project or preset whatever "
+                                         "the host's audio settings"),
                     "the log does not say the kept preset waits");
             require(saved_outputs(p) == 2, "the kept preset not saved as the filter");
             restart_with(p, stereo);
@@ -1402,20 +1420,17 @@ void kept_until_channels_fit() {
             require(contains(p.status().text, "Filter loaded"),
                     ("stereo buses: " + p.status().text).c_str());
         } else {
-            // 2. A filter plays: the stereo preset is refused and stays so.
-            require(p.setState(state_of(stereo_filter).get()) != kResultOk,
-                    "a stereo preset accepted while a mono filter played");
-            require(contains(log.text(), "The filter Convolver has now stays selected when the "
-                                         "host restarts the plug-in, even with settings that "
-                                         "suit this one"),
-                    "the refusal does not say the playing filter stays selected");
-            restart_with(p, one);
-            require(std::abs(play_ones(p, 1) - .5f) < 1e-5 && saved_outputs(p) == 1,
-                    "a restart with the same buses switched filters");
-            // The mono filter, on each channel, not the refused one.
+            // 2. A filter plays: the stereo preset is kept all the same,
+            // silent on the mono buses, saved, and plays once they suit it.
+            require(p.setState(state_of(stereo_filter).get()) == kResultOk,
+                    "a stereo preset refused while a mono filter played");
+            require(contains(p.status().text, "Silent, waiting for 2 in, 2 out"),
+                    ("kept over a playing filter: " + p.status().text).c_str());
+            require(play_ones(p, 1) == 0 && saved_outputs(p) == 2,
+                    "the kept preset not silent and saved");
             restart_with(p, stereo);
-            require(std::abs(play_ones(p, 2) - .5f) < 1e-5 && saved_outputs(p) == 1,
-                    "a restart with the refused preset's buses switched to it");
+            require(std::abs(play_ones(p, 2) - .25f) < 1e-5 && saved_outputs(p) == 2,
+                    "the kept preset does not play once the buses suit it");
         }
         p.setProcessing(false);
         p.setActive(false);
@@ -1455,16 +1470,22 @@ void bypassed_log_lines() {
     flush.inputParameterChanges = &on;
     require(p.process(flush) == kResultOk, "bypassed log bypass");
     play_block(p, 2, 2, 64);
-    require(p.setState(stream(wrong).get()) == kResultFalse &&
-                logged("Not loaded; the previous filter is kept (bypass is on): the filter is "
-                       "for 44100 Hz"),
+    // A replacement refused while bypassed (here, a filter with more
+    // channels than this plug-in takes; PLUG-84 keeps restored state that
+    // only does not suit the host).
+    auto too_wide = good;
+    too_wide.configuration->input_channels = 9;
+    require(p.setState(stream(too_wide).get()) == kResultFalse &&
+                logged("Not loaded; the previous filter is kept (bypass is on): the filter has "
+                       "9 inputs"),
             "a refused replacement while bypassed is logged as playing");
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
                 logged("blocks of up to 64 frames. Bypass is on: the input plays unfiltered. "
                        "Loaded: "),
             "a start while bypassed is logged as playing the filter");
-    // Another rate, before audio plays: restored state that does not suit is
-    // kept until it does, and the bypass it was saved with (step 1b) plays.
+    // Another rate: restored state that does not suit is kept until it
+    // does, with the bypass it was saved with (step 1b), which plays silence
+    // there (PLUG-84).
     setup.sampleRate = 96000;
     require(p.setActive(false) == kResultOk && p.setupProcessing(setup) == kResultOk &&
                 p.setActive(true) == kResultOk,
@@ -1473,7 +1494,7 @@ void bypassed_log_lines() {
     kept.bypass = true;
     require(
         p.setState(stream(kept).get()) == kResultOk &&
-            logged("so Convolver keeps it until they do. Bypass is on: only the dry signal plays."),
+            logged("so Convolver keeps it until they do. Bypass is on: the outputs are silent."),
         "a kept filter while bypassed is logged as playing");
     p.setActive(false);
     p.terminate();
@@ -1581,8 +1602,8 @@ void status_and_log() {
     auto wrong = good;
     wrong.configuration->sample_rate = 44100;
     // A wrong-rate preset as the first load: silence, said in the window and
-    // explained in the log. With nothing playing it is kept rather than
-    // refused (PLUG-42), and the log says it waits for settings that suit it.
+    // explained in the log. Restored state is kept rather than refused
+    // (PLUG-84), and the log says it waits for settings that suit it.
     require(p.setState(stream(wrong).get()) == kResultOk, "status wrong rate refused");
     // DIAG-28: Mismatch, as nothing failed to load.
     require(shown() == "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the "
@@ -1591,10 +1612,12 @@ void status_and_log() {
             "kept first load not shown");
     require(contains(log_text(), "The filter does not suit the host's present audio settings, "
                                  "so Convolver keeps it until they do. Convolver plays silence. "
-                                 "The filter is for "
+                                 "The saved filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz. Cause: Convolver "
                                  "never resamples") &&
-                contains(log_text(), convolver::kept_rather_than_refused_sentence),
+                contains(log_text(), "Convolver keeps a restored project or preset whatever the "
+                                     "host's audio settings, and checks it each time the host "
+                                     "starts the plug-in."),
             ("kept first load not logged: " + log_text()).c_str());
     require(p.setState(stream(good).get()) == kResultOk &&
                 shown() == "Filter loaded: 48000 Hz, 2 in, 2 out." &&
@@ -1604,13 +1627,16 @@ void status_and_log() {
                 contains(log_text(), ": Loaded a filter for 48000 Hz, 2 in, 2 out. Restored "
                                      "settings: gain "),
             "good load not shown or logged");
-    // Wrong preset while a filter plays: the filter keeps playing, and both say so.
-    require(
-        p.setState(stream(wrong).get()) == kResultFalse &&
-            contains(shown(), "Load failed, previous filter kept: the filter is for 44100 Hz") &&
-            contains(log_text(), "Not loaded; the previous filter keeps playing: the filter is "
-                                 "for 44100 Hz"),
-        "refused replacement not shown or logged");
+    // A preset refused while a filter plays (PLUG-84: for itself, here more
+    // inputs than this plug-in takes): the filter keeps playing, and both
+    // say so.
+    auto wide = good;
+    wide.configuration->input_channels = 9;
+    require(p.setState(stream(wide).get()) == kResultFalse &&
+                contains(shown(), "Load failed, previous filter kept: the filter has 9 in") &&
+                contains(log_text(), "Not loaded; the previous filter keeps playing: the filter "
+                                     "has 9 inputs"),
+            "refused replacement not shown or logged");
     MemoryStream damaged;
     const std::array<unsigned char, 16> junk{12, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     damaged.write(const_cast<unsigned char*>(junk.data()), 16, nullptr);
@@ -1714,7 +1740,7 @@ void status_and_log() {
     // over "Load failed"; an accepted load releases the signal.
     {
         require(p.setState(stream(good).get()) == kResultOk &&
-                    p.setState(stream(wrong).get()) == kResultFalse &&
+                    p.setState(stream(wide).get()) == kResultFalse &&
                     status() == convolver::HostStatus::load_failed,
                 "refused replacement before invalid input");
         std::array<float, 64> left{}, right{};
@@ -3789,10 +3815,13 @@ void refused_state_keeps_parameters() {
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "refused state: buses");
     activate_audio_buses(p);
-    const auto state_at = [](int rate, std::size_t latency, double gain_db) {
+    // PLUG-84: restored state is refused only for itself (here, more
+    // inputs than this plug-in takes), never for the host's settings.
+    const auto state_at = [](int rate, std::size_t latency, double gain_db,
+                             std::size_t inputs = 1) {
         convolver::HostState state;
         state.configuration =
-            convolver::Configuration{rate, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
+            convolver::Configuration{rate, inputs, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
         state.settings.emplace();
         state.settings->latency = latency;
         state.settings->gain_db = gain_db;
@@ -3818,8 +3847,8 @@ void refused_state_keeps_parameters() {
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024,
             "refused state: Latency 1024 before");
     const auto edits = handler.edits.size();
-    auto other_rate = state_at(44100, 0, 0);
-    require(restore(*other_rate) != kResultOk, "refused state: the 44.1 kHz preset was accepted");
+    auto other_rate = state_at(48000, 0, 0, 9);
+    require(restore(*other_rate) != kResultOk, "refused state: the 9-input preset was accepted");
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024,
             ("refused state: the parameter shows Latency " + std::to_string(shown_latency()) +
              " while the processor plays " + std::to_string(p.getLatencySamples()))
@@ -3854,22 +3883,12 @@ void refused_state_keeps_parameters() {
              std::to_string(shown_latency()) + " while " + std::to_string(p.getLatencySamples()) +
              " plays")
                 .c_str());
-    // A refusal is about one restore, not about the state's bytes (Codex's
-    // review): the same preset, refused at 48 kHz, restored controller first
-    // once the host runs at 44.1 kHz, is accepted and shows its own settings.
+    // Codex's review had a refusal follow one restore, not the state's
+    // bytes: a preset refused at 48 kHz was accepted once the host ran at
+    // 44.1 kHz. PLUG-84 retired that case: restored state is now refused
+    // only for itself, so the same bytes always meet the same answer.
     require(restore(*other_rate) != kResultOk && shown_latency() == 512,
-            "refused state: the 44.1 kHz preset again");
-    p.setActive(false);
-    ProcessSetup slower{kRealtime, kSample32, 512, 44100};
-    require(p.setupProcessing(slower) == kResultOk && p.setActive(true) == kResultOk,
-            "refused state: activate at 44.1 kHz");
-    play_block(p, 1, 1, 64);
-    require(controller_first(*other_rate) == kResultOk && p.settings().latency == 0 &&
-                shown_latency() == 0 && c.getParamNormalized(gain_id) == normalized_gain(0),
-            ("refused state, controller first: the preset refused before, accepted now, shows " +
-             std::to_string(shown_latency()) + " while " + std::to_string(p.settings().latency) +
-             " plays")
-                .c_str());
+            "refused state: the 9-input preset again");
     require(handler.edits.size() == edits, "refused state: following what plays is an edit");
     p.setActive(false);
     c.terminate();
@@ -4408,6 +4427,16 @@ void saved_filter_name() {
                 "44.1 kHz preset");
         play_block(at44.p, 1, 1, 64); // PLUG-27: refused only while the host plays audio.
         require(at44.c.load_file(other.string()) == false, "a 48 kHz file loaded at 44.1 kHz");
+        // PLUG-84: restored state is refused only for itself, so the
+        // component state that is refused has more inputs than the plug-in
+        // takes; the controller state still names slow.wav.
+        slow_component.seek(0, IBStream::kIBSeekSet, nullptr);
+        auto refused = read_state(&slow_component);
+        refused.configuration->input_channels = 9;
+        refused.configuration->input_delays.assign(9, 0);
+        slow_component.setSize(0);
+        slow_component.seek(0, IBStream::kIBSeekSet, nullptr);
+        require(write_state(&slow_component, refused), "encode the refused preset");
     }
     {
         NamedInstance hall48;
@@ -4432,7 +4461,7 @@ void saved_filter_name() {
                     playing.c.setState(&controller) == kResultOk,
                 "restore room.wav");
         require(shown(playing.c.report()).filter_name == "room.wav", "room.wav not restored");
-        play_block(playing.p, 1, 1, 512); // Playing, so a preset for 44.1 kHz is refused.
+        play_block(playing.p, 1, 1, 512);
         slow_component.seek(0, IBStream::kIBSeekSet, nullptr);
         slow_controller.seek(0, IBStream::kIBSeekSet, nullptr);
         if (controller_first) {
@@ -5675,10 +5704,12 @@ void edits_survive_late_answer() {
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "late answer: buses");
     activate_audio_buses(p);
-    const auto state_at = [](int rate, convolver::HostSettings settings) {
+    // PLUG-84: restored state is refused only for itself (here, more
+    // inputs than this plug-in takes), never for the host's settings.
+    const auto state_at = [](int rate, convolver::HostSettings settings, std::size_t inputs = 1) {
         convolver::HostState state;
         state.configuration =
-            convolver::Configuration{rate, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
+            convolver::Configuration{rate, inputs, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
         state.settings = settings;
         auto stream = std::make_unique<MemoryStream>();
         require(write_state(stream.get(), state), "late answer: encode");
@@ -5725,12 +5756,12 @@ void edits_survive_late_answer() {
     };
     require(p.getLatencySamples() == 1024 && shown_latency() == 1024, apart("before").c_str());
     const auto edits = handler.edits.size();
-    // A preset for 44.1 kHz from the host's menu: refused, but the
+    // A preset with 9 inputs from the host's menu: refused, but the
     // controller mirrors it until the processor's answer arrives.
     auto other_rate = state_at(
-        44100,
-        {.gain_db = 0, .mix = .25, .latency = 0, .gain_mode = convolver::GainMode::estimate});
-    require(restore(*other_rate) != kResultOk, "late answer: the 44.1 kHz preset was accepted");
+        48000, {.gain_db = 0, .mix = .25, .latency = 0, .gain_mode = convolver::GainMode::estimate},
+        9);
+    require(restore(*other_rate) != kResultOk, "late answer: the 9-input preset was accepted");
     // Before that answer, the user chooses Latency 256, Gain -12 dB and No
     // clipping, but leaves Mix.
     require(c.setParamNormalized(latency_id, normalized_latency(256)) == kResultOk &&
@@ -5865,20 +5896,21 @@ void edits_before_controller_first_restore() {
         check(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "activate");
         play_block(p, 1, 1, 64);
         deliver();
-        // A 44.1 kHz preset, the processor first: refused, and the lost
-        // Latency must not keep the refused preset's 0 on show.
+        // A preset with 9 inputs, the processor first: refused (PLUG-84:
+        // restored state is refused only for itself), and the lost Latency
+        // must not keep the refused preset's 0 on show.
         auto other_rate = state_with(0);
         {
             other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
             auto state = read_state(other_rate.get());
-            state.configuration->sample_rate = 44100;
+            state.configuration->input_channels = 9;
             other_rate = std::make_unique<MemoryStream>();
-            check(write_state(other_rate.get(), state), "encode 44.1 kHz");
+            check(write_state(other_rate.get(), state), "encode 9 inputs");
         }
         other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
-        check(p.setState(other_rate.get()) != kResultOk, "the 44.1 kHz preset was accepted");
+        check(p.setState(other_rate.get()) != kResultOk, "the 9-input preset was accepted");
         other_rate->seek(0, IBStream::kIBSeekSet, nullptr);
-        check(c.setComponentState(other_rate.get()) == kResultOk, "the controller's 44.1 kHz");
+        check(c.setComponentState(other_rate.get()) == kResultOk, "the controller's 9-input");
         deliver();
         check(latency_frames(c.getParamNormalized(latency_id)) == 1024 &&
                   p.getLatencySamples() == 1024,
@@ -6055,16 +6087,17 @@ void accepted_restore_beats_queued_edit() {
 // 2. A host restores the controller first, so the request for preset A
 //    arrives before the processor accepts A, which leaves nothing to
 //    compare later. The user then chooses Latency 256 and a filter file,
-//    and the host restores A again, which the processor refuses (A is
-//    for 44.1 kHz, the host now plays 48 kHz). The refused preset must not
-//    bring back A's 512: the user's 256 plays and is shown (VST3-18).
+//    and the host restores A again. Before PLUG-84 the processor refused
+//    it (A is for 44.1 kHz, the host now plays 48 kHz), and the refused
+//    preset must not bring back A's 512 (VST3-18; sequence 5 keeps that
+//    check). PLUG-84 keeps A, so A's 512 is what plays, shows and is saved.
 // 3. A deferring host restores preset P (512), the user chooses 256, and
 //    the host restores P again: the first request must not use up the
 //    second's comparison (the independent review).
 // 4. A deferring host restores P twice, then the user chooses 256 and the
 //    host restores P a third time.
 // 5. A deferring host: the user chooses 256, the host restores P (512),
-//    then a 44.1 kHz preset, which the processor refuses. The refusal
+//    then a preset with 9 inputs, which the processor refuses. The refusal
 //    leaves P playing, so P's 512 wins over the earlier choice (jrp's
 //    review of PR #279 at 13a6e1a: everything ended at 256).
 // Each checks the action that should win: the filter the processor saves,
@@ -6101,10 +6134,11 @@ void accepted_restore_follows_its_own_request() {
             SpeakerArrangement mono = SpeakerArr::kMono;
             check(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "buses");
             activate_audio_buses(p);
-            const auto state_with = [&](int rate, float tap, std::size_t latency) {
+            const auto state_with = [&](int rate, float tap, std::size_t latency,
+                                        std::size_t inputs = 1) {
                 convolver::HostState state;
-                state.configuration =
-                    convolver::Configuration{rate, 1, 1, 0, {}, {}, {{{tap}, {{0, 1}}, {{0, 1}}}}};
+                state.configuration = convolver::Configuration{
+                    rate, inputs, 1, 0, {}, {}, {{{tap}, {{0, 1}}, {{0, 1}}}}};
                 state.settings.emplace();
                 state.settings->latency = latency;
                 auto stream = std::make_unique<MemoryStream>();
@@ -6163,9 +6197,9 @@ void accepted_restore_follows_its_own_request() {
                 deliver();
                 activate();
                 c.setParamNormalized(latency_id, normalized_latency(256));
-                auto preset = state_with(48000, .75f, 512), other = state_with(44100, .25f, 0);
+                auto preset = state_with(48000, .75f, 512), other = state_with(48000, .25f, 0, 9);
                 check(restore(*preset) == kResultOk, "preset P");
-                check(restore(*other) != kResultOk, "the 44.1 kHz preset was accepted");
+                check(restore(*other) != kResultOk, "the 9-input preset was accepted");
                 expected = 512;
             } else {
                 auto a = state_with(44100, .5f, 512);
@@ -6175,9 +6209,9 @@ void accepted_restore_follows_its_own_request() {
                 c.setParamNormalized(latency_id, normalized_latency(256));
                 check(c.load_file(room.string()) && p.getLatencySamples() == 256,
                       "the chosen file");
-                check(restore(*a) != kResultOk, "preset A was accepted at 48 kHz");
-                expected = 256;
-                expected_tap = 0;
+                check(restore(*a) == kResultOk, "preset A was refused at 48 kHz");
+                expected = 512;
+                expected_tap = .5f;
             }
             deliver();
             c.report();

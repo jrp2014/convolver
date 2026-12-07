@@ -361,14 +361,13 @@ HostLayout Processor::layout() const {
     set_host_rate(host, processSetup.sampleRate); // VST3-9: kept exactly, never truncated.
     return host;
 }
-// The host's configuration is known once the plug-in has been activated with
-// it, and stays known while the rate and buses are unchanged. setupProcessing
-// is not binding on its own: JUCE-based hosts (pluginval among them) call it
-// with placeholder values before restoring a project's state at another rate.
-// Until then, restored state is kept and checked at activation (the shared
+// The host's configuration is known while the plug-in is active, and after a
+// stop while the rate and buses are those of the last start that processed
+// audio (HostSettling; PLUG-39 step 2, PLUG-84). setupProcessing is not
+// binding on its own: JUCE-based hosts (pluginval among them) call it with
+// placeholder values before restoring a project's state at another rate.
+// Restored state is always kept and judged at each activation (the shared
 // adapter contract's "state that arrives before the host is configured").
-// For restored state, install() also waits until audio has played with them
-// (HostSettling, HostBinding::activation; PLUG-39 step 2).
 std::optional<HostLayout> Processor::known_layout() const {
     return settling_.known(layout());
 }
@@ -395,8 +394,6 @@ tresult Processor::activate(TBool state) {
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
             publish_timing();
-            // Audio played with these rate and buses before still counts:
-            // only a new configuration needs the host to play again.
             settling_.started(now);
             // What plays and why: a filter restored before the host's rate
             // and buses were known may not suit them.
@@ -901,14 +898,9 @@ tresult Processor::load_state(IBStream* stream) {
 HostLoadCheck Processor::load_check(HostRequestKind kind) const noexcept {
     // A file chosen in the window is refused for not suiting the host only
     // while the host plays audio through the plug-in (PLUG-27); otherwise it
-    // is kept and checked at the next activation, as a preset is.
-    // Restored state is refused for not suiting the host only once the host
-    // has also played audio with it, and never when the host says it is
-    // restoring a project: hosts start the plug-in on placeholder buses
-    // before they restore a project (REAPER: stereo, then the track's six
-    // channels; jrp's crossover retest, 7 November 2026). Until then a
-    // restored filter that does not suit is kept, silent, and checked again
-    // at the next activation (HostSettling::check()).
+    // is kept and checked at the next activation, as a preset is. PLUG-84:
+    // restored state is always kept, silent while it does not suit, and
+    // judged again at each activation (HostSettling::check()).
     return settling_.check(kind);
 }
 std::optional<HostSettings> Processor::install(HostState next, const HostRequest& request) {

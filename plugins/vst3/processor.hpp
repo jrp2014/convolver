@@ -402,14 +402,11 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
     bool active_ = false;
-    // PLUG-39 step 2: when the host has settled its rate and buses. A start
-    // binds them while they stay the same (setupProcessing alone is not
-    // binding), and restored state is refused for not suiting them only once
-    // process() has played audio with them: until then the host may still be
-    // changing its buses (REAPER starts the plug-in on stereo buses before it
-    // restores a project and gives it the track's). Under control_, except
+    // PLUG-39 step 2, PLUG-84: when the host's rate and buses count as
+    // known, and whether it plays audio through the plug-in now
+    // (setupProcessing alone is not a start). Under control_, except
     // played(), which process() calls.
-    HostSettling settling_{HostBinding::activation};
+    HostSettling settling_;
     // VST3-26, under control_: PairView::generation. PairView::restored_at.
     std::uint64_t generation_ = 0;
     std::atomic<std::uint64_t> restored_at_{0};

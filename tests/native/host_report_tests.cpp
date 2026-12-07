@@ -212,8 +212,9 @@ void cases() {
          HostStatus::load_failed,
          {"The saved state could not be read. Convolver plays silence."},
          {"load a Convolver preset", "only the dry signal", "The filter is kept"}},
-        // A kept filter with equal counts that does not suit the host still
-        // passes the dry signal at Mix 50%.
+        // PLUG-84 (jrp, 6 December 2026): a kept filter with equal counts
+        // that does not suit the host plays silence at Mix 50% too (before
+        // PLUG-84 it passed the dry share), and the report says why.
         {"wrong rate, Mix 50%",
          [] {
              HostFilter f(8);
@@ -222,8 +223,8 @@ void cases() {
              return host_report(f, facts(HostLayout{44100, 2, 2}, {0, .5}));
          },
          HostStatus::mismatch,
-         {"With Mix at 50% wet, only the dry signal plays: the input at -6.0 dB."},
-         {"no dry signal"}},
+         {"Convolver plays silence."},
+         {"only the dry signal"}},
         {"refused replacement",
          [&] {
              HostFilter f(8);
@@ -317,9 +318,10 @@ void cases() {
              bypassed.bypassed = true;
              return host_report(f, bypassed);
          },
+         // PLUG-84: bypass is silent too, and says so.
          HostStatus::mismatch,
-         {"Bypass is on: only the dry signal plays."},
-         {"plays silence", "Mix at"}},
+         {"Bypass is on: the outputs are silent."},
+         {"only the dry signal", "Mix at"}},
         // Bypass with no dry signal plays silence, and the report says so:
         // a kept filter with unequal counts (PLUG-23).
         {"kept crossover, bypassed",
@@ -334,8 +336,8 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::mismatch,
-         {"Convolver plays silence."},
-         {"Bypass is on", "dry signal plays"}},
+         {"Bypass is on: the outputs are silent."},
+         {"dry signal plays"}},
         // A failed load with no filter kept stays silent, bypassed too
         // (PLUG-23, jrp, 7 November 2026).
         {"failed first load, bypassed",
@@ -347,8 +349,8 @@ void cases() {
              return host_report(f, bypassed);
          },
          HostStatus::load_failed,
-         {"Convolver plays silence."},
-         {"Bypass is on", "dry signal plays"}},
+         {"Bypass is on: the outputs are silent."},
+         {"dry signal plays"}},
         // A filter the adapter could not start has no processor, so bypass
         // has nothing to pass either.
         {"activation failure, bypassed",
@@ -1479,14 +1481,18 @@ void wider_inputs() {
             "no mix note for an empty instance with unequal counts");
     // jrp, 7 November 2026: the crossover kept at the wrong rate on the
     // six-channel track, and a failed load with no filter kept, have no dry
-    // signal either.
+    // signal either; PLUG-84 names the mismatch as the reason, as it holds
+    // for any kept filter that does not suit the host.
     HostFilter kept(8);
     kept.load(HostState{x}, std::nullopt);
     const HostLayout slower{44100, 6, 6};
     static_cast<void>(test::started(kept, slower));
     const auto rk = host_report(kept, facts(slower, {0, .5}));
-    require(rk.mix_note == r.mix_note && contains(rk.explanation, "Convolver plays silence.") &&
-                contains(rk.settings, "mix 100% wet (the filter's inputs and outputs differ"),
+    require(rk.mix_note == "The filter does not suit the host's audio settings, so there is no "
+                           "dry signal: Mix has no effect, and bypass plays silence." &&
+                contains(rk.explanation, "Convolver plays silence.") &&
+                contains(rk.settings,
+                         "mix 100% wet (the filter does not suit the host's audio settings"),
             "a kept crossover that does not suit the host: " + rk.mix_note + " | " +
                 rk.explanation + " | " + rk.settings);
     HostFilter failed(8);
@@ -1613,8 +1619,11 @@ void awaiting_validation() {
                 s.status == HostStatus::load_failed &&
                 contains(s.text, "the filter is for 48000 Hz, the host runs at 44100 Hz"),
             "a file refused while a kept filter waits: " + r.filter_note + " | " + s.text);
+    // PLUG-84: at Mix 50% too, the kept filter plays silence.
     const auto partial = host_report(restored, facts(placeholder, {0, .5}));
-    require(contains(partial.plays, "only the dry signal plays"), partial.plays);
+    require(contains(partial.plays, "Convolver plays silence.") &&
+                !contains(partial.plays, "dry signal"),
+            partial.plays);
     // DIAG-28 (the independent review): a file refused while a chosen filter
     // waits out a placeholder start (PLUG-27) leaves the badge at Waiting
     // for host, plain, not Mismatch: that start judges nothing.

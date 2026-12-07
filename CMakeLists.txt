@@ -533,6 +533,7 @@ if(CONVOLVER_BUILD_NATIVE)
         if(TARGET convolver_cli AND (CONVOLVER_BUILD_VST3 OR CONVOLVER_BUILD_LV2 OR CONVOLVER_BUILD_AU))
             add_library(convolver_test_harness STATIC tests/plugins/harness.cpp)
             target_link_libraries(convolver_test_harness PUBLIC Convolver::io Convolver::host)
+            target_include_directories(convolver_test_harness PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
             list(APPEND native_targets convolver_test_harness)
         endif()
         # PLUG-7: lifecycle sequences against the reference model.

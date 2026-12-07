@@ -43,7 +43,8 @@ struct HostSettings {
     // The share of the filtered signal, 0 to 1; the rest is the input delayed
     // by the latency. Ignored (always 1) when there is no dry signal
     // (dry_signal(): the filter's input and output counts differ, or the
-    // host's, or a load failed and no filter is kept), as for bypass.
+    // host's, or a load failed and no filter is kept, or the filter kept
+    // does not suit the host), as for bypass.
     // Clamped to 0..1.
     double mix = 1;
     // The latency in frames, one of host_latencies. Unlike gain and mix it
@@ -317,8 +318,8 @@ HostPlayback filter_playback(Configuration);
 // dry signal, so give a processor unfiltered_playback().
 Configuration unfiltered_configuration(const HostLayout&, bool failed);
 // The same, with a dry signal only when `dry` and the host's counts are equal
-// (HostFilter passes dry_signal() for a kept filter, none after a failed load
-// with no filter kept, and a dry signal for an empty instance).
+// (HostFilter passes one for an empty instance, and none after a failed load
+// with no filter kept or for a kept filter that does not suit the host).
 HostPlayback unfiltered_playback(const HostLayout&, bool failed, bool dry);
 // PLUG-23: a filter may have fewer inputs than the host gives the plug-in
 // (REAPER gives a VST3 plug-in as many inputs as outputs, so a 2-in, 6-out
@@ -359,23 +360,25 @@ enum class HostLoadCheck {
     // its own plug-in): the load is refused, and what was accepted before
     // stays (a failed first load if nothing was).
     refuse_mismatch,
-    // PLUG-42 (jrp, 21 November 2026): the host's configuration is settled
-    // now, but the host may start the plug-in with another later (VST3, the
-    // Audio Unit). While an accepted filter suits it and plays, the load is
-    // refused, so that one plays on. Otherwise a refusal would protect
-    // nothing: the filter is kept, playing silence with the reason, until a
-    // start suits it, and is saved as the filter rather than as a failed
-    // load. Ardour 8.4 restarts the plug-in with the outputs set in its Pin
-    // Connections a little after they are set; a preset loaded in between
-    // was refused, never tried at the outputs that suited it, and saved as
-    // a failure (HOST-10).
+    // PLUG-42 (jrp, 21 November 2026): a file chosen in the window while the
+    // host plays audio through the plug-in (VST3, the Audio Unit), which may
+    // start it with another configuration later. While an accepted filter
+    // suits it and plays, the load is refused, so that one plays on.
+    // Otherwise a refusal would protect nothing: the filter is kept, playing
+    // silence with the reason, until a start suits it, and is saved as the
+    // filter rather than as a failed load. Ardour 8.4 restarts the plug-in
+    // with the outputs set in its Pin Connections a little after they are
+    // set; a preset loaded in between was refused, never tried at the
+    // outputs that suited it, and saved as a failure (HOST-10).
     keep_unless_one_plays,
-    // The host may still change its configuration (it is restoring a project):
-    // the filter is accepted all the same and kept, playing silence with the
+    // The filter is accepted all the same and kept, playing silence with the
     // reason as failure() until an activation suits it, as an activation keeps
-    // one. VST3: REAPER starts the plug-in on stereo buses, restores the
-    // project, then gives it the track's channels (jrp's crossover retest,
-    // 7 November 2026).
+    // one. PLUG-84 (jrp, 6 December 2026): restored state and a session the
+    // host opens in VST3 and the Audio Unit, whatever the host's state, as
+    // hosts restore before they settle their configuration (REAPER starts
+    // the plug-in on stereo buses, restores the project, then gives it the
+    // track's channels: jrp's crossover retest, 7 November 2026), and a file
+    // chosen while the host is not playing (PLUG-27).
     keep_until_suited,
 };
 
@@ -714,10 +717,9 @@ class HostFilter {
         return state_.holds() == State::Holds::filter && state_.start() == State::Start::plays;
     }
     // The contract's Kept, unsuited state: an accepted filter that does not
-    // suit the host's rate or channels, so it plays silence (with any dry
-    // share) until a start suits it. After an accepted load(), the filter it
-    // kept for that reason (PLUG-42: why depends on the check the adapter
-    // passed).
+    // suit the host's rate or channels, so it plays silence, with no dry
+    // share and no bypass (PLUG-84), until a start suits it. After an accepted load(), the filter
+    // it kept for that reason (PLUG-42: why depends on the check the adapter passed).
     bool kept_unsuited() const noexcept {
         return state_.start() == State::Start::unsuited;
     }
@@ -1093,11 +1095,9 @@ enum class HostStatus {
     // DIAG-28 (jrp, 4 December 2026): "Mismatch": a filter is kept
     // although the host's audio settings do not suit it (PLUG-44,
     // HostFilter::waits_for_settings()), so it does not play until they do:
-    // silence, or Mix's dry share or bypass's input. Not "Mismatch
-    // (silent)", which the audit proposed: Status never names silence that
-    // is not happening (decisions, 20 November 2026). Before DIAG-28 it
-    // shared Waiting's value; it is added last so that the others keep
-    // their numbers.
+    // silence, with no dry share and no bypass (PLUG-84, jrp, 6 December
+    // 2026). Before DIAG-28 it shared Waiting's value; it is added last so
+    // that the others keep their numbers.
     mismatch = 6,
 };
 struct HostStatusLine {
@@ -1144,7 +1144,7 @@ HostStatusLine host_status(const HostFilter&, const std::optional<HostLayout>& h
 enum class HostDrySignal {
     present,
     // The filter's inputs and outputs differ: the one playing (PLUG-23: its
-    // own counts, not the host's), or one kept that does not suit the host.
+    // own counts, not the host's), or one kept that could not be started.
     filter_counts,
     // A load failed and no filter is kept (HostFilter::failed()): Convolver
     // cannot tell that the failed filter was not a crossover (jrp, 7
@@ -1152,11 +1152,17 @@ enum class HostDrySignal {
     failed_load,
     // No filter plays and the host's inputs and outputs differ.
     host_counts,
+    // PLUG-84 (jrp, 6 December 2026): the filter kept does not suit the
+    // host (HostFilter::kept_unsuited()), so the instance plays silence, as
+    // after a failed load: Convolver does not check whether a kept filter
+    // or list is a crossover, and a mismatch is never mistaken for playing.
+    mismatch,
 };
 // A dry signal exists only when what plays has as many inputs as outputs:
-// the filter when one plays; with none playing, the host, and a kept filter
-// too. None after a failed load with no filter kept, with one output too
-// (jrp, 7 November 2026). Allocates nothing.
+// the filter when one plays; with none playing, the host, and a filter kept
+// that could not be started too. None for a kept filter that does not suit
+// the host (PLUG-84), and none after a failed load with no filter kept, with
+// one output too (jrp, 7 November 2026). Allocates nothing.
 HostDrySignal dry_signal_rule(const HostFilter&, const HostLayout& host) noexcept;
 inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcept {
     return dry_signal_rule(filter, host) == HostDrySignal::present;

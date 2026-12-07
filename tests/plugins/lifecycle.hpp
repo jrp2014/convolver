@@ -91,12 +91,10 @@ enum class Known {
     always,     // LV2: fixed at instantiation.
     activation, // The host layer's reference driver: once activated with
                 // them, while they stay the same.
-    played,     // VST3: once activated with them and audio has played with
-                // them (in any activation since they last changed), while
-                // they stay the same. Before that, restored state that
-                // does not suit an active instance is kept, silent.
-    rendering,  // AU: while initialized, and afterwards while they match the
-                // last initialization that rendered audio (plugins/au/effect.hpp).
+    rendering,  // VST3 and the AU (PLUG-84): while started, and afterwards
+                // while they match the last start that processed audio
+                // (portable/host_settling.hpp). Restored state is always
+                // kept, silent with the reason while it does not suit.
 };
 
 struct Format {

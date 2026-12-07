@@ -390,15 +390,20 @@ loaded; an Audio Unit in GarageBand or Logic may show as loaded by
    rather than that many samples late).
 7. Save the project, quit REAPER, reopen the project and play: the echo is
    still there.
-8. While the echo plays, import `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`.
+8. While the echo plays, choose `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`
+   with **Choose Filter** in Convolver's window.
    The echo keeps playing. Status reads `Load failed, previous filter kept:
    the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.`, and the log has a line `Request N: Not loaded; the
    previous filter keeps playing: …` whose `Fix:` says to load a 48000 Hz
-   filter or set the host to 44100 Hz. Record what REAPER itself shows, if anything.
+   filter or set the host to 44100 Hz. Without the window (Linux), import
+   it as in step 4 instead: a preset the host restores is kept whatever its
+   rate (PLUG-84), so the echo stops and Status reads `Silent, waiting for
+   44100 Hz: the host runs at 48000 Hz. …`; import the echo preset again
+   before step 9, which then shows Mismatch rather than Load failed.
 9. Set *File › Project settings* and the device to 44100 Hz and play: silence,
    with Status `Silent: the filter is for 48000 Hz, the host runs at 44100 Hz.`
-   (Load failed, not Mismatch, because step 8 refused a preset; that stays
+   (Load failed, not Mismatch, because step 8 refused a file; that stays
    until a load is accepted)
    and a log line `Started at 44100 Hz, ...` explaining it. Set both back to
    48000 Hz: the echo returns. Copy the log into the report.

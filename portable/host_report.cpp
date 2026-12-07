@@ -134,7 +134,9 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                (filter.failure()->kind == HostFailureKind::sample_rate
                     ? "at " + std::to_string(c.sample_rate) + " Hz."
                     : "with " + ports(c.input_channels, c.output_channels) + ".") +
-               (host && facts.bypassed  ? " " + bypass_sentence(true, dry)
+               // PLUG-84: silent until then, bypass too.
+               (host && facts.bypassed  ? std::string(" Until then the outputs are silent, with "
+                                                      "bypass on too.")
                 : host && facts.running ? " " + failure_consequence(*filter.failure(), &*host,
                                                                     facts.settings, dry, false)
                                         : std::string());

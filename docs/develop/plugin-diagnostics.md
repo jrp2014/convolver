@@ -101,22 +101,23 @@ format.
   channels ("waiting for audio settings from the host"). Adapters with [settings](plugin-contract.md#settings) pass them, so that the
   line says what is heard when no filter plays (jrp's review of 0.5.5): the
   input at the level Gain and Mix give it when no filter is loaded, and only
-  the dry signal, not "Silent", when a kept filter does not suit the host at
-  a Mix below 1 and there is a dry signal ([bypass](plugin-contract.md#bypass)). While
-  bypassed it keeps a failure visible but describes what bypass plays, the
-  untouched input where there is a dry signal, never silence or attenuation
-  that is not happening (jrp, 20 November 2026, PLUG-36): a kept filter that
-  does not suit the host reads "Bypass is on: only the dry signal plays.
-  Waiting for 44100 Hz: the host runs at 48000 Hz." (PLUG-44; "Load
-  failed. Bypass is on: only the dry signal plays. The filter is for 44100
-  Hz, …" while a refused request is shown, with no room for the log's
-  pointer), and an instance with no filter
-  reads "No filter. Bypass is on: audio passes unchanged." whatever Gain and
-  Mix are. Where bypass plays silence the line says "Silent" as before: a
-  failed load with no filter kept, a filter or host with unequal counts,
+  the dry signal, not "Silent", when an instance with no filter shows a
+  refusal at a Mix below 1 and there is a dry signal ([bypass](plugin-contract.md#bypass)).
+  A kept filter that does not suit the host has no dry signal (PLUG-84,
+  jrp, 6 December 2026), so it reads "Silent, waiting for …" at any Mix.
+  While bypassed the line keeps a failure visible but describes what bypass
+  plays, the untouched input where there is a dry signal, never silence or
+  attenuation that is not happening (jrp, 20 November 2026, PLUG-36): a
+  kept filter that does not suit the host reads "Silent, bypass too,
+  waiting for 44100 Hz: the host runs at 48000 Hz." (PLUG-44, PLUG-84), and
+  an instance with no filter reads "No filter. Bypass is on: audio passes
+  unchanged." whatever Gain and Mix are. Where bypass plays silence the
+  line says "Silent" as before: a failed load with no filter kept, a kept
+  filter that does not suit the host, a filter or host with unequal counts,
   and an activation whose processor could not be built. The window's report
-  says the same ("Bypass is on: only the dry signal plays.";
-  `native.host` `status_lines`, `native.host_report` `cases`). Since
+  says the same ("Bypass is on: the outputs are silent." for a kept filter
+  that does not suit; `native.host` `status_lines`, `native.host_report`
+  `cases`). Since
   PLUG-39 step 4 every other text follows bypass the same way, from
   `playing_words()`, `failure_consequence()` and `rejected_line()` in
   [`host_log.cpp`](../../portable/host_log.cpp): the start log line

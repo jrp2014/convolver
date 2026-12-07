@@ -425,7 +425,7 @@ class Effect final : public ausdk::AUBase {
     // restore state before they set the formats, and may initialize briefly
     // at a placeholder rate (see Cleanup). Under control_, except played(),
     // which Render calls.
-    HostSettling settling_{HostBinding::rendering};
+    HostSettling settling_;
     std::chrono::steady_clock::time_point
         report_faults_at_{}; // Last report_locked() look; under control_.
     std::mutex report_count_lock_;

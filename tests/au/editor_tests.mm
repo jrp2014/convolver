@@ -283,10 +283,10 @@ void properties(const au_test::LogSince& log) {
             "diagnostics:\n" + text(copied));
     // GarageBand restored the same preset five times in a second on a mono
     // track: the identical failure is logged once, not once per request.
-    // PLUG-42: no filter that suits the track plays, so each restore keeps
-    // the stereo filter rather than being refused: "Request N: Loaded … No
-    // other filter was playing, so it was not refused: …".
-    const char* kept = convolver::kept_rather_than_refused_sentence;
+    // PLUG-84: each restore keeps the stereo filter rather than being
+    // refused: "Request N: Loaded … Convolver keeps a restored project or
+    // preset whatever the host's audio settings, …".
+    const char* kept = convolver::kept_restored_sentence;
     const auto before_repeats = count(log.text(), kept);
     for (int i = 0; i < 4; ++i)
         static_cast<void>(unit.load(state_of(identity(44100, 2))));

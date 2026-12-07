@@ -231,8 +231,8 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 ".";
     const auto& f = filter.failure();
     const bool kept = known && filter.kept_unsuited();
-    // What plays meanwhile, as the Status says: silence, Mix's dry share, or
-    // what bypass plays (PLUG-39 step 4).
+    // What plays meanwhile, as the Status says: silence, bypassed or not
+    // (PLUG-39 step 4; PLUG-84, no dry share).
     if (kept && f && f->silent && filter.filter())
         line += " The filter does not suit the host's present audio settings, so Convolver keeps "
                 "it until they do. " +
@@ -240,16 +240,17 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 " " + detail::as_sentence(detail::advice_line(f->message));
     if (kept && check == HostLoadCheck::keep_unless_one_plays)
         line += kept_rather_than_refused_sentence;
-    else if (check == HostLoadCheck::keep_until_suited)
+    else if (check == HostLoadCheck::keep_until_suited && kind == HostRequestKind::chosen_file)
+        line += " Nothing is playing through the plug-in, so the host's channels and rate may "
+                "still change; the filter is checked again when the host starts the plug-in.";
+    else if (check == HostLoadCheck::keep_until_suited && (kept || !known))
+        // PLUG-84 (jrp, 6 December 2026): restored state is never refused
+        // for the host's settings, as hosts restore before they settle them.
         line += kind == HostRequestKind::session
                     ? " The host said it is restoring a project, so its channels and rate may "
-                      "still change."
-                : kind == HostRequestKind::chosen_file
-                    ? " Nothing is playing through the plug-in, so the host's channels and rate "
-                      "may still change; the filter is checked again when the host starts the "
-                      "plug-in."
-                    : " The host has not played audio since it started the plug-in, so its "
-                      "channels and rate may still change.";
+                      "still change; Convolver keeps it and checks it each time the host starts "
+                      "the plug-in."
+                    : kept_restored_sentence;
     return line;
 }
 
@@ -459,9 +460,12 @@ std::string failure_consequence(const HostFailure& failure, const HostLayout* ho
         return "The previous filter keeps playing.";
     }
     // A filter the adapter could not start has no processor, so nothing
-    // plays, not even Mix's dry share (as host_status() says).
-    if (!host || !dry || failure.kind == HostFailureKind::activation)
+    // plays, not even Mix's dry share (as host_status() says). With bypass
+    // on and no dry signal, bypass is silent too, which the line says.
+    if (!host || failure.kind == HostFailureKind::activation)
         return "Convolver plays silence.";
+    if (!dry)
+        return bypassed ? bypass_sentence(true, false) : "Convolver plays silence.";
     if (bypassed)
         return "Bypass is on: only the dry signal plays.";
     const auto s = unfiltered_sound(used, false);

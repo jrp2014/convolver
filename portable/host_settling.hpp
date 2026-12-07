@@ -28,22 +28,22 @@
 // at, so a 48 kHz filter chosen there before playback was refused (jrp's
 // Audacity run, 20 November 2026).
 //
-// For restored state the two formats keep their own rule, as jrp decided (13
-// November 2026), and the adapter contract records ("state that arrives
-// before the host is configured"):
-// - HostBinding::activation (VST3): a start binds the configuration for as
-//   long as it stays the same; restored state is refused only once audio has
-//   played with it (in that start or an earlier one since it last changed),
-//   and a project the host says it is opening never is: hosts start the
-//   plug-in on placeholder buses before they restore a project (REAPER;
-//   jrp's crossover retest, 7 November 2026).
-// - HostBinding::rendering (Audio Unit): while started, the configuration is
-//   the host's and restored state is checked against it; stopped, it stays
-//   known only if audio rendered with that start, and then still binds
-//   restored state. JUCE hosts
-//   initialize at AUBase's default 44.1 kHz to try a layout, then restore the
-//   project before preparing to play; counting that probe would turn a
-//   48 kHz project's filter into a failed load.
+// PLUG-84 (jrp, 6 December 2026): restored state, and a session the host
+// opens, is always kept and judged at each start (keep_until_suited), in
+// both formats, so no host order needs telling apart: a start on placeholder
+// buses before a project is restored (REAPER; jrp's crossover retest, 7
+// November 2026), or a JUCE host's 44.1 kHz layout probe before it prepares
+// to play, at most shows Mismatch until a start suits the filter. Before
+// PLUG-84 VST3 refused restored state once audio had played with the
+// configuration (HostBinding::activation) and the Audio Unit whenever its
+// formats were bound (HostBinding::rendering).
+//
+// The configuration counts as known while the host has the plug-in started,
+// and, stopped, while it is still that of the last start in which audio was
+// processed, in both formats: an unrendered start (the JUCE probe, or a
+// start for a moment that processes nothing) never stands for the host's
+// settings once it stops, so a restore then waits for the next start rather
+// than being judged against it.
 //
 // The control-side members are used under the adapter's control lock;
 // played() may run on the audio thread at the same time.
@@ -54,39 +54,27 @@
 
 namespace convolver {
 
-enum class HostBinding { activation, rendering };
-
 class HostSettling {
   public:
-    explicit HostSettling(HostBinding binding) noexcept : binding_(binding) {}
-
     void started(const HostLayout& now) noexcept {
-        // VST3: audio played with this configuration before still counts;
-        // only a new one needs the host to play again.
-        if (binding_ == HostBinding::rendering || !started_ || !same_configuration(*started_, now))
-            played_.store(false, std::memory_order_relaxed);
         started_ = now;
         active_ = true;
         played_now_.store(false, std::memory_order_relaxed);
     }
     void played() noexcept {
-        played_.store(true, std::memory_order_relaxed);
         played_now_.store(true, std::memory_order_relaxed);
     }
     void stopped() noexcept {
         active_ = false;
-        if (binding_ == HostBinding::rendering && played_.load(std::memory_order_relaxed))
+        if (played_now_.load(std::memory_order_relaxed))
             committed_ = started_;
     }
 
     // `now`: the configuration the host has set. While started it is the
-    // host's; stopped, it counts only while it still matches the binding
-    // start (VST3: the last start; Audio Unit: the last start that rendered).
+    // host's; stopped, it counts only while it still matches the last start
+    // in which audio was processed.
     std::optional<HostLayout> known(const HostLayout& now) const noexcept {
-        if (active_)
-            return now;
-        const auto& bound = binding_ == HostBinding::activation ? started_ : committed_;
-        if (bound && same_configuration(*bound, now))
+        if (active_ || (committed_ && same_configuration(*committed_, now)))
             return now;
         return std::nullopt;
     }
@@ -107,38 +95,20 @@ class HostSettling {
         return started_;
     }
     HostLoadCheck check(HostRequestKind kind) const noexcept {
-        // PLUG-27, both formats: a chosen file is refused only while the
-        // host plays audio in this start. Not from audio played in an
-        // earlier start with the same configuration, which VST3 remembers
-        // for restored state: a file chosen after a restart, before its
-        // first block, waits as the Audio Unit's does (jrp's review, 21
-        // November 2026).
-        if (kind == HostRequestKind::chosen_file)
-            return playing() ? HostLoadCheck::keep_unless_one_plays
-                             : HostLoadCheck::keep_until_suited;
-        // Settled, but a later start may bring another configuration: a
-        // filter that does not suit is refused only while one that suits
-        // plays (PLUG-42).
-        if (binding_ == HostBinding::rendering)
+        // PLUG-27, both formats: a chosen file is refused for not suiting
+        // the host only while the host plays audio in this start, and then
+        // only while a filter that suits it plays (PLUG-42). PLUG-84:
+        // restored state and a session are always kept and judged at each
+        // start.
+        if (kind == HostRequestKind::chosen_file && playing())
             return HostLoadCheck::keep_unless_one_plays;
-        switch (kind) {
-        case HostRequestKind::chosen_file: // Answered above.
-            return HostLoadCheck::keep_until_suited;
-        case HostRequestKind::restore:
-            return played_.load(std::memory_order_relaxed) ? HostLoadCheck::keep_unless_one_plays
-                                                           : HostLoadCheck::keep_until_suited;
-        case HostRequestKind::session:
-            return HostLoadCheck::keep_until_suited;
-        }
-        return HostLoadCheck::keep_unless_one_plays;
+        return HostLoadCheck::keep_until_suited;
     }
 
   private:
-    HostBinding binding_;
     bool active_ = false;
     std::optional<HostLayout> started_;   // The current or last start.
-    std::optional<HostLayout> committed_; // Audio Unit: the last start that rendered.
-    std::atomic<bool> played_{false};     // Since the binding start (see started()).
+    std::optional<HostLayout> committed_; // The last start in which audio was processed.
     std::atomic<bool> played_now_{false}; // Audio processed in this start.
 };
 

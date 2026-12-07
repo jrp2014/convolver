@@ -129,8 +129,12 @@ prints `Match`: the project kept the filter and its six outputs.
 
 ## 5. Load a filter that does not fit
 
-Load each of these in turn, the way you loaded the crossover (choose the
-`filter.cfg`, or load the `.vstpreset` in the same folder):
+Choose each of these in turn in Convolver's window while the project plays,
+the way you chose the crossover's `filter.cfg`. (Without the window, on
+Linux, you load each folder's `.vstpreset` from the host's preset menu
+instead, and a preset is kept whatever it is made for: the crossover stops,
+Status reads Mismatch and the outputs are silent. Load the crossover's
+preset again before step 3.)
 
 1. `examples/first-use/stereo/filter.cfg`, a filter with 2 inputs and 2
    outputs. The crossover keeps playing, and Status reads `Load failed,

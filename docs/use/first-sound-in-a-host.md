@@ -203,7 +203,9 @@ Active once the filter plays.
 - After the input stops, the filter's tail still plays out.
 - A new filter chosen while audio plays fades over from the old one, and
   starts fresh: it cannot filter audio that played before it was loaded. A
-  new filter that does not fit is refused, and the old one keeps playing.
+  file chosen in Convolver's window that does not fit is refused, and the
+  old one keeps playing; a preset from the host's own menu that does not
+  fit is kept, and plays silence until the host's settings suit it.
 
 [How the plug-ins behave](plugins.md) has the details.
 

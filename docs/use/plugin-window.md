@@ -294,7 +294,8 @@ From the top, the window has:
     silent, in bypass too`, or, where there is a [dry signal](plugins.md#bypass), its
     own input, only as Mix's dry share and in bypass. A filter that is not
     playing (kept for another rate or channels, or one the host could not
-    start) has each line marked `(not playing)`.
+    start) has each line marked `(not playing)`, and every output is then
+    silent, in bypass too.
   - **Host and software:** the largest block the host sends at a time
     (`Host block size: up to 512 frames (10.7 ms); the host's own, not
     delay Convolver adds`), the software (version, FFT library, CPU

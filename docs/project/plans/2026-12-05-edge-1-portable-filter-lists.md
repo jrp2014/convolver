@@ -71,13 +71,12 @@ rate and channels together.
 | --- | --- |
 | Matching crossover | “Playing crossover.cfg at 48 kHz. It reads inputs 1 and 2 and feeds six outputs.” |
 | Host running at 96 kHz with two inputs and six outputs, fully wet | “Silent. No entry fits 96 kHz with two inputs and six outputs. Switch to 48 kHz to use the crossover.” |
-| Bypass on, 44.1 kHz stereo, list includes the crossover | “Silent. No entry fits 44.1 kHz stereo. This list includes a crossover, so bypass is muted to keep unfiltered audio off the crossover outputs. Set the track to 48 kHz stereo. Turn bypass off to hear the stereo filter.” |
-| Only dry audio is audible | “Only the dry signal plays. No filter in this list fits the current format.” Follow with a format this host can use. |
+| Bypass on, 44.1 kHz stereo, no entry fits | “Silent, bypass too. No entry fits 44.1 kHz stereo. Set the track to 48 kHz stereo to hear the stereo filter.” |
 | Replacement list missing an IR | “Could not load room96.wav for stereo96.cfg. The previous filter is still playing. Restore the missing file and reload the list.” |
 | List too large | “This list is too large to save with the project. Choose a smaller list or an individual filter.” |
 
-For the crossover example, the short Status can say “Silent. No match.
-Crossover bypass muted.” Show the reason and a matching rate and channel
+For the crossover example, the short Status can say “Silent, bypass too,
+waiting for …”. Show the reason and a matching rate and channel
 setup in the window itself and in the textual log available without it.
 Take the suggested format from the accepted list and the adapter.
 
@@ -85,11 +84,11 @@ If the host format is still unknown, say that Convolver is waiting for it.
 On a refused replacement, report what actually remained active. Distinguish
 the chosen list's name from the entry now playing after a switch or reopen.
 
-When no entry matches, silence includes bypass and Mix’s dry share if any
-retained filter has unequal input and output counts. The existing rule for
-unequal host counts also mutes dry audio. Once an entry matches, that entry’s
-usual bypass and Mix rules apply. An all-equal-count list on an equal-count
-host keeps the existing mismatch behaviour.
+When no entry matches, the list is kept unsuited (Mismatch) and plays
+silence with no dry share, in bypass and at any Mix, whatever the entries'
+counts (PLUG-84, jrp, 6 December 2026, which generalises the crossover rule
+of 5 December 2026 to every kept filter, so no entry needs scanning). Once an
+entry matches, that entry’s usual bypass and Mix rules apply.
 
 ## Work needed
 

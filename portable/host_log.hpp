@@ -65,6 +65,14 @@ inline constexpr const char* kept_rather_than_refused_sentence =
     " No other filter was playing, so it was not refused: it waits for audio settings that suit "
     "it, and plays when the host next starts the plug-in at the rate and with the channels it "
     "was made for.";
+// PLUG-84 (jrp, 6 December 2026): added instead when restored state that does
+// not suit the host, or arrives before the host is known, was kept
+// (HostLoadCheck::keep_until_suited), as hosts restore before they settle
+// their audio settings. A session (the host said it is restoring a project)
+// gets its own sentence.
+inline constexpr const char* kept_restored_sentence =
+    " Convolver keeps a restored project or preset whatever the host's audio settings, and "
+    "checks it each time the host starts the plug-in.";
 // PLUG-62: the line every adapter logs after HostFilter::load() accepted a
 // request: loaded_line() for `known`; the settings the request brought when
 // `settings_applied` ("Settings from the preset: " for a chosen file,
@@ -72,8 +80,8 @@ inline constexpr const char* kept_rather_than_refused_sentence =
 // dry rule for `known`, or `current` before the host is known); for a filter
 // kept that does not suit the host, what plays meanwhile and why, and
 // kept_rather_than_refused_sentence when `check` kept it for that reason;
-// and, while the host may still change its configuration
-// (HostLoadCheck::keep_until_suited), why the filter is checked again later.
+// and for HostLoadCheck::keep_until_suited, why the filter is checked again
+// later (kept_restored_sentence for restored state).
 // `bypassed`: what bypass plays instead.
 std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind, HostLoadCheck,

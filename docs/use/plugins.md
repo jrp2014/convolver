@@ -257,8 +257,9 @@ the Convolver log says so in a sentence.
 | No filter loaded yet, equal input and output counts | The input, after the latency, at the level Gain and Mix give it: unchanged at their defaults or with bypass on ([settings](#settings)) |
 | No filter loaded yet, different counts | Silence |
 | The host gives more inputs than the filter needs, and the outputs match | The filter, from a preset, a saved project or a chosen file, reading the first inputs; the rest are ignored ([channels](#channels)) |
-| The first filter does not fit, or its preset is damaged | Silence. VST3 and Audio Unit keep a filter that does not fit and save it with the project: it plays when the host next starts the plug-in at its rate and with its channels, and until then Mix's dry share and bypass pass the input only where the track has as many inputs as outputs and so has the filter ([bypass](#bypass)). A configuration list with no entry for the host is refused |
-| A new filter does not fit while another is playing | The working filter, unchanged; the project keeps saving it, and keeps it when the host restarts the plug-in, even with settings that fit the refused filter |
+| The first filter does not fit, or its preset is damaged | Silence, in bypass and at any Mix too ([bypass](#bypass)). VST3 and Audio Unit keep a filter that does not fit and save it with the project: it plays when the host next starts the plug-in at its rate and with its channels. A configuration list with no entry for the host is refused |
+| A file chosen in Convolver's window does not fit while another filter is playing | The working filter, unchanged; the project keeps saving it, and keeps it when the host restarts the plug-in, even with settings that fit the refused filter |
+| A preset or project from the host does not fit while another filter is playing | VST3 and Audio Unit: the new filter is kept and saved, and plays silence until the host's settings suit it, as for a first filter. LV2: refused, and the working filter plays on |
 | The filter is too large to save with the project | Refused in every format: silence for a first filter, with no dry signal ([bypass](#bypass)), otherwise the working filter |
 
 **Size limit.** The host saves the whole filter in the project, and
@@ -295,18 +296,22 @@ happens next depends on the format:
   rate and layout and the filter returns; saving the project in between keeps
   it. Some hosts briefly try a default 44.1 kHz before setting the real rate,
   or, like REAPER, start the plug-in on stereo buses before giving it the
-  track's channels; that does not count. A preset or file that does not fit
-  is refused only while another filter that fits is playing, so that one
-  stays; the refusal says so, and restarting playback does not switch to
-  the refused filter, even with settings that fit it. Otherwise the new
-  filter is kept, saved with the project, and plays silence (Mix's dry
-  share and bypass still pass the input where [bypass](#bypass) says) until
-  the host starts the plug-in with its rate and channels. Status reads
-  Mismatch and names what the filter waits for (`Silent, waiting for 44100
-  Hz: the host runs at 48000 Hz.`), since nothing was refused; the log says it waits for audio settings that suit it, and
-  the window says it plays when the host starts the plug-in with them. A
-  configuration list with no entry for the host's rate and channels is
-  refused, since there is no entry to keep.
+  track's channels; that does not count. A project or preset the host
+  restores is always kept, whatever the host's settings, since hosts
+  restore before they settle them; that includes a preset picked from the
+  host's own preset menu while another filter plays. A file chosen in
+  Convolver's window that does not fit is refused only while another filter
+  that fits is playing, so that one stays; the refusal says so, and
+  restarting playback does not switch to the refused filter, even with
+  settings that fit it. Otherwise the new filter is kept, saved with the
+  project, and plays silence, in bypass and at any Mix too, until the host
+  starts the plug-in with its rate and channels. Status reads Mismatch and
+  names what the filter waits for (`Silent, waiting for 44100 Hz: the host
+  runs at 48000 Hz.`), since nothing was refused; the log says Convolver
+  checks it each time the host starts the plug-in, and the window says it
+  plays when the host starts the plug-in with them. A configuration list
+  with no entry for the host's rate and channels is refused, since there is
+  no entry to keep.
 - **LV2** refuses the filter as soon as the session opens, and `status` shows
   Load failed. **Do not save the session**: saving records the failure and
   drops the filter. Close it without saving and reopen it at the filter's rate,
@@ -347,7 +352,7 @@ example (some hosts show only the status name in the first column):
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
 | Waiting for host | `Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.` (for a file chosen in the window: `Filter selected. Waiting for the host's audio settings.`, see [when a chosen file is checked](#loading-a-filter)) |
-| Mismatch (a kept filter that does not suit the host) | `Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.` (`Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out. …` for the channels) |
+| Mismatch (a kept filter that does not suit the host) | `Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.` (`Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out. …` for the channels; `Silent, bypass too, waiting for …` while bypassed) |
 | Audio fault | `Audio fault: output too large, silenced and the filter restarted. Details in the Convolver log.` |
 | Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
 
@@ -363,18 +368,17 @@ was; what you hear then is the host's doing.
 
 The text also follows the [settings](#settings) when no filter
 is heard. With no filter loaded and Gain or Mix changed, it reads, for
-example, `No filter: audio passes at -20.0 dB (Gain and Mix).`; when a
-kept filter does not fit and Mix is below 100%, `Only the dry signal plays,
-waiting for ...` instead of `Silent, waiting for ...`, as the dry share
-still plays (only where there is a dry signal: see [bypass](#bypass)).
-While bypassed it still shows a failure, or what a kept filter waits for,
-but says what bypass plays, the input unchanged where there is a dry
-signal: a kept filter that does not fit reads `Bypass is on: only the dry
-signal plays. Waiting for 44100 Hz: the host runs at 48000 Hz.`, and with
-no filter loaded it reads `No filter. Bypass is on: audio passes
-unchanged.` whatever Gain and Mix are. Where
-bypass plays silence, after a failed load with no filter kept or when the
-filter's or the host's inputs and outputs differ, it still says so. The
+example, `No filter: audio passes at -20.0 dB (Gain and Mix).` A kept
+filter that does not fit plays silence whatever Mix is, so it reads
+`Silent, waiting for ...` at any Mix. While bypassed it still shows a
+failure, or what a kept filter waits for, but says what bypass plays, the
+input unchanged where there is a dry signal: a kept filter that does not
+fit reads `Silent, bypass too, waiting for 44100 Hz: the host runs at 48000
+Hz.`, and with no filter loaded it reads `No filter. Bypass is on: audio
+passes unchanged.` whatever Gain and Mix are. Where bypass plays silence,
+after a failed load with no filter kept, with a kept filter that does not
+fit, or when the filter's or the host's inputs and outputs differ, it still
+says so. The
 window's report and the Convolver log say what bypass plays. If the plug-in
 could not start the selected filter and then refuses another, the selected
 filter stays silent even with bypass on. A
@@ -720,7 +724,7 @@ tell that is safe:
 | Situation | Bypass and Mix |
 | --- | --- |
 | No filter loaded yet, on a track with as many inputs as outputs | Pass the input |
-| A filter is kept but does not suit the track (for example another sample rate) | Pass the input only if the filter and the track each have as many inputs as outputs: a kept 4-in, 4-out filter on a 2-in, 2-out track passes it, and a kept 2→6 crossover stays silent |
+| A filter is kept but does not suit the track (Mismatch: for example another sample rate) | Silent, as after a failed load: you cannot miss the mismatch behind Mix, and a crossover never sends full-range audio. Use the host's own effect bypass to hear the track meanwhile |
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
 | The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
