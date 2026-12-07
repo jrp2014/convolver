@@ -30,7 +30,8 @@
 ## Done
 
 - [x] **DIAG-31 — Say when Clip-safe plays a filter far too quietly.**
-  7 December 2026: the Gain row note, the log line and the Theoretical peak
+  7 December 2026, [PR #582](https://github.com/jrp2014/convolver/pull/582):
+  the Gain row note, the log line and the Theoretical peak
   note in Clip-safe name Estimated when the bound is far above what music
   makes through the filter
   ([settings](../docs/use/plugins.md#settings)).
