@@ -2260,7 +2260,6 @@ void revision_moves() {
     moves("estimate(false)", [&] { static_cast<void>(f.estimate(false)); });
     stays("estimate(false) again", [&] { static_cast<void>(f.estimate(false)); });
     moves("offer_name()", [&] { f.offer_name("Hall", f.filter_identity()); });
-    moves("next_request()", [&] { static_cast<void>(f.next_request()); });
     moves("load()",
           [&] { f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {}); });
     HostFaults totals;

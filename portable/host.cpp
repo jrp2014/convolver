@@ -655,11 +655,6 @@ std::string HostFilter::error() const {
     return f ? advice_text(f->message) : std::string();
 }
 
-std::uint64_t HostFilter::next_request() noexcept {
-    touch();
-    return ++requests_;
-}
-
 std::string filter_file_name(const HostRequest& r) {
     if (r.source == HostFilterSource::file && !r.path.empty())
         return r.preset.empty() ? detail::utf8_string(detail::utf8_path(r.path).filename())

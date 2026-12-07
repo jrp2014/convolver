@@ -488,13 +488,32 @@ struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
     // Numbers requests in order, so a later request's outcome is never
-    // mistaken for this one's. 0 asks HostFilter to number it. An adapter
-    // that numbers requests itself (LV2's generations, counted on the audio
-    // thread) numbers all of them, each larger than every earlier one. An
-    // adapter that needs one number before it calls load() takes it from
-    // HostFilter::next_request(), so numbers never repeat.
+    // mistaken for this one's, and the log can name them ("Request 3: ").
+    // 0 asks HostFilter to number it. An adapter that numbers requests
+    // itself (LV2's generations, counted on the audio thread) numbers all of
+    // them, each larger than every earlier one, so the generation and the
+    // request number are one counter there.
     // A failure at activation carries the accepted filter's request, which is
     // 0 for an instance that never loaded one.
+    //
+    // PLUG-85: the other counts that order events each order something this
+    // number cannot, and stay:
+    // - HostProcessor::publications() orders what was handed to the audio
+    //   thread, Latency rebuilds included, and is read there, where the
+    //   request number is not: a mute decided from a flag must never
+    //   silence a filter published after it (silence(), mute()).
+    // - SupersededRequest lets LV2's install callback abandon a request whose
+    //   generation a newer one has overtaken while it was prepared, leaving
+    //   nothing recorded, which numbering alone cannot undo.
+    // - LV2's `dropped` and `refused_here` records keep a generation, so the
+    //   control side records the right request's outcome after run() answered
+    //   it; `unfiltered` and `refused_mute` are what run() knows of the
+    //   playing processor, not an order.
+    // - VST3's PairView::generation counts changes to the settings and
+    //   bypass that did not come from process(), so the controller takes
+    //   them only when they moved; Bridges::stamp() orders what the
+    //   processor and the controller did before they paired. Both order
+    //   changes between two objects, not requests to one HostFilter.
     std::uint64_t number = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
@@ -884,9 +903,6 @@ class HostFilter {
     const HostRequest& accepted() const noexcept {
         return accepted_;
     }
-    // Reserves the next request number, for a request numbered before load().
-    // The in-tree adapters do not use it (LV2 numbers every request itself).
-    std::uint64_t next_request() noexcept;
     // A possible problem that does not stop the accepted filter playing, from
     // the last check against the host (filter_notice()); empty if none. It
     // describes the host as of the last load() with a host or activate(); an

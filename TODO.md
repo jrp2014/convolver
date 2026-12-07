@@ -303,12 +303,6 @@ done once for all three formats:
   why each exists, a first verdict and the follow-up items PLUG-84 to
   PLUG-89 in order. **Done when** each follow-up is done or decided, and
   the plan is archived.
-- [ ] **PLUG-85 — One ordering for the newest request.** `HostRequest`
-  numbers, `SupersededRequest`, LV2's generations, `HostProcessor`'s
-  publication count and VST3's generation and stamps; remove the unused
-  `HostFilter::next_request()`. **Done when** one counter serves, or the
-  code says why each that stays is needed, and the adapter tests pass
-  unchanged.
 - [ ] **PLUG-86 — The status, log and audio side from one derivation.**
   `failure()`, `shown_failure()`, `rejection()`, `failure_shown()`, the
   fault report's `held` and `waits`, and the value passed to

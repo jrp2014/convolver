@@ -29,7 +29,7 @@
 ## Done
 
 - [x] **ROBUST-17 — Name the Audio Unit and LV2 calls that play no
-  filter.** 7 December 2026: each is counted on the audio thread and
+  filter.** 7 December 2026, PR #583: each is counted on the audio thread and
   logged off it, and a render refused while running shows Audio fault, as
   jrp chose for VST3 on 6 December 2026; the SDK's refusals before
   `Render` are seen through the unit's render notification

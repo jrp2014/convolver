@@ -186,6 +186,18 @@ the same call (harness `failed-replacement`, `vst3.sync` state X,
 `vst3.adapter` `status_and_log`, `au.adapter` `status_parameter`), and
 check that a wrong-rate restore is kept, saved and silent.
 
+## PLUG-85 outcome
+
+On 7 December 2026: `HostFilter::next_request()`, which no adapter used, is
+removed. No other count could go: LV2's generations already are its
+request numbers; `HostProcessor`'s publication count orders what reaches
+the audio thread, Latency rebuilds included, and is read there;
+`SupersededRequest` undoes a request a newer one overtook while it was
+prepared; LV2's generation records, `unfiltered` and `refused_mute` say
+which request run() answered and what the playing processor holds; and
+VST3's generation and stamps order changes between the processor and the
+controller. `HostRequest::number`'s comment in `host.hpp` gives each reason.
+
 ## Inventory
 
 Each table gives the state or transition, why it exists (the host behaviour,
