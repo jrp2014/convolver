@@ -274,36 +274,6 @@ bool matches(int sample_rate, std::size_t input_channels, std::size_t output_cha
            (!s.output_channels || s.output_channels == output_channels);
 }
 
-std::optional<FilterLayout> default_layout(bool sound_file, std::size_t inputs, std::size_t outputs,
-                                           std::size_t wanted_inputs,
-                                           std::size_t wanted_outputs) noexcept {
-    if (wanted_inputs < 2 || (wanted_outputs && wanted_outputs != wanted_inputs))
-        return std::nullopt;
-    if (inputs == wanted_inputs && outputs == wanted_inputs)
-        return FilterLayout::as_is;
-    if (inputs == 1 && outputs == 1)
-        return FilterLayout::each_channel;
-    if (sound_file && inputs == 4 && outputs == 4 && wanted_inputs == 2)
-        return FilterLayout::true_stereo;
-    return std::nullopt;
-}
-
-bool b_format_refused(bool sound_file, bool ambisonic, std::size_t inputs, std::size_t outputs,
-                      std::size_t wanted_inputs, std::size_t wanted_outputs) noexcept {
-    return ambisonic && default_layout(sound_file, inputs, outputs, wanted_inputs,
-                                       wanted_outputs) == FilterLayout::true_stereo;
-}
-
-std::optional<FilterLayout> candidate_layout(bool sound_file, bool ambisonic, int rate,
-                                             std::size_t inputs, std::size_t outputs,
-                                             int wanted_rate, std::size_t wanted_inputs,
-                                             std::size_t wanted_outputs) noexcept {
-    if ((wanted_rate && wanted_rate != rate) ||
-        b_format_refused(sound_file, ambisonic, inputs, outputs, wanted_inputs, wanted_outputs))
-        return std::nullopt;
-    return default_layout(sound_file, inputs, outputs, wanted_inputs, wanted_outputs);
-}
-
 SelectionCandidate Resolver::Leaf::candidate(const ConfigurationSelection& wanted) const {
     if (audio) {
         const auto info = audio->info();
@@ -356,20 +326,8 @@ bool select_entries(const std::vector<SelectionCandidate>& candidates,
 Configuration laid_out(Configuration c, FilterLayout layout, std::size_t channels) {
     if (layout == FilterLayout::each_channel)
         return on_each_channel(c, channels);
-    if (layout == FilterLayout::true_stereo) {
-        if (c.input_channels != 4 || c.output_channels != 4 || c.paths.size() != 4)
-            throw std::invalid_argument("only a four-channel IR file plays as true stereo");
-        // Path i holds the file's channel i.
-        for (std::size_t i = 0; i < 4; ++i) {
-            c.paths[i].inputs = {{true_stereo_routes[i].input, 1}};
-            c.paths[i].outputs = {{true_stereo_routes[i].output, 1}};
-        }
-        c.input_channels = c.output_channels = 2;
-        c.input_delays.assign(2, 0);
-        c.output_delays.assign(2, 0);
-        c.channel_mask = 0;
-        return c;
-    }
+    if (layout == FilterLayout::true_stereo)
+        return as_true_stereo(std::move(c));
     return c;
 }
 
@@ -1290,5 +1248,103 @@ Configuration load_configuration(const std::filesystem::path& path,
                                                                   : "the audio to be filtered",
                                         who);
     throw detail::NoMatch(explanation, list, std::move(candidates));
+}
+
+std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path& path,
+                                                     const SoundFiles& files, std::size_t channels,
+                                                     std::vector<std::filesystem::path>* sources) {
+    if (path == "-")
+        throw std::invalid_argument("configuration must be a file");
+    // First every entry's rate and counts, from the lists, the
+    // configurations' text and the sound files' headers alone.
+    std::vector<ListCandidate> entries;
+    std::vector<SelectionCandidate> checked; // For the explanation when none plays.
+    bool list = false;
+    const auto observe_list = [&](const ParsedDocument&, const IncludeChain&) { list = true; };
+    {
+        Resolver resolver(
+            [&](const Resolver::Leaf& leaf) {
+                const auto c = leaf.candidate({});
+                checked.push_back(c);
+                entries.push_back({c.sample_rate, c.input_channels, c.output_channels,
+                                   leaf.audio != nullptr, leaf.audio && leaf.audio->ambisonic()});
+                return false;
+            },
+            {}, observe_list, Resolver::from(files));
+        resolver.run(path);
+    }
+    // Then the entries a host could play: each rate's winner for every count
+    // of inputs and outputs a plug-in takes.
+    std::vector<bool> kept(entries.size());
+    std::vector<int> rates;
+    for (const auto& e : entries)
+        if (std::find(rates.begin(), rates.end(), e.sample_rate) == rates.end())
+            rates.push_back(e.sample_rate);
+    for (const auto rate : rates)
+        for (std::size_t in = 1; in <= channels; ++in)
+            for (std::size_t out = 1; out <= channels; ++out)
+                if (const auto pick = pick_entry(entries, rate, in, out))
+                    kept[pick->index] = true;
+    if (std::find(kept.begin(), kept.end(), true) == kept.end()) {
+        std::string named;
+        for (const auto& c : checked)
+            named += (named.empty() ? "" : "; ") + utf8_string(c.path.filename()) + " (" +
+                     candidate_text(c) + ")";
+        Advice explanation{utf8_string(path) + ": no entry plays with 1 to " +
+                               std::to_string(channels) + " inputs and outputs",
+                           "A plug-in plays an entry with at most " + std::to_string(channels) +
+                               " channels on each side. The list names " + named + ".",
+                           "Choose a list with an entry for 1 to " + std::to_string(channels) +
+                               " channels, or render with the command-line tool, convolver, "
+                               "which takes more.",
+                           {}};
+        throw NoMatch(std::move(explanation), list, std::move(checked));
+    }
+    // Then those entries decoded, as load_configuration() decodes a chosen
+    // one, in a second walk: a file changed in between refuses the list.
+    std::vector<ImportedEntry> imported;
+    std::size_t budget = 0; // Decoded samples across the whole import.
+    std::size_t at = 0;
+    const auto changed = [&] {
+        return ConfigurationError("changed", {path, 0, 0},
+                                  {"the configuration list changed while it was read",
+                                   "A list, configuration or sound file it names was replaced "
+                                   "while Convolver read it.",
+                                   "Choose the list again once the files stay the same.",
+                                   {}});
+    };
+    Resolver resolver(
+        [&](const Resolver::Leaf& leaf) {
+            const auto index = at++;
+            const auto c = leaf.candidate({});
+            if (index >= entries.size() || c.sample_rate != entries[index].sample_rate ||
+                c.input_channels != entries[index].inputs ||
+                c.output_channels != entries[index].outputs)
+                throw changed();
+            if (!kept[index])
+                return false;
+            ImportedEntry e;
+            e.path = leaf.path;
+            e.position = static_cast<std::uint32_t>(index + 1);
+            e.sound_file = entries[index].sound_file;
+            e.ambisonic = entries[index].ambisonic;
+            if (leaf.audio) {
+                e.filter = decode_audio_filter(*leaf.audio, budget, {leaf.path, 0, 0});
+            } else {
+                if (leaf.choose)
+                    (*leaf.choose)();
+                e.filter = configuration_graph(leaf.document->configuration);
+                decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host);
+            }
+            imported.push_back(std::move(e));
+            return false;
+        },
+        {}, {}, Resolver::from(files));
+    resolver.run(path);
+    if (at != entries.size())
+        throw changed();
+    if (sources)
+        *sources = resolver.sources();
+    return imported;
 }
 } // namespace convolver::detail

@@ -79,6 +79,28 @@ Configuration load_configuration(const std::filesystem::path&, const Configurati
                                  FilterLayout* chosen_layout = nullptr, bool default_layouts = true,
                                  bool fewer_inputs = false);
 
+// EDGE-1: what a plug-in keeps of a configuration list: each entry that a
+// host at some rate the list names, with 1 to `channels` inputs and outputs,
+// would play (pick_entry()), in list order, each read as it is (a sound file
+// one path per channel, never laid out). Every entry the list names is
+// checked as a host start would read it (the lists, the configurations'
+// text and the sound files' headers, so a missing or damaged one refuses the
+// whole list); only the entries kept are decoded, so an entry no host would
+// play may name IRs that are missing (PERF-46). `sources` receives every
+// file visited, as load_configuration()'s `source_paths`. Throws as
+// load_configuration() does, and NoMatch (with every entry) when no entry
+// plays at any rate with 1 to `channels` inputs and outputs.
+struct ImportedEntry {
+    std::filesystem::path path; // As the list names it, joined to its folder.
+    std::uint32_t position = 0; // HostListEntry::position.
+    bool sound_file = false, ambisonic = false;
+    Configuration filter;
+};
+std::vector<ImportedEntry>
+import_configuration_list(const std::filesystem::path&, const SoundFiles& files,
+                          std::size_t channels,
+                          std::vector<std::filesystem::path>* sources = nullptr);
+
 // Shared by the readers.
 // What the first bytes of a file say about it: a container marker no sample
 // data can be mistaken for (RIFF, RIFX, RF64, BW64, riff, FORM, caff, fLaC,

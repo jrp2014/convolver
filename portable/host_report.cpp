@@ -188,7 +188,7 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
     // PLUG-44: a filter that waits for settings that suit it shows Mismatch,
     // and is explained as a filter that does not suit the host.
     if ((status == HostStatus::load_failed || filter.waits_for_settings()) && explained) {
-        auto a = shown_failure_message(*explained, filter.played_with(host));
+        auto a = failure_message(*explained);
         for (auto* part : {&a.problem, &a.cause, &a.fix, &a.note})
             *part = short_paths(std::move(*part), *explained);
         take(a);
@@ -768,7 +768,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         const auto length = duration(taps, c->sample_rate);
         r.filter_taps = std::to_string(taps) + " taps";
         r.filter_length = length.empty() ? r.filter_taps : length;
-        r.filter_identity = filter_identity_text(filter.filter_identity());
+        r.filter_identity = filter_identity_text(filter.saved_identity());
         r.filter_saved_name = filter_file_name(accepted);
         // A list on its own, so it starts with a capital: "Front left, front right".
         r.filter_speakers = speaker_names(c->channel_mask, c->output_channels);
@@ -828,15 +828,14 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
 
     if (c)
         r.reference.emplace_back("Filter source", filter_reference(accepted));
-    // PLUG-33: which list entry a wider input bus chose, and why. Said of
-    // the moment of choosing, not the host's present inputs, which may have
-    // changed since without the file being read again (independent review
-    // of 43aaa07); the load's log line gives the count.
-    if (c && !accepted.wider_entry.empty())
-        r.reference.emplace_back("List entry",
-                                 accepted.wider_entry +
-                                     " (when the list was chosen, no entry had the host's input "
-                                     "count; this one had the most inputs below it)");
+    // EDGE-1: which of a list's entries this start chose, and how many the
+    // list keeps, so names that repeat can be told apart.
+    if (const auto* e = filter.list_entry())
+        r.reference.emplace_back(
+            "List entry", e->label + " (entry " + std::to_string(e->position) +
+                              "; the list keeps " + std::to_string(filter.list()->size()) +
+                              " entries" +
+                              (filter.kept_unsuited() ? ", and none fits the host" : "") + ")");
     if (c) {
         // PLUG-51: as the Routing fact plays it (EDGE-3's one-channel
         // filter on each of the host's channels, unless it does not play).

@@ -1656,73 +1656,81 @@ void awaiting_validation() {
                 r.fix);
 }
 
-// PLUG-40 (jrp, 21 November 2026): a list refused before the host's
-// settings were known. Before they are, Status and the window say to play
-// once; once they are, both say so with the same rate and channels, and the
-// window offers no drop hint. The list is given to read again once for that
-// refusal (HostFilter::take_unsettled_list()), and only for that kind.
-void unsettled_list() {
-    const HostLayout known{48000, 2, 2};
-    const std::string now_known =
-        "The host's settings are now known (48000 Hz, 2 in, 2 out): choose the configuration "
-        "list again.";
+// EDGE-1 (jrp, 6 December 2026): a configuration list kept whole, with a
+// stereo filter and a crossover for 48 kHz. Where no entry fits the host,
+// Status says what plays and waits for the suggested entry's settings, the
+// window explains, naming the entries and one setting that plays one, and
+// bypass is silent too (PLUG-84); a start that suits an entry plays it and
+// the window names it. PLUG-40's list waiting for the host's settings, which
+// this replaces, is gone: a list is never refused for settings unknown
+// (filter_file_tests' before_host_settles and the native journeys keep the
+// list across starts).
+void kept_list() {
+    auto crossover = filter(48000, 2);
+    crossover.output_channels = 6;
+    const auto list = std::make_shared<const HostList>(HostList{
+        {1, false, false, "stereo48.cfg", std::make_shared<const Configuration>(filter(48000, 2))},
+        {2, false, false, "crossover.cfg",
+         std::make_shared<const Configuration>(std::move(crossover))}});
+    const HostLayout slow{44100, 2, 2}, stereo{48000, 2, 2}, six{48000, 2, 6};
     HostFilter f(8);
-    HostRequest list{HostFilterSource::file, "/filters/rates.txt", 0};
-    list.kind = HostRequestKind::chosen_file;
-    f.reject(HostFailureKind::settings_unknown,
-             {"/filters/rates.txt: no entry selected",
-              "Not known yet.",
-              "Play audio once so Convolver can check the host's sample rate and channel counts, "
-              "then choose the configuration list again.",
-              {}},
-             list);
-    auto s = host_status(f, std::nullopt, true, {});
-    auto r = host_report(f, facts(std::nullopt));
-    require(s.status == HostStatus::load_failed && contains(s.text, "play audio once") &&
-                s.text.size() < max_status_text && contains(r.fix, "Play audio once") &&
-                !contains(r.fix, "now known"),
-            "before the settings are known: " + s.text + " | " + r.fix);
-    // A configuration the host has not been seen playing with (Audacity's
-    // brief 44.1 kHz start) is not taken as its settings (the independent
-    // review): still play first.
-    s = host_status(f, known, true, {});
-    r = host_report(f, facts(known));
-    require(contains(s.text, "play audio once") && contains(r.fix, "Play audio once") &&
-                !contains(r.fix, "now known"),
-            "a configuration not seen playing: " + s.text + " | " + r.fix);
-    f.confirm(known); // Seen playing with it.
-    require(!f.played_with(HostLayout{44100, 2, 2}) && f.played_with(known),
-            "played_with() for another configuration");
-    s = host_status(f, known, true, {});
-    r = host_report(f, facts(known));
-    require(
-        contains(s.text, "settings now known (48000 Hz, 2 in, 2 out); choose the list again.") &&
-            r.fix == now_known && !contains(r.cause, "not known yet") &&
-            !contains(r.explanation, "Play audio once"),
-        "once they are known: " + s.text + " | " + r.explanation);
-    // DIAG-26: with a filter kept the line is too long for the log's
-    // pointer, which goes first; the reason stays whole, never cut mid-word.
-    {
-        HostFilter kept(8);
-        kept.load(HostState{filter(48000, 2)}, known);
-        kept.reject(HostFailureKind::settings_unknown, {"no entry selected"}, list);
-        kept.confirm(known);
-        const auto k = host_status(kept, known, true, {});
-        require(k.text.size() <= max_status_text &&
-                    k.text.ends_with(
-                        "settings now known (48000 Hz, 2 in, 2 out); choose the list again."),
-                "a kept filter's settings-known line: " + k.text);
-    }
-    require(r.filter_note == "Could not load “rates.txt”." &&
-                view::window_content(&r, true).filter_note == "Could not load “rates.txt”." &&
-                contains(report_text(r), "\nFilter note: Could not load “rates.txt”.\n"),
-            "a drop hint beside the refusal: " + view::window_content(&r, true).filter_note);
-    require(f.take_unsettled_list() == "/filters/rates.txt" && f.take_unsettled_list().empty(),
-            "the refused list is not given once to read again");
-    // Another kind of refusal is not read again.
-    HostFilter other(8);
-    other.reject(HostFailureKind::sample_rate, {"why"}, list);
-    require(other.take_unsettled_list().empty(), "a rate refusal is given to read again");
+    HostState state;
+    state.list = list;
+    HostRequest request{HostFilterSource::file, "/filters/rates.txt", 0};
+    request.kind = HostRequestKind::chosen_file;
+    f.load(
+        state, slow, [](const HostPlayback&) {}, request, nullptr,
+        HostLoadCheck::keep_until_suited);
+    require(f.kept_unsuited() && f.list() == list && f.list_entry() &&
+                f.list_entry()->label == "stereo48.cfg",
+            "a list with no entry for the host not kept, suggesting its stereo entry");
+    f.confirm();
+    auto s = host_status(f, slow, true, {});
+    require(s.status == HostStatus::mismatch &&
+                s.text == "Silent, waiting for 48000 Hz: the host runs at 44100 Hz. Details in "
+                          "the Convolver log.",
+            "status: " + s.text);
+    s = host_status(f, slow, true, {}, true);
+    require(contains(s.text, "Silent, bypass too, waiting for 48000 Hz"), "bypassed: " + s.text);
+    auto r = host_report(f, facts(slow));
+    require(contains(r.problem, "No entry in the list fits 44100 Hz with 2 inputs and 2 outputs") &&
+                contains(r.cause, "The list keeps stereo48.cfg (48000 Hz, 2 inputs and 2 "
+                                  "outputs); crossover.cfg (48000 Hz, 2 inputs and 6 outputs).") &&
+                contains(r.fix, "Set the host's project or audio device to 48000 Hz to play "
+                                "stereo48.cfg."),
+            "explanation: " + r.explanation);
+    // Channels only: the suggestion keeps the host's rate.
+    const auto quad = f.activation(HostLayout{48000, 4, 4});
+    require(quad.failure && quad.failure->kind == HostFailureKind::channels && quad.failure->list &&
+                contains(quad.failure->message.fix,
+                         "Give the plug-in 2 inputs and 2 outputs in the host's track or routing "
+                         "settings to play stereo48.cfg."),
+            "a list on four channels at its rate");
+    // A start that suits an entry plays it, and the window names it.
+    auto start = f.activation(six);
+    require(!start.failure && start.entry == 1u && start.playback.filter->output_channels == 6,
+            "the crossover not chosen for 2 inputs and 6 outputs");
+    f.activate(std::move(start));
+    require(!f.kept_unsuited() && f.list_entry()->label == "crossover.cfg" &&
+                f.filter()->output_channels == 6,
+            "the crossover not playing");
+    s = host_status(f, six, true, {});
+    require(contains(s.text, "Filter loaded: 48000 Hz, 2 in, 6 out."), "playing: " + s.text);
+    r = host_report(f, facts(six));
+    require(std::any_of(r.reference.begin(), r.reference.end(),
+                        [](const auto& fact) {
+                            return fact.first == "List entry" &&
+                                   fact.second ==
+                                       "crossover.cfg (entry 2; the list keeps 2 entries)";
+                        }),
+            "the window does not name the entry that plays");
+    // What is saved is the list, whichever entry plays.
+    const auto saved = f.snapshot();
+    require(saved.list == list && !saved.configuration, "the snapshot is not the list");
+    start = f.activation(stereo);
+    f.activate(std::move(start));
+    require(f.list_entry()->label == "stereo48.cfg" && f.snapshot().list == list,
+            "a start at 48 kHz stereo does not play the stereo entry");
 }
 
 // PLUG-39 step 5: the report's one encoding for a format's transport (the
@@ -2091,9 +2099,8 @@ void report_count() {
     const auto idle = [&](const std::string& after) {
         // What every read does while the window is open.
         for (int i = 0; i < 4; ++i) {
-            f.confirm(stereo);
+            f.confirm();
             static_cast<void>(f.observe(f.faults()));
-            require(f.take_unsettled_list().empty(), "a list to read again " + after);
             require(count(f, given) == last, "the count moved with nothing changed " + after);
         }
     };
@@ -2102,8 +2109,6 @@ void report_count() {
         require(next != last, "the count stayed after " + what);
         last = next;
     };
-    f.confirm(stereo); // First seen playing: played_with() changes.
-    moved("the host was first seen playing");
     idle("while empty");
     require(host_reports_built() == built, "counting built a report");
     f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
@@ -2189,21 +2194,12 @@ void revision_moves() {
     totals.output_overflow = 1;
     moves("observe() with new faults", [&] { static_cast<void>(f.observe(totals)); });
     stays("observe() with the same totals", [&] { static_cast<void>(f.observe(totals)); });
-    moves("confirm() first seeing the host play", [&] { f.confirm(stereo); });
-    stays("confirm() with the same host", [&] { f.confirm(stereo); });
-    stays("confirm() with no host", [&] { f.confirm(); });
-    moves("confirm() with another host", [&] { f.confirm(HostLayout{44100, 2, 2}); });
-    stays("take_unsettled_list() with no list waiting",
-          [&] { require(f.take_unsettled_list().empty(), "a list to read again"); });
+    stays("confirm() with nothing awaiting validation", [&] { f.confirm(); });
     moves("reject()", [&] {
-        HostRequest list{HostFilterSource::file, "/filters/rates.txt", 0};
-        list.kind = HostRequestKind::chosen_file;
-        f.reject(HostFailureKind::settings_unknown, {"no entry selected", {}, {}, {}}, list);
+        HostRequest file{HostFilterSource::file, "/filters/rates.txt", 0};
+        file.kind = HostRequestKind::chosen_file;
+        f.reject(HostFailureKind::filter_file, {"unreadable", {}, {}, {}}, file);
     });
-    moves("take_unsettled_list() with a list waiting",
-          [&] { require(!f.take_unsettled_list().empty(), "no list to read again"); });
-    stays("take_unsettled_list() once taken",
-          [&] { require(f.take_unsettled_list().empty(), "the list taken twice"); });
     // fail_request() changes only a filter with none accepted.
     HostFilter none(8);
     const auto before = none.revision();
@@ -2215,7 +2211,7 @@ int main() {
     if (convolver::test::run_cases({
             {"bypass_follows_status", bypass_follows_status},
             {"awaiting_validation", awaiting_validation},
-            {"unsettled_list", unsettled_list},
+            {"kept_list", kept_list},
             {"report_count", report_count},
             {"revision_moves", revision_moves},
             {"cases", cases},

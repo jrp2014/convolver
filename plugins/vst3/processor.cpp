@@ -552,7 +552,7 @@ HostStatusLine Processor::status_locked() const {
 void Processor::confirm_playing() {
     if (!settling_.playing()) // PLUG-27: the host plays the filter.
         return;
-    filter_.confirm(known_layout());
+    filter_.confirm();
     // ROBUST-14 (the independent review): confirming can show a kept
     // filter's wait for settings that suit it (Mismatch), which comes before
     // Audio fault.
@@ -676,29 +676,16 @@ LoadAnswer Processor::load_chosen(const std::string& path) {
     write_log();
     return answer;
 }
-std::optional<PairView> Processor::poll_window(std::uint64_t report_shown, LoadAnswer& retried) {
-    std::string list;
+std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
     {
         const Locked lock(*this);
-        // PLUG-40: a list refused before the host's settings were known is
-        // read again once the window sees the host playing audio, as if
-        // chosen again; the window's read comes on the UI thread, as a
-        // chosen file does.
-        list = retaken_list(filter_, settling_.playing());
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
-        if (list.empty() && !observe_faults_if_due(true) && unlogged_.empty())
+        if (!observe_faults_if_due(true) && unlogged_.empty())
             return view_locked(report_shown);
     }
-    if (list.empty()) {
-        write_log(); // A processing fault or skipped blocks. The report says whether the log was
-                     // written.
-    } else {
-        retried = load_chosen(list);
-        if (retried.accepted)
-            remember_recent_file(list);
-        explain_faults(true);
-    }
+    write_log(); // A processing fault or skipped blocks. The report says whether the log was
+                 // written.
     return std::nullopt;
 }
 void Processor::show_bypass(bool bypass) {
@@ -873,20 +860,6 @@ tresult Processor::load_state(IBStream* stream) {
             next.settings.emplace();
         HostRequest request;
         request.kind = project_state(stream) ? HostRequestKind::session : HostRequestKind::restore;
-        // PLUG-49, PLUG-40 in Audacity 4.0.2 (jrp's live session, 22
-        // November 2026): at every playback start Audacity restores the
-        // state it last read
-        // from the plug-in (VST3Wrapper::Initialize, FetchSettings) before
-        // the audio starts. A configuration list refused because the host's
-        // settings were not known is not in that state, so restoring it
-        // forgot the list, the window never read it again, and the export
-        // was silent. State that is exactly what the plug-in would save now
-        // changes nothing, so the list keeps waiting.
-        if (request.kind == HostRequestKind::restore && filter_.list_waits() &&
-            unchanged_state(next)) {
-            restored_at_.store(Bridges::stamp()); // Newer than a choice before it.
-            return kResultOk;
-        }
         install(std::move(next), request);
         restored_at_.store(Bridges::stamp()); // Under control_, as view() reads it.
         return kResultOk;
@@ -1032,16 +1005,6 @@ Advice Processor::notice() {
 std::optional<HostFailure> Processor::failure() {
     const Locked lock(*this);
     return filter_.failure();
-}
-// Whether `next` is what getState() would save now (the lock held).
-// VST3-31 (jrp's review of 7bd024f, §2.1): compared in place, field by
-// field as the bytes would be, so a large filter is neither encoded twice
-// nor copied, and the answer never depends on memory.
-bool Processor::unchanged_state(const HostState& next) const noexcept {
-    auto now = filter_.saved_view();
-    now.bypass = bypass_.load();
-    now.settings = settings(); // As saved_state() takes them.
-    return same_host_state(view_of(next), now);
 }
 // What getState() saves, taken with the lock held: the filter shared, not
 // copied (PERF-26).

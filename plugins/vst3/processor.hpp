@@ -179,7 +179,6 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // VST3-4: the settings the parameters hold (the latency as chosen).
     HostSettings settings() const noexcept;
     HostSnapshot saved_state() const;
-    bool unchanged_state(const HostState&) const noexcept;
     // PLUG-74, tests: waits for the estimate search in progress, if any, and
     // gives what it found to the playing filter, as an activation does, so
     // a test that models Estimated's own figure reads it.
@@ -192,7 +191,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
     LoadAnswer load_chosen(const std::string& path) override;
-    std::optional<PairView> poll_window(std::uint64_t report_shown, LoadAnswer& retried) override;
+    std::optional<PairView> poll_window(std::uint64_t report_shown) override;
     void show_bypass(bool) override;
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;

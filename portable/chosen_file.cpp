@@ -15,11 +15,12 @@ constexpr const char* use_instead =
     "or choose the filter itself (an IR file, .cfg or configuration list).";
 } // namespace
 
-std::optional<HostState>
-read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
-                 const detail::SoundFiles& reader, FilterFileFailure& failure,
-                 std::vector<std::string>* files, std::string* wider_entry, bool settled,
-                 bool keep_unsuited, std::string* filter_name) {
+std::optional<HostState> read_chosen_file(const std::string& path,
+                                          const std::optional<HostLayout>& host,
+                                          const detail::SoundFiles& reader,
+                                          FilterFileFailure& failure,
+                                          std::vector<std::string>* files, bool settled,
+                                          bool keep_unsuited, std::string* filter_name) {
     if (filter_name)
         filter_name->clear();
     std::filesystem::path file;
@@ -28,16 +29,12 @@ read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
     } catch (const std::exception&) {
         // Not a name this system can use (a damaged Recent entry):
         // read_filter_file() refuses it with its explanation.
-        return read_filter_file(path, host, reader, failure, files, wider_entry, settled,
-                                keep_unsuited);
+        return read_filter_file(path, host, reader, failure, files, settled, keep_unsuited);
     }
     if (presets::format_for(file) != presets::Format::vst3)
-        return read_filter_file(path, host, reader, failure, files, wider_entry, settled,
-                                keep_unsuited);
+        return read_filter_file(path, host, reader, failure, files, settled, keep_unsuited);
     if (files)
         files->clear();
-    if (wider_entry)
-        wider_entry->clear();
     failure = {};
     HostState state;
     std::string kept_name;
@@ -74,7 +71,7 @@ read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
         }
         return std::nullopt;
     }
-    if (!state.configuration) {
+    if (!state.configuration && !state.list) {
         failure.kind = HostFailureKind::state_unreadable;
         failure.message = {path + " holds no filter",
                            "It was saved from Convolver while no filter was loaded, or after a "
@@ -112,18 +109,8 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
     auto& r = chosen.request;
     // The files it was read from, so the window can reload it (VST3-11).
     chosen.state = read_chosen_file(path, check.host, reader, chosen.failure, &r.files,
-                                    &r.wider_entry, check.settled, check.keep_unsuited, &r.name);
+                                    check.settled, check.keep_unsuited, &r.name);
     return chosen;
-}
-
-std::string retaken_list(HostFilter& filter, bool playing) noexcept {
-    if (!playing)
-        return {};
-    try {
-        return filter.take_unsettled_list();
-    } catch (...) { // Out of memory: the refusal's advice stays.
-        return {};
-    }
 }
 
 } // namespace convolver

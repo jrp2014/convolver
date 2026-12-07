@@ -337,11 +337,12 @@ struct Instance {
         } catch (...) {
         }
     }
-    // PLUG-33: a list's entry chosen for a wider input bus is named, with
-    // the inputs it ignores, as the other formats' logs name it (jrp: the
-    // choice must be clear to the user). Best effort: out of memory drops it.
-    void note_wider_entry() noexcept {
-        if (filter.accepted().wider_entry.empty())
+    // EDGE-1: the entry of a list kept whole that this instance's layout
+    // plays is named, with the inputs it ignores, as the other formats' logs
+    // name it at each start (jrp: the choice must be clear to the user).
+    // Best effort: out of memory drops it.
+    void note_list_entry() noexcept {
+        if (!filter.list_entry() || filter.kept_unsuited())
             return;
         try {
             log_note(loaded_line(filter, std::optional<HostLayout>(layout)));
@@ -794,8 +795,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     // The step convolver-preset uses, for this instance's rate and channels
     // (a list chooses its entry as in the CLI; PLUG-9).
     FilterFileFailure why;
-    auto next = read_filter_file(path, p.layout, detail::libsndfile_files(), why, nullptr,
-                                 &request.wider_entry);
+    auto next = read_filter_file(path, p.layout, detail::libsndfile_files(), why);
     pause_at(p, WorkerPoint::read);
     // 1. Already overtaken: stop before recording a failure or FFT planning.
     if (r.generation < newest())
@@ -858,7 +858,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     p.installed_path = std::move(kept_path);
     p.handled = std::max(p.handled, r.generation);
     p.update_status();
-    p.note_wider_entry();
+    p.note_list_entry();
     p.search_estimate(); // PLUG-74: none wanted: work() found it in place.
     return Outcome::installed;
 }
@@ -1582,7 +1582,8 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
     if (embedded)
         next = read_state(p, embedded, state_size, state_type, from_state, status);
     const bool embedded_suits =
-        next && (!next->configuration || suits_host(*next->configuration, p.layout));
+        next && (next->list ? suits_host(*next->list, p.layout)
+                            : !next->configuration || suits_host(*next->configuration, p.layout));
     const auto keep_embedded = [&] {
         try {
             // Bypass is the lv2:enabled port, which the host restores
@@ -1604,15 +1605,15 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         HostRequest from_file{HostFilterSource::file, *path, generation};
         FilterFileFailure why;
         // With no copy to fall back on, a single filter that does not suit is
-        // read as it is and kept; a list still needs an entry that suits.
+        // read as it is and kept, as a list with no entry that suits is.
         if (auto read = read_filter_file(*path, p.layout, detail::libsndfile_files(), why, nullptr,
-                                         &from_file.wider_entry, true, !held_back)) {
+                                         true, !held_back)) {
             try {
                 p.filter.load(std::move(*read), p.layout, install, from_file, p.host(),
                               held_back ? HostLoadCheck::refuse_mismatch
                                         : HostLoadCheck::keep_until_suited);
                 loaded = true;
-                p.note_wider_entry();
+                p.note_list_entry();
             } catch (...) {
             }
         } else {

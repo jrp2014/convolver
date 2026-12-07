@@ -136,6 +136,12 @@ std::string filter_words(const Configuration& c) {
     return "a filter for " + std::to_string(c.sample_rate) + " Hz, " +
            ports(c.input_channels, c.output_channels);
 }
+// EDGE-1: "stereo48.cfg (the list's entry 2)", with "as true stereo" where
+// a four-channel IR file plays so.
+std::string entry_words(const HostListEntry& e, const HostFilter& filter) {
+    return e.label + " (the list's entry " + std::to_string(e.position) +
+           (filter.entry_true_stereo() ? ", as true stereo" : "") + ")";
+}
 } // namespace
 
 namespace {
@@ -183,12 +189,6 @@ std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
 
 namespace {
 // PLUG-33: which list entry a wider input bus chose, and why.
-std::string wider_entry_sentence(const std::string& entry, const HostLayout& host) {
-    const auto n = std::to_string(host.inputs);
-    // "is used", not "plays": bypass may be on (PLUG-39 step 4).
-    return "No entry in the list has the host's " + n + " inputs, so " + entry +
-           " is used, the entry with the most inputs below " + n + ".";
-}
 } // namespace
 
 std::string loaded_line(const HostFilter& filter, bool host_known) {
@@ -196,6 +196,18 @@ std::string loaded_line(const HostFilter& filter, bool host_known) {
     if (const auto& f = filter.failure(); f && f->kind == HostFailureKind::saved_failure)
         return request + "Loaded a saved project or preset. Convolver plays silence: " +
                detail::advice_line(f->message);
+    // EDGE-1: a list kept whole, and the entry chosen for the host, so the
+    // log says which one plays (jrp: the choice must be clear to the user).
+    if (const auto* e = filter.list_entry())
+        return request + "Loaded a configuration list keeping " +
+               std::to_string(filter.list()->size()) + " entries" +
+               (!host_known ? "; Convolver chooses the entry when the host starts the plug-in."
+                : filter.kept_unsuited()
+                    ? "."
+                    : "; for the host's settings it uses " + entry_words(*e, filter) + ", " +
+                          filter_words(*filter.filter()) +
+                          (filter.notice().empty() ? "."
+                                                   : "; " + detail::advice_line(filter.notice())));
     if (const auto& c = filter.filter())
         return request + "Loaded " + filter_words(*c) +
                (!host_known               ? "; waiting for audio settings from the host."
@@ -212,8 +224,6 @@ std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout
         if (auto routing = routing_sentence(*c, *host); !routing.empty())
             line += " " + routing;
     }
-    if (const auto& entry = filter.accepted().wider_entry; !entry.empty() && host)
-        line += " " + wider_entry_sentence(entry, *host);
     return line;
 }
 

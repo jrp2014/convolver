@@ -356,6 +356,7 @@ FUZZED = (
     'portable/config_parse.cpp',
     'portable/config_parse.hpp',
     'portable/true_stereo.hpp',
+    'portable/list_selection.hpp',  # Which list entry plays (EDGE-1).
     'portable/sound_files.cpp',
     'portable/sound_files.hpp',
     'portable/decimal_text.hpp',  # Numbers in sound_files.cpp's messages (PLUG-55).
