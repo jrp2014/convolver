@@ -290,6 +290,10 @@ built (a test hook) keeps the running latency, is logged and is built at
 the next activation, and one made after a load has cleared a fault leaves
 Status Active (ROBUST-8, in `status_and_log()`); a choice while inactive waits for the activation; and
 a restored state with another Latency plays it at once.
+`gain_modes()` (PLUG-10) plays each Gain mode's figure and checks its log
+line; with a filter whose bound is +54.2 dB (DIAG-31), Clip-safe plays the
+same output as Manual at that gain, and the log says the filter plays far
+quieter than music needs.
 `bypassed_log_lines()` (PLUG-39 step 4) checks that with bypass on the log
 says what bypass plays: a refused replacement, a start, and restored state
 saved bypassed and kept until it suits the host.

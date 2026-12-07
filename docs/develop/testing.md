@@ -480,8 +480,10 @@ cases.
   refused; the 64-frame ramps sample by sample at 48 kHz, and that the
   ramps, bypass and the crossfade last the same time at 44.1, 48 and 96 kHz
   (PLUG-17); clamping; the mix with
-  unequal counts; and the log's settings words, also in a locale that
-  writes a decimal comma (PLUG-55).
+  unequal counts; the log's settings words, also in a locale that
+  writes a decimal comma (PLUG-55); and the Gain mode's words, box and note,
+  with Clip-safe's note and log sentence for a bound far above what music
+  makes (DIAG-31).
   The audio thread is checked for allocation throughout.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
@@ -548,7 +550,8 @@ cases.
   (`gain_played_db`) beside its text in Clip-safe, absent in Manual, and
   every case's text again in a locale that writes a decimal comma.
   PLUG-52: a long reverb's Theoretical peak note (rarely reached by music,
-  naming Gain mode Estimated and its figure once found), refused files
+  naming Gain mode Estimated and its figure once found; DIAG-31: in
+  Clip-safe too, with the note under the Gain row), refused files
   named by their name in every part of the message with the path only in
   the reference lines, Host block size as a reference line, and Audio
   ending with Theoretical peak. PLUG-51 (`output_routes`): a reference line

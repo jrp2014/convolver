@@ -348,6 +348,15 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
         line += ". No filter is loaded; a filter loaded plays at its own figure.";
     else
         line += ": " + gain_words(s, &gains) + ".";
+    // DIAG-31: as the note under the window's Gain row says.
+    if (has_filter && s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music &&
+        applied_gain_db(s, gains))
+        line += " That rules out clipping for any input up to full scale, but this filter's "
+                "worst case is far above what music makes through it, so it plays far quieter "
+                "than music needs; for music, choose Auto (Estimated)" +
+                (gains.estimate_db ? ", which plays " + figure_text(*gains.estimate_db)
+                                   : std::string()) +
+                ".";
     if (!why.empty())
         line += " The filter's estimate could not be found (" + why + "); " + estimate_retry;
     return line;
@@ -432,6 +441,13 @@ std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_
         return "Silence: this filter has no figure.";
     if (s.gain_mode == GainMode::estimate && !gains.estimate_db)
         return "Clip-safe gain plays until the filter is estimated.";
+    // DIAG-31: a long reverb in Clip-safe can be tens of decibels below
+    // Estimated, which sounds like silence; the box shows only the figure.
+    if (s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music)
+        return gains.estimate_db
+                   ? "Plays far quieter than music needs: Auto (Estimated) plays " +
+                         figure_text(*gains.estimate_db) + "."
+                   : std::string("Plays far quieter than music needs: try Auto (Estimated).");
     return {};
 }
 

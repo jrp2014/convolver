@@ -611,16 +611,10 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
         // PLUG-52: a long reverb's bound is far above what music makes
-        // through it (a 2 s reverb at unity energy: +42.5 dB, where Estimated
-        // plays -8.9 dB), so following the bound alone leaves it almost
-        // silent. The note then names Estimated first, with its figure once
-        // found. Far: the bound is more than far_above dB over the filter's
-        // gain for steady noise, which is cheap to find, unlike the estimate
-        // (the estimate's noise peaks about 9 dB over that gain, so this is
-        // about 12 dB between the estimate and the bound).
-        constexpr double far_above = 21;
-        const double noise = filter.filter_noise_gain();
-        const bool far = noise > 0 && 20 * std::log10(peak / noise) > far_above;
+        // through it (bound_far_above_music()), so following the bound alone
+        // leaves it almost silent. The note then names Estimated first, with
+        // its figure once found.
+        const bool far = filter.gains().bound_far_above_music;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =
             !far       ? std::string()
@@ -630,7 +624,11 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         std::string note;
         if (within_full_scale) {
             // DIAG-28: the bound holds for input up to full scale.
+            // DIAG-31: Clip-safe on such a filter is far quieter than music
+            // needs (a user's 7 s cathedral reverb: -37.9 dB, 35 dB below Estimated).
             note = set ? "won't clip input up to full scale at this Gain and Mix"
+                   : facts.settings.gain_mode == GainMode::no_clipping
+                       ? rarely + "won't clip input up to full scale in this Gain mode and Mix"
                        : "won't clip input up to full scale in this Gain mode and Mix";
         } else if (set && no_clip_db >= min_gain_db) {
             // The user enters this number. Rounding to nearest could suggest

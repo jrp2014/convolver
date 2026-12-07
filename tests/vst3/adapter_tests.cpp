@@ -2600,6 +2600,60 @@ void gain_modes() {
     MemoryStream plain;
     require(p.getState(&plain) == kResultOk && version(plain) == 3,
             "Set at the defaults not saved as state version 3");
+    // DIAG-31 (a user's 7 s cathedral reverb, bound +37.9 dB): a large Clip-safe cut
+    // plays exactly as Manual at the same gain (the checks above have a 0 dB
+    // bound), and the log says such a filter plays far quieter than music
+    // needs. 4096 taps of 1/8: the bound is 512 (+54.2 dB), 36 dB over its
+    // gain for steady noise; a constant input of 1 comes out at 512 times the
+    // gain once the filter is full.
+    {
+        convolver::HostState loud;
+        loud.configuration = convolver::Configuration{
+            48000, 1, 1, 0, {}, {}, {{std::vector<float>(4096, 1.f / 8), {{0, 1}}, {{0, 1}}}}};
+        const auto loud_figures = convolver::filter_gains(*loud.configuration, false);
+        const double cut_db = -20 * std::log10(512.0);
+        require(loud_figures.no_clipping_db &&
+                    std::abs(*loud_figures.no_clipping_db - cut_db) < 1e-9 &&
+                    loud_figures.bound_far_above_music,
+                "large cut figures");
+        MemoryStream loud_state;
+        require(write_state(&loud_state, loud), "large cut state");
+        loud_state.seek(0, IBStream::kIBSeekSet, nullptr);
+        require(p.setState(&loud_state) == kResultOk && p.settings().gain_mode == GainMode::set &&
+                    p.settings().gain_db == 0,
+                "large cut restore");
+        // Past the filter's 4096 taps, the replacement's crossfade and the ramp.
+        const auto full = [&] {
+            for (int b = 0; b < 12; ++b)
+                require(p.process(d) == kResultOk, "large cut process");
+            return out[511];
+        };
+        require(std::abs(full() / 512 - 1) < 1e-5, "large cut filter at Manual 0 dB");
+        float clip_safe = 0;
+        {
+            const convolver::test_log::LogSince log(process_log);
+            require(choose(GainMode::no_clipping), "large cut Clip-safe chosen");
+            clip_safe = full();
+            require(std::abs(clip_safe - 1) < 1e-4,
+                    "Clip-safe does not play the large cut: " + std::to_string(clip_safe));
+            require(contains(log.text(), "Gain mode set to Clip-safe: gain -54.2 dB (Clip-safe). "
+                                         "That rules out clipping for any input up to full "
+                                         "scale, but this filter's worst case is far above"),
+                    "large Clip-safe cut not explained in the log");
+        }
+        require(choose(GainMode::set), "large cut back to Manual");
+        c.setParamNormalized(gain_id, normalized_gain(cut_db));
+        ParameterChanges matched;
+        int32 at = 0;
+        matched.addParameterData(gain_id, at)->addPoint(0, normalized_gain(cut_db), at);
+        d.inputParameterChanges = &matched;
+        require(p.process(d) == kResultOk, "large cut Manual gain");
+        d.inputParameterChanges = nullptr;
+        const float manual = full();
+        require(std::abs(manual - clip_safe) < 1e-5, "Clip-safe " + std::to_string(clip_safe) +
+                                                         " differs from Manual at its gain " +
+                                                         std::to_string(manual));
+    }
     p.setProcessing(false);
     p.setActive(false);
     p.disconnect(&c);

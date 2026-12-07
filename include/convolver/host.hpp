@@ -73,8 +73,19 @@ struct FilterGains {
     std::optional<double> estimate_db = 0.0;
     std::optional<double> no_clipping_db = 0.0;
     bool estimate_failed = false;
+    // DIAG-31: the bound is far above what music makes through the filter,
+    // as for a long reverb, so Clip-safe plays it far too quietly and the
+    // window, log and report say so (bound_far_above_music()).
+    bool bound_far_above_music = false;
     bool operator==(const FilterGains&) const = default;
 };
+// PLUG-52, DIAG-31: whether a filter's bound (`peak`, the largest sum of
+// absolute taps) is more than 21 dB over its gain for steady noise (`noise`),
+// which one pass over the taps finds, unlike the estimate. The estimate's
+// noise peaks about 9 dB over that gain, so this is about 12 dB between the
+// estimate and the bound. A 2 s reverb at unity energy: bound +42.5 dB,
+// Estimated -8.9 dB.
+bool bound_far_above_music(double peak, double noise) noexcept;
 // Control thread: the figures for this filter, the estimate only when
 // `estimate` is set. Never throws for a figure it cannot compute: that figure
 // is absent.

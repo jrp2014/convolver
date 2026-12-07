@@ -236,8 +236,11 @@ From the top, the window has:
   gain that mode plays for the filter; Gain keeps its value and plays again
   when you choose Manual. A note under the row says what the box cannot: that
   each filter plays at its own figure while none is loaded, that
-  Clip-safe plays until the filter is estimated, or that the filter has no
-  figure (silence).
+  Clip-safe plays until the filter is estimated, that the filter has no
+  figure (silence), or, in Clip-safe for a filter such as a long reverb
+  whose worst case is far above what music makes through it, that it plays
+  far quieter than music needs, naming Auto (Estimated) and its gain once
+  found.
   Moving or resetting a slider drops a value you had not finished typing
   in its own box. On macOS, a host or preset change preserves a value you
   are still typing. After you press Return, the box follows host and preset

@@ -822,6 +822,20 @@ void cases() {
         require(estimate_mode ==
                     "(rarely reached by music; Gain mode Clip-safe (Static) rules out clipping)",
                 "far bound in Estimated: " + estimate_mode);
+        // DIAG-31: in Clip-safe the bound holds, but the note says music
+        // rarely gets near it and names Estimated's figure; so does the note
+        // under the Gain row.
+        const auto clip_safe =
+            host_report(long_filter, facts(stereo, {0, 1, 0, GainMode::no_clipping}));
+        require(long_filter.gains().bound_far_above_music &&
+                    fact(clip_safe, "Theoretical peak").note ==
+                        "(rarely reached by music: Gain mode Auto (Estimated) plays " + played +
+                            "; won't clip input up to full scale in this Gain mode and Mix)",
+                "far bound in Clip-safe: " + fact(clip_safe, "Theoretical peak").note);
+        require(clip_safe.gain_note ==
+                    "Plays far quieter than music needs: Auto (Estimated) plays " +
+                        setting_text(*estimate, -1e9, 1e9) + " dB.",
+                "Gain row note for a far bound in Clip-safe: " + clip_safe.gain_note);
     }
     // PLUG-44: hosts without Convolver's window show only the Gain setting,
     // so Status names the figure the Gain mode plays; Manual adds nothing.

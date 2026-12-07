@@ -481,7 +481,41 @@ void settings_text() {
         require(gain_mode_line(mode, both, true) ==
                     "Gain mode set to Clip-safe: gain -6 dB (Clip-safe).",
                 "gain mode line: " + gain_mode_line(mode, both, true));
+        // DIAG-31 (a user's 7 s cathedral reverb, 7 December 2026): a long reverb's
+        // bound is far above what music makes through it, so Clip-safe plays
+        // it far too quietly; the note under the Gain row and the log say so.
+        require(bound_far_above_music(64, 1) && !bound_far_above_music(10, 1) &&
+                    !bound_far_above_music(64, 0),
+                "far bound threshold");
+        FilterGains reverb{std::nullopt, -37.9, false, true};
+        require(gain_played(mode, reverb, true) == "-37.9" &&
+                    gain_note(mode, reverb, true) ==
+                        "Plays far quieter than music needs: try Auto (Estimated).",
+                "Clip-safe note for a far bound: " + gain_note(mode, reverb, true));
+        const std::string far_line =
+            "Gain mode set to Clip-safe: gain -37.9 dB (Clip-safe). That rules out clipping for "
+            "any input up to full scale, but this filter's worst case is far above what music "
+            "makes through it, so it plays far quieter than music needs; for music, choose "
+            "Auto (Estimated)";
+        require(gain_mode_line(mode, reverb, true) == far_line + ".",
+                "Clip-safe line for a far bound: " + gain_mode_line(mode, reverb, true));
+        reverb.estimate_db = -2.6;
+        require(gain_note(mode, reverb, true) ==
+                        "Plays far quieter than music needs: Auto (Estimated) plays -2.6 dB." &&
+                    gain_mode_line(mode, reverb, true) == far_line + ", which plays -2.6 dB.",
+                "Clip-safe words with the estimate known: " + gain_note(mode, reverb, true) +
+                    " | " + gain_mode_line(mode, reverb, true));
+        // Estimated and Manual play suitably for such a filter: nothing added.
+        const HostSettings estimated{-6, 1, 0, GainMode::estimate};
+        require(gain_note(estimated, reverb, true).empty() &&
+                    gain_mode_line(estimated, reverb, true) ==
+                        "Gain mode set to Estimated: gain -2.6 dB (Estimated).",
+                "Estimated words for a far bound: " + gain_mode_line(estimated, reverb, true));
         mode.gain_mode = GainMode::set;
+        require(gain_note(mode, reverb, true).empty() &&
+                    gain_mode_line(mode, reverb, true) ==
+                        "Gain mode set to Manual: gain -6 dB, the Gain setting.",
+                "Manual words for a far bound: " + gain_mode_line(mode, reverb, true));
         require(gain_note(mode, both, true).empty() && gain_played(mode, both, true).empty() &&
                     gain_mode_line(mode, both, true) ==
                         "Gain mode set to Manual: gain -6 dB, the Gain setting.",
