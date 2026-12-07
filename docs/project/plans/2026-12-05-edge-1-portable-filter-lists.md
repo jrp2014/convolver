@@ -71,13 +71,12 @@ rate and channels together.
 | --- | --- |
 | Matching crossover | “Playing crossover.cfg at 48 kHz. It reads inputs 1 and 2 and feeds six outputs.” |
 | Host running at 96 kHz with two inputs and six outputs, fully wet | “Silent. No entry fits 96 kHz with two inputs and six outputs. Switch to 48 kHz to use the crossover.” |
-| Bypass on, 44.1 kHz stereo, list includes the crossover | “Silent. No entry fits 44.1 kHz stereo. This list includes a crossover, so bypass is muted to keep unfiltered audio off the crossover outputs. Set the track to 48 kHz stereo. Turn bypass off to hear the stereo filter.” |
-| Only dry audio is audible | “Only the dry signal plays. No filter in this list fits the current format.” Follow with a format this host can use. |
+| Bypass on, 44.1 kHz stereo, no entry fits | “Silent, bypass too. No entry fits 44.1 kHz stereo. Set the track to 48 kHz stereo to hear the stereo filter.” |
 | Replacement list missing an IR | “Could not load room96.wav for stereo96.cfg. The previous filter is still playing. Restore the missing file and reload the list.” |
 | List too large | “This list is too large to save with the project. Choose a smaller list or an individual filter.” |
 
-For the crossover example, the short Status can say “Silent. No match.
-Crossover bypass muted.” Show the reason and a matching rate and channel
+For the crossover example, the short Status can say “Silent, bypass too,
+waiting for …”. Show the reason and a matching rate and channel
 setup in the window itself and in the textual log available without it.
 Take the suggested format from the accepted list and the adapter.
 
@@ -85,13 +84,19 @@ If the host format is still unknown, say that Convolver is waiting for it.
 On a refused replacement, report what actually remained active. Distinguish
 the chosen list's name from the entry now playing after a switch or reopen.
 
-When no entry matches, silence includes bypass and Mix’s dry share if any
-retained filter has unequal input and output counts. The existing rule for
-unequal host counts also mutes dry audio. Once an entry matches, that entry’s
-usual bypass and Mix rules apply. An all-equal-count list on an equal-count
-host keeps the existing mismatch behaviour.
+When no entry matches, the list is kept unsuited (Mismatch) and plays
+silence with no dry share, in bypass and at any Mix, whatever the entries'
+counts (PLUG-84, jrp, 6 December 2026, which generalises the crossover rule
+of 5 December 2026 to every kept filter, so no entry needs scanning). Once an
+entry matches, that entry’s usual bypass and Mix rules apply.
 
 ## Work needed
+
+Steps 1 to 4 are done in part 1 (with PLUG-84, 7 December 2026): what they
+built is described in the
+[adapter contract](../../develop/plugin-contract.md#configuration-lists) and
+the [state format](../../develop/plugin-state-format.md#host-state). Step 5,
+and the window and host checks below, are part 2.
 
 1. **Import the list on the control thread.** Reuse the resolver and routing
    rules in [config.cpp](../../../portable/config.cpp) and
@@ -149,13 +154,12 @@ host keeps the existing mismatch behaviour.
    separately from the playing entry. Restore and format switches read the
    embedded entries even when the original paths are gone.
 
-## Saved representation still to review with jrp
+## Saved representation
 
-Review the exact CNVS layout before coding it (version 6 if still available).
-Specify flags, field order, lengths, padding, optional settings, unnamed lists
-and validation. Keep the settings prefix bounded and entry metadata in the
-list body. Update the version list in [identities.json](../../../plugins/identities.json)
-with the codec.
+jrp approved state version 6 on 7 December 2026: written only for a list of
+two or more entries, at most 256 entries, labels of at most 255 bytes from
+the file name. The layout is in the
+[state format](../../develop/plugin-state-format.md#host-state).
 
 The proposed scope keeps today's count-based speaker selection, existing
 chooser availability and clean restart at a host rate change. Selecting by

@@ -65,6 +65,14 @@ inline constexpr const char* kept_rather_than_refused_sentence =
     " No other filter was playing, so it was not refused: it waits for audio settings that suit "
     "it, and plays when the host next starts the plug-in at the rate and with the channels it "
     "was made for.";
+// PLUG-84 (jrp, 6 December 2026): added instead when restored state that does
+// not suit the host, or arrives before the host is known, was kept
+// (HostLoadCheck::keep_until_suited), as hosts restore before they settle
+// their audio settings. A session (the host said it is restoring a project)
+// gets its own sentence.
+inline constexpr const char* kept_restored_sentence =
+    " Convolver keeps a restored project or preset whatever the host's audio settings, and "
+    "checks it each time the host starts the plug-in.";
 // PLUG-62: the line every adapter logs after HostFilter::load() accepted a
 // request: loaded_line() for `known`; the settings the request brought when
 // `settings_applied` ("Settings from the preset: " for a chosen file,
@@ -72,8 +80,8 @@ inline constexpr const char* kept_rather_than_refused_sentence =
 // dry rule for `known`, or `current` before the host is known); for a filter
 // kept that does not suit the host, what plays meanwhile and why, and
 // kept_rather_than_refused_sentence when `check` kept it for that reason;
-// and, while the host may still change its configuration
-// (HostLoadCheck::keep_until_suited), why the filter is checked again later.
+// and for HostLoadCheck::keep_until_suited, why the filter is checked again
+// later (kept_restored_sentence for restored state).
 // `bypassed`: what bypass plays instead.
 std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind, HostLoadCheck,
@@ -239,17 +247,6 @@ Advice preparation_message(const std::string& what);
 // A failure's message, or, for a failure recorded without one because memory
 // ran out (ROBUST-7), a message that says so.
 const Advice& failure_message(const HostFailure&);
-// PLUG-40 (jrp, 21 November 2026): a list refused because the host's
-// settings were not known, once they are: "The host's settings are now known
-// (48000 Hz, 2 in, 2 out): choose the configuration list again." The
-// window's Fix says it; Status says it shorter ("settings now known (48000 Hz,
-// 2 in, 2 out); choose the list again."), from the same known layout.
-std::string settings_now_known(const HostLayout&);
-// The failure's message as the window shows it with this known layout:
-// failure_message(), with settings_now_known() in place of the advice to play
-// once when the failure is HostFailureKind::settings_unknown and the layout
-// is known now.
-Advice shown_failure_message(const HostFailure&, const std::optional<HostLayout>&);
 // DIAG-2: the most serious fault in `faults` as problem, cause and fix, with
 // any others and when the status clears in its note; `held` as for
 // HostFaultReport. Empty when there are none. For the window (host_report).

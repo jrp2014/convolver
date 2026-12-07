@@ -1078,17 +1078,18 @@ void wider_inputs() {
         for (auto v : channel)
             require(v == 0, "bypass passes input under the crossover after a toggle");
 
-    // jrp, 7 November 2026: with no filter playing, a kept filter's counts
-    // decide too, and a failed load with no filter kept has no dry signal.
-    // The crossover kept at the wrong rate on the six-channel track: silent,
-    // bypassed or not, at any Mix.
+    // jrp, 7 November 2026: a failed load with no filter kept has no dry
+    // signal; PLUG-84 (jrp, 6 December 2026): nor has a kept filter that does
+    // not suit the host, whatever its counts. The crossover kept at the
+    // wrong rate on the six-channel track: silent, bypassed or not, at any
+    // Mix.
     const HostLayout slower{44100, 6, 6};
     HostFilter kept(8);
     kept.load(HostState{x}, std::nullopt);
     const auto silent_crossover = test::started(kept, slower);
     require(kept.failure() && kept.failure()->silent &&
-                dry_signal_rule(kept, slower) == HostDrySignal::filter_counts &&
-                !silent_crossover.dry && silent_crossover.filter->output_channels == 6,
+                dry_signal_rule(kept, slower) == HostDrySignal::mismatch && !silent_crossover.dry &&
+                silent_crossover.filter->output_channels == 6,
             "a kept crossover that does not suit the host has a dry signal");
     require(host_status(kept, slower, true, {0, .5}).text.rfind("Silent, waiting for ", 0) == 0,
             "status: " + host_status(kept, slower, true, {0, .5}).text);
@@ -1105,12 +1106,29 @@ void wider_inputs() {
                     require(v == 0, "a kept crossover that does not suit the host passes input");
         }
     }
-    // A kept 6x6 filter at the wrong rate keeps its dry signal.
+    // PLUG-84: a kept 6x6 filter at the wrong rate has none either (before
+    // PLUG-84 it passed Mix's dry share and bypass's input), so it plays
+    // silence bypassed and at Mix 0, and Status and the log say why.
     HostFilter kept_equal(8);
     kept_equal.load(HostState{equal}, std::nullopt);
     const auto silent_equal = test::started(kept_equal, slower);
-    require(dry_signal(kept_equal, slower) && silent_equal.dry,
-            "a kept 6x6 filter that does not suit the host has no dry signal");
+    require(dry_signal_rule(kept_equal, slower) == HostDrySignal::mismatch && !silent_equal.dry,
+            "a kept 6x6 filter that does not suit the host has a dry signal");
+    require(std::string(no_dry_reason(HostDrySignal::mismatch)) ==
+                "the filter does not suit the host's audio settings",
+            "the reason there is no dry signal");
+    for (const float m : {0.f, 1.f}) {
+        HostProcessor q(silent_equal, 32, HostSettings{0, m, 64}, 6);
+        q.set_bypass(m == 1);
+        for (int k = 0; k < 4; ++k) {
+            for (auto& channel : a)
+                std::fill(channel.begin(), channel.end(), 1.f);
+            play(q, a, 6);
+            for (const auto& channel : a)
+                for (auto v : channel)
+                    require(v == 0, "a kept 6x6 filter that does not suit the host passes input");
+        }
+    }
     // A failed load with no filter kept (here, an unreadable state; a missing
     // file is the same): no dry signal, whatever the counts.
     HostFilter failed(8);
@@ -2258,8 +2276,11 @@ void kept_unless_one_plays() {
             require(data[0][i] == 0.f, "silence() during a warm-up left the playing filter");
     }
     // The independent review of #258: a kept filter replacing one kept
-    // before (a host restoring the same preset again, as GarageBand does)
-    // mutes nothing: bypass, and Mix's dry share, play on without a gap.
+    // before (a host restoring the same preset again, as GarageBand does).
+    // Before PLUG-84 bypass and Mix's dry share played on without a gap;
+    // PLUG-84 (jrp, 6 December 2026): a kept filter that does not suit plays
+    // silence, bypassed and at Mix 50% too, and a replacement kept the same
+    // way lets nothing through while it warms up.
     for (const bool bypassed : {true, false}) {
         const HostLayout pair{48000, 2, 2};
         HostSettings settings;
@@ -2269,7 +2290,7 @@ void kept_unless_one_plays() {
         std::vector<std::vector<float>> data(2, std::vector<float>(512, 1.f));
         std::vector<const float*> in{data[0].data(), data[1].data()};
         std::vector<float*> out{data[0].data(), data[1].data()};
-        const float heard = bypassed ? 1.f : 0.5f;
+        const float heard = 0.f;
         const auto what = std::string(bypassed ? "bypass" : "Mix 50%");
         const auto block = [&] {
             for (auto& c : data)
@@ -2291,7 +2312,7 @@ void kept_unless_one_plays() {
         for (int k = 0; k < 20; ++k) // Past the kept playback's warm-up.
             block();
         require(std::abs(data[0][511] - heard) < 1e-5f && std::abs(data[1][511] - heard) < 1e-5f,
-                what + ": the kept filter does not pass its dry signal");
+                what + ": the kept filter passes its input");
         for (const float gain : {1.f, .25f}) { // The same filter again, then another.
             load(gain);
             for (int k = 0; k < 20; ++k) {
@@ -2299,13 +2320,15 @@ void kept_unless_one_plays() {
                 for (std::size_t i = 0; i < 512; ++i)
                     require(std::abs(data[0][i] - heard) < 1e-5f &&
                                 std::abs(data[1][i] - heard) < 1e-5f,
-                            what + ": a kept filter replacing a kept one cut the dry signal");
+                            what + ": a kept filter replacing a kept one let input through");
             }
         }
     }
     // Codex's review of #258: a kept filter with no dry signal (a 2-to-6
     // crossover on six channels) replacing a kept one that had one (6 to 6)
-    // mutes the bypassed input at once, rather than for the warm-up.
+    // muted the bypassed input at once, rather than for the warm-up.
+    // PLUG-84: no kept filter has a dry signal, so the 6-to-6 one is silent
+    // bypassed, and so is every frame after the crossover replaces it.
     {
         const HostLayout wide{48000, 6, 6};
         HostSettings settings;
@@ -2339,11 +2362,13 @@ void kept_unless_one_plays() {
         load(Configuration{44100, 6, 6, 0, {}, {}, six_paths});
         for (int k = 0; k < 20; ++k)
             block();
-        require(std::abs(data[5][511] - 1.f) < 1e-5f, "the kept 6-to-6 filter not bypassed");
+        require(data[5][511] == 0.f, "the kept 6-to-6 filter passes its input bypassed");
         load(Configuration{44100, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{5, 1}}}}});
-        block();
-        for (std::size_t i = 64; i < 512; ++i)
-            require(data[5][i] == 0.f, "a kept crossover left the bypassed input playing");
+        for (int k = 0; k < 20; ++k) {
+            block();
+            for (std::size_t i = 0; i < 512; ++i)
+                require(data[5][i] == 0.f, "a kept crossover let the bypassed input through");
+        }
     }
     // LV2 (refuse_mismatch): its layout never changes, so a filter that does
     // not suit is refused even with nothing playing.
@@ -3010,31 +3035,30 @@ void status_lines() {
               "kept, then suited");
     }
     // PLUG-36: Bypass changes what plays without a filter, so the line follows
-    // it as it follows Mix. A kept filter that does not suit the host, with
-    // equal counts on both, passes the dry signal while bypassed; with a
-    // crossover there is none. An empty instance and a failed load say what
-    // bypass plays too: the input, or silence.
+    // it as it follows Mix. PLUG-84 (jrp, 6 December 2026): a kept filter
+    // that does not suit the host plays silence, bypassed too, whatever the
+    // counts, and the line says that bypass is silent too. An empty instance
+    // and a failed load say what bypass plays too: the input, or silence.
     {
         HostFilter kept(8);
         kept.load(HostState{other_rate}, std::nullopt);
         static_cast<void>(test::started(kept, stereo));
         check(host_status(kept, stereo, true, {}, true), Status::mismatch,
-              "Bypass is on: only the dry signal plays. Waiting for 44100 Hz: the host runs at "
-              "48000 Hz.",
+              "Silent, bypass too, waiting for 44100 Hz: the host runs at 48000 Hz.",
               "kept at another rate, bypassed");
-        // Whatever Gain and Mix are: bypass passes the input untouched.
+        // Whatever Gain and Mix are.
         check(host_status(kept, stereo, true, HostSettings{-6, .5}, true), Status::mismatch,
-              "Bypass is on: only the dry signal plays.",
+              "Silent, bypass too, waiting for 44100 Hz",
               "kept at another rate, Gain -6 dB, Mix 50%, bypassed");
-        // Not bypassed, Mix 50%: the dry share plays (PLUG-36's rule).
+        // Not bypassed, Mix 50%: no dry share (before PLUG-84 it played).
         check(host_status(kept, stereo, true, HostSettings{0, .5}), Status::mismatch,
-              "Only the dry signal plays, waiting for 44100 Hz: the host runs at 48000 Hz.",
+              "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.",
               "kept at another rate, Mix 50%");
         HostFilter unsuited(8);
         unsuited.load(HostState{crossover}, std::nullopt);
         static_cast<void>(test::started(unsuited, stereo));
         check(host_status(unsuited, stereo, true, {}, true), Status::mismatch,
-              "Silent, waiting for 2 in, 6 out", "kept crossover, bypassed");
+              "Silent, bypass too, waiting for 2 in, 6 out", "kept crossover, bypassed");
         // A kept filter the adapter could not start has no processor: nothing
         // plays, bypassed or not.
         HostFilter unstarted(8);
@@ -3059,10 +3083,8 @@ void status_lines() {
           "Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 "
           "Hz. The log could not be written.",
           "unwritable log, refused rate");
-    const std::array<std::pair<HostFailureKind, const char*>, 8> kinds{{
+    const std::array<std::pair<HostFailureKind, const char*>, 7> kinds{{
         {HostFailureKind::filter_file, "filter file could not be read"},
-        // PLUG-40: the host is unknown here, so what to do first.
-        {HostFailureKind::settings_unknown, "play audio once, then choose it again."},
         {HostFailureKind::too_large, "too large to save with the project"},
         {HostFailureKind::state_unreadable, "saved project or preset could not be read"},
         {HostFailureKind::state_newer, "saved by a newer Convolver"},
@@ -3136,13 +3158,13 @@ void status_lines() {
                          "Bypass is on: the outputs are silent. Loaded: a filter for 48000 Hz, "
                          "2 in, 6 out."),
                 "bypassed crossover start line");
-        // A kept filter that does not suit the host: bypass plays its dry
-        // signal, or silence where it has none (as Status says).
+        // A kept filter that does not suit the host: bypass plays silence
+        // too (PLUG-84), as Status says.
         HostFilter kept(8);
         kept.load(HostState{other_rate}, std::nullopt);
         static_cast<void>(test::started(kept, stereo));
         require(contains(started_line(kept, stereo, 512, nullptr, true),
-                         "Bypass is on: only the dry signal plays. The saved filter is for "
+                         "Bypass is on: the outputs are silent. The saved filter is for "
                          "44100 Hz"),
                 "bypassed start line of a kept filter");
         HostFilter kept_x(8);
@@ -3151,7 +3173,7 @@ void status_lines() {
         kept_x.load(HostState{slow_crossover}, std::nullopt);
         static_cast<void>(test::started(kept_x, crossover_bus));
         require(contains(started_line(kept_x, crossover_bus, 512, nullptr, true),
-                         "Convolver plays silence."),
+                         "Bypass is on: the outputs are silent."),
                 "bypassed start line of a kept crossover");
         // A refused replacement while a crossover plays bypassed.
         try {
@@ -3175,7 +3197,8 @@ void status_lines() {
                           HostLoadCheck::keep_until_suited, true, HostSettings{}, false) ==
                 loaded_line(g, false) +
                     " Restored settings: gain 0 dB, mix 100% wet, latency 0 frames. The host "
-                    "said it is restoring a project, so its channels and rate may still change.",
+                    "said it is restoring a project, so its channels and rate may still change; "
+                    "Convolver keeps it and checks it each time the host starts the plug-in.",
             "accepted line of restored state: " +
                 accepted_line(g, std::nullopt, stereo, HostRequestKind::session,
                               HostLoadCheck::keep_until_suited, true, HostSettings{}, false));

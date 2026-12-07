@@ -361,14 +361,13 @@ HostLayout Processor::layout() const {
     set_host_rate(host, processSetup.sampleRate); // VST3-9: kept exactly, never truncated.
     return host;
 }
-// The host's configuration is known once the plug-in has been activated with
-// it, and stays known while the rate and buses are unchanged. setupProcessing
-// is not binding on its own: JUCE-based hosts (pluginval among them) call it
-// with placeholder values before restoring a project's state at another rate.
-// Until then, restored state is kept and checked at activation (the shared
+// The host's configuration is known while the plug-in is active, and after a
+// stop while the rate and buses are those of the last start that processed
+// audio (HostSettling; PLUG-39 step 2, PLUG-84). setupProcessing is not
+// binding on its own: JUCE-based hosts (pluginval among them) call it with
+// placeholder values before restoring a project's state at another rate.
+// Restored state is always kept and judged at each activation (the shared
 // adapter contract's "state that arrives before the host is configured").
-// For restored state, install() also waits until audio has played with them
-// (HostSettling, HostBinding::activation; PLUG-39 step 2).
 std::optional<HostLayout> Processor::known_layout() const {
     return settling_.known(layout());
 }
@@ -390,13 +389,13 @@ tresult Processor::activate(TBool state) {
             const auto now = layout();
             // Read once, so the log says the bypass the processor starts with.
             const bool bypassed = bypass_.load();
-            // PLUG-74: a render never depends on how long the search took.
+            // EDGE-1: a list's entry for this start first, then PLUG-74: a
+            // render never depends on how long the search took.
+            filter_.choose_entry(now);
             finish_estimate(estimator_, filter_);
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
             publish_timing();
-            // Audio played with these rate and buses before still counts:
-            // only a new configuration needs the host to play again.
             settling_.started(now);
             // What plays and why: a filter restored before the host's rate
             // and buses were known may not suit them.
@@ -555,7 +554,7 @@ HostStatusLine Processor::status_locked() const {
 void Processor::confirm_playing() {
     if (!settling_.playing()) // PLUG-27: the host plays the filter.
         return;
-    filter_.confirm(known_layout());
+    filter_.confirm();
     // ROBUST-14 (the independent review): confirming can show a kept
     // filter's wait for settings that suit it (Mismatch), which comes before
     // Audio fault.
@@ -679,29 +678,16 @@ LoadAnswer Processor::load_chosen(const std::string& path) {
     write_log();
     return answer;
 }
-std::optional<PairView> Processor::poll_window(std::uint64_t report_shown, LoadAnswer& retried) {
-    std::string list;
+std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
     {
         const Locked lock(*this);
-        // PLUG-40: a list refused before the host's settings were known is
-        // read again once the window sees the host playing audio, as if
-        // chosen again; the window's read comes on the UI thread, as a
-        // chosen file does.
-        list = retaken_list(filter_, settling_.playing());
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
-        if (list.empty() && !observe_faults_if_due(true) && unlogged_.empty())
+        if (!observe_faults_if_due(true) && unlogged_.empty())
             return view_locked(report_shown);
     }
-    if (list.empty()) {
-        write_log(); // A processing fault or skipped blocks. The report says whether the log was
-                     // written.
-    } else {
-        retried = load_chosen(list);
-        if (retried.accepted)
-            remember_recent_file(list);
-        explain_faults(true);
-    }
+    write_log(); // A processing fault or skipped blocks. The report says whether the log was
+                 // written.
     return std::nullopt;
 }
 void Processor::show_bypass(bool bypass) {
@@ -876,20 +862,6 @@ tresult Processor::load_state(IBStream* stream) {
             next.settings.emplace();
         HostRequest request;
         request.kind = project_state(stream) ? HostRequestKind::session : HostRequestKind::restore;
-        // PLUG-49, PLUG-40 in Audacity 4.0.2 (jrp's live session, 22
-        // November 2026): at every playback start Audacity restores the
-        // state it last read
-        // from the plug-in (VST3Wrapper::Initialize, FetchSettings) before
-        // the audio starts. A configuration list refused because the host's
-        // settings were not known is not in that state, so restoring it
-        // forgot the list, the window never read it again, and the export
-        // was silent. State that is exactly what the plug-in would save now
-        // changes nothing, so the list keeps waiting.
-        if (request.kind == HostRequestKind::restore && filter_.list_waits() &&
-            unchanged_state(next)) {
-            restored_at_.store(Bridges::stamp()); // Newer than a choice before it.
-            return kResultOk;
-        }
         install(std::move(next), request);
         restored_at_.store(Bridges::stamp()); // Under control_, as view() reads it.
         return kResultOk;
@@ -901,14 +873,9 @@ tresult Processor::load_state(IBStream* stream) {
 HostLoadCheck Processor::load_check(HostRequestKind kind) const noexcept {
     // A file chosen in the window is refused for not suiting the host only
     // while the host plays audio through the plug-in (PLUG-27); otherwise it
-    // is kept and checked at the next activation, as a preset is.
-    // Restored state is refused for not suiting the host only once the host
-    // has also played audio with it, and never when the host says it is
-    // restoring a project: hosts start the plug-in on placeholder buses
-    // before they restore a project (REAPER: stereo, then the track's six
-    // channels; jrp's crossover retest, 7 November 2026). Until then a
-    // restored filter that does not suit is kept, silent, and checked again
-    // at the next activation (HostSettling::check()).
+    // is kept and checked at the next activation, as a preset is. PLUG-84:
+    // restored state is always kept, silent while it does not suit, and
+    // judged again at each activation (HostSettling::check()).
     return settling_.check(kind);
 }
 std::optional<HostSettings> Processor::install(HostState next, const HostRequest& request) {
@@ -1002,9 +969,9 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     // host plays audio through the plug-in. Otherwise its rate and channels
     // may be a placeholder (Audacity sets its window's copy up at 44.1 kHz
     // whatever the project's rate), so a single filter is read as it is and
-    // kept, checked when the host starts the plug-in; a list chooses its
-    // entry for the configuration the host last started with, or waits for
-    // one (read_filter_file()). PLUG-42: settled, with nothing suiting
+    // kept, checked when the host starts the plug-in; a list is kept whole
+    // and chooses its entry at each start (EDGE-1). PLUG-42: settled, with
+    // nothing suiting
     // playing, a single filter that does not suit is kept as a preset would
     // be, not refused. PLUG-71: read as the Audio Unit reads it.
     const auto check =
@@ -1040,16 +1007,6 @@ Advice Processor::notice() {
 std::optional<HostFailure> Processor::failure() {
     const Locked lock(*this);
     return filter_.failure();
-}
-// Whether `next` is what getState() would save now (the lock held).
-// VST3-31 (jrp's review of 7bd024f, §2.1): compared in place, field by
-// field as the bytes would be, so a large filter is neither encoded twice
-// nor copied, and the answer never depends on memory.
-bool Processor::unchanged_state(const HostState& next) const noexcept {
-    auto now = filter_.saved_view();
-    now.bypass = bypass_.load();
-    now.settings = settings(); // As saved_state() takes them.
-    return same_host_state(view_of(next), now);
 }
 // What getState() saves, taken with the lock held: the filter shared, not
 // copied (PERF-26).

@@ -91,7 +91,7 @@ The groundwork that came first is merged: Codex's four pull requests
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **EDGE-1**, part 1, with **PLUG-84** | First the saved layout for jrp to review ([plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)), with PLUG-84's two decisions (whether restored state is always kept and judged at a start, and whether a kept unsuited filter keeps its dry share; [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1)); PLUG-84's simplification as the branch's first commit (jrp, 6 December 2026); then the plan's steps 1 to 4: import and save the whole list, select at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, crossover-safe silence, the messages and the guides. Full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
+| 1 | **EDGE-1**, part 1, with **PLUG-84** | Implemented on one branch: PLUG-84, then the plan's steps 1 to 4 with the [saved layout](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation) jrp approved, removing PLUG-40's list retry: the whole list imported and saved, its entry chosen at each start in VST3 and the Audio Unit and at restore in LV2, each entry's own gain and tail, silence when none fits, the messages and the guides. Left: full CI and a REAPER check on jrp's Mac | The main feature after 1.0 (jrp, 6 December 2026) and rank 1 of the [edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) |
 | 2 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | The plan's step 5 (Auto-Reload watches the whole list); the window's entry for a list at selection, after a rate change and after reopening, in `reaper_check.py` or the adapter tests; the documented route for an IR at another rate. Then a first-use example (jrp, 6 December 2026): a configuration list holding filters for several rates and channels, with its fixtures, expected output and guide text. Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
 | 3 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 4 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
@@ -302,15 +302,6 @@ done once for all three formats:
   why each exists, a first verdict and the follow-up items PLUG-84 to
   PLUG-89 in order. **Done when** each follow-up is done or decided, and
   the plan is archived.
-- [ ] **PLUG-84 — Keep the request and judge it at each start.** With
-  EDGE-1 part 1: a single file and restored state follow the list's
-  model (kept, then judged at each start), PLUG-40's list retry goes, and
-  `HostLoadCheck`'s three answers, PLUG-27's awaiting state, `HostSettling`'s
-  two played flags and the `HostBinding` difference are each kept with a
-  reason or removed ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#2-when-the-host-counts-as-settled)).
-  **Done when** the contract's state table says which stayed and why, each
-  retired test names its surviving case, and jrp has decided any change
-  to Status wording or to LV2's refusal.
 - [ ] **PLUG-85 — One ordering for the newest request.** `HostRequest`
   numbers, `SupersededRequest`, LV2's generations, `HostProcessor`'s
   publication count and VST3's generation and stamps; remove the unused
@@ -702,8 +693,10 @@ and the owner's decision its row names, and keeps its
 [non-negotiables](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#non-negotiables).
 
 - [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
-  Today the plug-in selects and saves one entry. Choose the original list
-  again if the track needs another entry. The main feature after 1.0
+  Part 1 keeps the whole list and plays the entry for each host start
+  ([configuration lists](docs/develop/plugin-contract.md#configuration-lists));
+  part 2 is Auto-Reload of the whole list, the window checks in a host and
+  the first-use example below. The main feature after 1.0
   (jrp, 6 December 2026), in steps 1 and 2 of the
   [order after 1.0](#order-after-10), for native-rate playlists and tracks
   whose input or output counts change.
@@ -715,8 +708,9 @@ and the owner's decision its row names, and keeps its
   and say what is audible and which format would work. A refused import
   leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
   covers the current journey test and the saved format still to review.
-  With no match and a crossover in the list, even plug-in bypass stays
-  silent. Explain why and give a matching rate and channel setup. After
+  With no match, even plug-in bypass stays silent (PLUG-84 made that so for
+  every kept filter). Explain why and give a matching rate and channel
+  setup. Selection at each start replaces PLUG-40's list retry. After
   the rework, a first-use example shows one list holding filters for
   several rates and channels, with its fixtures, expected output and guide
   text (jrp, 6 December 2026). Effort M.

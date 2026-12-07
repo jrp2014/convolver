@@ -4,6 +4,7 @@
 #pragma once
 #include "advice.hpp"
 #include "convolver/io.hpp"
+#include "list_selection.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <cstddef>
@@ -159,35 +160,6 @@ Configuration configuration_graph(const ParsedConfiguration&);
 bool matches(int sample_rate, std::size_t input_channels, std::size_t output_channels,
              const ConfigurationSelection&);
 
-// EDGE-3 (jrp, 25 November 2026): how a filter whose channels do not match a
-// selection's may still play, without a configuration saying how. Only when
-// the selection's inputs are 2 or more and its outputs, if given, are as many:
-// - each_channel: a filter with one input and one output (a mono IR file, or
-//   a configuration) filters every channel on its own, as a configuration
-//   repeating its paths for each channel would;
-// - true_stereo: a four-channel IR file used directly, on two channels, is a
-//   true-stereo response in the order left to left, left to right, right to
-//   left, right to right (Steinberg's REVerence, SIR3, IR.lv2's convert4chan).
-// as_is is an exact match. An exact match always wins over these, across a
-// whole list, so no list that played before plays another entry now.
-enum class FilterLayout { as_is, each_channel, true_stereo };
-std::optional<FilterLayout> default_layout(bool sound_file, std::size_t inputs, std::size_t outputs,
-                                           std::size_t wanted_inputs,
-                                           std::size_t wanted_outputs) noexcept;
-// The one decision, for loading, --inspect and the advice when nothing fits
-// (jrp's review of 547e2dd, §2), of how a default routing plays a candidate
-// with `rate`, `inputs` and `outputs` for the wanted rate (0: any) and
-// channels: default_layout(), or nothing when the rate differs or when a
-// four-channel IR file whose header marks it as Ambisonics B-format
-// (`ambisonic`) would otherwise play as true stereo (EDGE-3).
-std::optional<FilterLayout> candidate_layout(bool sound_file, bool ambisonic, int rate,
-                                             std::size_t inputs, std::size_t outputs,
-                                             int wanted_rate, std::size_t wanted_inputs,
-                                             std::size_t wanted_outputs) noexcept;
-// Whether the B-format marking is what keeps such a file from playing as
-// true stereo, so the advice names B-format only there.
-bool b_format_refused(bool sound_file, bool ambisonic, std::size_t inputs, std::size_t outputs,
-                      std::size_t wanted_inputs, std::size_t wanted_outputs) noexcept;
 // The configuration as `layout` plays it on `channels` channels: each_channel
 // repeats a one-input, one-output configuration's paths and delays for each
 // channel; true_stereo routes the four paths of a four-channel IR file read
@@ -327,6 +299,8 @@ class Resolver {
     // each list and configuration visited up to it, then its own IRs, but not
     // the IRs of entries it passed over, which need not be installed
     // (VST3-11: the files a window watches). Empty until a visitor chooses.
+    // A visitor that calls a leaf's choose() and walks on (EDGE-1's import)
+    // adds that leaf's IRs and goes on adding what it visits.
     const std::vector<std::filesystem::path>& chosen_sources() const noexcept {
         return chosen_sources_;
     }

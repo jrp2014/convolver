@@ -46,34 +46,32 @@ struct FilterFileFailure {
     }
 };
 // For a plug-in: the filter in `path` (UTF-8) for `host`'s rate and channels, or none
-// with `failure` filled in. PLUG-27: `settled` false (the host is not
-// playing audio through the plug-in, so a file that does not suit it is kept
-// and checked when it starts: HostFilter::load() with
-// HostLoadCheck::keep_until_suited) reads a single filter (an IR file or a
-// .cfg) as it is, whatever `host` says, and a configuration list for `host`,
-// the configuration the host last started with, or, without one, refuses
-// the list: choosing its entry needs the host's rate and channels. As for a preset (PLUG-23), a
-// filter needs the host's outputs exactly and at least its inputs: an exact match comes first, and
-// otherwise the filter, or a list's entry, with the most inputs below the host's is chosen
-// (PLUG-33). A readable file made for another rate or other channels is classified as such (a list
-// by rate only when no entry has the host's rate); the message names the file and explains.
-// `files`, when given, receives every file the accepted filter was read from (the file, then for a
-// .cfg or list as filter_file_state()'s `sources`), for HostRequest::files; it is emptied when the
-// file is refused. `wider_entry`, when given, receives the entry a list's wider-bus choice read
-// (UTF-8), for HostRequest::wider_entry, or is emptied when there was no such choice.
+// with `failure` filled in. EDGE-1: a configuration list is kept whole
+// (detail::import_configuration_list()), in HostState::list, or as its one
+// entry kept, whatever `host` says: HostFilter chooses its entry at each
+// start. PLUG-27: `settled` false (the host is not playing audio through the
+// plug-in, so a file that does not suit it is kept and checked when it
+// starts: HostFilter::load() with HostLoadCheck::keep_until_suited) reads a
+// single filter (an IR file or a .cfg) as it is, whatever `host` says. As for a preset (PLUG-23), a
+// filter needs the host's outputs exactly and at least its inputs (PLUG-33). A readable file made
+// for another rate or other channels is classified as such; the message names the file and
+// explains. `files`, when given, receives every file the accepted filter was read from (the file,
+// then for a .cfg or list as filter_file_state()'s `sources`), for HostRequest::files; it is
+// emptied when the file is refused.
 // PLUG-42: `keep_unsuited` (settled, but no filter that suits the host plays, so
 // HostFilter::load() keeps one that does not suit rather than refusing it) reads a
 // single filter that does not suit `host` as it is, as `settled` false does, rather
-// than refusing it; a list still needs an entry for `host`.
+// than refusing it.
 // EDGE-3: the default routings come after the exact match and PLUG-33. A
 // one-input, one-output filter is read as it is (HostFilter plays it on
 // each channel), and a four-channel IR file for a host with two inputs and
 // two outputs is read as true stereo. Where `host` is not binding (unsettled
 // or kept), the file is first read for its counts, then as it is, so a
 // four-channel file chosen on a stereo host is still true stereo.
-std::optional<HostState>
-read_filter_file(const std::string& path, const std::optional<HostLayout>& host,
-                 const detail::SoundFiles& reader, FilterFileFailure& failure,
-                 std::vector<std::string>* files = nullptr, std::string* wider_entry = nullptr,
-                 bool settled = true, bool keep_unsuited = false);
+std::optional<HostState> read_filter_file(const std::string& path,
+                                          const std::optional<HostLayout>& host,
+                                          const detail::SoundFiles& reader,
+                                          FilterFileFailure& failure,
+                                          std::vector<std::string>* files = nullptr,
+                                          bool settled = true, bool keep_unsuited = false);
 } // namespace convolver

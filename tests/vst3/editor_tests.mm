@@ -364,14 +364,17 @@ void window() {
 
     // A list whose unused entry names a filter that is not installed (jrp's
     // review of fb0f549): a change to the entry that plays still reloads it.
+    // EDGE-1: unused means no host would play it (after an entry for the
+    // same rate and channels); an entry some host would play must have its
+    // IRs, or the list is refused.
     write_impulse_wav(file, 48000, 1, 8);
     {
-        std::ofstream slow(folder / "slow.cfg");
-        slow << "44100 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n";
+        std::ofstream shadowed(folder / "slow.cfg");
+        shadowed << "48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n";
         std::ofstream room_cfg(folder / "room.cfg");
         room_cfg << "48000 1 1 0\n0\n0\nroom.wav\n0\n0\n0\n";
         std::ofstream list(folder / "list.txt");
-        list << "slow.cfg\nroom.cfg\n";
+        list << "room.cfg\nslow.cfg\n";
     }
     const int listed = handler.dirty;
     require([shown loadFile:@((folder / "list.txt").c_str())] && handler.dirty == listed + 1,

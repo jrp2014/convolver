@@ -7,6 +7,7 @@
 #include "figure_cache.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
+#include "list_selection.hpp"
 #include "true_stereo.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -119,9 +120,99 @@ HostFailure unsuited_failure(Mismatch&& m, const HostRequest& request, const Con
     f.message = std::move(m.why);
     return f;
 }
+// EDGE-1: the entry of `list` a host start plays (detail::pick_entry(), as a
+// chosen list's entry has always been chosen), and whether as true stereo;
+// none at a fractional rate, which no entry can be made for.
+struct ListPick {
+    std::size_t entry = 0;
+    bool true_stereo = false;
+};
+std::optional<ListPick> pick_list(const HostList& list, const HostLayout& host) {
+    if (host.fractional_rate != 0)
+        return std::nullopt;
+    std::vector<detail::ListCandidate> entries;
+    entries.reserve(list.size());
+    // An entry not shaped as an IR file read as it is (refused when state is
+    // decoded) is never laid out by a default routing.
+    for (const auto& e : list) {
+        const bool as_file = e.sound_file && detail::read_as_is(*e.filter);
+        entries.push_back({e.filter->sample_rate, e.filter->input_channels,
+                           e.filter->output_channels, as_file, as_file && e.ambisonic});
+    }
+    const auto pick = detail::pick_entry(entries, host.sample_rate, host.inputs, host.outputs);
+    if (!pick)
+        return std::nullopt;
+    return ListPick{pick->index, pick->layout == detail::FilterLayout::true_stereo};
+}
+std::string entry_text(const HostListEntry& e) {
+    const auto& c = *e.filter;
+    return e.label + " (" + std::to_string(c.sample_rate) + " Hz, " +
+           counts(c.input_channels, c.output_channels) + ")";
+}
+// EDGE-1: why no entry of `list` fits the host, naming the entries and one
+// setting that plays one of them, and that entry (`suggested`): the first
+// for the host's rate when there is one (change the channels), else the
+// first whose channels fit (change the rate), else the first.
+struct ListMismatch {
+    Mismatch mismatch;
+    std::size_t suggested = 0;
+};
+ListMismatch list_mismatch(const HostList& list, const HostLayout& host) {
+    const auto runs = host_rate_text(host);
+    const auto at_rate = std::find_if(list.begin(), list.end(), [&](const HostListEntry& e) {
+        return host.fractional_rate == 0 && e.filter->sample_rate == host.sample_rate;
+    });
+    const auto fits = std::find_if(list.begin(), list.end(), [&](const HostListEntry& e) {
+        return detail::channels_fit(e.filter->input_channels, e.filter->output_channels, host);
+    });
+    const auto suggested = at_rate != list.end() ? at_rate
+                           : fits != list.end()  ? fits
+                                                 : list.begin();
+    const auto& c = *suggested->filter;
+    std::string kept;
+    constexpr std::size_t named = 8;
+    for (std::size_t i = 0; i < list.size() && i < named; ++i)
+        kept += (i == 0 ? "" : "; ") + entry_text(list[i]);
+    if (list.size() > named)
+        kept += "; and " + std::to_string(list.size() - named) + " more";
+    const auto made = counts(c.input_channels, c.output_channels);
+    std::string fix;
+    if (at_rate != list.end())
+        fix = "Give the plug-in " + made + " in the host's track or routing settings to play " +
+              suggested->label + ".";
+    else if (fits != list.end())
+        fix = "Set the host's project or audio device to " + std::to_string(c.sample_rate) +
+              " Hz to play " + suggested->label + ". " +
+              std::string(detail::host_playback_rate_fix);
+    else
+        fix = "Set the host's project or audio device to " + std::to_string(c.sample_rate) +
+              " Hz and give the plug-in " + made + " to play " + suggested->label + ". " +
+              std::string(detail::host_playback_rate_fix);
+    Advice why{
+        "no entry in the list fits " + runs + " with " + counts(host.inputs, host.outputs),
+        std::string("Convolver chooses a list's entry for the host's sample rate and channel "
+                    "counts at each start, and never resamples") +
+            (host.fractional_rate != 0
+                 ? "; filters are made for a whole number of hertz, so none plays at the "
+                   "host's rate"
+                 : "") +
+            ". The list keeps " + kept + ".",
+        std::move(fix),
+        {}};
+    return {{at_rate != list.end() ? HostFailureKind::channels : HostFailureKind::sample_rate,
+             std::move(why)},
+            static_cast<std::size_t>(suggested - list.begin())};
+}
+HostFailure list_unsuited_failure(ListMismatch&& m, const HostRequest& request,
+                                  const HostList& list) {
+    auto f = unsuited_failure(std::move(m.mismatch), request, *list[m.suggested].filter);
+    f.list = true;
+    return f;
+}
 // WAV channel-mask bits 0 to 17, the speakers every format shares.
 constexpr std::uint32_t shared_speakers = (1U << identity::speakers.size()) - 1;
 static_assert(identity::speakers.size() == 18);
+static_assert(identity::max_channels == host_list_channels);
 // A mask names speakers when it gives one known speaker per channel. One
 // channel is never compared: a mono filter suits any single speaker.
 bool names_speakers(std::uint32_t mask, std::size_t channels) {
@@ -200,21 +291,6 @@ const Advice unrecorded_failure{
 
 const Advice& failure_message(const HostFailure& f) {
     return f.message.empty() ? unrecorded_failure : f.message;
-}
-
-std::string settings_now_known(const HostLayout& host) {
-    return "The host's settings are now known (" + host_rate_text(host) + ", " +
-           ports(host.inputs, host.outputs) + "): choose the configuration list again.";
-}
-
-Advice shown_failure_message(const HostFailure& f, const std::optional<HostLayout>& host) {
-    auto a = failure_message(f);
-    if (f.kind == HostFailureKind::settings_unknown && host) {
-        a.cause = "A configuration list's entry is chosen for the host's sample rate and "
-                  "channel counts, which were not known when it was chosen.";
-        a.fix = settings_now_known(*host);
-    }
-    return a;
 }
 
 Advice state_read_message(const std::exception& e) {
@@ -479,6 +555,15 @@ HostPlayback unfiltered_playback(const HostLayout& host, bool failed, bool dry) 
             {}};
 }
 
+bool suits_host(const Configuration& c, const HostLayout& host) noexcept {
+    return c.sample_rate == host.sample_rate && host.fractional_rate == 0 &&
+           detail::channels_fit(c.input_channels, c.output_channels, host);
+}
+
+bool suits_host(const HostList& list, const HostLayout& host) {
+    return pick_list(list, host).has_value();
+}
+
 Configuration unfiltered_configuration(const HostLayout& host, bool failed) {
     Configuration c;
     c.sample_rate = host.sample_rate;
@@ -492,6 +577,26 @@ Configuration unfiltered_configuration(const HostLayout& host, bool failed) {
     for (std::size_t i = 0; i < host.inputs; ++i)
         c.paths.push_back({{1.f}, {{i, 1}}, {{i, 1}}});
     return c;
+}
+
+std::uint64_t list_identity(const HostList& list) noexcept {
+    // FNV-1a over each entry's own fields and its filter's identity.
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto mix = [&](std::uint64_t v) {
+        for (int i = 0; i < 8; ++i) {
+            h ^= (v >> (8 * i)) & 0xff;
+            h *= 1099511628211ULL;
+        }
+    };
+    for (const auto& e : list) {
+        mix(e.position);
+        mix((e.sound_file ? 1U : 0U) | (e.ambisonic ? 2U : 0U));
+        for (const auto ch : e.label)
+            mix(static_cast<unsigned char>(ch));
+        mix(e.label.size());
+        mix(e.filter ? configuration_identity(*e.filter) : 0);
+    }
+    return h;
 }
 
 std::uint64_t configuration_identity(const Configuration& c) noexcept {
@@ -559,7 +664,7 @@ void HostFilter::offer_name(std::string name, std::uint64_t identity) {
     OfferedName next{std::move(name), identity};
     // State of this filter is playing without a name: it takes this one.
     std::string shown;
-    const bool names_playing = current_.filter && identity == current_.identity &&
+    const bool names_playing = current_.filter && identity == saved_identity() &&
                                accepted_.source == HostFilterSource::state;
     if (names_playing)
         shown = next.name;
@@ -570,33 +675,59 @@ void HostFilter::offer_name(std::string name, std::uint64_t identity) {
 
 HostStateView HostFilter::saved_view() const noexcept {
     // PLUG-53: the preset name only with a filter (version 5 when named).
-    // A failed load reopens silent (state version 2).
-    return {current_.filter.get(), false, failed(), std::nullopt,
-            current_.filter ? std::string_view(accepted_.preset) : std::string_view()};
+    // A failed load reopens silent (state version 2). EDGE-1: a list kept
+    // whole is saved in place of the entry that plays (version 6).
+    return {list_ ? nullptr : current_.filter.get(),
+            false,
+            failed(),
+            std::nullopt,
+            current_.filter ? std::string_view(accepted_.preset) : std::string_view(),
+            list_.get()};
 }
 HostSnapshot HostFilter::snapshot() const {
     const auto saved = saved_view();
     HostSnapshot snapshot;
-    snapshot.configuration = current_.filter;
+    if (list_)
+        snapshot.list = list_;
+    else
+        snapshot.configuration = current_.filter;
     snapshot.preset_name = saved.preset_name;
     snapshot.failed = saved.failed;
     return snapshot;
 }
-bool HostFilter::list_waits() const noexcept {
-    const auto& r = load_failure_;
-    return r && r->kind == HostFailureKind::settings_unknown &&
-           r->request.source == HostFilterSource::file && !r->request.path.empty() &&
-           r->request.number != list_retaken_;
+
+HostFilter::AcceptedFilter HostFilter::figures_for(std::shared_ptr<const Configuration> filter,
+                                                   bool estimating) const {
+    std::size_t nonfinite_path = 0;
+    const auto key = detail::filter_key(*filter, &nonfinite_path);
+    const auto same = [&](const AcceptedFilter& held) {
+        return held.filter && held.identity == key.identity &&
+               (held.filter == filter || same_configuration(*held.filter, *filter));
+    };
+    const AcceptedFilter* held = same(current_) ? &current_ : nullptr;
+    for (const auto& e : entries_)
+        for (const auto* f : {&e.as_read, &e.true_stereo})
+            if (!held && same(*f))
+                held = f;
+    if (held) {
+        auto accepted = *held;
+        if (estimating && !accepted.gains.estimate_db && !accepted.gains.estimate_failed)
+            accepted.find_estimate(accepted.gains, !later_);
+        return accepted;
+    }
+    AcceptedFilter accepted;
+    accepted.filter = std::move(filter);
+    accepted.identity = key.identity;
+    accepted.keyed = key.keyed;
+    accepted.find_figures(nonfinite_path, estimating, !later_);
+    return accepted;
 }
 
-std::string HostFilter::take_unsettled_list() {
-    if (!list_waits())
-        return {}; // PERF-64: an open window asks at every read.
-    touch();
-    const auto& r = load_failure_;
-    auto path = r->request.path;
-    list_retaken_ = r->request.number;
-    return path;
+void HostFilter::remember_gains() noexcept {
+    for (auto& e : entries_)
+        for (auto* f : {&e.as_read, &e.true_stereo})
+            if (f->filter && f->identity == current_.identity && f->filter == current_.filter)
+                f->gains = current_.gains;
 }
 
 HostRequest HostFilter::numbered(HostRequest request) {
@@ -665,25 +796,6 @@ class Refused : public std::invalid_argument {
 };
 } // namespace
 
-namespace {
-// The dry signal when no filter plays (dry_signal_rule()), from what is kept:
-// a filter that does not suit (its counts decide too), or none after a failed
-// load (jrp, 7 November 2026): a kept crossover must not send full-range audio
-// to a driver, and nothing shows that a filter that failed to load was not
-// one. The same with one output: after a failed load Convolver stays silent
-// (jrp's answer, 7 November 2026, 19:42). An untouched instance passes its
-// input.
-HostDrySignal unplayed_dry(const Configuration* kept, bool failed,
-                           const HostLayout& host) noexcept {
-    if (host.inputs != host.outputs)
-        return HostDrySignal::host_counts;
-    if (kept)
-        return kept->input_channels == kept->output_channels ? HostDrySignal::present
-                                                             : HostDrySignal::filter_counts;
-    return failed ? HostDrySignal::failed_load : HostDrySignal::present;
-}
-} // namespace
-
 void HostFilter::refuse(HostFailureKind kind, Advice why, const HostRequest& request,
                         const Configuration* carried) {
     record(kind, std::move(why), request, carried);
@@ -703,6 +815,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                                (check == HostLoadCheck::keep_unless_one_plays && !plays_suiting());
     request = numbered(std::move(request));
     auto& next = state.configuration;
+    const auto* list = state.list.get(); // EDGE-1: never with `next`.
     // PLUG-39: what the request changes besides the filter, decided here once
     // for every format (the scope table). Its own settings apply, and their
     // Gain mode decides whether this load finds the estimate; restored state
@@ -726,9 +839,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     detail::FilterKey key;
     std::size_t nonfinite_path = 0; // PERF-61: from filter_key(), for find_figures().
     std::optional<OfferedName> offered;
-    AcceptedFilter accepted; // What the commit keeps: empty for no filter.
+    AcceptedFilter accepted;          // What the commit keeps: empty for no filter.
+    std::vector<ListFilters> entries; // EDGE-1: for each entry of `list`.
+    std::optional<ListPick> picked;   // The entry for `host`, when one fits.
+    std::size_t entry = 0;            // The entry `accepted` is.
+    std::uint64_t listed = 0;         // list_identity() of `list`.
     try {
-        if (state.failed && next)
+        if ((state.failed && (next || list)) || (next && list))
             refuse(HostFailureKind::state_unreadable,
                    {"the saved project or preset is inconsistent: it records a failed load and "
                     "also holds a filter",
@@ -748,9 +865,24 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         "which takes more.",
                     {}},
                    request, carried);
+        if (list)
+            for (const auto& e : *list)
+                if (!e.filter->input_channels || !e.filter->output_channels ||
+                    e.filter->input_channels > max_channels_ ||
+                    e.filter->output_channels > max_channels_)
+                    refuse(HostFailureKind::channels,
+                           {"the list's entry " + entry_text(e) +
+                                " has more channels than this "
+                                "plug-in takes",
+                            "This plug-in takes 1 to " + std::to_string(max_channels_) +
+                                " channels on each side.",
+                            "Choose the list again in a plug-in format that takes more channels, "
+                            "or remove the entry from the list.",
+                            {}},
+                           request, nullptr);
         // PLUG-12: what is accepted is saved, so a filter the saved state
         // cannot hold is refused here, before it plays.
-        if (next)
+        if (next || list)
             if (auto why = host_state_size_error(state); !why.empty())
                 refuse(HostFailureKind::too_large, std::move(why), request, carried);
         // PLUG-53: the preset's own name comes with its state, so a state
@@ -784,13 +916,55 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 suits = true; // Its notice follows its figures, below.
             }
         }
+        // EDGE-1 (jrp, 6 December 2026): a list kept whole. Every entry's
+        // figures are found now, for each way a start may play it, so that
+        // a start only chooses; the entry for `host` is chosen as a start
+        // chooses it, and a list with none for it is kept or refused as a
+        // single filter that does not suit is.
+        if (list) {
+            entries.reserve(list->size());
+            for (const auto& e : *list) {
+                ListFilters f;
+                f.as_read = figures_for(e.filter, estimating);
+                const auto& c = *e.filter;
+                if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
+                    f.true_stereo = figures_for(
+                        std::make_shared<const Configuration>(detail::as_true_stereo(c)),
+                        estimating);
+                entries.push_back(std::move(f));
+            }
+            listed = list_identity(*list);
+            if (host)
+                picked = pick_list(*list, *host);
+            if (host && !picked) {
+                auto m = list_mismatch(*list, *host);
+                entry = m.suggested;
+                if (!keep_mismatch) {
+                    auto& why = m.mismatch.why;
+                    if (check == HostLoadCheck::keep_unless_one_plays)
+                        why.note = "The filter Convolver has now stays selected when the host "
+                                   "restarts the plug-in, even with settings that suit this list: "
+                                   "choose this one again after changing them.";
+                    record(m.mismatch.kind, std::move(why), request, (*list)[entry].filter.get());
+                    load_failure_->list = true;
+                    throw detail::AdvisedError<Refused>(load_failure_->message);
+                }
+                kept_failure = list_unsuited_failure(std::move(m), request, *list);
+            } else if (picked) {
+                entry = picked->entry;
+                suits = true;
+            }
+            const auto& f = entries[entry];
+            accepted = picked && picked->true_stereo ? f.true_stereo : f.as_read;
+            identity = listed;
+        }
         // PLUG-39: whether the request holds the accepted filter, equal in
         // every stored value, not by name or identity alone (PLUG-38). Decided
         // once, before any analysis: the peak and gains depend on the filter
         // alone, so the accepted filter's figures stand, and only an estimate newly
         // needed is found. A restore that changes only the settings no longer
         // filters noise again for a long filter.
-        bool same = false;
+        bool same = list && current_.filter && accepted.filter == current_.filter;
         if (next) {
             key = detail::filter_key(*next, &nonfinite_path);
             identity = key.identity;
@@ -814,13 +988,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // State that names nothing takes the name offered for its filter
         // (offer_name()), or keeps the one the same filter shows now; an
         // accepted file's own name is offered for the state saved from it.
-        if (next && request.source == HostFilterSource::state && request.name.empty()) {
+        // EDGE-1: a list's name goes with the list, whichever entry plays.
+        const bool same_saved = list ? list_ && listed == list_identity_ : same;
+        if ((next || list) && request.source == HostFilterSource::state && request.name.empty()) {
             if (offered_name_ && offered_name_->identity == identity)
                 request.name = offered_name_->name;
-            else if (same)
+            else if (same_saved)
                 request.name = filter_file_name(accepted_);
         }
-        if (next && request.source == HostFilterSource::file)
+        if ((next || list) && request.source == HostFilterSource::file)
             offered = OfferedName{filter_file_name(request), identity};
         // For the window's Worst-case peak; on the control side with the rest of
         // the preparation, so a report never has to compute it.
@@ -828,7 +1004,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             auto& gains = accepted.gains;
             if (estimating && !gains.estimate_db && !gains.estimate_failed)
                 accepted.find_estimate(gains, !later_);
-        } else if (accepted.filter) {
+        } else if (accepted.filter && !list) {
             accepted.find_figures(nonfinite_path, estimating, !later_);
         }
         if (suits)
@@ -849,29 +1025,20 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             saved_failure = std::move(f);
         }
         if (host && install) {
-            // A kept filter that does not suit plays silence, with the dry
-            // signal dry_signal_rule() gives it once committed.
-            const bool kept_dry = kept_failure && unplayed_dry(accepted.filter.get(), true,
-                                                               *host) == HostDrySignal::present;
-            const auto unfiltered = kept_failure ? unfiltered_playback(*host, true, kept_dry)
+            // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
+            // suit plays silence, with no dry share and no bypass, as a
+            // failed first load does.
+            const auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
                                     : accepted.filter
                                         ? HostPlayback{}
                                         : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for
             // the new playback's warm-up (the Latency); the silent playback
-            // then takes over, with its dry share. Only a filter that suits
-            // the host, or an empty instance's input, is heard there: a
-            // filter kept before, or a failure, plays silence with at most
-            // a dry share and bypass, which muting would cut for the
-            // warm-up where the kept one carries them on (a host restoring
-            // the same preset again, as GarageBand does). Where the kept one
-            // has no dry signal and the one before had, those mute too.
-            const bool dry_before =
-                current_.filter && !plays_suiting() &&
-                unplayed_dry(&*current_.filter, true, *host) == HostDrySignal::present;
-            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing ||
-                                      (dry_before && !kept_dry);
+            // then takes over. Only a filter that suits the host, or an
+            // empty instance's input, is heard there: a filter kept before,
+            // or a failure, already plays silence.
+            const bool heard_before = plays_suiting() || state_.holds() == State::Holds::nothing;
             const auto before = counting ? counting->publications() : 0;
             try {
                 if (accepted.filter && !kept_failure) {
@@ -917,13 +1084,19 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<HostRequest> &&
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
-                  std::is_nothrow_move_assignable_v<Advice>);
+                  std::is_nothrow_move_assignable_v<Advice> &&
+                  std::is_nothrow_move_assignable_v<std::vector<ListFilters>>);
     // PLUG-72: what is kept and how it plays, as one value; kept_failure is
     // built only from a filter.
     state_ = State(accepted.filter != nullptr, state.failed, kept_failure.has_value(),
                    request.kind == HostRequestKind::chosen_file &&
                        check == HostLoadCheck::keep_until_suited);
     current_ = std::move(accepted);
+    list_ = std::move(state.list);
+    entries_ = std::move(entries);
+    entry_ = entry;
+    entry_stereo_ = picked && picked->true_stereo;
+    list_identity_ = listed;
     estimating_ = estimating;
     accepted_ = std::move(request);
     if (offered)
@@ -965,11 +1138,32 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
         a.playback = unfiltered_playback(host, failed(), !failed());
         return a;
     }
+    // EDGE-1: a list kept whole plays the entry chosen for this start, with
+    // its own figures; an estimate found since for it, by any instance, is
+    // taken from the cache.
+    if (list_) {
+        const auto pick = pick_list(*list_, host);
+        if (!pick) {
+            a.failure = list_unsuited_failure(list_mismatch(*list_, host), accepted_, *list_);
+            a.playback = unfiltered_playback(host, true, false);
+            return a;
+        }
+        const auto& e = entries_[pick->entry];
+        const auto& chosen = pick->true_stereo ? e.true_stereo : e.as_read;
+        auto gains = chosen.gains;
+        if (estimating_ && !gains.estimate_db && !gains.estimate_failed)
+            chosen.find_estimate(gains, !later_);
+        a.notice = filter_notice(*chosen.filter, host, chosen.silent);
+        a.playback = played_on(chosen.filter, host);
+        a.playback.gains = gains;
+        a.entry = pick->entry;
+        a.true_stereo = pick->true_stereo;
+        return a;
+    }
     if (auto m = mismatch(*filter, host, "the saved filter")) {
         a.failure = unsuited_failure(std::move(*m), accepted_, *filter);
-        // What dry_signal() gives once this failure is recorded.
-        a.playback = unfiltered_playback(
-            host, true, unplayed_dry(&*filter, true, host) == HostDrySignal::present);
+        // PLUG-84: silence, with no dry share or bypass (dry_signal_rule()).
+        a.playback = unfiltered_playback(host, true, false);
         return a;
     }
     a.notice = filter_notice(*filter, host, current_.silent);
@@ -984,11 +1178,41 @@ static_assert(std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
 
 void HostFilter::activate(HostActivation&& a) noexcept {
     touch();
+    // EDGE-1: the entry chosen for this start becomes filter(); a failure
+    // leaves the one chosen before (or the suggested one, from load()).
+    if (list_ && a.entry && *a.entry < entries_.size()) {
+        const auto& e = entries_[*a.entry];
+        const auto& chosen = a.true_stereo ? e.true_stereo : e.as_read;
+        if (chosen.filter) {
+            current_ = chosen;
+            current_.gains = a.playback.gains;
+            entry_ = *a.entry;
+            entry_stereo_ = a.true_stereo;
+            remember_gains();
+        }
+    }
     state_.started(a.failure.has_value());
     start_failure_ = std::move(a.failure);
     notice_ = std::move(a.notice);
     faults_ = cleared_ = observed_ = {}; // The new processor counts from 0.
     changed_ = false;
+}
+
+void HostFilter::choose_entry(const HostLayout& host) {
+    if (!list_)
+        return;
+    const auto pick = pick_list(*list_, host);
+    if (!pick)
+        return;
+    const auto& e = entries_[pick->entry];
+    auto chosen = pick->true_stereo ? e.true_stereo : e.as_read;
+    if (estimating_ && !chosen.gains.estimate_db && !chosen.gains.estimate_failed)
+        chosen.find_estimate(chosen.gains, !later_);
+    touch();
+    current_ = std::move(chosen);
+    entry_ = pick->entry;
+    entry_stereo_ = pick->true_stereo;
+    remember_gains();
 }
 
 std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::size_t max_frames,
@@ -1023,11 +1247,13 @@ bool HostFilter::take_estimate(const FilterGains& gains,
     touch(); // A new figure also changes the report while playback is waiting.
     if (!plays_suiting()) {
         current_.gains = gains;
+        remember_gains();
         return false; // It does not suit the host, or failed: silence plays.
     }
     if (apply)
         apply(gains);
     current_.gains = gains; // After everything that may throw, `apply` included.
+    remember_gains();
     return true;
 }
 
@@ -1307,6 +1533,9 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
     case HostFailureKind::state_newer:
         return "the project or preset was saved by a newer Convolver.";
     case HostFailureKind::sample_rate:
+        if (f.list) // EDGE-1: the entries differ; the window names them.
+            return host ? "no list entry is for the host's " + host_rate_text(*host) + "."
+                        : "no list entry is for the host's rate.";
         if (f.sample_rate <= 0) // Not recorded: say only what is known.
             return host ? "the filter is not for the host's " + host_rate_text(*host) + "."
                         : "the filter is for another rate.";
@@ -1318,6 +1547,10 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
         return "the filter is for " + std::to_string(f.sample_rate) + " Hz" +
                (host ? ", the host runs at " + host_rate_text(*host) + "." : ".");
     case HostFailureKind::channels:
+        if (f.list)
+            return host
+                       ? "no list entry fits the host's " + ports(host->inputs, host->outputs) + "."
+                       : "no list entry fits the host's channels.";
         if (f.inputs == 0 && f.outputs == 0) // Not recorded (jrp's GarageBand run).
             return host ? "the filter does not fit the host's " +
                               ports(host->inputs, host->outputs) + "."
@@ -1339,18 +1572,6 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
         return "a load had failed when this was saved.";
     case HostFailureKind::too_large:
         return "the filter is too large to save with the project.";
-    case HostFailureKind::settings_unknown:
-        // PLUG-40: what to do now, given a configuration the host was seen
-        // playing with (HostFilter::played_with()). With a long prefix
-        // ("Load failed, previous filter kept: ") it can pass
-        // max_status_text; then host_status() drops the log's pointer, and
-        // with a fractional rate and many channels cuts at a word (DIAG-26).
-        // The window's Fix says it in full (settings_now_known()).
-        if (host)
-            // DIAG-26: no second colon after "Silent: ", and a subject.
-            return "settings now known (" + host_rate_text(*host) + ", " +
-                   ports(host->inputs, host->outputs) + "); choose the list again.";
-        return "no list entry yet; play audio once, then choose it again.";
     }
     return "the filter could not be loaded.";
 }
@@ -1376,23 +1597,45 @@ std::string played_gain_words(GainMode mode, double db) {
 } // namespace
 
 HostDrySignal dry_signal_rule(const HostFilter& filter, const HostLayout& host) noexcept {
+    // PLUG-84 (jrp, 6 December 2026): a kept filter that does not suit the
+    // host has none, whatever the counts, as after a failed load.
+    if (filter.kept_unsuited())
+        return HostDrySignal::mismatch;
     const auto& f = filter.failure();
     const auto& c = filter.filter();
-    const auto counts = [](std::size_t inputs, std::size_t outputs) {
-        return inputs == outputs ? HostDrySignal::present : HostDrySignal::filter_counts;
-    };
     if (c && !(f && f->silent)) // A filter plays: its own counts (PLUG-23).
-        return counts(c->input_channels, c->output_channels);
-    // No filter plays; an empty instance passes its input.
-    return unplayed_dry(c ? &*c : nullptr, filter.failed() || (f && f->silent), host);
+        return c->input_channels == c->output_channels ? HostDrySignal::present
+                                                       : HostDrySignal::filter_counts;
+    // No filter plays. jrp, 7 November 2026: none after a failed load, as
+    // nothing shows that the filter that failed was not a crossover, also
+    // with one output (his answer of 19:42). A filter that could not be
+    // started has no processor at all. An empty instance passes its input.
+    if (host.inputs != host.outputs)
+        return HostDrySignal::host_counts;
+    if (c)
+        return c->input_channels == c->output_channels ? HostDrySignal::present
+                                                       : HostDrySignal::filter_counts;
+    return filter.failed() || (f && f->silent) ? HostDrySignal::failed_load
+                                               : HostDrySignal::present;
 }
 
 HostDrySignal dry_signal_before_host(const HostFilter& filter) noexcept {
+    if (filter.kept_unsuited())
+        return HostDrySignal::mismatch;
     const auto& f = filter.failure();
     const auto& c = filter.filter();
     if (!c)
         return filter.failed() || (f && f->silent) ? HostDrySignal::failed_load
                                                    : HostDrySignal::present;
+    // EDGE-1: no entry is chosen yet, so a dry signal unless no entry can
+    // give one.
+    if (const auto& list = filter.list())
+        return std::any_of(list->begin(), list->end(),
+                           [](const HostListEntry& e) {
+                               return e.filter->input_channels == e.filter->output_channels;
+                           })
+                   ? HostDrySignal::present
+                   : HostDrySignal::filter_counts;
     return c->input_channels == c->output_channels ? HostDrySignal::present
                                                    : HostDrySignal::filter_counts;
 }
@@ -1405,6 +1648,8 @@ const char* no_dry_reason(HostDrySignal rule) noexcept {
         return "the filter's inputs and outputs differ";
     case HostDrySignal::failed_load:
         return "a load failed and no filter is kept";
+    case HostDrySignal::mismatch:
+        return "the filter does not suit the host's audio settings";
     case HostDrySignal::host_counts:
         return "inputs and outputs differ";
     }
@@ -1488,9 +1733,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             // A filter the adapter could not start has no processor, so nothing
             // plays, not even Mix's dry share (the independent review).
             if (f->silent && f->kind != HostFailureKind::activation && bypass_dry) {
-                auto reason = f->kind == HostFailureKind::settings_unknown
-                                  ? short_reason(*f, filter.played_with(host))
-                                  : short_reason(*f, host);
+                auto reason = short_reason(*f, host);
                 if (!reason.empty())
                     reason[0] =
                         static_cast<char>(std::toupper(static_cast<unsigned char>(reason[0])));
@@ -1501,10 +1744,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
                 line.text = (!f->silent ? "Load failed, previous filter kept: "
                              : f->kind == HostFailureKind::activation ? std::string("Silent: ")
                                                                       : silent_words()) +
-                            (f->kind == HostFailureKind::settings_unknown
-                                 ? short_reason(*f, filter.played_with(host))
-                                 : short_reason(*f, host)) +
-                            details;
+                            short_reason(*f, host) + details;
             }
         }
         break;
@@ -1529,16 +1769,22 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text = "Filter selected. Waiting for the host's audio settings.";
             break;
         }
+        // EDGE-1: a list's entry is chosen at each start, so none is named
+        // before the host's settings are known.
+        if (!host && filter.list()) {
+            line.text = "Configuration list loaded (" + std::to_string(filter.list()->size()) +
+                        " entries); waiting for audio settings from the host to choose one.";
+            break;
+        }
         if (filter.waits_for_settings() && f) {
-            // PLUG-44 (jrp, 21 November 2026): what plays first, as for a
-            // load failure, then what the kept filter waits for.
-            line.text =
-                (bypass_dry ? std::string("Bypass is on: only the dry signal plays. Waiting for ")
-                 : !host    ? std::string("Filter kept, waiting for ")
-                 : dry_known && !unfiltered_sound(settings, false).silent
-                     ? std::string("Only the dry signal plays, waiting for ")
-                     : std::string("Silent, waiting for ")) +
-                waited_for(*f, host) + details;
+            // PLUG-44 (jrp, 21 November 2026): what plays first, then what
+            // the kept filter waits for. PLUG-84 (jrp, 6 December 2026):
+            // silence, also with bypass on, which the line says so that
+            // the user does not look for a fault in bypass.
+            line.text = (!host      ? std::string("Filter kept, waiting for ")
+                         : bypassed ? std::string("Silent, bypass too, waiting for ")
+                                    : std::string("Silent, waiting for ")) +
+                        waited_for(*f, host) + details;
             break;
         }
         const auto ignored = host ? ignored_inputs(*c, *host, "-") : std::string();

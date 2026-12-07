@@ -179,7 +179,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
             state = filter_.snapshot();
-            if (state.configuration)
+            if (state.configuration || state.list)
                 filter_name = filter_file_name(filter_.accepted());
             if (host())
                 host()->collect();

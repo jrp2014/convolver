@@ -76,9 +76,9 @@ std::string status_help_of(int status, const std::string& silence) {
                "plug-in up; it plays as soon as they suit it.";
     case status_number(HostStatus::mismatch):
         return "Mismatch: the filter is loaded, but the host's sample rate or channels do not "
-               "suit it, so it does not play: the outputs are silent, or only Mix's dry share or "
-               "bypass's input plays. It clears by itself when the host's settings change to "
-               "suit the filter; otherwise choose a filter made for them.";
+               "suit it, so it does not play: the outputs are silent, whatever Mix and bypass "
+               "say. It clears by itself when the host's settings change to suit the filter; "
+               "otherwise choose a filter made for them.";
     case status_number(HostStatus::fault):
         return "Audio fault: the audio met a problem while it played, and Convolver silenced "
                "the samples affected. The message says what plays; Copy Diagnostics gives the "

@@ -38,9 +38,9 @@ class Vst3 final : public lc::Driver {
         lc::Format f;
         f.name = "VST3";
         // Contract, loading and failure: VST3 counts its configuration as
-        // known once activated with it and audio has played, while the rate
-        // and buses stay the same.
-        f.known = lc::Known::played;
+        // known while active, and afterwards while it is that of the last
+        // start that processed audio (PLUG-84).
+        f.known = lc::Known::rendering;
         // Contract, bypass and settings: VST3 saves its bypass parameter and
         // its settings with the state.
         f.state_bypass = true;
@@ -73,9 +73,18 @@ class Vst3 final : public lc::Driver {
         processor_ = std::make_unique<convolver::vst3::Processor>();
         check(processor_->initialize(&context_) == kResultOk, "initialize");
         if (configured) {
-            // As PLUG-2's driver: a host commits to its configuration at activation.
+            // As PLUG-2's driver: the configuration counts as the host's
+            // once audio has played with it (PLUG-84, as the Audio Unit's).
             configure(host);
             check(start(), "first activation");
+            std::vector<float> in(host.inputs), out(host.outputs);
+            std::vector<const float*> ins;
+            std::vector<float*> outs;
+            for (auto& v : in)
+                ins.push_back(&v);
+            for (auto& v : out)
+                outs.push_back(&v);
+            check(process(ins, outs, 1), "first block");
             stop();
         }
     }

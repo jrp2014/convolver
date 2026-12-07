@@ -155,8 +155,8 @@ From the top, the window has:
   **Auto-Reload While Window Is Open** works even behind other windows:
   once a second it checks the file and, for a `.cfg` or list, the files it
   names that make up the filter that plays (for a list, the lists and
-  `.cfg` files it reads and the IR files of the entry chosen, not those
-  of other entries, which need not be installed), and reloads once a
+  `.cfg` files it reads and the IR files of the entries it keeps, not those
+  of entries it never uses, which need not be installed), and reloads once a
   change has stayed the same for a second. That makes it less likely to
   read a file still being written, but cannot rule it out: a program that
   pauses while writing, or writes a filter's files one after another, can
@@ -284,9 +284,10 @@ From the top, the window has:
   - **Files:** the filter's source (**Filter source**: its file's path,
     or the project or preset, with the request number the log gives it), a
     refused file's or preset's (**Refused file**, **Refused preset**), the
-    whole explanation of a refused load (**Failed load details**), and the
-    list entry chosen for a wider input bus
-    ([channels](plugins.md#channels)).
+    whole explanation of a refused load (**Failed load details**), and, for
+    a configuration list, the entry that plays, its place in the list and
+    how many entries the list keeps (**List entry**;
+    [configuration lists](plugins.md#configuration-lists)).
   - **Output routing:** a line for each output with what reaches it through
     the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
     frames (1.0 ms)`; several paths into one output are joined by `;`. An
@@ -294,7 +295,8 @@ From the top, the window has:
     silent, in bypass too`, or, where there is a [dry signal](plugins.md#bypass), its
     own input, only as Mix's dry share and in bypass. A filter that is not
     playing (kept for another rate or channels, or one the host could not
-    start) has each line marked `(not playing)`.
+    start) has each line marked `(not playing)`, and every output is then
+    silent, in bypass too.
   - **Host and software:** the largest block the host sends at a time
     (`Host block size: up to 512 frames (10.7 ms); the host's own, not
     delay Convolver adds`), the software (version, FFT library, CPU

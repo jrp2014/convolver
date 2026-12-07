@@ -2,6 +2,7 @@
 #include "harness.hpp"
 #include "../native/oracle.hpp"
 #include "convolver/io.hpp"
+#include "convolver_identities.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -118,16 +119,11 @@ Configuration wrong_rate(Configuration c) {
     c.sample_rate = c.sample_rate == 44100 ? 48000 : 44100;
     return c;
 }
-Configuration wrong_outputs(Configuration c) {
-    ++c.output_channels;
-    if (!c.output_delays.empty())
-        c.output_delays.push_back(0);
-    return c;
-}
-Configuration wrong_inputs(Configuration c) {
-    ++c.input_channels;
+// More inputs than any format takes: refused whatever the host's settings.
+Configuration too_wide(Configuration c) {
+    c.input_channels = static_cast<std::size_t>(convolver::identity::max_channels) + 1;
     if (!c.input_delays.empty())
-        c.input_delays.push_back(0);
+        c.input_delays.resize(c.input_channels, 0);
     return c;
 }
 bool same(const Configuration& a, const Configuration& b) {
@@ -449,65 +445,88 @@ void tail_after_replacement(const Context& x) {
 }
 
 // A rejected replacement leaves the running filter playing, uninterrupted, and
-// the saved state describing it.
+// the saved state describing it: a filter with more channels than the format
+// takes is refused by every format. PLUG-84 (jrp, 6 and 7 December 2026):
+// restored state that does not suit the host is kept instead, saved as the
+// filter and silent until a start suits it.
 void failed_replacement(const Context& x) {
     const auto& a = x.c();
     auto s = x.start(&a);
     auto out = s.render(x.f.input, 0, 900);
-    require(!x.adapter.load({"wrong rate", {}, wrong_rate(a)}), "wrong sample rate accepted");
-    require(!x.adapter.load({"wrong inputs", {}, wrong_inputs(a)}), "wrong input count accepted");
-    require(!x.adapter.load({"wrong outputs", {}, wrong_outputs(a)}),
-            "wrong output count accepted");
+    require(!x.adapter.load({"too wide", {}, too_wide(a)}), "too many inputs accepted");
     const auto saved = x.adapter.saved();
     require(saved && same(*saved, a), "saved state no longer describes the running filter");
     const auto rest = s.render(x.f.input, 900, x.span(a) - 900);
     out.insert(out.end(), rest.begin(), rest.end());
     close(out, test::oracle(a, x.f.input, latency), a.output_channels, "across the rejection");
+    {
+        const auto other = wrong_rate(a);
+        require(x.adapter.load({"wrong rate", {}, other}), "a restored wrong-rate filter refused");
+        const auto kept = x.adapter.saved();
+        require(kept && same(*kept, other), "the kept wrong-rate filter is not the saved state");
+        s.render(x.f.input, 0, 1000); // The replacement fades out what played.
+        silent(s.render(x.f.input, 1000, 1000), "with a kept wrong-rate filter");
+    }
     x.adapter.destroy();
 }
 
-// The same while inactive: the host's rate and layout are known, so the
-// mismatch is rejected at once and the last valid filter survives.
+// The same while inactive: the host's rate and layout are known, and the last
+// valid filter survives a refusal. PLUG-84: a wrong-rate filter is kept, and
+// plays silence at the next start.
 void failed_replacement_inactive(const Context& x) {
     const auto& a = x.c();
     auto s = x.start(&a);
     s.render(x.f.input, 0, 600);
     x.adapter.deactivate();
-    require(!x.adapter.load({"wrong rate", {}, wrong_rate(a)}),
-            "wrong sample rate accepted while inactive");
+    require(!x.adapter.load({"too wide", {}, too_wide(a)}),
+            "too many inputs accepted while inactive");
     const auto saved = x.adapter.saved();
     require(saved && same(*saved, a), "saved state replaced by a rejected filter");
     require(x.adapter.activate(), "reactivation after a rejected filter failed");
     s.blocks = 0;
     close(s.render(x.f.input, 0, x.span(a)), test::oracle(a, x.f.input, latency), a.output_channels,
           "after the rejection");
+    {
+        x.adapter.deactivate();
+        const auto other = wrong_rate(a);
+        require(x.adapter.load({"wrong rate", {}, other}),
+                "a restored wrong-rate filter refused while inactive");
+        require(x.adapter.activate(), "activation with a kept wrong-rate filter failed");
+        s.blocks = 0;
+        silent(s.render(x.f.input, 0, 1000), "at a start that does not suit the kept filter");
+        const auto kept = x.adapter.saved();
+        require(kept && same(*kept, other), "the kept wrong-rate filter is not the saved state");
+    }
     x.adapter.destroy();
 }
 
-// A first filter that cannot be used: rejected, and the instance plays
-// silence (never the unfiltered input), with separate and shared buffers.
-// PLUG-42: where the format keeps it instead (nothing plays that a refusal
-// would protect), it is saved as the filter and still plays silence.
+// A first filter that cannot be used (more channels than the format takes):
+// rejected, and the instance plays silence (never the unfiltered input),
+// with separate and shared buffers. PLUG-42, PLUG-84: a well-formed first
+// filter that only does not suit the host is kept instead, saved as the
+// filter, and plays the same silence.
 void failed_initial_load(const Context& x) {
     const auto& a = x.c();
-    const auto other = wrong_rate(a);
-    x.adapter.create(x.setup());
-    if (x.adapter.keeps_unsuited_when_nothing_plays()) {
-        require(x.adapter.load({"wrong rate", {}, other}),
-                "a wrong-rate first filter refused with nothing playing");
-        const auto saved = x.adapter.saved();
-        require(saved && same(*saved, other), "the kept first filter is not the saved state");
-    } else {
-        require(!x.adapter.load({"wrong rate", {}, other}), "wrong sample rate accepted");
-        require(!x.adapter.saved(), "a rejected first filter became the saved state");
+    for (const bool kept : {false, true}) {
+        const auto other = kept ? wrong_rate(a) : too_wide(a);
+        const std::string what = kept ? "a kept wrong-rate first filter" : "a failed first load";
+        x.adapter.create(x.setup());
+        if (kept) {
+            require(x.adapter.load({"wrong rate", {}, other}), "a wrong-rate first filter refused");
+            const auto saved = x.adapter.saved();
+            require(saved && same(*saved, other), "the kept first filter is not the saved state");
+        } else {
+            require(!x.adapter.load({"too wide", {}, other}), "too many inputs accepted");
+            require(!x.adapter.saved(), "a rejected first filter became the saved state");
+        }
+        require(x.adapter.activate(), "activation after " + what + " failed");
+        Stream s{x.adapter, x.setup()};
+        silent(s.render(x.f.input, 0, 1000), "after " + what);
+        s.in_place = true;
+        silent(s.render(x.f.input, 1000, 1000), "after " + what + ", in place");
+        require(x.adapter.load(x.f.filter), "a valid filter after " + what + " was rejected");
+        x.adapter.destroy();
     }
-    require(x.adapter.activate(), "activation after a failed load failed");
-    Stream s{x.adapter, x.setup()};
-    silent(s.render(x.f.input, 0, 1000), "after a failed first load");
-    s.in_place = true;
-    silent(s.render(x.f.input, 1000, 1000), "after a failed first load, in place");
-    require(x.adapter.load(x.f.filter), "a valid filter after the failure was rejected");
-    x.adapter.destroy();
 }
 
 // State restored before the host negotiates rate and layout is checked once it

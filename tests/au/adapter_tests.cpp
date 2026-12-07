@@ -111,6 +111,13 @@ Configuration stereo(int rate, std::size_t length = 1000) {
     }
     return c;
 }
+// More inputs than the unit takes: refused whatever the host's formats, where
+// a well-formed filter for another rate or layout is kept (PLUG-84).
+Configuration too_wide(int rate) {
+    auto c = stereo(rate);
+    c.input_channels = au::max_channels + 1;
+    return c;
+}
 HostState state_of(const Configuration& c) {
     HostState s;
     s.configuration = c;
@@ -562,7 +569,7 @@ void rejected_presets() {
     recorded(HostFailureKind::state_unreadable, 0, false, "a truncated convolver-state");
     require(modified([&](CFMutableDictionaryRef d) {
                 const auto key = au_test::state_key();
-                const UInt8 newer[] = {'C', 'N', 'V', 'S', 6, 0, 0, 0, 0, 0, 0, 0};
+                const UInt8 newer[] = {'C', 'N', 'V', 'S', 7, 0, 0, 0, 0, 0, 0, 0};
                 const auto data = CFDataCreate(nullptr, newer, sizeof newer);
                 CFDictionarySetValue(d, key, data);
                 CFRelease(data);
@@ -756,23 +763,23 @@ void layout_probe_before_restore() {
     require(!b.output_silent(), "a layout probe turned the project's filter into a failed load");
     require(unit.saved().configuration.has_value(), "the project's filter was not kept");
 
-    // Once audio has rendered, the formats are the host's: a later restore
-    // that does not fit them is rejected at once and the filter is kept.
+    // PLUG-84 (jrp, 6 December 2026): after audio has rendered too, a
+    // restore that does not fit the formats is kept, judged at once, and
+    // saved; only state the unit can never take is refused, keeping the
+    // filter. (This retires jrp's zero-frame probe case of 21 November 2026:
+    // what audio rendered no longer decides whether a restore is refused.)
     unit.uninitialize();
-    require(unit.load(state_of(crossover(44100))) != noErr,
-            "a 44.1 kHz filter accepted after rendering at 48 kHz");
+    require(unit.load(state_of(crossover(44100))) == noErr,
+            "a 44.1 kHz filter refused after rendering at 48 kHz");
+    require(encode_host_state(unit.saved()) == encode_host_state(state_of(crossover(44100))),
+            "the kept 44.1 kHz restore is not the saved state");
+    require(unit.failure().present &&
+                unit.failure().kind == static_cast<UInt32>(HostFailureKind::sample_rate),
+            "the kept 44.1 kHz restore was not judged against the 48 kHz formats");
+    check(unit.load(state_of(filter)), "restoring the 48 kHz project again");
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
     require(encode_host_state(unit.saved()) == encode_host_state(state_of(filter)),
             "a rejected restore replaced the filter");
-
-    // jrp's review (21 November 2026): a render of zero frames is not audio
-    // rendered, so after such a probe the 48 kHz project still restores.
-    Unit probed;
-    check(probed.configure(44100, 2, 6, 512), "zero-frame probe formats");
-    check(probed.initialize(), "zero-frame probe initialization");
-    Buffers none(2, 6, 512);
-    check(render(probed, none, 0, false, silent), "a zero-frame render");
-    probed.uninitialize();
-    check(probed.load(state_of(filter)), "restoring a 48 kHz project after a zero-frame render");
 }
 
 // PLUG-8: a processor that cannot be built at initialization is recorded as an
@@ -812,7 +819,9 @@ void bypassed_log_lines() {
     check(unit.load(state_of(stereo(48000))), "filter");
     unit.set_bypass(true);
     const au_test::LogSince log(process_log);
-    require(unit.load(state_of(stereo(44100))) != noErr, "a wrong-rate filter accepted");
+    // PLUG-84: refused for itself (more inputs than the unit takes), since a
+    // wrong-rate one would be kept.
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input filter accepted");
     require(log.text().find("the previous filter is kept (bypass is on)") != std::string::npos &&
                 log.text().find("keeps playing") == std::string::npos,
             "a refused replacement while bypassed is logged as playing: " + log.text());
@@ -983,14 +992,15 @@ void settings_parameters() {
     check(copy.restore(mutable_copy), "restore with malformed parameter data");
     require(parameter(copy, au::gain_parameter) == 3, "malformed data changed a setting");
     CFRelease(mutable_copy);
-    // A rejected preset leaves the settings as they were.
-    const auto wrong = au_test::class_info(state_of(stereo(44100)));
+    // A rejected preset (PLUG-84: more inputs than the unit takes) leaves the
+    // settings as they were.
+    const auto wrong = au_test::class_info(state_of(too_wide(48000)));
     const auto wrong_copy =
         CFDictionaryCreateMutableCopy(nullptr, 0, static_cast<CFDictionaryRef>(wrong));
     const auto good_data =
         CFDictionaryGetValue(static_cast<CFDictionaryRef>(saved), CFSTR(kAUPresetDataKey));
     CFDictionarySetValue(wrong_copy, CFSTR(kAUPresetDataKey), good_data);
-    require(copy.restore(wrong_copy) != noErr, "wrong-rate preset accepted");
+    require(copy.restore(wrong_copy) != noErr, "a 9-input preset accepted");
     require(parameter(copy, au::gain_parameter) == 3, "a rejected preset changed a setting");
     CFRelease(wrong_copy);
     CFRelease(wrong);
@@ -2002,26 +2012,24 @@ void settings_in_diagnostics() {
     check(unit.configure(48000, 2, 2, 512), "mix status formats");
     set_parameter(unit, au::mix_parameter, 50);
     check(unit.initialize(), "mix status initialization");
-    // PLUG-42 (jrp, 21 November 2026): with nothing playing, the 44.1 kHz
-    // preset is kept rather than refused. A kept filter with equal counts on
-    // both sides lets Mix's dry share through (PLUG-23 gives no dry signal
-    // only when no filter is kept: native.host_report's "failed first load,
-    // Mix 50%"), and Status says so.
-    require(unit.load(state_of(stereo(44100))) == noErr,
-            "a wrong-rate first preset refused with nothing playing");
-    require(std::abs(steady_output(unit, 3) - .25f) < 1e-5, "Mix 50% after a kept first load");
+    // PLUG-42 (jrp, 21 November 2026): the 44.1 kHz preset is kept rather
+    // than refused. PLUG-84 (jrp, 6 December 2026): a kept filter that does
+    // not suit the host has no dry share, so Mix 50% is silent too, and
+    // Status says so (native.host_report's "wrong rate, Mix 50%").
+    require(unit.load(state_of(stereo(44100))) == noErr, "a wrong-rate first preset refused");
+    require(std::abs(steady_output(unit, 3)) < 1e-6, "Mix 50% after a kept first load");
     const auto shown = status_text(unit);
     // PLUG-44: Status says it waits for settings that suit the kept filter.
-    require(shown == "Only the dry signal plays, waiting for 44100 Hz: the host runs at 48000 "
-                     "Hz. Details in the Convolver log.",
+    require(shown == "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the "
+                     "Convolver log.",
             "kept first load at Mix 50%: " + shown);
-    // Started again, the start line says what Mix lets through.
+    // Started again, the start line says it is silent, with no dry share.
     unit.uninitialize();
     check(unit.initialize(), "mix status restart");
-    require(contains(log.text(), "With Mix at 50% wet, only the dry signal plays: the input at "
-                                 "-6.0 dB."),
+    require(contains(log.text(), "Convolver plays silence.") &&
+                !contains(log.text(), "only the dry signal plays"),
             "start line after a kept first load at Mix 50%: " + log.text());
-    require(std::abs(steady_output(unit, 3) - .25f) < 1e-5, "Mix 50% after a restart");
+    require(std::abs(steady_output(unit, 3)) < 1e-6, "Mix 50% after a restart");
     // At Mix 100% it is silent, and Status says so.
     set_parameter(unit, au::mix_parameter, 100);
     require(std::abs(steady_output(unit, 3)) < 1e-6, "Mix 100% after a kept first load");
@@ -2099,8 +2107,8 @@ void status_parameter() {
                                      "frames. No filter. Audio passes unchanged."),
             "empty start not shown or logged: " + shown());
     // A preset for another rate as the first load: silence, said and
-    // explained. With nothing playing it is kept rather than refused, and
-    // the log says it waits for settings that suit it (PLUG-42).
+    // explained. It is kept rather than refused, and the log says it waits
+    // for settings that suit it (PLUG-42, PLUG-84).
     require(unit.load(state_of(stereo(44100))) == noErr, "wrong-rate first preset refused");
     // PLUG-44: Mismatch (DIAG-28), not Load failed, since nothing was refused.
     require(shown() == "Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in "
@@ -2110,9 +2118,9 @@ void status_parameter() {
     // PLUG-62: worded as every format words it.
     require(contains(log_text(), "The filter does not suit the host's present audio settings, "
                                  "so Convolver keeps it until they do. Convolver plays silence. "
-                                 "The filter is for "
+                                 "The saved filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz.") &&
-                contains(log_text(), convolver::kept_rather_than_refused_sentence),
+                contains(log_text(), convolver::kept_restored_sentence),
             "kept first load not logged: " + log_text());
     check(unit.load(state_of(stereo(48000))), "status good preset");
     require(shown() == "Filter loaded: 48000 Hz, 2 in, 2 out." && value() == HostStatus::active,
@@ -2133,13 +2141,13 @@ void status_parameter() {
     require(latency_settled(unit), "the Latency work did not finish after bypass off");
     require(value() == HostStatus::active && shown() == "Filter loaded: 48000 Hz, 2 in, 2 out.",
             "bypass off not shown: " + shown());
-    // A wrong preset while a filter plays: it keeps playing, and both say so.
-    require(unit.load(state_of(stereo(44100))) != noErr, "wrong-rate replacement accepted");
-    require(
-        contains(shown(), "Load failed, previous filter kept: the filter is for 44100 Hz") &&
-            contains(log_text(),
-                     "Not loaded; the previous filter keeps playing: the filter is for 44100 Hz"),
-        "refused replacement not shown or logged: " + shown());
+    // A preset refused while a filter plays (PLUG-84: for itself, here more
+    // inputs than the unit takes): it keeps playing, and both say so.
+    require(unit.load(state_of(too_wide(48000))) != noErr, "a 9-input replacement accepted");
+    require(contains(shown(), "Load failed, previous filter kept: the filter has 9 in") &&
+                contains(log_text(),
+                         "Not loaded; the previous filter keeps playing: the filter has 9 inputs"),
+            "refused replacement not shown or logged: " + shown());
     // A state refused before it reaches the filter is logged too, with why.
     require(unit.restore(CFSTR("not a preset")) != noErr, "a string accepted as ClassInfo");
     require(
@@ -2219,7 +2227,7 @@ void status_parameter() {
         b.in[0][0] = std::numeric_limits<float>::quiet_NaN();
         check(render(unit, b, 512, false, silent), "invalid-input render");
     };
-    require(unit.load(state_of(stereo(44100))) != noErr && value() == HostStatus::load_failed,
+    require(unit.load(state_of(too_wide(48000))) != noErr && value() == HostStatus::load_failed,
             "refused replacement before invalid input");
     render_invalid();
     require(value() == HostStatus::load_failed, "Render wrote Fault over Load failed");

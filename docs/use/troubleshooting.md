@@ -78,11 +78,11 @@ cannot be used ([when a filter does not fit](plugins.md#when-a-filter-does-not-f
 | --- | --- |
 | The filter's sample rate differs from the host's | Set the host to the filter's rate, or choose a filter made for the host's rate; Convolver does not resample |
 | The track has fewer inputs than the filter, or a different number of outputs | Use a track or bus with at least the filter's inputs and exactly its outputs, or choose a filter that matches the track. A mono filter plays on each channel of a track with as many outputs as inputs, and a four-channel IR file as true stereo on a stereo one ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)) |
-| A project was opened at another rate or layout | VST® 3 and Audio Unit: set the host back to the rate and layout the filter was made for, and the filter returns. LV2: do not save; reopen the session at the filter's rate, or load the filter again ([details](plugins.md#when-a-filter-does-not-fit)) |
+| A project was opened at another rate or layout | Set the host back to the rate and layout the filter was made for, and the filter returns (LV2: reopen the session at them); saving in between keeps the filter ([details](plugins.md#when-a-filter-does-not-fit)) |
 | No filter is loaded, and the input and output counts differ (a crossover, for example) | Choose a filter in Convolver's window, or load a preset |
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ | Switch bypass off |
-| Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter whose counts differ, such as a crossover at the wrong rate | Fix the load as above. Bypass passes nothing here on purpose: Convolver cannot tell that the failed filter was not a crossover ([bypass](plugins.md#bypass)) |
+| Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugins.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugins.md#when-a-filter-does-not-fit)) |
 | Status says "The filter plays as silence" | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
 | Status says "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it. Check how the IR files were exported or scaled, and export them again at a sensible level ([settings](plugins.md#settings)) |
@@ -119,7 +119,7 @@ the plug-in, for example when the sample rate changes.
 | A Windows drive path fails on a Mac or Linux | Copy the IRs beside the configuration and replace the drive path with a relative path |
 | An old configuration is rejected for missing delays | Add input and output delay lines ([old Windows configurations](other-programs.md#configurations-from-the-old-windows-convolver)) |
 | The output is too loud | Check summed routes and lower the [gain](command-line.md#gain-and-attenuation); integer output clips |
-| Unsure which list entry was used | Run `--inspect` with the same rate and channel options and read which entries it skipped and why |
+| Unsure which list entry was used | In a plug-in, read the List entry line under the window's Technical details, or the loaded line in the Convolver log ([configuration lists](plugins.md#configuration-lists)). On the command line, run `--inspect` with the same rate and channel options and read which entries it skipped and why |
 
 ## A tool will not write its output
 

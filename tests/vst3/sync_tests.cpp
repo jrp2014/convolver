@@ -18,8 +18,9 @@
 //      then the same value in the next process() call, as hosts do)
 //   W  the window chooses preset W (.vstpreset with settings, PLUG-26)
 //   w  the window chooses a file that does not exist (refused)
-//   R  the host restores state R (accepted); X  state made for 44.1 kHz,
-//      refused while the host plays at 48 kHz
+//   R  the host restores state R (accepted); X  state with 9 inputs, more
+//      than the plug-in takes, so refused (another rate would be kept and
+//      judged at the next start, PLUG-84)
 // and, in the random sequences and the earlier rows only:
 //   F  the window chooses preset F, a filter without settings
 //   l  the host's generic view chooses Latency 64, X's
@@ -130,6 +131,15 @@ HostState state_with(int at_rate, float tap, const HostSettings& settings, bool 
     state.configuration->paths.push_back({{tap}, {{0, 1}}, {{0, 1}}});
     state.settings = settings;
     state.bypass = bypass;
+    return state;
+}
+// State X: well formed, but with 9 inputs, more than any bus takes, so it is
+// refused whatever the host's settings (PLUG-84 keeps another rate).
+HostState refused_state(const HostSettings& settings) {
+    HostState state;
+    state.configuration = convolver::Configuration{rate, 9, 1, 0, {}, {}, {}};
+    state.configuration->paths.push_back({{.75f}, {{0, 1}}, {{0, 1}}});
+    state.settings = settings;
     return state;
 }
 HostSettings settings_of(double gain, double mix, std::size_t latency, GainMode mode) {
@@ -660,7 +670,7 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
     std::size_t next_latency = 0, next_mode = 0, next_gain = 0, next_mix = 0;
     // Bypass is the host's and a refused state does not correct it (the
     // contract's PLUG-48 paragraph), so X leaves Bypass as it is.
-    const auto x_state = state_with(44100, .75f, settings_of(-1, .5, 64, GainMode::set), false);
+    const auto x_state = refused_state(settings_of(-1, .5, 64, GainMode::set));
     for (std::size_t i = 0; i < steps.size(); ++i) {
         switch (steps[i]) {
         case 'L': {
@@ -726,7 +736,7 @@ std::vector<std::string> run(std::string_view steps, const Variant& v, const Fil
             break;
         case 'X':
             if (pair.restore(x_state, v.controller_first, v.split_delivery, v.flush))
-                return {"step (the 44.1 kHz state was accepted)"};
+                return {"step (the 9-input state X was accepted)"};
             break;
         default:
             throw std::runtime_error("unknown step");
@@ -903,7 +913,7 @@ void choice_before_pairing() {
                                     (failed.empty() ? "" : failed.front()));
     }
     // Gain automation that played before pairing, then a refused restore
-    // (the 44.1 kHz state, Gain -1), in either order: the refused state's
+    // (the 9-input state X, Gain -1), in either order: the refused state's
     // Gain is not shown once they pair; what plays is (review of
     // VST3-26's fix for edits before pairing).
     for (const bool controller_first : {false, true}) {
@@ -914,9 +924,9 @@ void choice_before_pairing() {
         pair.host.latency_read = pair.p.getLatencySamples();
         pair.host.automate(gain_id, normalized_gain(-6));
         pair.play();
-        const auto refused = state_with(44100, .75f, settings_of(-1, .5, 64, GainMode::set), false);
+        const auto refused = refused_state(settings_of(-1, .5, 64, GainMode::set));
         require(!pair.restore(refused, controller_first, false),
-                "Gain then a refusal: the 44.1 kHz state was accepted");
+                "Gain then a refusal: the 9-input state was accepted");
         pair.settle();
         auto m = state_r;
         m.settings.gain_db = -6;

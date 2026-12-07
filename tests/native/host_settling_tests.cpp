@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-39 step 2: when the host has settled its rate and channels
+// PLUG-39 step 2, PLUG-84: when the host has settled its rate and channels
 // (HostSettling). The expected answers are the adapter contract's "state that
-// arrives before the host is configured" and its format notes, written out
-// here, for the hosts' orders that made each rule: REAPER's placeholder start
-// for VST3, a JUCE host's 44.1 kHz probe for the Audio Unit. The adapters'
-// own tests (vst3.adapter restored_while_host_settles, au.adapter
+// arrives before the host is configured", written out here, for the hosts'
+// orders that made each rule: REAPER's placeholder start, a JUCE host's
+// 44.1 kHz probe and Audacity's brief start of its window's copy. The
+// adapters' own tests (vst3.adapter restored_while_host_settles, au.adapter
 // layout_probe_before_restore) and the lifecycle runners replay those orders
 // through each format's API.
 #include "cases.hpp"
@@ -25,70 +25,57 @@ bool known_as(const HostSettling& s, const HostLayout& now) {
     return k && same_configuration(*k, now);
 }
 
-// VST3: a start binds the rate and buses while they stay the same; restored
-// state is checked as settled (keep_unless_one_plays: refused only while a
-// suiting filter plays, PLUG-42) only once audio has played with them; a
-// project the host is opening never is. (A chosen file: chosen_file() below.)
-void activation_binding() {
-    HostSettling s(HostBinding::activation);
-    require(!s.known(stereo) && !s.last_start(), "known before any start");
-    // setupProcessing alone is not a start.
-    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_until_suited,
-            "restored state refused before any audio");
+// PLUG-84 (jrp, 6 December 2026): restored state, and a session the host
+// opens, is kept whatever the host has done, and judged at each start.
+// Before PLUG-84 VST3 refused it once audio had played with the
+// configuration and the Audio Unit whenever its formats were bound; the
+// surviving check of what a refusal protected, a file chosen while a
+// suiting filter plays, is chosen_file() below and native.host
+// kept_unless_one_plays.
+void restored_state_kept() {
+    HostSettling s;
+    const auto kept = [&] {
+        for (const auto kind : {HostRequestKind::restore, HostRequestKind::session})
+            if (s.check(kind) != HostLoadCheck::keep_until_suited)
+                return false;
+        return true;
+    };
+    require(kept(), "restored state refused before any start");
     // REAPER reopening a project: started on stereo buses, state restored,
-    // stopped, given the track's six channels, started again.
+    // stopped, given the track's six channels, started again and played.
     s.started(stereo);
-    require(known_as(s, stereo), "not known while started");
-    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_until_suited,
-            "restored state refused before audio played");
-    require(s.check(HostRequestKind::session) == HostLoadCheck::keep_until_suited,
-            "a project the host opens refused");
+    require(kept(), "restored state refused before audio played");
     s.stopped();
-    require(known_as(s, stereo), "not known while stopped with the same buses");
-    require(!s.known(six), "known after the buses changed");
     s.started(six);
     s.played();
-    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_unless_one_plays,
-            "restored state waits for the host after audio played");
-    require(s.check(HostRequestKind::session) == HostLoadCheck::keep_until_suited,
-            "a project the host opens refused after audio played");
-    // Played with these buses before: a new start with them still counts.
+    require(kept(), "restored state refused while the host plays");
     s.stopped();
+    require(kept(), "restored state refused after audio played");
     s.started(six);
-    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_unless_one_plays,
-            "a restart with the same buses forgot that audio played");
-    // A new configuration needs the host to play again.
-    s.stopped();
-    s.started(stereo);
-    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_until_suited,
-            "a new configuration kept the earlier audio");
-    require(s.last_start() && same_configuration(*s.last_start(), stereo), "last start");
+    require(kept(), "restored state refused at a restart with the same buses");
 }
 
-// Audio Unit: an initialization binds the formats only once audio has
-// rendered with it, and then restored state is checked against them.
-void rendering_binding() {
-    HostSettling s(HostBinding::rendering);
-    require(!s.known(probe), "known before any initialization");
-    // A JUCE host's probe: initialized at 44.1 kHz, uninitialized unrendered.
+// Both formats: the configuration is known while started, and after a stop
+// only while it is that of the last start in which audio was processed. A
+// JUCE host's probe (initialized at 44.1 kHz, stopped unrendered) and
+// setupProcessing alone never count.
+void known_after_audio() {
+    HostSettling s;
+    require(!s.known(probe) && !s.last_start(), "known before any start");
     s.started(probe);
-    require(known_as(s, probe), "not known while initialized");
+    require(known_as(s, probe), "not known while started");
     s.stopped();
-    require(!s.known(probe), "an unrendered probe bound the formats");
-    // The project's own formats, rendered.
+    require(!s.known(probe), "an unrendered probe counts as the host's settings");
+    // The project's own configuration, played.
     s.started(stereo);
     s.played();
     s.stopped();
-    require(known_as(s, stereo), "rendered formats not known after uninitializing");
-    require(!s.known(probe), "known at other formats");
-    for (const auto kind : {HostRequestKind::restore, HostRequestKind::session})
-        require(s.check(kind) == HostLoadCheck::keep_unless_one_plays,
-                "restored state is not checked against bound formats");
-    // A later unrendered initialization at other formats leaves the bound
-    // ones: the next restore at 48 kHz is still checked.
+    require(known_as(s, stereo), "played configuration not known after the stop");
+    require(!s.known(probe) && !s.known(six), "known at other settings");
+    // A later unrendered start at other settings leaves the played ones.
     s.started(probe);
     s.stopped();
-    require(known_as(s, stereo) && !s.known(probe), "an unrendered start replaced the binding");
+    require(known_as(s, stereo) && !s.known(probe), "an unrendered start replaced the played one");
     require(s.last_start() && same_configuration(*s.last_start(), probe), "last start");
 }
 
@@ -99,73 +86,59 @@ void rendering_binding() {
 // its window's copy: set up at 44.1 kHz, started for a moment with one block of silence to pass on
 // an edit, stopped, while the project plays at 48 kHz in other copies.
 void chosen_file() {
-    for (const auto binding : {HostBinding::activation, HostBinding::rendering}) {
-        const auto name = binding == HostBinding::activation ? std::string("VST3: ")
-                                                             : std::string("Audio Unit: ");
-        HostSettling s(binding);
-        const auto chosen = [&] { return s.check(HostRequestKind::chosen_file); };
-        require(chosen() == HostLoadCheck::keep_until_suited, name + "refused before any start");
-        s.started(probe);
-        require(chosen() == HostLoadCheck::keep_until_suited,
-                name + "refused while started before any audio");
-        s.played();
-        require(s.playing(), name + "audio processed while started is not the host playing");
-        require(chosen() == HostLoadCheck::keep_unless_one_plays,
-                name + "waits for the host while it plays audio");
-        s.stopped();
-        require(chosen() == HostLoadCheck::keep_until_suited && !s.playing(),
-                name + "refused while stopped");
-        // A host that keeps the plug-in started and plays (REAPER). A new
-        // start has processed nothing yet, even where VST3 remembers that
-        // audio played with that configuration before.
-        s.started(stereo);
-        require(!s.playing(), name + "playing at a start before any audio");
-        s.played();
-        require(chosen() == HostLoadCheck::keep_unless_one_plays,
-                name + "waits for the host while it plays audio again");
-        s.stopped();
-        s.started(stereo);
-        require(!s.playing(), name + "a restart with the same configuration counted as playing");
-        // jrp's review of 21 November 2026: a file chosen after that restart,
-        // before its first block, waits like one chosen before any audio,
-        // in both formats (VST3 had refused it from the earlier start).
-        require(chosen() == HostLoadCheck::keep_until_suited,
-                name + "a choice after a restart refused before audio in this start");
-        s.played();
-        require(chosen() == HostLoadCheck::keep_unless_one_plays,
-                name + "waits for the host while it plays after the restart");
-    }
+    HostSettling s;
+    const auto chosen = [&] { return s.check(HostRequestKind::chosen_file); };
+    require(chosen() == HostLoadCheck::keep_until_suited, "refused before any start");
+    s.started(probe);
+    require(chosen() == HostLoadCheck::keep_until_suited, "refused while started before any audio");
+    s.played();
+    require(s.playing(), "audio processed while started is not the host playing");
+    require(chosen() == HostLoadCheck::keep_unless_one_plays,
+            "waits for the host while it plays audio");
+    s.stopped();
+    require(chosen() == HostLoadCheck::keep_until_suited && !s.playing(), "refused while stopped");
+    // A host that keeps the plug-in started and plays (REAPER). A new
+    // start has processed nothing yet.
+    s.started(stereo);
+    require(!s.playing(), "playing at a start before any audio");
+    s.played();
+    require(chosen() == HostLoadCheck::keep_unless_one_plays,
+            "waits for the host while it plays audio again");
+    s.stopped();
+    s.started(stereo);
+    require(!s.playing(), "a restart with the same configuration counted as playing");
+    // jrp's review of 21 November 2026: a file chosen after that restart,
+    // before its first block, waits like one chosen before any audio.
+    require(chosen() == HostLoadCheck::keep_until_suited,
+            "a choice after a restart refused before audio in this start");
+    s.played();
+    require(chosen() == HostLoadCheck::keep_unless_one_plays,
+            "waits for the host while it plays after the restart");
 }
 
 // Calls a host makes out of order bind nothing they should not: a stop
 // before any start, and a second start without a stop, which counts as a
 // start with the new configuration.
 void out_of_order() {
-    for (const auto binding : {HostBinding::activation, HostBinding::rendering}) {
-        HostSettling s(binding);
-        s.stopped();
-        require(!s.known(stereo) && !s.last_start(), "a stop before any start bound something");
-        s.started(stereo);
-        s.played();
-        s.started(six);
-        require(known_as(s, six), "the second start is not the host's configuration");
-        s.stopped();
-        require(!s.known(stereo), "the first start still binds after a second");
-        // VST3: audio played with the first configuration, not this one;
-        // the Audio Unit checks every request.
-        const auto expected = binding == HostBinding::activation
-                                  ? HostLoadCheck::keep_until_suited
-                                  : HostLoadCheck::keep_unless_one_plays;
-        require(s.check(HostRequestKind::restore) == expected,
-                "restored state after a second start without a stop");
-    }
+    HostSettling s;
+    s.stopped();
+    require(!s.known(stereo) && !s.last_start(), "a stop before any start bound something");
+    s.started(stereo);
+    s.played();
+    s.started(six);
+    require(known_as(s, six), "the second start is not the host's configuration");
+    s.stopped();
+    require(!s.known(stereo) && !s.known(six),
+            "a start without a stop, or one with no audio, still counts");
+    require(s.check(HostRequestKind::restore) == HostLoadCheck::keep_until_suited,
+            "restored state after a second start without a stop");
 }
 } // namespace
 
 int main() {
     if (test::run_cases({
-            {"activation_binding", activation_binding},
-            {"rendering_binding", rendering_binding},
+            {"restored_state_kept", restored_state_kept},
+            {"known_after_audio", known_after_audio},
             {"chosen_file", chosen_file},
             {"out_of_order", out_of_order},
         }))

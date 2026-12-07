@@ -714,17 +714,14 @@ std::optional<HostReport> Controller::report() {
     // edits against the values the controller shows).
     refresh_if_changed();
     const auto shown = shown_report_count();
-    LoadAnswer retried;
     std::optional<PairView> view;
-    with_processor([&](ProcessorLink& p) { view = p.poll_window(shown, retried); });
-    if (retried.accepted)
-        accepted_file(retried);
+    with_processor([&](ProcessorLink& p) { view = p.poll_window(shown); });
     // Gain and Mix change in process(), which says nothing: always read.
     if (on_ui_thread()) {
         if (view)
             apply_view(std::move(*view), false, Announce::everything);
         else
-            refresh(false); // A list load, host callback or fault log may have changed the report.
+            refresh(false); // A host callback or fault log may have changed the report.
     }
     std::lock_guard lock(status_lock_);
     return report_;

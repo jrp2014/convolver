@@ -382,10 +382,10 @@ filters/room-48000.cfg
 A list is how one filter file covers audio in several formats: give an entry
 for each sample rate and channel count you play, and Convolver uses the one
 that matches. The command line chooses the entry for each input file, so
-files in different formats need no other filter. A plug-in chooses it for
-the host's rate and channels when you choose the list, and the project keeps
-that entry; after the host changes rate, choose the same list again
-([loading a filter](plugins.md#loading-a-filter)).
+files in different formats need no other filter. A plug-in keeps the whole
+list and plays the entry for the host's rate and channels each time the host
+starts it, so a change of rate or channels needs no new choice
+([configuration lists in a plug-in](plugins.md#configuration-lists)).
 
 Rendering selects the first entry matching the input sample rate and channel
 count. `--output-channels N` adds an output-count constraint. Inspection and

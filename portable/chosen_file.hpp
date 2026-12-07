@@ -20,7 +20,7 @@ namespace convolver {
 // cleared: the host's Bypass stays as it is. `host`, `settled` and
 // `keep_unsuited` as for read_filter_file() (PLUG-27, PLUG-42). The preset is not checked
 // against `host` here: the adapter's HostFilter::load() checks it as for a
-// preset from the host's menu. `files` receives the preset alone and `wider_entry` is emptied. A
+// preset from the host's menu. `files` receives the preset alone. A
 // preset that cannot be read, belongs to another plug-in, is damaged or
 // holds no filter is refused with `failure` saying what to do. PLUG-53:
 // the preset's own name stays in HostState::preset_name, and `filter_name`
@@ -30,9 +30,8 @@ namespace convolver {
 std::optional<HostState>
 read_chosen_file(const std::string& path, const std::optional<HostLayout>& host,
                  const detail::SoundFiles& reader, FilterFileFailure& failure,
-                 std::vector<std::string>* files = nullptr, std::string* wider_entry = nullptr,
-                 bool settled = true, bool keep_unsuited = false,
-                 std::string* filter_name = nullptr);
+                 std::vector<std::string>* files = nullptr, bool settled = true,
+                 bool keep_unsuited = false, std::string* filter_name = nullptr);
 // PLUG-71: what reading a chosen file needs from the instance, taken under
 // its control lock: the host's configuration as last known, whether it is
 // settled (`check`, the adapter's HostLoadCheck for a chosen file, is not
@@ -59,9 +58,4 @@ struct ChosenFile {
 HostRequest chosen_file_request(const std::string& path);
 ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& check,
                                const detail::SoundFiles& reader);
-// PLUG-40, PLUG-71: the configuration list a window reads again, as if
-// chosen, once the host plays audio through the plug-in (`playing`,
-// HostSettling::playing()): HostFilter::take_unsettled_list(), or empty when
-// there is none or memory ran out (the refusal's advice then stays).
-std::string retaken_list(HostFilter&, bool playing) noexcept;
 } // namespace convolver

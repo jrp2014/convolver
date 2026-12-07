@@ -61,11 +61,25 @@ std::string refused(const fs::path& path, const HostLayout& host, HostFailureKin
     FilterFileFailure why;
     const auto text = detail::utf8_string(path);
     const auto name = detail::utf8_string(path.filename());
-    const auto next = read_filter_file(text, host, detail::libsndfile_files(), why);
-    require(!next, name + " was accepted");
-    require(why.kind == expected, name + ": wrong failure kind");
-    require(has(why.message.problem, name), name + ": not named in " + why.message.problem);
-    filter.reject(why.kind, why.message, {HostFilterSource::file, text, 0}, why.filter());
+    HostRequest request{HostFilterSource::file, text, 0};
+    request.kind = HostRequestKind::chosen_file;
+    // EDGE-1: a list is read whole, and the control side refuses it when no
+    // entry suits the host while a filter that suits it plays.
+    if (auto next = read_filter_file(text, host, detail::libsndfile_files(), why)) {
+        require(next->list || name.ends_with(".txt"), name + " was accepted");
+        try {
+            filter.load(std::move(*next), host, {}, request, nullptr,
+                        HostLoadCheck::keep_unless_one_plays);
+            require(false, name + " was accepted");
+        } catch (const std::invalid_argument&) {
+        }
+        require(filter.rejection() && filter.rejection()->kind == expected,
+                name + ": wrong failure kind");
+    } else {
+        require(why.kind == expected, name + ": wrong failure kind");
+        require(has(why.message.problem, name), name + ": not named in " + why.message.problem);
+        filter.reject(why.kind, why.message, request, why.filter());
+    }
     const auto line = host_status(filter, host).text;
     std::cout << name << ": " << line << '\n';
     require(has(line, "Load failed, previous filter kept: "), "status: " + line);
@@ -178,8 +192,18 @@ void run(const fs::path& dir) {
     // line (jrp's GarageBand run: it said to omit --output-channels).
     const auto explanation = [&](const fs::path& path, const HostLayout& host) {
         FilterFileFailure why;
-        require(!read_filter_file(path.string(), host, detail::libsndfile_files(), why),
-                path.filename().string() + " was accepted");
+        auto next = read_filter_file(path.string(), host, detail::libsndfile_files(), why);
+        // EDGE-1: a list is read whole; the control side explains.
+        if (next) {
+            require(path.extension() == ".txt", path.filename().string() + " was accepted");
+            HostFilter fresh;
+            try {
+                fresh.load(std::move(*next), host);
+                require(false, path.filename().string() + " was accepted");
+            } catch (const std::invalid_argument&) {
+            }
+            why.message = fresh.rejection()->message;
+        }
         const auto text = detail::advice_text(why.message);
         std::cout << path.filename().string() << ", explained: " << text << "\n\n";
         require(!has(text, "--"), "command-line advice: " + text);
@@ -217,14 +241,16 @@ void run(const fs::path& dir) {
         list << "three.wav\nfast-three.wav\n";
     }
     const auto mixed = refused(dir / "mixed.txt", fast_stereo, HostFailureKind::channels);
-    require(has(mixed, "the filter does not fit the host's 2 in, 2 out.") && !has(mixed, "44100"),
+    require(has(mixed, "no list entry fits the host's 2 in, 2 out.") && !has(mixed, "44100"),
             "list with an entry at the host's rate: " + mixed);
     {
         std::ofstream list(dir / "slow.txt");
         list << "mono.wav\n";
     }
     const auto slow = refused(dir / "slow.txt", fast_stereo, HostFailureKind::sample_rate);
-    require(has(slow, "the filter is not for the host's 48000 Hz.") && !has(slow, "1 in"),
+    // A list keeping one entry is that filter alone.
+    require(has(slow, "the filter is for 44100 Hz, the host runs at 48000 Hz.") &&
+                !has(slow, "1 in"),
             "list with no entry at the host's rate: " + slow);
 
     // VST3-11: an accepted file gives every file it was read from, for the
@@ -250,24 +276,32 @@ void run(const fs::path& dir) {
                               &files) &&
                 files.empty(),
             "a refused file's files");
-    // A list gives the lists and configurations it visited and the chosen
-    // entry's IRs, not the IRs of an entry passed over, which need not be
-    // installed: a missing one there must not stop the window reloading.
+    // EDGE-1: a list gives the lists and configurations it visited and the
+    // IRs they name. An entry no host would play (after another with the
+    // same rate and channels) need not have its IRs installed, so a missing
+    // one there stops nothing; one that some host would play must, or the
+    // whole list is refused, naming the IR.
     {
+        std::ofstream shadowed(dir / "shadowed-missing.cfg");
+        shadowed << "44100 2 2 0\n0 0\n0 0\nnot-installed.wav\n0\n0\n0\n";
         std::ofstream fast(dir / "fast-missing.cfg");
         fast << "48000 2 2 0\n0 0\n0 0\nnot-installed.wav\n0\n0\n0\n";
-        std::ofstream list(dir / "watched.txt");
-        list << "fast-missing.cfg\nstereo.cfg\n";
+        std::ofstream(dir / "watched.txt") << "stereo.cfg\nshadowed-missing.cfg\n";
+        std::ofstream(dir / "missing.txt") << "fast-missing.cfg\nstereo.cfg\n";
     }
     require(read_filter_file((dir / "watched.txt").string(), stereo, detail::libsndfile_files(),
                              why, &files)
                 .has_value(),
             "watched.txt refused: " + detail::advice_text(why.message));
     require(files.size() >= 4 && fs::path(files[0]).filename() == "watched.txt" &&
-                fs::path(files[1]).filename() == "fast-missing.cfg" &&
-                fs::path(files[2]).filename() == "stereo.cfg" && named("mono.wav") &&
-                !named("not-installed.wav"),
+                fs::path(files[1]).filename() == "stereo.cfg" && named("mono.wav") &&
+                named("shadowed-missing.cfg") && !named("not-installed.wav"),
             "a list's files: " + std::to_string(files.size()));
+    require(!read_filter_file((dir / "missing.txt").string(), stereo, detail::libsndfile_files(),
+                              why, &files) &&
+                has(why.message.problem, "not-installed.wav") && files.empty(),
+            "a list with a missing IR for an entry some host would play: " +
+                detail::advice_text(why.message));
 
     // The command line keeps its own advice.
     try {
@@ -302,43 +336,62 @@ void wider_bus(const fs::path& dir) {
     write("wide-1x6.cfg", "44100 1 6 0\n0\n0 0 0 0 0 0\nwide.wav\n0\n0\n0\n");
     write("wide-2x6.cfg", "44100 2 6 0\n0 0\n0 0 0 0 0 0\nwide.wav\n0\n1\n5\n");
     write("wide-6x6.cfg", "44100 6 6 0\n0 0 0 0 0 0\n0 0 0 0 0 0\nwide.wav\n0\n0\n0\n");
-    write("wide-48k.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nwide.wav\n0\n0\n0\n");
+    impulse(dir / "wide48.wav", 48000, 1);
+    write("wide-48k.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nwide48.wav\n0\n0\n0\n");
     // Entries in list order: fewer inputs first, so order alone does not
     // decide; the entry for another rate is passed over.
     write("wide-fewer.txt", "wide-48k.cfg\nwide-1x6.cfg\nwide-2x6.cfg\n");
     write("wide-exact.txt", "wide-2x6.cfg\nwide-6x6.cfg\n");
+    // EDGE-1: what plays for `host`: the file read as a plug-in reads it, a
+    // list kept whole, then accepted by the control side for `host` as a
+    // preset of it would be, which chooses a list's entry. `entry` is that
+    // entry's label, or empty for a file that is not a list; `why` the
+    // refusal, by the reader or the control side.
+    struct Chosen {
+        std::shared_ptr<const Configuration> filter;
+        HostFailureKind kind = HostFailureKind::filter_file;
+        std::string why, entry;
+    };
     const auto chosen = [&](const std::string& name, const HostLayout& host) {
+        Chosen result;
         FilterFileFailure why;
         std::vector<std::string> files{"stale"};
-        std::string entry = "stale";
         auto state = read_filter_file(detail::utf8_string(dir / name), host,
-                                      detail::libsndfile_files(), why, &files, &entry);
-        if (state) {
-            require(!files.empty() && fs::path(files.front()).filename() == name &&
-                        files.back() != "stale",
-                    name + ": files read");
-            // As a preset of the same filter: accepted by the control side.
-            HostFilter filter;
-            try {
-                filter.load(*state, host);
-            } catch (const std::invalid_argument& e) {
-                require(false, name + ": read, but refused on the host's buses: " + e.what());
-            }
+                                      detail::libsndfile_files(), why, &files);
+        if (!state) {
+            result.kind = why.kind;
+            result.why = detail::advice_text(why.message);
+            require(why.kind != HostFailureKind::channels || name.find(".txt") == std::string::npos,
+                    name + ": a list refused by the reader for the host's channels");
+            return result;
         }
-        return std::tuple{std::move(state), std::move(why), std::move(entry)};
+        require(!files.empty() && fs::path(files.front()).filename() == name &&
+                    files.back() != "stale",
+                name + ": files read");
+        HostFilter filter;
+        try {
+            filter.load(std::move(*state), host);
+        } catch (const std::invalid_argument& e) {
+            result.kind = filter.rejection()->kind;
+            result.why = e.what();
+            return result;
+        }
+        result.filter = filter.filter();
+        if (const auto* e = filter.list_entry())
+            result.entry = e->label;
+        return result;
     };
-    // `entry`: the list entry named as the wider-bus choice, or none.
+    // `entry`: the list entry that plays, or none for a file that is not a
+    // list.
     const auto inputs = [&](const std::string& name, const HostLayout& host,
                             const std::string& entry = {}) {
-        auto [state, why, named] = chosen(name, host);
-        require(state.has_value(),
-                name + " refused on a wider bus: " + detail::advice_text(why.message));
-        require(entry.empty() ? named.empty() : fs::path(named).filename() == entry,
-                name + ": the wider-bus entry named is \"" + named + "\"");
-        const auto& c = *state->configuration;
-        require(c.sample_rate == host.sample_rate && c.output_channels == host.outputs,
+        const auto c = chosen(name, host);
+        require(c.filter != nullptr, name + " refused on a wider bus: " + c.why);
+        require(c.entry == entry, name + ": the entry that plays is \"" + c.entry + "\"");
+        require(c.filter->sample_rate == host.sample_rate &&
+                    c.filter->output_channels == host.outputs,
                 name + ": another rate or output count chosen");
-        return c.input_channels;
+        return c.filter->input_channels;
     };
     const HostLayout six{44100, 6, 6};
     require(inputs("wide-2x6.cfg", six) == 2, "the crossover on 6 inputs");
@@ -348,9 +401,12 @@ void wider_bus(const fs::path& dir) {
     // The entry is named so the log and the window can say which plays.
     require(inputs("wide-fewer.txt", six, "wide-2x6.cfg") == 2,
             "the list's 2-in entry not chosen on 6 inputs");
-    require(inputs("wide-fewer.txt", HostLayout{44100, 2, 6}) == 2, "the exact 2-in entry");
-    require(inputs("wide-fewer.txt", HostLayout{44100, 1, 6}) == 1, "the exact 1-in entry");
-    require(inputs("wide-exact.txt", six) == 6, "an exact entry passed over for a smaller one");
+    require(inputs("wide-fewer.txt", HostLayout{44100, 2, 6}, "wide-2x6.cfg") == 2,
+            "the exact 2-in entry");
+    require(inputs("wide-fewer.txt", HostLayout{44100, 1, 6}, "wide-1x6.cfg") == 1,
+            "the exact 1-in entry");
+    require(inputs("wide-exact.txt", six, "wide-6x6.cfg") == 6,
+            "an exact entry passed over for a smaller one");
     require(inputs("wide-exact.txt", HostLayout{44100, 4, 6}, "wide-2x6.cfg") == 2,
             "the 2-in entry on 4 inputs");
     // EDGE-3: the default routings come after PLUG-33, so a list that
@@ -367,18 +423,17 @@ void wider_bus(const fs::path& dir) {
     // With no entry for fewer inputs, the mono entry plays on each channel.
     write("wide-mono-only.txt", "wide-48k.cfg\nwide-1x1.cfg\n");
     {
-        auto [state, why, named] = chosen("wide-mono-only.txt", HostLayout{44100, 2, 2});
-        require(state && state->configuration->input_channels == 1 &&
-                    state->configuration->output_channels == 1 && named.empty(),
-                "a list's mono entry on 2 channels: " + detail::advice_text(why.message));
+        const auto c = chosen("wide-mono-only.txt", HostLayout{44100, 2, 2});
+        require(c.filter && c.filter->input_channels == 1 && c.filter->output_channels == 1 &&
+                    c.entry == "wide-1x1.cfg",
+                "a list's mono entry on 2 channels: " + c.why);
     }
     // Still refused as before: fewer inputs than the filter, other outputs,
     // another rate, and a rate that is not whole hertz.
     const auto refusal = [&](const std::string& name, const HostLayout& host,
                              HostFailureKind kind) {
-        auto [state, why, named] = chosen(name, host);
-        require(!state && why.kind == kind && named.empty(),
-                name + " accepted where it does not fit");
+        const auto c = chosen(name, host);
+        require(!c.filter && c.kind == kind, name + " accepted where it does not fit");
     };
     refusal("wide-2x6.cfg", HostLayout{44100, 1, 6}, HostFailureKind::channels);
     refusal("wide-2x6.cfg", HostLayout{44100, 6, 8}, HostFailureKind::channels);
@@ -388,32 +443,32 @@ void wider_bus(const fs::path& dir) {
     HostLayout pulled{0, 6, 6};
     set_host_rate(pulled, 48000 / 1.001);
     refusal("wide-48k.cfg", pulled, HostFailureKind::sample_rate);
+    refusal("wide-fewer.txt", pulled, HostFailureKind::sample_rate);
     // jrp (12 November 2026): the choice must be clear to the user. The log
-    // and the window's reference lines name the entry and say why it plays.
+    // and the window's reference lines name the entry.
     {
         FilterFileFailure why;
         HostRequest request{HostFilterSource::file, detail::utf8_string(dir / "wide-fewer.txt"), 0};
-        auto state = read_filter_file(request.path, six, detail::libsndfile_files(), why,
-                                      &request.files, &request.wider_entry);
+        auto state =
+            read_filter_file(request.path, six, detail::libsndfile_files(), why, &request.files);
         require(state.has_value(), "wide-fewer.txt refused: " + detail::advice_text(why.message));
         HostFilter filter;
         filter.load(std::move(*state), six, {}, request);
         const auto line = loaded_line(filter, std::optional<HostLayout>(six));
         std::cout << "wider bus: " << line << '\n';
-        require(has(line, "No entry in the list has the host's 6 inputs, so ") &&
-                    has(line, "wide-2x6.cfg is used, the entry with the most inputs below 6.") &&
+        require(has(line, "Loaded a configuration list keeping 3 entries; for the host's settings "
+                          "it uses wide-2x6.cfg (the list's entry 3), a filter for 44100 Hz") &&
                     has(line, "Inputs 3–6 are ignored: the filter reads inputs 1–2."),
                 "the log line does not explain the choice: " + line);
         HostReportFacts facts;
         facts.host = six;
         const auto report = host_report(filter, facts);
-        require(std::any_of(
-                    report.reference.begin(), report.reference.end(),
-                    [](const auto& fact) {
-                        return fact.first == "List entry" && has(fact.second, "wide-2x6.cfg") &&
-                               has(fact.second,
-                                   "when the list was chosen, no entry had the host's input count");
-                    }),
+        require(std::any_of(report.reference.begin(), report.reference.end(),
+                            [](const auto& fact) {
+                                return fact.first == "List entry" &&
+                                       fact.second ==
+                                           "wide-2x6.cfg (entry 3; the list keeps 3 entries)";
+                            }),
                 "the window's reference lines do not name the list entry");
     }
     // The command line still selects exactly.
@@ -422,6 +477,124 @@ void wider_bus(const fs::path& dir) {
         require(false, "the command line took a 2-in filter for 6 inputs");
     } catch (const std::runtime_error&) {
     }
+}
+
+// EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
+// counting into nested lists, each entry that some host at a rate it names
+// with 1 to 8 inputs and outputs would play, and no other: not one after
+// another with the same rate and channels (whose IR need not be there), nor
+// one with more channels than a plug-in takes. A four-channel IR file that
+// plays only as true stereo is kept for that. The control side then chooses
+// among the entries kept what the whole list would give, each with its own
+// figures, and a list imported again plays on with its history.
+void list_import(const fs::path& dir) {
+    impulse(dir / "imp48.wav", 48000, 1);
+    impulse(dir / "imp44.wav", 44100, 1);
+    impulse(dir / "imp-hall44.wav", 44100, 4);
+    const auto write = [&](const std::string& name, const std::string& text) {
+        std::ofstream(dir / name) << text;
+    };
+    write("imp-s48.cfg", "48000 2 2 0\n0 0\n0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n1\n");
+    write("imp-s48b.cfg", "48000 2 2 0\n0 0\n0 0\nnot-installed.wav\n0\n0\n0\n");
+    write("imp-x48.cfg", "48000 2 6 0\n0 0\n0 0 0 0 0 0\nimp48.wav\n0\n0\n0\nimp48.wav\n0\n1\n5\n");
+    write("imp-q44.cfg", "44100 4 4 0\n0 0 0 0\n0 0 0 0\nimp44.wav\n0\n0\n0\nimp44.wav\n0\n1\n1\n"
+                         "imp44.wav\n0\n2\n2\nimp44.wav\n0\n3\n3\n");
+    write("imp-wide.cfg", "48000 1 9 0\n0\n0 0 0 0 0 0 0 0 0\nimp48.wav\n0\n0\n0\n");
+    write("imp-inner.txt", "imp-x48.cfg\nimp-s48b.cfg\n");
+    write("imp-list.txt",
+          "imp-s48.cfg\nimp-inner.txt\nimp-q44.cfg\nimp-hall44.wav\nimp-wide.cfg\n");
+    FilterFileFailure why;
+    std::vector<std::string> files;
+    auto state = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
+                                  detail::libsndfile_files(), why, &files);
+    require(state && state->list, "the list not imported: " + detail::advice_text(why.message));
+    const auto& list = *state->list;
+    std::string kept;
+    for (const auto& e : list)
+        kept += std::to_string(e.position) + ":" + e.label + (e.sound_file ? "(file)" : "") + " ";
+    require(kept == "1:imp-s48.cfg 2:imp-x48.cfg 4:imp-q44.cfg 5:imp-hall44.wav(file) ",
+            "the entries kept: " + kept);
+    // What plays for each host: the entry, and how.
+    HostFilter filter;
+    filter.load(std::move(*state), std::nullopt);
+    const auto plays = [&](const HostLayout& host, const std::string& label, bool true_stereo) {
+        auto start = filter.activation(host);
+        require(!start.failure && start.entry && (*filter.list())[*start.entry].label == label &&
+                    start.true_stereo == true_stereo,
+                "at " + std::to_string(host.sample_rate) + " Hz, " + std::to_string(host.inputs) +
+                    " in, " + std::to_string(host.outputs) + " out: not " + label);
+        filter.activate(std::move(start));
+        require(filter.list_entry()->label == label && filter.entry_true_stereo() == true_stereo &&
+                    filter.gains().no_clipping_db ==
+                        filter_gains(*filter.filter(), false).no_clipping_db,
+                label + ": not playing with its own figures");
+    };
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
+    plays(HostLayout{48000, 6, 6}, "imp-x48.cfg", false); // PLUG-33's fewer inputs.
+    plays(HostLayout{44100, 4, 4}, "imp-q44.cfg", false);
+    plays(HostLayout{44100, 2, 2}, "imp-hall44.wav", true);
+    require(true_stereo_routing(*filter.filter()), "the four-channel file not as true stereo");
+    const auto mono = filter.activation(HostLayout{48000, 1, 1});
+    require(mono.failure && mono.failure->list && mono.failure->kind == HostFailureKind::channels &&
+                has(mono.failure->message.fix, "Give the plug-in 2 inputs and 2 outputs"),
+            "a mono host with no entry for it");
+    // Imported again for the same host, the entry that plays plays on.
+    FilterFileFailure again_why;
+    auto again = read_filter_file((dir / "imp-list.txt").string(), std::nullopt,
+                                  detail::libsndfile_files(), again_why);
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    std::optional<HostPlayback> installed;
+    filter.load(std::move(*again), HostLayout{48000, 2, 2},
+                [&](const HostPlayback& p) { installed = p; },
+                {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
+    require(installed && installed->playing, "the same list imported again restarts its entry");
+    // Estimated: each entry's estimate, found when it is chosen, is kept
+    // for it, so returning to it finds it at once.
+    static_cast<void>(filter.estimate(true));
+    require(filter.gains().estimate_db.has_value(), "no estimate for the stereo entry");
+    plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
+    require(filter.gains().estimate_db.has_value(), "no estimate for the crossover");
+    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
+    require(filter.gains().estimate_db.has_value(), "the stereo entry's estimate lost");
+    // A list with nothing a plug-in takes is refused, saying why.
+    write("imp-none.txt", "imp-wide.cfg\n");
+    require(!read_filter_file((dir / "imp-none.txt").string(), std::nullopt,
+                              detail::libsndfile_files(), why) &&
+                has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
+            "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // More than 256 entries kept: refused, saying how many.
+    std::string many;
+    for (int rate = 8000; rate < 8000 + 257; ++rate) {
+        const auto name = "imp-rate" + std::to_string(rate) + ".wav";
+        impulse(dir / name, rate, 1);
+        many += name + "\n";
+    }
+    write("imp-many.txt", many);
+    require(!read_filter_file((dir / "imp-many.txt").string(), std::nullopt,
+                              detail::libsndfile_files(), why) &&
+                has(why.message.problem, "the list keeps 257 entries, more than a plug-in saves"),
+            "a list keeping 257 entries: " + detail::advice_text(why.message));
+    // An entry marked as an IR file that is not shaped as one read as it is
+    // (decoding refuses it; here built directly) is never laid out as true
+    // stereo: on two channels nothing fits, and on its own four it plays.
+    Configuration odd{44100, 4, 4, 0, {}, {}, {}};
+    for (std::size_t c = 0; c < 5; ++c)
+        odd.paths.push_back({{1.f}, {{c % 4, 1.f}}, {{c % 4, 1.f}}});
+    HostState odd_state;
+    odd_state.list = std::make_shared<const HostList>(
+        HostList{{1, true, false, "odd.wav", std::make_shared<const Configuration>(odd)},
+                 {2, false, false, "b.cfg",
+                  std::make_shared<const Configuration>(
+                      Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}})}});
+    HostFilter odd_filter;
+    odd_filter.load(std::move(odd_state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
+                    HostLoadCheck::keep_until_suited);
+    require(odd_filter.activation(HostLayout{44100, 2, 2}).failure.has_value(),
+            "an entry not shaped as an IR file played as true stereo");
+    const auto own = odd_filter.activation(HostLayout{44100, 4, 4});
+    require(!own.failure && own.entry == 0, "an odd IR-file entry on its own channels");
 }
 
 // DIAG-7: a name with characters from no single Windows ANSI code page
@@ -501,59 +674,50 @@ void before_host_settles(const fs::path& dir) {
     require(wav && wav->configuration && wav->configuration->sample_rate == 48000 &&
                 wav->configuration->input_channels == 1,
             "an IR file not read as it is: " + detail::advice_text(why.message));
-    files = {"stale"};
-    require(!read_filter_file((dir / "early-list.txt").string(), std::nullopt,
-                              detail::libsndfile_files(), why, &files),
-            "a list's entry chosen before the host's rate is known");
-    require(files.empty() && why.kind == HostFailureKind::settings_unknown && !why.filter(),
-            "a waiting list's failure");
-    require(has(why.message.problem, "early-list.txt: no entry selected") &&
-                why.message.fix ==
-                    "Play audio once so Convolver can check the host's sample rate and channel "
-                    "counts, then choose the configuration list again.",
-            "a waiting list's message: " + detail::advice_text(why.message));
-    // Once the host has started at 48 kHz, the list chooses that entry, also
-    // while it is not playing (stopped after playing)...
+    // EDGE-1 (jrp, 6 December 2026): a list is kept whole whatever the host
+    // says, before any start, while the host plays or not, and the control
+    // side chooses its entry for each start: no list waits for the host's
+    // settings any more (PLUG-40's retry is gone).
     const HostLayout started{48000, 2, 2};
-    for (const bool settled : {true, false}) {
-        auto chosen = read_filter_file((dir / "early-list.txt").string(), started,
-                                       detail::libsndfile_files(), why, nullptr, nullptr, settled);
-        require(chosen && chosen->configuration && chosen->configuration->sample_rate == 48000,
-                "the list's 48 kHz entry not chosen once the host started");
-    }
+    for (const auto& host : {std::optional<HostLayout>(), std::optional<HostLayout>(started)})
+        for (const bool settled : {true, false}) {
+            files = {"stale"};
+            auto list = read_filter_file((dir / "early-list.txt").string(), host,
+                                         detail::libsndfile_files(), why, &files, settled);
+            require(list && list->list && list->list->size() == 2 && !list->configuration &&
+                        (*list->list)[0].label == "early-slow.cfg" &&
+                        (*list->list)[0].position == 1 && (*list->list)[1].position == 2 &&
+                        !(*list->list)[1].sound_file,
+                    "a list not kept whole: " + detail::advice_text(why.message));
+            require(files.size() >= 3 && fs::path(files.front()).filename() == "early-list.txt",
+                    "a list's files");
+            HostFilter filter;
+            filter.load(std::move(*list), std::nullopt);
+            require(filter.activation(started).playback.filter->sample_rate == 48000 &&
+                        filter.activation(HostLayout{44100, 2, 2}).playback.filter->sample_rate ==
+                            44100,
+                    "a start does not choose the list's entry for its rate");
+        }
     // ... while a single filter for another rate is read as it is, to be
     // kept and checked when the host starts, unless the host is playing.
     auto slow = read_filter_file((dir / "early-slow.cfg").string(), started,
-                                 detail::libsndfile_files(), why, nullptr, nullptr, false);
+                                 detail::libsndfile_files(), why, nullptr, false);
     require(slow && slow->configuration && slow->configuration->sample_rate == 44100,
             "a single filter for another rate refused while the host is not playing");
     require(!read_filter_file((dir / "early-slow.cfg").string(), started,
                               detail::libsndfile_files(), why) &&
                 why.kind == HostFailureKind::sample_rate,
             "a single filter for another rate accepted while the host plays");
-    // jrp (21 November 2026): a list with no entry for a configuration the
-    // host has started with but is not playing (Audacity's placeholder
-    // 44.1 kHz) is refused as a normal mismatch naming that rate, and the fix
-    // adds what to do if the host has not played at the project's rate yet;
-    // while the host plays, the fix is the normal one alone.
+    // A list whose import keeps one entry is that filter alone (versions 1
+    // to 5 still save it).
     {
         std::ofstream list(dir / "early-48k.txt");
         list << "early.cfg\n";
     }
-    const std::string play_once =
-        "If the host has not played audio at your project's rate yet, play audio once so "
-        "Convolver can check the host's sample rate and channel counts, then choose the "
-        "configuration list again.";
-    const HostLayout placeholder{44100, 2, 2};
-    for (const bool settled : {false, true}) {
-        require(!read_filter_file((dir / "early-48k.txt").string(), placeholder,
-                                  detail::libsndfile_files(), why, nullptr, nullptr, settled) &&
-                    why.kind == HostFailureKind::sample_rate &&
-                    has(why.message.problem, "44100 Hz") &&
-                    has(why.message.fix, play_once) == !settled && why.message.fix != play_once,
-                "a list with no entry for the host's rate, settled " + std::to_string(settled) +
-                    ": " + detail::advice_text(why.message));
-    }
+    auto one = read_filter_file((dir / "early-48k.txt").string(), HostLayout{44100, 2, 2},
+                                detail::libsndfile_files(), why);
+    require(one && !one->list && one->configuration && one->configuration->sample_rate == 48000,
+            "a list keeping one entry: " + detail::advice_text(why.message));
     // Something that is not a filter is refused as before, naming the file.
     {
         std::ofstream junk(dir / "early-junk.cfg");
@@ -609,7 +773,7 @@ void default_layouts(const fs::path& dir) {
     for (const bool settled : {true, false}) {
         FilterFileFailure why;
         auto state = read_filter_file((dir / "each.wav").string(), stereo,
-                                      detail::libsndfile_files(), why, nullptr, nullptr, settled);
+                                      detail::libsndfile_files(), why, nullptr, settled);
         require(state && state->configuration && state->configuration->input_channels == 1 &&
                     state->configuration->output_channels == 1,
                 "a mono IR file on a stereo track not kept as it is: " +
@@ -650,7 +814,7 @@ void default_layouts(const fs::path& dir) {
     for (const bool settled : {true, false}) {
         FilterFileFailure why;
         auto state = read_filter_file((dir / "hall.wav").string(), stereo,
-                                      detail::libsndfile_files(), why, nullptr, nullptr, settled);
+                                      detail::libsndfile_files(), why, nullptr, settled);
         require(state && state->configuration && state->configuration->input_channels == 2 &&
                     state->configuration->paths.size() == 4 &&
                     true_stereo_routing(*state->configuration),
@@ -694,7 +858,7 @@ void default_layouts(const fs::path& dir) {
             FilterFileFailure why;
             const auto state =
                 read_filter_file((dir / "b-format.wav").string(), stereo,
-                                 detail::libsndfile_files(), why, nullptr, nullptr, settled, keep);
+                                 detail::libsndfile_files(), why, nullptr, settled, keep);
             const auto text = detail::advice_text(why.message);
             require(!state && has(text, "Ambisonics B-format") && !why.carried &&
                         why.kind == HostFailureKind::channels,
@@ -706,9 +870,8 @@ void default_layouts(const fs::path& dir) {
     // file: kept as it is while the host is stopped (review of a044d1d).
     {
         FilterFileFailure why;
-        const auto kept =
-            read_filter_file((dir / "b-format.wav").string(), HostLayout{48000, 2, 6},
-                             detail::libsndfile_files(), why, nullptr, nullptr, false);
+        const auto kept = read_filter_file((dir / "b-format.wav").string(), HostLayout{48000, 2, 6},
+                                           detail::libsndfile_files(), why, nullptr, false);
         require(kept && kept->configuration->input_channels == 4,
                 "a B-format file on a stopped 2-in, 6-out host not kept as it is: " +
                     detail::advice_text(why.message));
@@ -738,7 +901,6 @@ void single_read(const fs::path& dir) {
     struct Read {
         std::optional<HostState> state;
         FilterFileFailure why;
-        std::string entry;
         std::vector<fs::path> opened;
         std::size_t opens = 0;
         [[nodiscard]] std::size_t times(const std::string& name) const {
@@ -748,8 +910,7 @@ void single_read(const fs::path& dir) {
     const auto read = [&](const std::string& name, const HostLayout& host) {
         Read r;
         sound_files_opened.clear();
-        r.state = read_filter_file(detail::utf8_string(dir / name), host, counting, r.why, nullptr,
-                                   &r.entry);
+        r.state = read_filter_file(detail::utf8_string(dir / name), host, counting, r.why);
         r.opened = sound_files_opened;
         r.opens = r.opened.size();
         return r;
@@ -812,15 +973,18 @@ void single_read(const fs::path& dir) {
     }
     // The control: a list whose first entry plays by a default routing and
     // whose second has fewer inputs than the host (PLUG-33) still plays the
-    // second, named, with its own routing: input 1 to both outputs.
+    // second, named, with its own routing: input 1 to both outputs. EDGE-1:
+    // the list is read whole, and the control side chooses the entry.
     std::ofstream(dir / "once-list.txt") << "once-mono.wav\nonce-1x2.cfg\n";
-    const auto list = read("once-list.txt", stereo);
-    require(list.state && list.state->configuration->input_channels == 1 &&
-                list.state->configuration->output_channels == 2 &&
-                fs::path(list.entry).filename() == "once-1x2.cfg",
-            "the list's 1-in, 2-out entry passed over for a mono one on each channel: " +
-                detail::advice_text(list.why.message));
-    const auto& paths = list.state->configuration->paths;
+    auto list = read("once-list.txt", stereo);
+    require(list.state && list.state->list && list.state->list->size() == 2,
+            "the list not kept whole: " + detail::advice_text(list.why.message));
+    HostFilter chooser;
+    chooser.load(std::move(*list.state), stereo);
+    require(chooser.filter()->input_channels == 1 && chooser.filter()->output_channels == 2 &&
+                chooser.list_entry()->label == "once-1x2.cfg",
+            "the list's 1-in, 2-out entry passed over for a mono one on each channel");
+    const auto& paths = chooser.filter()->paths;
     require(paths.size() == 2 &&
                 std::all_of(paths.begin(), paths.end(),
                             [](const auto& p) {
@@ -829,8 +993,9 @@ void single_read(const fs::path& dir) {
                             }) &&
                 paths[0].outputs[0].channel == 0 && paths[1].outputs[0].channel == 1,
             "the list's 1-in, 2-out entry not routed from its input to each output");
-    // No more than on main before PERF-63: the list tried as a sound file,
-    // then each pass's entries.
+    // No more than before EDGE-1: the list and each entry tried as a sound
+    // file in a first walk that reads their headers, then again in a second
+    // that decodes the entries kept and their IRs.
     require(list.opens <= 7, "the list's files opened " + std::to_string(list.opens) + " times");
     std::cout << "single read: each single file opened once; the list's entries " << list.opens
               << " times\n";
@@ -890,6 +1055,7 @@ int main() {
         {"run", [&] { run(dir); }},
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
+        {"list_import", [&] { list_import(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
         {"single_read", [&] { single_read(dir); }},

@@ -9,7 +9,8 @@ in every format. The rest of the adapter contract is in
 
 **In short:**
 
-- Every format saves one bounded, versioned encoding of the filter, its
+- Every format saves one bounded, versioned encoding of the filter (or of
+  a configuration list kept whole, version 6), its
   preset name and, in VST3, its bypass and settings (`HostState`, 64 MiB
   at most), decoded transactionally, and refuses a filter it could not
   save. The Audio Unit and LV2 save their settings their own way.
@@ -77,7 +78,7 @@ state has none, clears the name of the preset before it, and every adapter
 saves it again with the filter. Older builds refuse a version-5 state with
 the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
 projects and presets saved with a name, to be said plainly in the release
-notes. Decoders read all five; encoders write version 1 whenever nothing
+notes. Decoders read all six; encoders write version 1 whenever nothing
 new is recorded (every state without settings or a name: the Audio Unit's
 and LV2's states for a filter that came from no named preset), so older
 builds still read those. Every published preview reads version 3, since VST3-4 came
@@ -87,6 +88,45 @@ every VST3 project and preset saved at the defaults. Version 4 (a Gain mode
 other than Manual) is read only by builds with the Gain mode. How each format stores it (the
 `.vstpreset` chunk, the AU `convolver-state` key, the LV2 state property) is in
 [preset files](#preset-files).
+
+Version 6 (EDGE-1, every format; jrp, 7 December 2026) holds a
+[configuration list kept whole](plugin-contract.md#configuration-lists) in
+place of one filter: `HostState::list`, the entries its import kept, from
+which each host start chooses the one to play. It is written only for a list
+of two or more entries; a list whose import kept one entry is saved as that
+filter, in versions 1 to 5, so 1.0.x opens every state it could play as
+saved and refuses a version 6 state with the "newer" message. The layout is
+version 5's with a list where the filter was:
+
+| Field | Words | Notes |
+| --- | --- | --- |
+| Magic `CNVS`, version 6 | 2 | |
+| Flags | 1 | 2 bypass and 8 settings as before; 16 a list follows, required in version 6 and refused before it and with 1 (a filter) or 4 (a failed load) |
+| Preset name length | 1 | Always present; 0 for an unnamed list; otherwise as version 5 |
+| Preset name bytes | ⌈n/4⌉ | As version 5 |
+| Settings | 0 or 6 | When flag 8 is set, as version 5 |
+| Entry count | 1 | 2 to `max_list_entries` (256) |
+| For each entry, in list order: position | 1 | The entry's place in the list as written, from 1, counting into nested lists in reading order; strictly increasing |
+| Kind | 1 | Bit 0: an IR file used directly, not a `.cfg`; bit 1: its header marks it as Ambisonics B-format (needs bit 0); other bits refused |
+| Label length, label bytes | 1 + ⌈n/4⌉ | The entry's file name with its extension, no folders: 1 to `max_list_label_bytes` (255) bytes of UTF-8, zero-padded; the import shortens a longer name at a character boundary (`list_label()`) |
+| Filter | as before | The entry's filter record, exactly as versions 1 to 5 store one filter |
+
+An IR file used directly is stored as read, with its kind bits: its
+mono-on-each-channel and four-channel true-stereo routings are worked out at
+each start, as for a file chosen alone, and the B-format bit keeps a B-format
+file from playing as true stereo. Which entry plays is never saved. The
+header before the entry count is version 5's, so
+`decode_host_state_header()` reads it unchanged. The size limit counts every
+entry, label and position, with the 4 KiB room for the name and settings
+kept once for the whole list; a list that would not fit is refused when
+`HostFilter::load()` accepts it, before anything changes, with list wording
+in `host_state_size_error()`. Decoding refuses a count outside 2 to 256,
+positions out of order, unknown kind bits, an empty label, a damaged one or
+nonzero padding, an entry marked as an IR file whose filter is not shaped as
+one read as it is (`detail::read_as_is()`: N inputs, N outputs, path i from
+input i to output i at unity, no delays), any entry's filter that fails the
+checks a single filter meets, and trailing bytes, and checks each count
+against the bytes left before allocating (`native.state`).
 
 A save (VST3 `getState`, the Audio Unit's `SaveState`, LV2 `save`) takes a
 `HostSnapshot` under the control lock (PERF-26; jrp's review of `7bd024f`):

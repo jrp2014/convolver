@@ -153,6 +153,39 @@ What this shows:
   crossfade, direct install before the first frame and keeping the playing
   filter for the same state (PLUG-38) are audible quality and stay.
 
+## PLUG-84 outcome
+
+jrp decided both questions on 6 December 2026, and LV2 on 7 December: valid restored state is
+always kept and judged at each start (malformed, unreadable or newer state
+is still refused at once, and a file chosen in Convolver's window while the
+host plays can still be refused), and a kept filter that does not suit the
+host (Mismatch) plays silence with no dry share, bypassed or not. The
+verdicts below that named PLUG-84 came out as follows:
+
+- Removed: `unplayed_dry()`, `kept_dry` and `dry_before` (no dry share);
+  `HostBinding` and VST3's memory of audio from an earlier start
+  (`played_`), as no restore is refused any more.
+- Kept, now the same in VST3 and the Audio Unit: `committed_`, the last
+  start that processed audio, so a JUCE host's layout probe or Audacity's
+  brief start does not judge a later restore against placeholder settings;
+  `keep_unless_one_plays`, now only for a file chosen while the host plays;
+  `keep_until_suited` for restored state, sessions and files chosen while
+  it does not; PLUG-27's `awaiting`, which a chosen file still needs in
+  Audacity (`vst3.adapter` `chosen_before_host_plays`).
+- LV2 keeps restored state too (jrp, 7 December 2026), so saving a session
+  opened at another rate never loses its filter; an embedded copy that does
+  not suit gives way first to the saved file, whose list may have an entry
+  that suits. `refuse_mismatch` stays for LV2's `patch:Set` file choice and
+  for the host layer's reference driver.
+- PLUG-40's list retry goes with EDGE-1's list code, the next commit in the
+  same pull request.
+
+The tests that refused a wrong-rate restore now refuse state with more
+channels than the format takes, which every format still refuses through
+the same call (harness `failed-replacement`, `vst3.sync` state X,
+`vst3.adapter` `status_and_log`, `au.adapter` `status_parameter`), and
+check that a wrong-rate restore is kept, saved and silent.
+
 ## Inventory
 
 Each table gives the state or transition, why it exists (the host behaviour,
@@ -293,7 +326,7 @@ saved list and a selection at each start. jrp chose this order on
 
 1. **This plan** (PLUG-83), merged with no code change.
 2. **PLUG-84 inside EDGE-1 part 1.** EDGE-1's
-   [saved layout review](2026-12-05-edge-1-portable-filter-lists.md#saved-representation-still-to-review-with-jrp)
+   [saved layout review](2026-12-05-edge-1-portable-filter-lists.md#saved-representation)
    comes first anyway. The selection model is decided with it, for a single
    file as well as a list, so EDGE-1 removes PLUG-40's retry as it adds
    selection instead of building on it. This adds no pull request. jrp's

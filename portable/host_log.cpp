@@ -136,6 +136,12 @@ std::string filter_words(const Configuration& c) {
     return "a filter for " + std::to_string(c.sample_rate) + " Hz, " +
            ports(c.input_channels, c.output_channels);
 }
+// EDGE-1: "stereo48.cfg (the list's entry 2)", with "as true stereo" where
+// a four-channel IR file plays so.
+std::string entry_words(const HostListEntry& e, const HostFilter& filter) {
+    return e.label + " (the list's entry " + std::to_string(e.position) +
+           (filter.entry_true_stereo() ? ", as true stereo" : "") + ")";
+}
 } // namespace
 
 namespace {
@@ -183,12 +189,6 @@ std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
 
 namespace {
 // PLUG-33: which list entry a wider input bus chose, and why.
-std::string wider_entry_sentence(const std::string& entry, const HostLayout& host) {
-    const auto n = std::to_string(host.inputs);
-    // "is used", not "plays": bypass may be on (PLUG-39 step 4).
-    return "No entry in the list has the host's " + n + " inputs, so " + entry +
-           " is used, the entry with the most inputs below " + n + ".";
-}
 } // namespace
 
 std::string loaded_line(const HostFilter& filter, bool host_known) {
@@ -196,6 +196,18 @@ std::string loaded_line(const HostFilter& filter, bool host_known) {
     if (const auto& f = filter.failure(); f && f->kind == HostFailureKind::saved_failure)
         return request + "Loaded a saved project or preset. Convolver plays silence: " +
                detail::advice_line(f->message);
+    // EDGE-1: a list kept whole, and the entry chosen for the host, so the
+    // log says which one plays (jrp: the choice must be clear to the user).
+    if (const auto* e = filter.list_entry())
+        return request + "Loaded a configuration list keeping " +
+               std::to_string(filter.list()->size()) + " entries" +
+               (!host_known ? "; Convolver chooses the entry when the host starts the plug-in."
+                : filter.kept_unsuited()
+                    ? "."
+                    : "; for the host's settings it uses " + entry_words(*e, filter) + ", " +
+                          filter_words(*filter.filter()) +
+                          (filter.notice().empty() ? "."
+                                                   : "; " + detail::advice_line(filter.notice())));
     if (const auto& c = filter.filter())
         return request + "Loaded " + filter_words(*c) +
                (!host_known               ? "; waiting for audio settings from the host."
@@ -212,8 +224,6 @@ std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout
         if (auto routing = routing_sentence(*c, *host); !routing.empty())
             line += " " + routing;
     }
-    if (const auto& entry = filter.accepted().wider_entry; !entry.empty() && host)
-        line += " " + wider_entry_sentence(entry, *host);
     return line;
 }
 
@@ -231,8 +241,8 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 ".";
     const auto& f = filter.failure();
     const bool kept = known && filter.kept_unsuited();
-    // What plays meanwhile, as the Status says: silence, Mix's dry share, or
-    // what bypass plays (PLUG-39 step 4).
+    // What plays meanwhile, as the Status says: silence, bypassed or not
+    // (PLUG-39 step 4; PLUG-84, no dry share).
     if (kept && f && f->silent && filter.filter())
         line += " The filter does not suit the host's present audio settings, so Convolver keeps "
                 "it until they do. " +
@@ -240,16 +250,17 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 " " + detail::as_sentence(detail::advice_line(f->message));
     if (kept && check == HostLoadCheck::keep_unless_one_plays)
         line += kept_rather_than_refused_sentence;
-    else if (check == HostLoadCheck::keep_until_suited)
+    else if (check == HostLoadCheck::keep_until_suited && kind == HostRequestKind::chosen_file)
+        line += " Nothing is playing through the plug-in, so the host's channels and rate may "
+                "still change; the filter is checked again when the host starts the plug-in.";
+    else if (check == HostLoadCheck::keep_until_suited && (kept || !known))
+        // PLUG-84 (jrp, 6 December 2026): restored state is never refused
+        // for the host's settings, as hosts restore before they settle them.
         line += kind == HostRequestKind::session
                     ? " The host said it is restoring a project, so its channels and rate may "
-                      "still change."
-                : kind == HostRequestKind::chosen_file
-                    ? " Nothing is playing through the plug-in, so the host's channels and rate "
-                      "may still change; the filter is checked again when the host starts the "
-                      "plug-in."
-                    : " The host has not played audio since it started the plug-in, so its "
-                      "channels and rate may still change.";
+                      "still change; Convolver keeps it and checks it each time the host starts "
+                      "the plug-in."
+                    : kept_restored_sentence;
     return line;
 }
 
@@ -459,9 +470,12 @@ std::string failure_consequence(const HostFailure& failure, const HostLayout* ho
         return "The previous filter keeps playing.";
     }
     // A filter the adapter could not start has no processor, so nothing
-    // plays, not even Mix's dry share (as host_status() says).
-    if (!host || !dry || failure.kind == HostFailureKind::activation)
+    // plays, not even Mix's dry share (as host_status() says). With bypass
+    // on and no dry signal, bypass is silent too, which the line says.
+    if (!host || failure.kind == HostFailureKind::activation)
         return "Convolver plays silence.";
+    if (!dry)
+        return bypassed ? bypass_sentence(true, false) : "Convolver plays silence.";
     if (bypassed)
         return "Bypass is on: only the dry signal plays.";
     const auto s = unfiltered_sound(used, false);

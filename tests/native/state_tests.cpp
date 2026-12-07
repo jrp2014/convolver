@@ -284,7 +284,7 @@ int main() {
             rejects([&] { (void)decode_host_state(bytes_bad); });
         }
         // PLUG-8: a newer state version is told apart from damaged state.
-        for (const unsigned char format : std::to_array<unsigned char>({6, 0xff})) {
+        for (const unsigned char format : std::to_array<unsigned char>({7, 0xff})) {
             const auto newer =
                 std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, format, 0, 0, 0, 0, 0, 0, 0});
             try {
@@ -643,6 +643,167 @@ int main() {
                     agree(damaged, damaged.size());
                     damaged[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
                 }
+        }
+        // EDGE-1 (jrp, 7 December 2026): version 6, a configuration list kept
+        // whole, from a literal fixture of words: unnamed, no settings, two
+        // entries, the second a sound file at position 3.
+        {
+            const std::vector<std::uint32_t> words{
+                0x53564e43, 6, 16, 0, 2,
+                // Position 1, a .cfg, label "a.cfg", then its filter.
+                1, 0, 5, 0x66632e61, 0x67, 48000, 1, 1, 0, 0, 0, 1, 1, 0x3f800000, 1, 0, 0x3f800000,
+                1, 0, 0x3f800000,
+                // Position 3, a sound file, label "b.wav".
+                3, 1, 5, 0x61772e62, 0x76, 44100, 1, 1, 0, 0, 0, 1, 1, 0x3f000000, 1, 0, 0x3f800000,
+                1, 0, 0x3f800000};
+            std::vector<std::byte> wire;
+            for (const auto w : words)
+                for (int i = 0; i < 4; ++i)
+                    wire.push_back(static_cast<std::byte>((w >> (8 * i)) & 0xff));
+            const auto one = [](int rate, float tap) {
+                return std::make_shared<const Configuration>(
+                    Configuration{rate, 1, 1, 0, {}, {}, {{{tap}, {{0, 1.f}}, {{0, 1.f}}}}});
+            };
+            HostState listed;
+            listed.list = std::make_shared<const HostList>(
+                HostList{{1, false, false, "a.cfg", one(48000, 1.f)},
+                         {3, true, false, "b.wav", one(44100, .5f)}});
+            const auto bytes = encode_host_state(listed);
+            require(bytes == wire, "version-6 wire encoding");
+            require(encoded_host_state_size(listed) == wire.size(), "version-6 size");
+            const auto back = decode_host_state(wire);
+            require(back.list && !back.configuration && back.list->size() == 2 &&
+                        (*back.list)[0].label == "a.cfg" && (*back.list)[1].position == 3 &&
+                        (*back.list)[1].sound_file && !(*back.list)[1].ambisonic &&
+                        (*back.list)[1].filter->sample_rate == 44100 &&
+                        (*back.list)[1].filter->paths[0].impulse == std::vector<float>{.5f},
+                    "version-6 wire decoding");
+            require(same_host_state(view_of(back), view_of(listed)), "a decoded list differs");
+            const auto header = decode_host_state_header(wire, wire.size());
+            require(header.list && !header.filter && header.preset_name.empty(),
+                    "version-6 header");
+            // Named, with settings, B-format: read back whole, header too.
+            HostState named = listed;
+            named.preset_name = "Rooms";
+            named.settings = HostSettings{-3, .5, 256, GainMode::estimate};
+            named.list = std::make_shared<const HostList>(
+                HostList{{1, true, true, "\xce\xa9.wav", one(48000, 1.f)},
+                         {2, false, false, "b.cfg", one(48000, .25f)}});
+            const auto named_back = decode_host_state(encode_host_state(named));
+            require(same_host_state(view_of(named_back), view_of(named)) &&
+                        (*named_back.list)[0].ambisonic &&
+                        (*named_back.list)[0].label == "\xce\xa9.wav",
+                    "a named version-6 state");
+            const auto named_bytes = encode_host_state(named);
+            const auto named_header = decode_host_state_header(named_bytes, named_bytes.size());
+            require(named_header.preset_name == "Rooms" && named_header.settings &&
+                        named_header.settings->latency == 256,
+                    "a named version-6 header");
+            require(!same_host_state(view_of(named_back), view_of(listed)),
+                    "different lists compared equal");
+            // Refused when written: a list with a filter, a failed load or
+            // fewer than two entries; B-format without a sound file; an empty
+            // label; positions not increasing.
+            const auto refuses_to_write = [&](HostState bad) {
+                rejects([&] { (void)encode_host_state(bad); });
+            };
+            HostState with_filter = listed;
+            with_filter.configuration = *one(48000, 1.f);
+            refuses_to_write(with_filter);
+            HostState failed_list = listed;
+            failed_list.failed = true;
+            refuses_to_write(failed_list);
+            const auto with_entries = [&](HostList entries) {
+                HostState s = listed;
+                s.list = std::make_shared<const HostList>(std::move(entries));
+                return s;
+            };
+            refuses_to_write(with_entries({{1, false, false, "a.cfg", one(48000, 1.f)}}));
+            refuses_to_write(with_entries({{1, false, true, "a.cfg", one(48000, 1.f)},
+                                           {2, false, false, "b.cfg", one(48000, 1.f)}}));
+            refuses_to_write(with_entries({{1, false, false, "", one(48000, 1.f)},
+                                           {2, false, false, "b.cfg", one(48000, 1.f)}}));
+            refuses_to_write(with_entries({{2, false, false, "a.cfg", one(48000, 1.f)},
+                                           {2, false, false, "b.cfg", one(48000, 1.f)}}));
+            // Refused when read: each word of the fixture changed as below.
+            const auto refuses_to_read = [&](std::size_t word, std::uint32_t value) {
+                auto bad = wire;
+                for (int i = 0; i < 4; ++i)
+                    bad[4 * word + i] = static_cast<std::byte>((value >> (8 * i)) & 0xff);
+                rejects([&] { (void)decode_host_state(bad); });
+            };
+            refuses_to_read(1, 5);           // Flag 16 in version 5.
+            refuses_to_read(2, 0);           // Version 6 without flag 16.
+            refuses_to_read(2, 17);          // A list and a filter.
+            refuses_to_read(2, 20);          // A list and a failed load.
+            refuses_to_read(4, 1);           // One entry.
+            refuses_to_read(4, 257);         // More than 256.
+            refuses_to_read(25, 1);          // Position 1 again.
+            refuses_to_read(6, 4);           // An unknown kind.
+            refuses_to_read(6, 2);           // B-format without a sound file.
+            refuses_to_read(7, 0);           // An empty label.
+            refuses_to_read(7, 256);         // A label longer than 255 bytes.
+            refuses_to_read(9, 0x6700);      // Padding that is not zero.
+            refuses_to_read(10, 7000000);    // An entry's rate above the limit.
+            refuses_to_read(41, 0x3f000000); // A sound file not as read (gain .5).
+            {
+                auto trailing = wire;
+                trailing.insert(trailing.end(), 4, std::byte{0});
+                rejects([&] { (void)decode_host_state(trailing); });
+                auto cut = wire;
+                cut.resize(cut.size() - 4);
+                rejects([&] { (void)decode_host_state(cut); });
+            }
+            // In memory and from a stream, every cut and every flipped bit is
+            // read the same way.
+            const auto agree = [&](std::span<const std::byte> in) {
+                std::optional<std::vector<std::byte>> in_memory, streamed;
+                try {
+                    in_memory = encode_host_state(decode_host_state(in));
+                } catch (const std::exception&) {
+                }
+                std::size_t at = 0;
+                try {
+                    streamed = encode_host_state(
+                        decode_host_state(in.size(), [&](std::span<std::byte> part) {
+                            if (part.size() > in.size() - at)
+                                throw std::invalid_argument("truncated");
+                            std::memcpy(part.data(), in.data() + at, part.size());
+                            at += part.size();
+                        }));
+                } catch (const std::exception&) {
+                }
+                require(in_memory == streamed, "a list streamed and in memory disagree");
+            };
+            for (std::size_t n = 0; n <= wire.size(); ++n)
+                agree(std::span<const std::byte>(wire).first(n));
+            auto flipped = wire;
+            for (std::size_t i = 0; i < flipped.size(); ++i)
+                for (int bit = 0; bit < 8; ++bit) {
+                    flipped[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
+                    agree(flipped);
+                    flipped[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
+                }
+            // The size limit: the room for the name and settings counts once
+            // for the whole list, and every entry's position, kind and label
+            // count as samples do. Exactly at the limit fits; one sample more
+            // does not.
+            const auto sized = [&](std::size_t taps) {
+                Configuration long_one{48000, 1, 1, 0, {}, {}, {{{}, {{0, 1.f}}, {{0, 1.f}}}}};
+                long_one.paths[0].impulse.assign(taps, .001f);
+                return with_entries({{1, false, false, "a.cfg", one(48000, 1.f)},
+                                     {2, false, false, "long.cfg",
+                                      std::make_shared<const Configuration>(std::move(long_one))}});
+            };
+            const auto base = encoded_host_state_size(sized(0));
+            // The size counted for the limit: the state without its header
+            // (the name's length word) plus the room.
+            const auto taps = (max_host_state_bytes - host_settings_room_bytes - (base - 4)) / 4;
+            require(host_state_size_error(sized(taps)).empty(), "a list exactly at the limit");
+            const auto over = host_state_size_error(sized(taps + 1));
+            require(over.problem.starts_with("the list is too large to save") &&
+                        over.fix.find("Choose a smaller list") != std::string::npos,
+                    "a list one sample over the limit: " + over.problem);
         }
         std::cout << "state codec passed\n";
     } catch (const std::exception& e) {

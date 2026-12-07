@@ -196,7 +196,7 @@ void Effect::update_status() noexcept {
         // then published, so a reader never mixes two generations. Copying
         // the HostFilter shares the accepted filter rather than copying it.
         if (settling_.playing()) // PLUG-27: the host renders the filter.
-            filter_.confirm(known_layout());
+            filter_.confirm();
         auto next = std::make_shared<const Diagnostics>(Diagnostics{
             filter_, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
@@ -284,18 +284,9 @@ void Effect::notify_status() noexcept {
 }
 
 bool Effect::confirm_rendered() noexcept {
-    if (!settling_.playing())
+    if (!settling_.playing() || !filter_.awaiting())
         return false;
-    // PLUG-40 (Codex's review of PR #252): a list refused before the
-    // settings were known is told about a configuration the host renders
-    // with too, when the host reads Status with the window closed, so the
-    // advice can say the settings are known now.
-    const auto& refused = filter_.rejection();
-    const bool list_waits = refused && refused->kind == HostFailureKind::settings_unknown &&
-                            !filter_.played_with(known_layout());
-    if (!filter_.awaiting() && !list_waits)
-        return false;
-    update_status(); // Confirms it, with the configuration.
+    update_status(); // Confirms it.
     return true;
 }
 
@@ -337,7 +328,6 @@ std::uint64_t Effect::poll(HostReport* report) {
     std::string faults;
     bool confirmed = false;
     std::uint64_t count = 0;
-    std::string list;
     {
         // A load or the Latency work holds the lock while it prepares a
         // filter, which can take a while: the window then gets the report of
@@ -349,25 +339,7 @@ std::uint64_t Effect::poll(HostReport* report) {
         if (!lock.owns_lock())
             return publish(*diagnostics(), report);
         playing_.reclaim(); // As every control call does (Locked).
-        // PLUG-40, as in VST3: a list refused before the host's formats
-        // were known is read again, as if chosen, once the window sees the
-        // host rendering.
-        list = retaken_list(filter_, settling_.playing());
-        if (list.empty())
-            count = publish(*report_locked(faults, confirmed), report);
-    }
-    if (!list.empty()) {
-        try {
-            // Records, logs and notifies either way. PLUG-47: an accepted
-            // list joins the windows' recent files, as when a window's
-            // choice is accepted, also when the window that chose it has
-            // closed since (jrp's review, 22 November 2026).
-            if (load_file(list) == noErr)
-                remember_recent_file(list);
-        } catch (...) {
-            fail_unrecorded(); // As the load property does (ROBUST-7).
-        }
-        return poll(report);
+        count = publish(*report_locked(faults, confirmed), report);
     }
     if (!faults.empty()) // As when a host reads the Status text.
         log_faults(faults);

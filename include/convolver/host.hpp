@@ -43,7 +43,8 @@ struct HostSettings {
     // The share of the filtered signal, 0 to 1; the rest is the input delayed
     // by the latency. Ignored (always 1) when there is no dry signal
     // (dry_signal(): the filter's input and output counts differ, or the
-    // host's, or a load failed and no filter is kept), as for bypass.
+    // host's, or a load failed and no filter is kept, or the filter kept
+    // does not suit the host), as for bypass.
     // Clamped to 0..1.
     double mix = 1;
     // The latency in frames, one of host_latencies. Unlike gain and mix it
@@ -90,6 +91,41 @@ const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-s
 const char* gain_mode_label(GainMode) noexcept;
 
 // Versioned self-contained host state. All codec calls are control-thread only.
+// EDGE-1: one entry of a configuration list a plug-in keeps whole, so that
+// each host start chooses the entry that suits the host's rate and channel
+// counts again, with the original files gone (the list's import keeps each
+// entry that wins for some rate it lists and 1 to 8 inputs and outputs).
+struct HostListEntry {
+    // Its place among the filters the list names, counted from 1 into nested
+    // lists in reading order, so the window and log can tell apart entries
+    // with the same name. Strictly increasing along a HostList.
+    std::uint32_t position = 0;
+    // A sound file used directly rather than a .cfg: its default routings
+    // (mono on each channel, four channels as true stereo) are worked out at
+    // each start, from `filter` as read, one path per channel.
+    bool sound_file = false;
+    // Its header marks it as Ambisonics B-format, which never plays as true
+    // stereo (EDGE-3). Only with sound_file.
+    bool ambisonic = false;
+    // The entry's file name with its extension, without folders: UTF-8, 1 to
+    // max_list_label_bytes bytes.
+    std::string label;
+    // As read, immutable and shared; never null.
+    std::shared_ptr<const Configuration> filter;
+};
+// The entries in list order: 2 to max_list_entries of them (a list whose
+// import keeps one entry is kept as that filter alone).
+using HostList = std::vector<HostListEntry>;
+inline constexpr std::size_t max_list_entries = 256;     // jrp, 7 December 2026.
+inline constexpr std::size_t max_list_label_bytes = 255; // jrp, 7 December 2026.
+// The channels on each side a list's import keeps entries for, the plug-ins'
+// bound (identity::max_channels, which host.cpp checks against it).
+inline constexpr std::size_t host_list_channels = 8;
+// `name` cut to at most max_list_label_bytes at a UTF-8 character boundary,
+// or "entry" when nothing of it is left, so a label is never a reason to
+// refuse a list.
+std::string list_label(std::string_view name);
+
 struct HostState {
     // Absent means an empty instance: identity at the host's rate and layout for
     // equal counts, otherwise (or when failed is set) silence.
@@ -117,6 +153,11 @@ struct HostState {
     // Convolver refuse as newer; every state without one keeps its older
     // version. Only a storable_preset_name() is encoded.
     std::string preset_name{};
+    // EDGE-1 (jrp, 7 December 2026): a configuration list kept whole, never
+    // with a configuration or failed. Encoded as version 6, which earlier
+    // versions refuse as newer; every state without a list keeps its older
+    // version. Null for no list.
+    std::shared_ptr<const HostList> list = nullptr;
 };
 // PERF-26 (jrp's review of 7bd024f): a state to save that borrows its
 // filter and name. A plug-in captures what it saves under its lock as a
@@ -125,14 +166,16 @@ struct HostState {
 // encode_host_state({}) still means an empty HostState.
 struct HostStateView {
     HostStateView(const Configuration* configuration_, bool bypass_, bool failed_,
-                  std::optional<HostSettings> settings_, std::string_view preset_name_) noexcept
+                  std::optional<HostSettings> settings_, std::string_view preset_name_,
+                  const HostList* list_ = nullptr) noexcept
         : configuration(configuration_), bypass(bypass_), failed(failed_), settings(settings_),
-          preset_name(preset_name_) {}
+          preset_name(preset_name_), list(list_) {}
     const Configuration* configuration; // HostState::configuration
     bool bypass;
     bool failed;
     std::optional<HostSettings> settings;
     std::string_view preset_name;
+    const HostList* list; // HostState::list
 };
 HostStateView view_of(const HostState&) noexcept;
 // What a plug-in saves, taken in one step (HostFilter::snapshot()): the
@@ -145,8 +188,9 @@ struct HostSnapshot {
     bool failed = false;
     std::optional<HostSettings> settings = std::nullopt;
     std::string preset_name{};
+    std::shared_ptr<const HostList> list = nullptr; // EDGE-1: never with configuration.
     HostStateView view() const noexcept {
-        return {configuration.get(), bypass, failed, settings, preset_name};
+        return {configuration.get(), bypass, failed, settings, preset_name, list.get()};
     }
 };
 // PLUG-53: at most this many bytes of UTF-8, so the name fits in the room a
@@ -215,6 +259,7 @@ struct HostStateHeader {
     bool bypass = false;
     bool failed = false;
     bool filter = false;
+    bool list = false; // EDGE-1: a list follows (version 6), neither read nor checked.
     std::optional<HostSettings> settings = std::nullopt;
     std::string preset_name{};
 };
@@ -309,6 +354,17 @@ struct HostPlayback {
 // inputs as outputs (PLUG-23), never because the host's counts are equal.
 HostPlayback filter_playback(std::shared_ptr<const Configuration>);
 HostPlayback filter_playback(Configuration);
+// Whether `c` plays on `host` as it is: its rate, at least its inputs and
+// exactly its outputs, or one input and one output on each channel (EDGE-3).
+// HostFilter::load() checks the same and gives the reason when it does not.
+bool suits_host(const Configuration& c, const HostLayout& host) noexcept;
+// EDGE-1: whether some entry of `list` plays on `host`, as a start chooses
+// it. May throw std::bad_alloc.
+bool suits_host(const HostList& list, const HostLayout& host);
+// EDGE-1: a hash of every entry of a list kept whole (its position, kind,
+// label and configuration_identity()), so a name saved beside its state
+// (VST3's controller state) names the list, whichever entry plays.
+std::uint64_t list_identity(const HostList&) noexcept;
 
 // What an instance plays without a usable filter, under the shared adapter
 // contract: identity (input c to output c) for an empty instance with equal
@@ -317,8 +373,8 @@ HostPlayback filter_playback(Configuration);
 // dry signal, so give a processor unfiltered_playback().
 Configuration unfiltered_configuration(const HostLayout&, bool failed);
 // The same, with a dry signal only when `dry` and the host's counts are equal
-// (HostFilter passes dry_signal() for a kept filter, none after a failed load
-// with no filter kept, and a dry signal for an empty instance).
+// (HostFilter passes one for an empty instance, and none after a failed load
+// with no filter kept or for a kept filter that does not suit the host).
 HostPlayback unfiltered_playback(const HostLayout&, bool failed, bool dry);
 // PLUG-23: a filter may have fewer inputs than the host gives the plug-in
 // (REAPER gives a VST3 plug-in as many inputs as outputs, so a 2-in, 6-out
@@ -359,23 +415,25 @@ enum class HostLoadCheck {
     // its own plug-in): the load is refused, and what was accepted before
     // stays (a failed first load if nothing was).
     refuse_mismatch,
-    // PLUG-42 (jrp, 21 November 2026): the host's configuration is settled
-    // now, but the host may start the plug-in with another later (VST3, the
-    // Audio Unit). While an accepted filter suits it and plays, the load is
-    // refused, so that one plays on. Otherwise a refusal would protect
-    // nothing: the filter is kept, playing silence with the reason, until a
-    // start suits it, and is saved as the filter rather than as a failed
-    // load. Ardour 8.4 restarts the plug-in with the outputs set in its Pin
-    // Connections a little after they are set; a preset loaded in between
-    // was refused, never tried at the outputs that suited it, and saved as
-    // a failure (HOST-10).
+    // PLUG-42 (jrp, 21 November 2026): a file chosen in the window while the
+    // host plays audio through the plug-in (VST3, the Audio Unit), which may
+    // start it with another configuration later. While an accepted filter
+    // suits it and plays, the load is refused, so that one plays on.
+    // Otherwise a refusal would protect nothing: the filter is kept, playing
+    // silence with the reason, until a start suits it, and is saved as the
+    // filter rather than as a failed load. Ardour 8.4 restarts the plug-in
+    // with the outputs set in its Pin Connections a little after they are
+    // set; a preset loaded in between was refused, never tried at the
+    // outputs that suited it, and saved as a failure (HOST-10).
     keep_unless_one_plays,
-    // The host may still change its configuration (it is restoring a project):
-    // the filter is accepted all the same and kept, playing silence with the
+    // The filter is accepted all the same and kept, playing silence with the
     // reason as failure() until an activation suits it, as an activation keeps
-    // one. VST3: REAPER starts the plug-in on stereo buses, restores the
-    // project, then gives it the track's channels (jrp's crossover retest,
-    // 7 November 2026).
+    // one. PLUG-84 (jrp, 6 December 2026): restored state and a session the
+    // host opens in VST3 and the Audio Unit, whatever the host's state, as
+    // hosts restore before they settle their configuration (REAPER starts
+    // the plug-in on stereo buses, restores the project, then gives it the
+    // track's channels: jrp's crossover retest, 7 November 2026), and a file
+    // chosen while the host is not playing (PLUG-27).
     keep_until_suited,
 };
 
@@ -394,9 +452,6 @@ enum class HostFailureKind {
     activation,       // The processor could not be built when the host activated.
     saved_failure,    // The restored state records an earlier failed load.
     too_large,        // The filter is too large to save in the plug-in's state (PLUG-12).
-    // PLUG-27, PLUG-40: a configuration list chosen before the host's rate
-    // and channels were known, so no entry could be chosen.
-    settings_unknown,
 };
 // Where a filter came from. Plug-ins cannot tell a preset from a saved
 // session: both arrive as state.
@@ -451,11 +506,6 @@ struct HostRequest {
     // has none) clears the name of the preset before it. For a .vstpreset
     // chosen in the window, `name` holds the filter file's name it keeps.
     std::string preset{};
-    // PLUG-33: for a configuration list chosen where no entry has the host's
-    // input count, the entry read instead, the one with the most inputs below
-    // the host's (its path, UTF-8, as read_filter_file() gives it), so the
-    // log and the window say which entry plays and why. Empty otherwise.
-    std::string wider_entry{};
     // PLUG-39: what the request is, which decides what an accepted one
     // changes (HostChange).
     HostRequestKind kind = HostRequestKind::restore;
@@ -474,6 +524,9 @@ struct HostFailure {
     std::size_t inputs = 0, outputs = 0;
     // True: the instance plays silence. False: a working filter keeps playing.
     bool silent = false;
+    // EDGE-1: no entry of a configuration list fits the host; the rate and
+    // counts above are those of the entry the message suggests.
+    bool list = false;
     // What failed, why and what to change, as the CLI explains its errors.
     // Empty when memory ran out before it could be recorded (ROBUST-7).
     Advice message;
@@ -566,6 +619,11 @@ struct HostActivation {
     std::optional<HostFailure> failure;
     // The filter's notice (filter_notice()), empty if none.
     Advice notice;
+    // EDGE-1: for a list kept whole, the entry chosen for the host (an index
+    // into HostFilter::list()), and whether it plays as true stereo; none
+    // when nothing in the list fits or no list is kept.
+    std::optional<std::size_t> entry;
+    bool true_stereo = false;
 };
 
 // PLUG-74: what HostFilter::estimate_wanted() gives a background search for
@@ -606,6 +664,27 @@ class HostFilter {
     // cheap and stays whole however this one changes later.
     const std::shared_ptr<const Configuration>& filter() const noexcept {
         return current_.filter;
+    }
+    // EDGE-1 (jrp, 6 December 2026): the configuration list kept whole,
+    // which a host saves in place of filter(); null for a single filter or
+    // none. filter() is then the entry chosen for the host at the last
+    // start, or an accepted load checked against the host: the one that
+    // plays, or, while kept_unsuited(), the one the advice suggests.
+    const std::shared_ptr<const HostList>& list() const noexcept {
+        return list_;
+    }
+    // EDGE-1: the entry of list() that filter() is, or null without a list.
+    const HostListEntry* list_entry() const noexcept {
+        return list_ && entry_ < list_->size() ? &(*list_)[entry_] : nullptr;
+    }
+    // EDGE-1: whether filter() is list_entry() routed as true stereo.
+    bool entry_true_stereo() const noexcept {
+        return list_ && entry_stereo_;
+    }
+    // EDGE-1: what a name saved beside the state belongs to (offer_name()):
+    // list_identity() of list(), or filter_identity() without a list.
+    std::uint64_t saved_identity() const noexcept {
+        return list_ ? list_identity_ : current_.identity;
     }
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
@@ -714,10 +793,9 @@ class HostFilter {
         return state_.holds() == State::Holds::filter && state_.start() == State::Start::plays;
     }
     // The contract's Kept, unsuited state: an accepted filter that does not
-    // suit the host's rate or channels, so it plays silence (with any dry
-    // share) until a start suits it. After an accepted load(), the filter it
-    // kept for that reason (PLUG-42: why depends on the check the adapter
-    // passed).
+    // suit the host's rate or channels, so it plays silence, with no dry
+    // share and no bypass (PLUG-84), until a start suits it. After an accepted load(), the filter
+    // it kept for that reason (PLUG-42: why depends on the check the adapter passed).
     bool kept_unsuited() const noexcept {
         return state_.start() == State::Start::unsuited;
     }
@@ -763,28 +841,15 @@ class HostFilter {
     bool waiting() const noexcept {
         return state_.awaiting() && state_.start() == State::Start::unsuited;
     }
-    // `host`: the configuration the host plays with now, which the adapter
-    // passes whenever it sees the host playing (HostSettling::playing()) on a
-    // control call. PLUG-40, from the independent review: only such a
-    // configuration counts as the host's settings for a refused list
-    // (played_with()), not one a brief start passed, such as Audacity
-    // 4.0.2's FlushParameters at its placeholder 44.1 kHz.
-    void confirm(const std::optional<HostLayout>& host = std::nullopt) noexcept {
+    // The adapter saw the host playing audio through the plug-in
+    // (HostSettling::playing()) on a control call.
+    void confirm() noexcept {
         // PERF-64: an open window confirms at every read; only a change
         // raises revision().
-        if (!state_.awaiting() && (!host || heard_ == host))
+        if (!state_.awaiting())
             return;
         touch();
         state_.confirm();
-        if (host)
-            heard_ = host;
-    }
-    // `host` if a control call saw the host playing with that configuration
-    // (confirm()); nullopt otherwise.
-    std::optional<HostLayout> played_with(const std::optional<HostLayout>& host) const noexcept {
-        if (host && heard_ && same_configuration(*heard_, *host))
-            return host;
-        return std::nullopt;
     }
     // failure() as the status and the window show it: without the failure a
     // filter that is waiting() found at a start.
@@ -801,19 +866,6 @@ class HostFilter {
     const std::optional<HostFailure>& rejection() const noexcept {
         return load_failure_;
     }
-    // PLUG-40 (jrp, 21 November 2026: "don't make the user choose again
-    // unnecessarily"): the configuration list the newest request refused
-    // because the host's settings were not known
-    // (HostFailureKind::settings_unknown), which an adapter reads again, as
-    // if chosen, when its window reads the report while the host plays audio
-    // through the plug-in (HostSettling::playing()), on that thread. Given
-    // once for each refused request, so a read again that fails no other way
-    // (out of memory) is not repeated at every read; empty otherwise.
-    std::string take_unsettled_list();
-    // Whether take_unsettled_list() would give a list now (PLUG-40), so an
-    // adapter can keep it waiting when the host hands back the plug-in's own
-    // state unchanged, as Audacity 4.0.2 does at every playback start.
-    bool list_waits() const noexcept;
     // The request that supplied the accepted filter (or the saved failure);
     // number 0 before any was accepted.
     const HostRequest& accepted() const noexcept {
@@ -894,6 +946,13 @@ class HostFilter {
     // counts from 0. Takes `failure` and `notice`, leaving `playback`.
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
+    // EDGE-1: before a start, makes filter() the entry of list() that a start
+    // under `host` plays, with its figures (an estimate any instance found
+    // since taken from the cache), so that the adapter can finish that
+    // entry's estimate before the first block (finish_estimate()) and then
+    // start(), which chooses the same entry. Changes nothing without a list
+    // or when no entry fits. May throw std::bad_alloc, changing nothing.
+    void choose_entry(const HostLayout& host);
     // PLUG-61: every adapter's processor start, for a host start or a new
     // Latency. Builds the processor for what activation(host) finds, sets
     // its bypass and resets it (fully bypassed or fully wet, without a ramp),
@@ -1052,8 +1111,24 @@ class HostFilter {
         bool awaiting_ = false;
     };
     State state_;
-    std::uint64_t list_retaken_ = 0;  // take_unsettled_list()'s last request
-    std::optional<HostLayout> heard_; // confirm()'s configuration
+    // EDGE-1: the list kept whole (list()), and for each of its entries
+    // the filter as read and, for a four-channel IR file that is not
+    // B-format, as true stereo (else empty), each with its figures, found
+    // when the list was accepted, so a start only chooses. current_ is the
+    // one chosen last (entry_, entry_stereo_).
+    struct ListFilters {
+        AcceptedFilter as_read, true_stereo;
+    };
+    std::shared_ptr<const HostList> list_;
+    std::vector<ListFilters> entries_;
+    std::size_t entry_ = 0;
+    bool entry_stereo_ = false;
+    std::uint64_t list_identity_ = 0;
+    // The figures for `filter`: those of a filter this instance holds
+    // already when equal in full, else found (find_figures()).
+    AcceptedFilter figures_for(std::shared_ptr<const Configuration> filter, bool estimating) const;
+    // A new estimate for current_ kept for the same filter in entries_ too.
+    void remember_gains() noexcept;
     // The fault records, apart from the state: why the newest request was
     // refused (or the saved failure it restored), and why the last start
     // does not play, present exactly while state_.start() is not plays.
@@ -1093,11 +1168,9 @@ enum class HostStatus {
     // DIAG-28 (jrp, 4 December 2026): "Mismatch": a filter is kept
     // although the host's audio settings do not suit it (PLUG-44,
     // HostFilter::waits_for_settings()), so it does not play until they do:
-    // silence, or Mix's dry share or bypass's input. Not "Mismatch
-    // (silent)", which the audit proposed: Status never names silence that
-    // is not happening (decisions, 20 November 2026). Before DIAG-28 it
-    // shared Waiting's value; it is added last so that the others keep
-    // their numbers.
+    // silence, with no dry share and no bypass (PLUG-84, jrp, 6 December
+    // 2026). Before DIAG-28 it shared Waiting's value; it is added last so
+    // that the others keep their numbers.
     mismatch = 6,
 };
 struct HostStatusLine {
@@ -1144,7 +1217,7 @@ HostStatusLine host_status(const HostFilter&, const std::optional<HostLayout>& h
 enum class HostDrySignal {
     present,
     // The filter's inputs and outputs differ: the one playing (PLUG-23: its
-    // own counts, not the host's), or one kept that does not suit the host.
+    // own counts, not the host's), or one kept that could not be started.
     filter_counts,
     // A load failed and no filter is kept (HostFilter::failed()): Convolver
     // cannot tell that the failed filter was not a crossover (jrp, 7
@@ -1152,18 +1225,26 @@ enum class HostDrySignal {
     failed_load,
     // No filter plays and the host's inputs and outputs differ.
     host_counts,
+    // PLUG-84 (jrp, 6 December 2026): the filter kept does not suit the
+    // host (HostFilter::kept_unsuited()), so the instance plays silence, as
+    // after a failed load: Convolver does not check whether a kept filter
+    // or list is a crossover, and a mismatch is never mistaken for playing.
+    mismatch,
 };
 // A dry signal exists only when what plays has as many inputs as outputs:
-// the filter when one plays; with none playing, the host, and a kept filter
-// too. None after a failed load with no filter kept, with one output too
-// (jrp, 7 November 2026). Allocates nothing.
+// the filter when one plays; with none playing, the host, and a filter kept
+// that could not be started too. None for a kept filter that does not suit
+// the host (PLUG-84), and none after a failed load with no filter kept, with
+// one output too (jrp, 7 November 2026). Allocates nothing.
 HostDrySignal dry_signal_rule(const HostFilter&, const HostLayout& host) noexcept;
 inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcept {
     return dry_signal_rule(filter, host) == HostDrySignal::present;
 }
 // Before the host is known: failed_load when nothing can give a dry signal
 // whatever the host (no filter kept after a failure), otherwise the filter's
-// own counts (present with no filter). Status and the report both use it.
+// own counts (present with no filter; for a list, whose entry is not chosen
+// yet, present unless no entry has as many inputs as outputs). Status and
+// the report both use it.
 HostDrySignal dry_signal_before_host(const HostFilter&) noexcept;
 // Why there is no dry signal, in words completing "..., so there is no dry
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.

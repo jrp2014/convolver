@@ -262,13 +262,14 @@ void check_routes(const std::vector<std::vector<float>>& out, std::size_t inputs
     }
 }
 
-// (2) Which filter plays after the host's rate changes: a configuration
-// list whose entries have different left and right echoes at 44.1 and
-// 48 kHz, chosen at 48 kHz, then started at 44.1 kHz, at a rate the list
-// lacks, at 48 kHz again, and reopened. The state holds the entry chosen,
-// not the list (keeping several rates in one state is EDGE-1), so another
-// rate plays silence and names the rate the filter needs, and nothing
-// plays a wrong-rate or swapped entry.
+// (2) Which filter plays after the host's rate changes (EDGE-1, jrp, 6
+// December 2026): a configuration list whose entries have different left
+// and right echoes at 44.1 and 48 kHz, chosen at 48 kHz, then started at
+// 44.1 kHz, at 96 kHz, which the list lacks, and at 48 kHz again, then
+// reopened from its saved state with the original files gone. The list is
+// kept whole, so each start plays its own rate's entry from the first
+// block, a rate the list lacks plays silence and names a rate that plays,
+// and nothing plays a wrong-rate or swapped entry.
 void list_after_rate_change(const fs::path& dir) {
     const std::vector<Taps> slow{{{3, 1.f}}, {{5, .5f}}}, fast{{{7, 1.f}}, {{11, .5f}}};
     wave(dir / "slow.wav", 44100, slow, 16);
@@ -277,39 +278,49 @@ void list_after_rate_change(const fs::path& dir) {
     const HostLayout at48{rate, 2, 2}, at44{44100, 2, 2}, at96{96000, 2, 2};
     Loaded l;
     choose(l, dir / "rates.txt", at48);
+    require(l.filter.list() && l.filter.list()->size() == 2, "the list not kept whole");
     const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
+    const std::vector<Leg> slow_routes{{&slow[0], 0, 0}, {&slow[1], 1, 1}};
     check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
                  "the list chosen at 48 kHz");
-    for (const auto& other : {at44, at96}) {
-        const auto tag = std::to_string(other.sample_rate) + " Hz";
-        const auto started = l.filter.activation(other);
+    const auto plays = [&](HostFilter& f, const HostLayout& host, const std::vector<Leg>& routes,
+                           const std::string& what) {
+        auto started = f.activation(host);
+        require(!started.failure, what + ": refused");
+        check_routes(play(started.playback, host, impulses(2), 200, 64), 2, routes, what);
+        f.activate(std::move(started));
+        require(f.filter()->sample_rate == host.sample_rate,
+                what + ": the entry recorded is for another rate");
+    };
+    const auto silent = [&](HostFilter& f, const HostLayout& host, const std::string& what) {
+        auto started = f.activation(host);
         require(started.failure && started.failure->kind == HostFailureKind::sample_rate &&
-                    started.failure->silent,
-                "a start at " + tag + " did not explain the rate");
-        const auto line = host_status(l.filter, other).text;
-        require(line.find("48000 Hz") != std::string::npos,
-                "the status at " + tag + " does not name the filter's rate: " + line);
-        const auto out = play(started.playback, other, impulses(2), 200, 64);
+                    started.failure->silent && started.failure->list,
+                what + ": a start did not explain the rate");
+        const auto out = play(started.playback, host, impulses(2), 200, 64);
         for (const auto& c : out)
             require(std::all_of(c.begin(), c.end(), [](float v) { return v == 0; }),
-                    "a start at " + tag + " is not silent");
-    }
-    const auto again = l.filter.activation(at48);
-    require(!again.failure, "back at 48 kHz, the filter is still refused");
-    check_routes(play(again.playback, at48, impulses(2), 200, 64), 2, fast_routes,
-                 "the list back at 48 kHz");
-    // Reopened as a project restores it: the same entry, at 48 kHz only.
+                    what + ": not silent");
+        f.activate(std::move(started));
+        const auto line = host_status(f, host).text;
+        require(line.find("waiting for 44100 Hz") != std::string::npos,
+                what + ": the status does not name a rate that plays: " + line);
+    };
+    plays(l.filter, at44, slow_routes, "the list started at 44.1 kHz");
+    silent(l.filter, at96, "the list started at 96 kHz");
+    plays(l.filter, at48, fast_routes, "the list back at 48 kHz");
+    // Reopened as a project restores it, with the original files gone:
+    // every entry still plays at its own rate.
     const auto saved = encode_host_state(l.filter.saved_view());
+    for (const auto* name : {"slow.wav", "fast.wav", "rates.txt"})
+        fs::remove(dir / name);
     HostFilter reopened;
     reopened.load(decode_host_state(saved), std::nullopt, {}, {}, nullptr,
                   HostLoadCheck::keep_until_suited);
-    const auto at_rate = reopened.activation(at48);
-    require(!at_rate.failure, "the reopened list does not play at 48 kHz");
-    check_routes(play(at_rate.playback, at48, impulses(2), 200, 64), 2, fast_routes,
-                 "the reopened list at 48 kHz");
-    const auto slower = reopened.activation(at44);
-    require(slower.failure && slower.failure->kind == HostFailureKind::sample_rate,
-            "the reopened list started at 44.1 kHz did not explain the rate");
+    require(reopened.list() && reopened.list()->size() == 2, "the reopened state is not the list");
+    plays(reopened, at48, fast_routes, "the reopened list at 48 kHz");
+    plays(reopened, at44, slow_routes, "the reopened list at 44.1 kHz");
+    silent(reopened, at96, "the reopened list at 96 kHz");
 }
 
 // (3) Gain mode Estimated on a long diffuse reverb: until the estimate is

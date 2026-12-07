@@ -86,8 +86,6 @@ const char* kind_name(HostFailureKind k) {
         return "saved_failure";
     case HostFailureKind::too_large:
         return "too_large";
-    case HostFailureKind::settings_unknown:
-        return "settings_unknown";
     }
     return "?";
 }
@@ -110,14 +108,12 @@ struct Model {
     // The host.
     Host host;
     bool configured = true, active = false;
-    bool rendered = false; // AU: this initialization has rendered audio.
-    // VST3: an earlier activation with the committed configuration rendered.
-    bool played = false;
+    bool rendered = false; // This activation or initialization has processed audio.
     // Contract, replacement and threads: audio has been processed since the
     // last activation or reset; until then a filter is installed directly.
     bool started = false;
     bool settled_bypass = false;   // Bypass as of that activation or reset (no ramp).
-    std::optional<Host> committed; // Known while stopped (activation, played, rendering).
+    std::optional<Host> committed; // Known while stopped (activation, rendering).
     bool bypass = false;
     // The settings (PLUG-39 step 0): Gain in dB and Latency in frames.
     double gain_db = 0;
@@ -163,8 +159,6 @@ bool known(const Context& x, const Model& m) {
         return true;
     case Known::activation:
         return m.active || m.committed == m.host;
-    case Known::played:
-        return (m.rendered || m.played) && (m.active || m.committed == m.host);
     case Known::rendering:
         return m.active || m.committed == m.host;
     }
@@ -212,14 +206,12 @@ void restore(const Context& x, Model& m, std::optional<Which> filter, bool faile
     if (malformed)
         return reject(m, HostFailureKind::state_unreadable, request);
     const auto kind = filter ? mismatch(configuration(x.filters, *filter), m.host) : std::nullopt;
-    // PLUG-42 (jrp, 21 November 2026): where a later start may bring
-    // another configuration (VST3, the Audio Unit), a filter that does not
-    // suit is refused only while an accepted filter that suits plays;
-    // otherwise it is kept silent with the reason, as below.
-    const bool later_start_may_suit =
-        x.format.known == Known::played || x.format.known == Known::rendering;
-    const bool one_plays = m.filter && !m.failed && !m.activation_failure;
-    if (kind && known(x, m) && (one_plays || !later_start_may_suit))
+    // PLUG-84 (jrp, 6 and 7 December 2026): every plug-in format keeps
+    // restored state that does not suit, silent with the reason, as below,
+    // and judges it at each start; only the host layer's reference driver
+    // keeps HostLoadCheck's default, refuse_mismatch.
+    const bool refuses = x.format.known == Known::activation;
+    if (kind && known(x, m) && refuses)
         return reject(m, *kind, request);
     const bool kept = kind && known(x, m);
     accept(x, m, filter, failed, request, false);
@@ -229,20 +221,12 @@ void restore(const Context& x, Model& m, std::optional<Which> filter, bool faile
         m.gain_db = settings.gain_db;
         choose_latency(m, settings.latency);
     }
-    // VST3: restored once the host has started the plug-in with its
-    // configuration but before audio has played with it, a filter that does
-    // not suit is kept silent, with the reason, as at activation (jrp's
-    // REAPER retest; HostLoadCheck::keep_until_suited).
-    if (kind && x.format.known == Known::played && m.configured &&
-        (m.active || m.committed == m.host))
-        m.activation_failure = Failure{*kind, request, true};
 }
 // Contract, failure reasons: a mismatch found at activation belongs to the
 // request that supplied the filter, comes first, and clears at the next
 // activation that suits the filter.
 void start(const Context& x, Model& m) {
     m.active = true;
-    m.played = (m.played || m.rendered) && m.committed == m.host;
     m.rendered = false;
     m.started = false;
     m.settled_bypass = m.bypass;
@@ -250,7 +234,7 @@ void start(const Context& x, Model& m) {
     if (m.filter)
         if (auto kind = mismatch(configuration(x.filters, *m.filter), m.host))
             m.activation_failure = Failure{*kind, m.accepted, true};
-    if (x.format.known == Known::activation || x.format.known == Known::played)
+    if (x.format.known == Known::activation)
         m.committed = m.host;
 }
 void stop(const Context& x, Model& m) {
@@ -347,6 +331,11 @@ void apply(const Context& x, Model& m, Op op) {
         next.gain_db = m.gain_db;
         next.latency = m.latency;
         accept(x, next, m.filter, m.failed, ++next.requests, m.path);
+        // PLUG-84: a saved filter that does not suit is kept, judged at once
+        // where the configuration is known (LV2), as restore() judges it.
+        if (next.filter && known(x, next))
+            if (auto kind = mismatch(configuration(x.filters, *next.filter), next.host))
+                next.activation_failure = Failure{*kind, next.requests, true};
         next.bypass = m.bypass;
         m = next;
         if (was_active)
@@ -446,18 +435,17 @@ struct Audible {
     }
 };
 // Contract, bypass: the dry signal needs as many inputs as outputs in what
-// plays: the filter when it plays; with none playing, the host, and a kept
-// filter too. After a failed load with no filter kept there is none, with
-// one input and one output too (PLUG-23, jrp, 7 November 2026).
+// plays: the filter when it plays; with none playing, the host. A kept filter
+// that does not suit the host has none (PLUG-84, jrp, 6 December 2026), nor
+// is there one after a failed load with no filter kept, with one input and
+// one output too (PLUG-23, jrp, 7 November 2026).
 bool has_dry(const Context& x, const Model& m) {
     const auto& h = m.host;
-    const bool host_equal = h.inputs == h.outputs;
     if (m.filter) {
         const auto& c = configuration(x.filters, *m.filter);
-        const bool equal = c.input_channels == c.output_channels;
-        return mismatch(c, h) ? host_equal && equal : equal;
+        return !mismatch(c, h) && c.input_channels == c.output_channels;
     }
-    return host_equal && !m.failed;
+    return h.inputs == h.outputs && !m.failed;
 }
 Audible audible(const Context& x, const Model& m) {
     const auto& h = m.host;

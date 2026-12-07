@@ -151,8 +151,8 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
                     {"--sample-rate, --input-channels and --output-channels cannot choose from a "
                      ".vstpreset",
-                     "A .vstpreset already holds one filter; these options choose an entry from "
-                     "a configuration list.",
+                     "A .vstpreset is converted as it is, whether it holds one filter or a whole "
+                     "list; these options choose an entry from a configuration list file.",
                      "Leave out those options, or make the preset from the configuration list.",
                      {}});
             try {

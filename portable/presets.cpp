@@ -168,6 +168,8 @@ vst3::ControllerState filter_name(std::string identity, std::string_view file_na
     return {std::string(file_name), std::move(identity)};
 }
 std::string filter_identity(const HostState& state) {
+    if (state.list) // EDGE-1: the name belongs to the list, whichever entry plays.
+        return filter_identity_text(list_identity(*state.list));
     return state.configuration ? filter_identity_text(configuration_identity(*state.configuration))
                                : std::string();
 }
@@ -581,6 +583,24 @@ void check_writable(Format format, const HostState& state, std::string_view name
              "silence.",
              "Make the preset from the IR, .cfg or configuration list instead.",
              {}});
+    // EDGE-1: a list kept whole (a .vstpreset or AU preset a plug-in saved
+    // from a list). Each LV2 plug-in has fixed channel counts and the
+    // entries' differ, so which plug-in it is for would be a guess.
+    if (state.list) {
+        if (format == Format::lv2)
+            throw detail::AdvisedError<std::invalid_argument>(
+                {"this preset holds a configuration list, so it cannot become an LV2 preset",
+                 "Each LV2 preset belongs to the LV2 plug-in for its channel counts, which never "
+                 "change, and the list's entries have different counts, so the plug-in it is for "
+                 "cannot be known.",
+                 "Make the LV2 preset from the configuration list itself, with --sample-rate, "
+                 "--input-channels and --output-channels choosing its entry, or from one of its "
+                 "filters.",
+                 {}});
+        if (auto why = host_state_size_error(state); !why.empty())
+            throw detail::AdvisedError<std::invalid_argument>(why);
+        return;
+    }
     if (!state.configuration) {
         if (format == Format::lv2)
             throw detail::AdvisedError<std::invalid_argument>(
