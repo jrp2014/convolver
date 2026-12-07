@@ -275,10 +275,10 @@ class Effect final : public ausdk::AUBase {
     // last line: each episode counts.
     void log_faults(const std::string&) noexcept;
     // Under `control_`, after the control side changes anything: publishes
-    // a new diagnostics snapshot and the Status value, and tells the
-    // processor whether a load failure holds Render's Fault signal (it
-    // comes first); notify_status() then tells listeners, outside the lock,
-    // as they may call back into the unit.
+    // a new diagnostics snapshot and the Status value (the HostFilter call
+    // that changed a failure has held Render's Fault signal to match);
+    // notify_status() then tells listeners, outside the lock, as they may
+    // call back into the unit.
     void update_status() noexcept;
     void notify_status() noexcept;
     // PLUG-39 step 4a: what the Status and the window's report show, taken

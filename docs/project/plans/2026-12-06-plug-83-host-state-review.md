@@ -198,6 +198,28 @@ which request run() answered and what the playing processor holds; and
 VST3's generation and stamps order changes between the processor and the
 controller. `HostRequest::number`'s comment in `host.hpp` gives each reason.
 
+## PLUG-86 outcome
+
+On 7 December 2026: one precedence, `host_status_value()`, now decides
+everything that depends on whether a failure is shown. `failure_shown()`,
+the report's `held()` and `waits()` (which choose the log's wording), and
+the audio side's held fault signal all derive from it, so a kept filter
+that does not suit (Mismatch) and a failed load hold and word the same way
+in the status, the log and the audio thread. The `HostFilter` calls that
+change a failure (`load()`, `fail_request()`, `fail_activation()` and the
+new `confirm()`) hold the playing processor's fault signal themselves, so
+the VST3 and AU adapters no longer call `hold_fault_signal()` after them.
+
+Three records stay apart because each answers a different question:
+`failure()` is why the instance plays silence, a failure found at a start
+coming first; `shown_failure()` is that failure as the status and the
+window show it, without one a waiting filter found at a start; and
+`rejection()` is why the newest request failed, which the log names even
+while a failure found at a start comes first. LV2's status port has no
+Mismatch value, so a kept LV2 filter that does not suit still shows Load
+failed there while the log says it is kept; whether to add a value is
+LV2-12, for jrp.
+
 ## Inventory
 
 Each table gives the state or transition, why it exists (the host behaviour,

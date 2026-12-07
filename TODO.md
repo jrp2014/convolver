@@ -118,7 +118,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
-| **PLUG-85**, **PLUG-86** | One ordering for the newest request; the status from one derivation | EDGE-1 part 1 |
 | **PLUG-89** | The adapters' own flags against the shared records | EDGE-1 part 2 |
 | **PLUG-87** | A simpler search for Estimated's figure | Measurements, with the performance step |
 | **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
@@ -133,6 +132,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | The rest of **PLUG-25** | Marking a host rate as not yet confirmed | Whether to mark it |
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
+| **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -303,12 +303,6 @@ done once for all three formats:
   why each exists, a first verdict and the follow-up items PLUG-84 to
   PLUG-89 in order. **Done when** each follow-up is done or decided, and
   the plan is archived.
-- [ ] **PLUG-86 — The status, log and audio side from one derivation.**
-  `failure()`, `shown_failure()`, `rejection()`, `failure_shown()`, the
-  fault report's `held` and `waits`, and the value passed to
-  `hold_fault_signal()` after every load; LV2's status port for Mismatch.
-  **Done when** they derive from `host_status_value()` and one failure
-  accessor, and `native.host` `status_lines` passes unchanged.
 - [ ] **PLUG-87 — A simpler search for Estimated's figure, if measurements
   allow.** One queue per plug-in binary, keyed by the filter, in place of
   a thread per instance, the cross-instance claim and the slot limit.
@@ -328,6 +322,15 @@ done once for all three formats:
 
 LV2 (Linux first; also PipeWire system audio):
 
+- [ ] **LV2-12 — Mismatch on the LV2 status port.** The port's values
+  (Running, No filter, Load failed, Loading, Fault) come from before
+  DIAG-28's Mismatch, so a kept LV2 filter that does not suit the
+  instance's fixed rate or ports shows Load failed on the port while the
+  log says it is kept and saved (PLUG-86). A sixth value changes the port's
+  range and labels in the plug-in's description, which hosts show.
+  **Done when** jrp has decided and, if he wants it, the port shows
+  Mismatch, `lv2lint` and the LV2 tests pass, and the
+  [LV2 port table](docs/use/plugins.md#lv2-ports) says so.
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.

@@ -293,7 +293,7 @@ OSStatus Effect::Initialize() {
 
 std::string Effect::activation_failed(const std::exception* error) noexcept {
     try {
-        filter_.fail_activation(error);
+        filter_.fail_activation(error, host());
         const auto& f = filter_.failure();
         return f ? detail::advice_line(failure_message(*f)) : std::string();
     } catch (...) { // Out of memory for the message: nothing more to keep.

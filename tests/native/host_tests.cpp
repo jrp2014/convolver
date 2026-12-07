@@ -2489,7 +2489,7 @@ void processing_faults() {
     f.load(HostState{loud}, layout);
     require(host_status(f, layout).status == HostStatus::active, "playing before observing");
     const auto fresh = f.observe(host.faults());
-    require(fresh.faults.output_overflow == 1 && !fresh.changed && !fresh.held &&
+    require(fresh.faults.output_overflow == 1 && !fresh.changed && !fresh.held() &&
                 f.faults().output_overflow == 1,
             "observe");
     auto line = host_status(f, layout);
@@ -2587,7 +2587,7 @@ void processing_faults() {
     HostFaults one;
     one.invalid_call = 1;
     const HostFaultReport braced{every, true};
-    require(braced.faults.total() == 7 && braced.changed && !braced.held && braced.any(),
+    require(braced.faults.total() == 7 && braced.changed && !braced.held() && braced.any(),
             "HostFaultReport{faults, changed}");
     require(fault_message(HostFaultReport{one}).find("host's developers") != std::string::npos,
             "HostFaultReport{faults}");
@@ -2628,7 +2628,7 @@ void processing_faults() {
     require(window.faults.rejected_input == 1 && window.changed && !h.faults().any() &&
                 host_status(h, layout).status == HostStatus::active,
             "a fault counted while the replacement was prepared is shown against it");
-    require(!window.held, "no load failure holds the report");
+    require(!window.held(), "no load failure holds the report");
     // Its log text must not claim the status shows it.
     const auto changed = fault_message(window);
     require(changed.find("around a filter change") != std::string::npos &&
@@ -2655,12 +2655,14 @@ void processing_faults() {
     } catch (const std::invalid_argument&) {
     }
     require(h.failure_shown(), "failure_shown");
-    p.hold_fault_signal(h.failure_shown());
+    // PLUG-86: fail_request(), which every adapter calls after a refusal,
+    // holds the signal itself, with a filter playing too.
+    h.fail_request(&p);
     play(nan);
     require(!p.fault_to_signal() && p.faults_since_clear(), "Fault signalled over Load failed");
     // Nor does the log say Fault shows (the 0.5.2 review).
     const auto held = h.observe(p.faults());
-    require(held.held && held.faults.rejected_input == 1 && !held.changed &&
+    require(held.held() && held.faults.rejected_input == 1 && !held.changed &&
                 host_status(h, layout).status == HostStatus::load_failed,
             "a fault after a rejected replacement");
     const auto held_text = fault_message(held);
@@ -2669,9 +2671,8 @@ void processing_faults() {
                 held_text.find("status shows Audio fault") == std::string::npos &&
                 held_text.find("invalid samples") != std::string::npos,
             "the log says the status shows Audio fault over Load failed");
-    h.load(HostState{mono()}, layout, {}, {}, &p);
+    h.load(HostState{mono()}, layout, {}, {}, &p); // Releases the signal itself.
     require(!h.failure_shown(), "an accepted load clears failure_shown");
-    p.hold_fault_signal(h.failure_shown());
     play(nan);
     require(p.fault_to_signal(), "signal not released after an accepted load");
     // An accepted load that restores a saved failure holds the signal itself,

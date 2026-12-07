@@ -263,8 +263,8 @@ void Effect::update_status() noexcept {
         // PLUG-39 step 4a: one snapshot of the control side, built whole and
         // then published, so a reader never mixes two generations. Copying
         // the HostFilter shares the accepted filter rather than copying it.
-        if (settling_.playing()) // PLUG-27: the host renders the filter.
-            filter_.confirm();
+        if (settling_.playing())     // PLUG-27: the host renders the filter.
+            filter_.confirm(host()); // Holds Render's Fault signal to match.
         auto next = std::make_shared<const Diagnostics>(Diagnostics{
             filter_, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
@@ -275,8 +275,8 @@ void Effect::update_status() noexcept {
         }
         // `next` now holds the old snapshot, released here on this control
         // thread, or later by a reader still holding it, never by Render.
-        if (host()) // Render must not show Fault over a load failure.
-            host()->hold_fault_signal(filter_.failure_shown());
+        // PLUG-86: Render's Fault signal was held to match by the
+        // HostFilter call that changed the failure shown.
         Globals()->SetParameter(status_parameter, static_cast<AudioUnitParameterValue>(status),
                                 true);
     } catch (...) { // Out of memory: the previous snapshot and status stay.

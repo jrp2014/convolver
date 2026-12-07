@@ -425,8 +425,7 @@ tresult Processor::activate(TBool state) {
 }
 void Processor::record_activation_failure(const std::exception* error) noexcept {
     try {
-        filter_.fail_activation(error);
-        hold_fault_signal();
+        filter_.fail_activation(error, host());
         if (const auto& f = filter_.failure())
             log(detail::advice_line(failure_message(*f)));
     } catch (...) { // Out of memory for the message: nothing more to keep.
@@ -499,10 +498,6 @@ void Processor::observe_skipped(bool now) noexcept {
         }
     }
 }
-void Processor::hold_fault_signal() const noexcept {
-    if (host())
-        host()->hold_fault_signal(filter_.failure_shown());
-}
 void Processor::write_log() noexcept {
     try {
         // CI-87: until the lines taken are written. Otherwise the estimator's
@@ -535,11 +530,10 @@ HostStatusLine Processor::status_locked() const {
 void Processor::confirm_playing() {
     if (!settling_.playing()) // PLUG-27: the host plays the filter.
         return;
-    filter_.confirm();
     // ROBUST-14 (the independent review): confirming can show a kept
     // filter's wait for settings that suit it (Mismatch), which comes before
-    // Audio fault.
-    hold_fault_signal();
+    // Audio fault, so the processor's fault signal is held to match.
+    filter_.confirm(host());
 }
 HostStatusLine Processor::status() {
     const Locked lock(*this);
@@ -875,8 +869,8 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
                 host()->play(c);
         },
         request, host(), check);
-    // Nothing from here on can throw: the request is accepted.
-    hold_fault_signal();
+    // Nothing from here on can throw: the request is accepted, and load()
+    // has held the fault signal to match (`counting`).
     publish_timing();
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
@@ -917,9 +911,8 @@ void Processor::refused() noexcept {
     // A failed first load plays silence rather than the unfiltered input,
     // without allocating: memory may have run out (ROBUST-3), maybe before
     // the failure could be recorded (ROBUST-7).
-    filter_.fail_request(host());
+    filter_.fail_request(host()); // Holds the fault signal to match, too.
     publish_timing();
-    hold_fault_signal();
     try {
         log(rejected_line(filter_, host() != nullptr, bypass_.load()));
     } catch (...) { // Out of memory for the line: it is dropped.

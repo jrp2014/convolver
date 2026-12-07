@@ -1553,7 +1553,8 @@ void awaiting_validation() {
     auto s = host_status(f, std::nullopt, true, {});
     require(f.awaiting() && s.status == HostStatus::unchecked && s.text == waiting,
             "chosen before any start: " + s.text);
-    static_cast<void>(test::started(f, placeholder));
+    // The processor that plays, as an adapter's start() builds it.
+    HostProcessor playing(test::started(f, placeholder), 64, HostSettings{}, placeholder.inputs);
     s = host_status(f, placeholder, true, {});
     auto r = host_report(f, facts(placeholder));
     require(f.waiting() && f.failure() && !f.shown_failure() && s.status == HostStatus::unchecked &&
@@ -1568,7 +1569,7 @@ void awaiting_validation() {
     HostFaults fault;
     fault.rejected_input = 1;
     auto observed = f.observe(fault);
-    require(!f.failure_shown() && !observed.held &&
+    require(!f.failure_shown() && !observed.held() &&
                 host_status(f, placeholder, true, {}).status == HostStatus::fault,
             "a fault while a chosen file awaits validation was held");
     // DIAG-28: the window, the Status parameter and the log name the same
@@ -1580,7 +1581,13 @@ void awaiting_validation() {
                     contains(logged, "The status shows Audio fault until"),
                 "window and log disagree on a fault: " + fault_report.status_name + " | " + logged);
     }
-    f.confirm();
+    playing.hold_fault_signal(f.failure_shown()); // As start() leaves it: not held.
+    playing.refuse_call();
+    require(playing.fault_to_signal(), "a fault while it waits was not signalled");
+    // PLUG-86: confirm() holds the processor's signal itself, as confirming
+    // shows the wait (Mismatch), which comes before Audio fault.
+    f.confirm(&playing);
+    require(!playing.fault_to_signal(), "confirming did not hold the fault signal");
     s = host_status(f, placeholder, true, {});
     require(!f.waiting() && s.status == HostStatus::mismatch &&
                 s.text.rfind("Silent, waiting for 48000 Hz", 0) == 0 &&
@@ -1594,7 +1601,7 @@ void awaiting_validation() {
     const auto held = fault_message(observed);
     const std::string shown_word =
         host_status_names[static_cast<std::size_t>(host_status(f, placeholder, true, {}).status)];
-    require(f.failure_shown() && observed.held && observed.waits && shown_word == "Mismatch" &&
+    require(f.failure_shown() && observed.held() && observed.waits() && shown_word == "Mismatch" &&
                 host_report(f, facts(placeholder)).status_name == shown_word &&
                 contains(held, "The status shows " + shown_word + " instead of Audio fault") &&
                 !contains(held, "Load failed"),
