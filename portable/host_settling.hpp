@@ -14,8 +14,8 @@
 // - check(): what a request that does not suit that configuration means
 //   (HostFilter::load()'s HostLoadCheck); a chosen single filter is read for
 //   that configuration only when it is settled (any answer but
-//   keep_until_suited), while a
-//   configuration list always chooses its entry for known() (PLUG-27).
+//   keep_until_suited); a configuration list is kept whole and chooses its
+//   entry at each start (EDGE-1).
 //
 // A file chosen in the window follows one rule in both formats (PLUG-27,
 // jrp, 20 November 2026): it is refused for not suiting the host only while

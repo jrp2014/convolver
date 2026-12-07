@@ -6,6 +6,7 @@
 #include "convolver/engine.hpp"
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <stdexcept>
 
 namespace convolver::detail {
@@ -16,6 +17,28 @@ struct TrueStereoRoute {
 // right to right (Steinberg's REVerence, SIR3, IR.lv2's convert4chan).
 inline constexpr std::array<TrueStereoRoute, 4> true_stereo_routes{
     {{0, 0}, {0, 1}, {1, 0}, {1, 1}}};
+// EDGE-1: whether `c` has the shape decode_audio_filter() gives an IR file
+// read as it is: N inputs and N outputs, all undelayed (no delays listed is
+// none), and path i taking
+// input i to output i at unity, so the default routings (as_true_stereo())
+// may lay it out. A saved list's entry marked as such a file is refused
+// unless it has this shape.
+inline bool read_as_is(const Configuration& c) noexcept {
+    const auto n = c.input_channels;
+    if (n == 0 || c.output_channels != n || c.paths.size() != n)
+        return false;
+    for (const auto* delays : {&c.input_delays, &c.output_delays})
+        for (const auto d : *delays)
+            if (d != 0)
+                return false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& p = c.paths[i];
+        if (p.inputs.size() != 1 || p.outputs.size() != 1 || p.inputs[0].channel != i ||
+            p.outputs[0].channel != i || p.inputs[0].gain != 1 || p.outputs[0].gain != 1)
+            return false;
+    }
+    return true;
+}
 // The four paths of a four-channel IR file read as it is (path i holds the
 // file's channel i) routed as true stereo, on two channels. Not for the
 // audio thread.

@@ -144,7 +144,8 @@ The filter is copied byte for byte, and the new presets take the name
 describes. The preset must be one of Convolver's: a
 preset for another plug-in is refused. Presets saved by a host (which add the
 host's own data) are accepted. The list options do not apply, since the preset
-already holds one filter. A preset a host saved also keeps the VST3 plug-in's
+is converted as it is: one filter, or a whole configuration list the plug-in
+kept, which converts to an `.aupreset` but not to an LV2 preset. A preset a host saved also keeps the VST3 plug-in's
 Gain, Gain mode, Mix and Latency: a `.vstpreset` made from it applies them, while
 an `.aupreset` or LV2 preset made from it carries them but its plug-in
 ignores them there.
@@ -264,7 +265,7 @@ The problems, with what lies behind them:
 | `NAME: … saved by a newer version of Convolver` | The `.vstpreset` came from a later Convolver than this tool. Update Convolver, then convert it again |
 | `NAME: it is not a VST3 preset`, `… is damaged` | Only a `.vstpreset` that holds a Convolver filter can be converted: one saved from Convolver's VST3 plug-in, or made by this tool |
 | `NAME: a VST3 preset, not a filter …`, `… an Audio Unit preset (.aupreset), not a filter …` | `convolver` and the plug-in windows take an IR file, `.cfg` or configuration list as the filter. Load a `.vstpreset` through the host's preset menu (or Convolver's window, for one whose name ends in `.vstpreset`), and an `.aupreset` through the host's Audio Unit preset menu |
-| `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` already holds one filter: leave out those options |
+| `--sample-rate, --input-channels and --output-channels cannot choose from a .vstpreset` | A `.vstpreset` is converted as it is, one filter or a whole list: leave out those options |
 | `the preset name given with --name is N bytes long; a preset keeps at most 200` | Every preset stores its name with the filter, for Convolver's window. Give a shorter one with `--name` |
 | `the preset name given with --name contains control characters`, `… cannot be stored` | Give a plain name, without tabs or line breaks, with `--name` |
 | `the preset name (by default the file name) contains control characters`, `… cannot be stored` | AU and LV2 presets store a name, by default the first AU or LV2 file name. Give a plain one with `--name` |

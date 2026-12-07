@@ -732,19 +732,20 @@ int main() {
                     bad[4 * word + i] = static_cast<std::byte>((value >> (8 * i)) & 0xff);
                 rejects([&] { (void)decode_host_state(bad); });
             };
-            refuses_to_read(1, 5);        // Flag 16 in version 5.
-            refuses_to_read(2, 0);        // Version 6 without flag 16.
-            refuses_to_read(2, 17);       // A list and a filter.
-            refuses_to_read(2, 20);       // A list and a failed load.
-            refuses_to_read(4, 1);        // One entry.
-            refuses_to_read(4, 257);      // More than 256.
-            refuses_to_read(25, 1);       // Position 1 again.
-            refuses_to_read(6, 4);        // An unknown kind.
-            refuses_to_read(6, 2);        // B-format without a sound file.
-            refuses_to_read(7, 0);        // An empty label.
-            refuses_to_read(7, 256);      // A label longer than 255 bytes.
-            refuses_to_read(9, 0x6700);   // Padding that is not zero.
-            refuses_to_read(10, 7000000); // An entry's rate above the limit.
+            refuses_to_read(1, 5);           // Flag 16 in version 5.
+            refuses_to_read(2, 0);           // Version 6 without flag 16.
+            refuses_to_read(2, 17);          // A list and a filter.
+            refuses_to_read(2, 20);          // A list and a failed load.
+            refuses_to_read(4, 1);           // One entry.
+            refuses_to_read(4, 257);         // More than 256.
+            refuses_to_read(25, 1);          // Position 1 again.
+            refuses_to_read(6, 4);           // An unknown kind.
+            refuses_to_read(6, 2);           // B-format without a sound file.
+            refuses_to_read(7, 0);           // An empty label.
+            refuses_to_read(7, 256);         // A label longer than 255 bytes.
+            refuses_to_read(9, 0x6700);      // Padding that is not zero.
+            refuses_to_read(10, 7000000);    // An entry's rate above the limit.
+            refuses_to_read(41, 0x3f000000); // A sound file not as read (gain .5).
             {
                 auto trailing = wire;
                 trailing.insert(trailing.end(), 4, std::byte{0});

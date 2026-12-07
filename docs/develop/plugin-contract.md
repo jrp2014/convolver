@@ -313,9 +313,14 @@ format changes without being chosen again.
   some host would play: for each rate the list names and every count from
   1 to 8 inputs and outputs, the winner of the rule below. A second walk
   decodes only those, as a chosen entry is decoded; a file that changed in
-  between refuses the list. So an entry after another with the same rate
-  and counts is never read, and its IR need not be there, while a missing
-  or unreadable IR in an entry some host would play refuses the list. A
+  between refuses the list. So every entry file must be there and
+  readable (the first walk reads each `.cfg` and each IR file used
+  directly), but the IRs a `.cfg` names are opened only for an entry some
+  host would play: those of a `.cfg` after another with the same rate and
+  counts need not be there, while a missing or unreadable one in an entry
+  some host would play refuses the list. Before EDGE-1 a plug-in, like the
+  command line, stopped at the chosen entry, so a missing entry file after
+  it stopped nothing. A
   list with no entry for 1 to 8 channels is refused naming its entries,
   and one that keeps more than 256 is refused (the state's cap). A list
   that keeps one entry is that filter, saved as a single filter; a
@@ -323,7 +328,9 @@ format changes without being chosen again.
   host is known to give two inputs and two outputs, as a file chosen alone.
 - **Choosing the entry** (`detail::pick_entry()` in
   [`list_selection.hpp`](../../portable/list_selection.hpp), the one rule the
-  import, the loader and `HostFilter` share): an exact rate and channel
+  import and `HostFilter` share; the loader that the command line,
+  `--inspect` and a single file chosen in a plug-in use shares its default
+  routings, `candidate_layout()` and `default_layout()`): an exact rate and channel
   match; otherwise (PLUG-33) the entry at the host's rate and outputs with
   the most inputs below the host's; otherwise a default routing (EDGE-3:
   one channel on each channel, a four-channel IR file as true stereo unless
@@ -334,8 +341,8 @@ format changes without being chosen again.
   needs is the new entry's. Every entry's figures are found when the list
   is accepted, and each estimate is kept with its entry
   (`remember_gains()`), so returning to an entry needs no new search. A
-  list accepted again (the same entries, compared in full) plays on with
-  its history (PLUG-38).
+  list accepted again whose chosen entry is the filter playing, compared
+  in full, plays on with its history (PLUG-38).
 - **No entry fits.** The list is kept or refused as a single filter that
   does not suit (PLUG-84 and PLUG-42 above): kept, it plays silence with no
   dry share, Mismatch. The message names the list's entries, up to eight,
@@ -348,7 +355,13 @@ format changes without being chosen again.
 - **What is shown and saved.** The log's loaded line says how many entries
   the list keeps and which plays ("… (the list's entry 2, as true
   stereo)"); the window's "List entry" reference line names the entry, its
-  place and the number kept, and whether none fits. Saving writes the
+  place and the number kept, and whether none fits. Before the host's
+  settings are known no entry is chosen, so Status says "Configuration list
+  loaded (2 entries); waiting for audio settings from the host to choose
+  one.", the List entry line says none is chosen yet, the facts under the
+  filter's name give the entries' rates and channels, and no entry's
+  routing, tail or headroom is shown (`native.host_report` `kept_list`).
+  Saving writes the
   whole list, state version 6 ([state format](plugin-state-format.md#host-state)),
   never which entry played. `filter_identity` and name offers use the
   list's identity (`list_identity()`). An LV2 preset cannot hold a list,

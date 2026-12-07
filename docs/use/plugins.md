@@ -225,7 +225,8 @@ entry the [command-line tool](command-line.md) would choose, with the
 plug-in's own [channels](#channels) rule (fewer inputs than the host gives)
 and the default routings (a mono IR file on each channel, a four-channel
 IR file as true stereo). An entry after another for the same rate and
-channels is never used, so its files need not be there. Each time the host
+channels is never used. Every file the list names must be there, but the IR
+files named inside a `.cfg` that is never used need not be. Each time the host
 starts the plug-in, it plays the entry for the host's rate and channels.
 The Convolver log (for LV2, the host's log) and the window's **Technical
 details** (List entry) say which entry plays. It does not matter whether the host has played yet when
@@ -240,8 +241,9 @@ even on another computer without the files.
 If no entry suits the host, the plug-in plays silence and Status reads
 Mismatch; the message lists the entries and says which host setting would
 play one ([when a filter does not fit](#when-a-filter-does-not-fit)). A list
-is refused when it is chosen if an entry that could play has a missing or
-unreadable IR file, if no entry has 1 to 8 inputs and outputs, or if it
+is refused when it is chosen if a file it names is missing or unreadable, if
+an entry that could play has a missing or unreadable IR file, if no entry
+has 1 to 8 inputs and outputs, or if it
 keeps more than 256 entries. A list that keeps a single entry is saved as
 that filter. Convolver 1.0 and earlier refuse a project or preset holding a
 whole list, as saved by a newer version.

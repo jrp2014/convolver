@@ -22,7 +22,6 @@
 #include "filter_file.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
-#include "recent_files.hpp"
 #include "window_model.hpp"
 #include <algorithm>
 #include <atomic>
@@ -1283,7 +1282,7 @@ void chosen_before_rendering() {
     unit.uninitialize();
     // Nothing rendered: a list is kept whole, as a single filter is.
     check(choose(unit, (folder / "rates.txt").string()), "a list chosen before the host rendered");
-    require(unit.saved().list, "the list chosen before rendering is not what is saved");
+    require(unit.saved().list != nullptr, "the list chosen before rendering is not what is saved");
     // Stopped: another single filter is kept too.
     check(choose(unit, (folder / "hall.wav").string()), "a second file chosen while stopped");
     auto saved = unit.saved();
@@ -1316,7 +1315,7 @@ void chosen_before_rendering() {
     render_block(unit, 2, 2);
     unit.uninitialize();
     check(choose(unit, (folder / "rates.txt").string()), "the list refused after rendering");
-    require(unit.saved().list, "the list chosen after rendering is not what is saved");
+    require(unit.saved().list != nullptr, "the list chosen after rendering is not what is saved");
     // While the host renders, a 44.1 kHz file is refused; the list's filter
     // stays.
     check(unit.initialize(), "48 kHz initialization again");

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 // EDGE-3, EDGE-1: which of a list's entries plays for a sample rate and
-// channel counts, written once for the loader (config.cpp), a list's import
-// (filter_file.cpp) and each host start of a list kept whole (host.cpp), so
-// the three never choose differently. Private to Convolver.
+// channel counts, written once for a list's import (config.cpp's
+// import_configuration_list()) and each host start of a list kept whole
+// (host.cpp), so the two never choose differently; the loader
+// (load_configuration()) shares the default routings, candidate_layout()
+// and default_layout(). Private to Convolver.
 #include <cstddef>
 #include <optional>
 #include <span>

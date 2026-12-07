@@ -118,10 +118,13 @@ file from playing as true stereo. Which entry plays is never saved. The
 header before the entry count is version 5's, so
 `decode_host_state_header()` reads it unchanged. The size limit counts every
 entry, label and position, with the 4 KiB room for the name and settings
-kept once for the whole list; a list that would not fit is refused when it
-is imported, with list wording in `host_state_size_error()`. Decoding refuses
-a count outside 2 to 256, positions out of order, unknown kind bits, an empty
-label, a damaged one or nonzero padding, any entry's filter that fails the
+kept once for the whole list; a list that would not fit is refused when
+`HostFilter::load()` accepts it, before anything changes, with list wording
+in `host_state_size_error()`. Decoding refuses a count outside 2 to 256,
+positions out of order, unknown kind bits, an empty label, a damaged one or
+nonzero padding, an entry marked as an IR file whose filter is not shaped as
+one read as it is (`detail::read_as_is()`: N inputs, N outputs, path i from
+input i to output i at unity, no delays), any entry's filter that fails the
 checks a single filter meets, and trailing bytes, and checks each count
 against the bytes left before allocating (`native.state`).
 

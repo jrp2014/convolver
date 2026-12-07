@@ -13,6 +13,7 @@
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "window_model.hpp"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cfenv>
@@ -1731,6 +1732,29 @@ void kept_list() {
     f.activate(std::move(start));
     require(f.list_entry()->label == "stereo48.cfg" && f.snapshot().list == list,
             "a start at 48 kHz stereo does not play the stereo entry");
+    // Restored before the host's settings are known: no entry is chosen
+    // yet, so neither Status nor the window names one (the review of
+    // 5f19c07), and the facts describe the entries kept.
+    HostFilter unknown(8);
+    unknown.load(state, std::nullopt);
+    s = host_status(unknown, std::nullopt, true, {});
+    require(s.text == "Configuration list loaded (2 entries); waiting for audio settings from "
+                      "the host to choose one.",
+            "status before the host is known: " + s.text);
+    r = host_report(unknown, facts(std::nullopt));
+    const auto fact = [&](const std::string& label) -> std::string {
+        for (const auto& [name, value] : r.reference)
+            if (name == label)
+                return value;
+        return {};
+    };
+    require(
+        fact("List entry") ==
+                "none yet: chosen when the host starts the plug-in (the list keeps 2 entries)" &&
+            r.filter_rate == "48000 Hz" && contains(r.filter_channels, ", ") &&
+            std::none_of(r.audio.begin(), r.audio.end(),
+                         [](const HostFact& a) { return a.label == "Routing"; }),
+        "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
 }
 
 // PLUG-39 step 5: the report's one encoding for a format's transport (the

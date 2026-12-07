@@ -576,6 +576,25 @@ void list_import(const fs::path& dir) {
                               detail::libsndfile_files(), why) &&
                 has(why.message.problem, "the list keeps 257 entries, more than a plug-in saves"),
             "a list keeping 257 entries: " + detail::advice_text(why.message));
+    // An entry marked as an IR file that is not shaped as one read as it is
+    // (decoding refuses it; here built directly) is never laid out as true
+    // stereo: on two channels nothing fits, and on its own four it plays.
+    Configuration odd{44100, 4, 4, 0, {}, {}, {}};
+    for (std::size_t c = 0; c < 5; ++c)
+        odd.paths.push_back({{1.f}, {{c % 4, 1.f}}, {{c % 4, 1.f}}});
+    HostState odd_state;
+    odd_state.list = std::make_shared<const HostList>(
+        HostList{{1, true, false, "odd.wav", std::make_shared<const Configuration>(odd)},
+                 {2, false, false, "b.cfg",
+                  std::make_shared<const Configuration>(
+                      Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}})}});
+    HostFilter odd_filter;
+    odd_filter.load(std::move(odd_state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
+                    HostLoadCheck::keep_until_suited);
+    require(odd_filter.activation(HostLayout{44100, 2, 2}).failure.has_value(),
+            "an entry not shaped as an IR file played as true stereo");
+    const auto own = odd_filter.activation(HostLayout{44100, 4, 4});
+    require(!own.failure && own.entry == 0, "an odd IR-file entry on its own channels");
 }
 
 // DIAG-7: a name with characters from no single Windows ANSI code page

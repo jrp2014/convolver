@@ -55,7 +55,8 @@
   survivors: `au.adapter` `layout_probe_before_restore`'s zero-frame probe
   (no restore depends on what rendered; the probe case before it still
   checks that a JUCE probe does not turn the project's filter into a
-  failure), and Codex's "same bytes accepted at 44.1 kHz" in `vst3.adapter`
+  failure, and `au.editor` `chosen_before_rendering`'s zero-frame render
+  checks the same rule, `HostSettling::played()`), and Codex's "same bytes accepted at 44.1 kHz" in `vst3.adapter`
   `refused_state_keeps_parameters` (the 9-input refusal keeps the
   parameters through the same `setState` call). LV2's wrong-output
   refusals in `lv2.adapter` `status_and_log` now refuse a 9-input filter

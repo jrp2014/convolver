@@ -22,11 +22,14 @@
   channels would play one. Before, such a list was refused when chosen, and
   a list chosen before the host had played was refused with "Play audio
   once…" and read again once the window saw the host playing (PLUG-40);
-  both are gone, as the entry is now chosen at each start. A list whose
-  entry some host would play has a missing or unreadable IR file is now
-  refused when chosen, even if the host's current entry is another; an IR
-  of an entry no host would play (after one for the same rate and
-  channels) still need not be there. A list keeping more than 256 entries,
+  both are gone, as the entry is now chosen at each start. A plug-in now
+  reads the whole list when it is chosen, so a list is refused if any
+  `.cfg` or IR file it names is missing or unreadable, even one after the
+  entry the host plays (before, a plug-in stopped at that entry, as the
+  command line still does), and if an entry some host would play has a
+  missing or unreadable IR file; the IRs named by a `.cfg` no host would
+  play (after one for the same rate and channels) still need not be
+  there. A list keeping more than 256 entries,
   or none with 1 to 8 channels, is refused, saying why.
 - Plug-in state (EDGE-1): a project or preset holding a list of two or
   more entries is saved as state version 6, which Convolver 1.0 and earlier
@@ -41,7 +44,8 @@
   (`HostListEntry`: position, kind, label, filter), saved as CNVS version 6
   ([state format](../docs/develop/plugin-state-format.md#host-state)).
   `detail::pick_entry()` in `portable/list_selection.hpp` is the one rule
-  the loader, the import and `HostFilter` share;
+  the import and `HostFilter` share (the loader shares its default
+  routings);
   `detail::import_configuration_list()` walks a list twice, reading every
   entry's counts and then decoding only the entries kept. `HostFilter`
   finds every entry's figures at load, keeps each estimate with its entry,
@@ -51,6 +55,13 @@
   `take_unsettled_list()`, `list_waits()`, `played_with()`,
   `settings_now_known()`, `shown_failure_message()`, `retaken_list()`,
   VST3's `Processor::unchanged_state()` and the argument of `confirm()`.
+  A version 6 entry marked as an IR file must be shaped as one read as it
+  is (`detail::read_as_is()`), or the state is refused, and `HostFilter`
+  lays out no entry that is not, so damaged state cannot reach a default
+  routing (the independent review; `native.state`, `native.filter_file`
+  `list_import`, fuzz seed `list` and regression
+  `list-sound-file-not-as-read`). Before the host's settings are known,
+  Status and the window name no entry (`native.host_report` `kept_list`).
   The resolver's chosen sources now include the IRs of every entry a
   visitor chooses, so a list's watched files leave out IRs of entries it
   never uses. See [configuration lists](../docs/develop/plugin-contract.md#configuration-lists).

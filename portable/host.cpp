@@ -132,9 +132,13 @@ std::optional<ListPick> pick_list(const HostList& list, const HostLayout& host) 
         return std::nullopt;
     std::vector<detail::ListCandidate> entries;
     entries.reserve(list.size());
-    for (const auto& e : list)
+    // An entry not shaped as an IR file read as it is (refused when state is
+    // decoded) is never laid out by a default routing.
+    for (const auto& e : list) {
+        const bool as_file = e.sound_file && detail::read_as_is(*e.filter);
         entries.push_back({e.filter->sample_rate, e.filter->input_channels,
-                           e.filter->output_channels, e.sound_file, e.ambisonic});
+                           e.filter->output_channels, as_file, as_file && e.ambisonic});
+    }
     const auto pick = detail::pick_entry(entries, host.sample_rate, host.inputs, host.outputs);
     if (!pick)
         return std::nullopt;
@@ -923,8 +927,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 ListFilters f;
                 f.as_read = figures_for(e.filter, estimating);
                 const auto& c = *e.filter;
-                if (e.sound_file && !e.ambisonic && c.input_channels == 4 &&
-                    c.output_channels == 4 && c.paths.size() == 4)
+                if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
                     f.true_stereo = figures_for(
                         std::make_shared<const Configuration>(detail::as_true_stereo(c)),
                         estimating);
@@ -1755,6 +1758,13 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         const auto& c = filter.filter();
         if (!host && filter.awaiting()) { // PLUG-27, jrp's words (20 November 2026).
             line.text = "Filter selected. Waiting for the host's audio settings.";
+            break;
+        }
+        // EDGE-1: a list's entry is chosen at each start, so none is named
+        // before the host's settings are known.
+        if (!host && filter.list()) {
+            line.text = "Configuration list loaded (" + std::to_string(filter.list()->size()) +
+                        " entries); waiting for audio settings from the host to choose one.";
             break;
         }
         if (filter.waits_for_settings() && f) {

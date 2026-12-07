@@ -448,6 +448,9 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
     const auto& c = filter.filter();
     const auto& failure = filter.shown_failure();
     const int rate = host ? host->sample_rate : 0;
+    // EDGE-1: no entry of a list is chosen before the host's settings are
+    // known, so no entry's routing, tail or headroom is shown.
+    const bool unchosen = filter.list() && !host;
     if (!host) {
         // PLUG-44: one line, not two with the message's words again.
         // DIAG-26: a value of its own, capitalised as the others are; hosts
@@ -505,8 +508,9 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         audio.push_back(std::move(channels));
     }
 
-    // PLUG-44: with no filter there is no routing to show.
-    if (c) {
+    // PLUG-44: with no filter there is no routing to show; EDGE-1: nor
+    // before a list's entry is chosen.
+    if (c && !unchosen) {
         // A filter the host could not start stays accepted (it is saved),
         // but it does not play.
         const bool idle = failure && failure->silent;
@@ -576,14 +580,14 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
                           : tail_rate && facts.tail_frames * 20000.0 >= tail_rate
                               ? duration(facts.tail_frames, tail_rate)
                               : frames(facts.tail_frames);
-    const bool says_more =
-        c ? facts.tail_frames + 1 != longest_taps(*c) || (tail_rate && tail_rate != c->sample_rate)
-          : facts.tail_frames != 0;
+    const bool says_more = c && !unchosen ? facts.tail_frames + 1 != longest_taps(*c) ||
+                                                (tail_rate && tail_rate != c->sample_rate)
+                                          : facts.tail_frames != 0;
     if (says_more)
         audio.push_back({"Tail", ring_out, "", false,
                          "How long the output goes on after the input stops (the filter's tail)."});
 
-    if (c && filter.filter_peak() > 0) {
+    if (c && !unchosen && filter.filter_peak() > 0) {
         // As HostProcessor::process() applies them: Gain on the filtered
         // path only, then Mix adds the dry input at 1 - m (inputs and
         // outputs equal; otherwise Mix is 1). The bound is
@@ -761,7 +765,40 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_name = heading_name(accepted, "Saved filter (no name)"); // DIAG-28
     else
         r.filter_name = "No filter loaded";
-    if (c) {
+    // EDGE-1: before the host's settings are known no entry of a list is
+    // chosen, so the facts describe the entries kept, not one of them.
+    const bool unchosen = c && filter.list() && !facts.host;
+    if (unchosen) {
+        std::vector<std::string> rates, layouts;
+        std::size_t taps = 0;
+        int taps_rate = 0;
+        for (const auto& e : *filter.list()) {
+            const auto& f = *e.filter;
+            const auto add = [](std::vector<std::string>& to, std::string text) {
+                if (std::find(to.begin(), to.end(), text) == to.end())
+                    to.push_back(std::move(text));
+            };
+            add(rates, std::to_string(f.sample_rate) + " Hz");
+            add(layouts, arrow_ports(f.input_channels, f.output_channels));
+            if (const auto t = longest_taps(f); t > taps) {
+                taps = t;
+                taps_rate = f.sample_rate;
+            }
+        }
+        const auto joined = [](const std::vector<std::string>& parts) {
+            std::string text;
+            for (const auto& p : parts)
+                text += (text.empty() ? "" : ", ") + p;
+            return text;
+        };
+        r.filter_rate = joined(rates);
+        r.filter_channels = joined(layouts);
+        const auto length = duration(taps, taps_rate);
+        r.filter_taps = "up to " + std::to_string(taps) + " taps";
+        r.filter_length = length.empty() ? r.filter_taps : "up to " + length;
+        r.filter_identity = filter_identity_text(filter.saved_identity());
+        r.filter_saved_name = filter_file_name(accepted);
+    } else if (c) {
         r.filter_rate = std::to_string(c->sample_rate) + " Hz";
         r.filter_channels = arrow_ports(c->input_channels, c->output_channels);
         const auto taps = longest_taps(*c);
@@ -830,13 +867,18 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.reference.emplace_back("Filter source", filter_reference(accepted));
     // EDGE-1: which of a list's entries this start chose, and how many the
     // list keeps, so names that repeat can be told apart.
-    if (const auto* e = filter.list_entry())
+    if (unchosen)
+        r.reference.emplace_back("List entry",
+                                 "none yet: chosen when the host starts the plug-in (the list "
+                                 "keeps " +
+                                     std::to_string(filter.list()->size()) + " entries)");
+    else if (const auto* e = filter.list_entry())
         r.reference.emplace_back(
             "List entry", e->label + " (entry " + std::to_string(e->position) +
                               "; the list keeps " + std::to_string(filter.list()->size()) +
                               " entries" +
                               (filter.kept_unsuited() ? ", and none fits the host" : "") + ")");
-    if (c) {
+    if (c && !unchosen) {
         // PLUG-51: as the Routing fact plays it (EDGE-3's one-channel
         // filter on each of the host's channels, unless it does not play).
         const bool idle = filter.shown_failure() && filter.shown_failure()->silent;

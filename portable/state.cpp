@@ -2,6 +2,7 @@
 #include "advice.hpp"
 #include "bytes.hpp"
 #include "convolver/host.hpp"
+#include "true_stereo.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -179,6 +180,9 @@ void check_host_list(const HostList& list, bool with_other) {
             throw std::invalid_argument(damaged_list);
         last = e.position;
         validate_configuration(*e.filter);
+        // An IR file is kept as read; its default routings come from that.
+        if (e.sound_file && !detail::read_as_is(*e.filter))
+            throw std::invalid_argument(damaged_list);
     }
 }
 // Reads a state from bytes in memory (`data`) or, PERF-53, through `read`
