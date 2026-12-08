@@ -418,10 +418,13 @@ jobs:
   # Each case writes its image, Microsoft C++ runtime, files' SHA-256 and
   # result to the job summary.
   # A draft skips it, as it skips collect, so its matrix needs no draft
-  # limit from the scope job.
+  # limit from the scope job. It asks for collect's success itself:
+  # without a status check, GitHub skips a job when any job further up
+  # its chain was skipped, and an unsigned run always skips sign-macos
+  # and check-signed (run 47961024038).
   windows-images:
     needs: [scope, collect]
-    if: needs.scope.outputs.full == 'true'
+    if: needs.collect.result == 'success' && !cancelled() && needs.scope.outputs.full == 'true'
     name: Windows package (${{ matrix.platform }}, ${{ matrix.image }})
     strategy:
       fail-fast: false

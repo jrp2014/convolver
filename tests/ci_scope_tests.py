@@ -657,8 +657,16 @@ class Workflows(unittest.TestCase):
                     if needs.group(1) == 'scope':
                         gate = ADVISORY_GATE if (workflow.name, name) in ADVISORY else GATE
                         self.assertRegex(body, gate, name)
-                    # A job that runs despite a skipped dependency would undo the gate.
-                    self.assertNotRegex(body, OVERRIDE, name)
+                    # A job that runs despite a skipped dependency would undo the gate,
+                    # unless it asks for the success of every job it needs besides
+                    # scope, which is how a job gets past a skipped job further up
+                    # its chain (such as check-signed in an unsigned release run).
+                    if OVERRIDE.search(body):
+                        needed = [job.strip() for job in needs.group(1).strip('[]').split(',')]
+                        others = [job for job in needed if job != 'scope']
+                        self.assertTrue(others, name)
+                        for job in others:
+                            self.assertIn(f"needs.{job}.result == 'success'", body, name)
 
     def test_scope_jobs_carry_and_limit_drafts(self):
         """Every gated workflow's scope job can read earlier runs, marks a full
