@@ -1016,11 +1016,14 @@ audio side. Who may use a processor, and when a replaced one is freed
 format does it with `PlayingProcessor` (LV2 since LV2-10;
 [implementation map](architecture.md)):
 
-- **Every reader is protected.** Each call that uses the processor (VST3's
-  `process()` and `setProcessing()`, which hosts may call on different
-  threads; the Audio Unit's `Render`; LV2's `run()`) adopts the newest offer when it
-  starts and holds it, in a mark of its own, until it returns. Nothing a
-  mark holds is freed.
+- **Every reader is protected.** The one call in each format that uses the
+  processor (VST3's `process()`, the Audio Unit's `Render`, LV2's `run()`)
+  adopts the newest offer when it starts and holds it, in a mark of its
+  own, until it returns. Nothing a mark holds is freed. A reset the host
+  asks for on another thread (VST3's `setProcessing(true)`, which hosts may
+  call while `process()` runs; the Audio Unit's `Reset`) only stores a
+  request, which the reader carries out before its next block (ROBUST-18),
+  so nothing else uses the processor at the same time.
 - **The host reads the new latency at once.** The offered processor's
   latency is what `getLatencySamples()` and `GetLatency()` report from the
   moment it is offered, and the host is told in the same control call

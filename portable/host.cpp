@@ -133,7 +133,7 @@ std::optional<ListPick> pick_list(const HostList& list, const HostLayout& host) 
     std::vector<detail::ListCandidate> entries;
     entries.reserve(list.size());
     // An entry not shaped as an IR file read as it is (refused when state is
-    // decoded) is never laid out by a default routing.
+    // decoded or loaded, ROBUST-18) is never laid out by a default routing.
     for (const auto& e : list) {
         const bool as_file = e.sound_file && detail::read_as_is(*e.filter);
         entries.push_back({e.filter->sample_rate, e.filter->input_channels,
@@ -813,6 +813,17 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         "which takes more.",
                     {}},
                    request, carried);
+        // ROBUST-18: a list a saved state could not hold (an adapter's own
+        // mistake, as decoding and importing check the same) is refused
+        // before any entry is read.
+        if (list && !storable_host_list(*list))
+            refuse(HostFailureKind::state_unreadable,
+                   {"the list of filters is damaged: it has too few or too many entries, an "
+                    "entry without a filter, or one that cannot be saved",
+                    "The project or preset is damaged, or was not saved by Convolver.",
+                    "Choose the list again, then save the project.",
+                    {}},
+                   request, nullptr);
         if (list)
             for (const auto& e : *list)
                 if (!e.filter->input_channels || !e.filter->output_channels ||

@@ -519,11 +519,25 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                              AudioUnitElement element) {
-    // AU-21: AUBase::DispatchSetProperty tells listeners of a custom property
-    // it has set, walking their unlocked vector on the calling thread. The
-    // window sets load_property on the main thread; a host that passes it on
-    // from another is told on the main thread, in the global scope the
-    // property belongs to.
+    // AU-21: AUBase tells listeners on the calling thread, walking their
+    // unlocked vector: DispatchSetProperty of a custom property it has set,
+    // and (ROBUST-18) RestoreState of the present preset, which a host may
+    // restore from any thread. Each property this unit tells of on the main
+    // thread (AU-17) is told there, in the global scope they belong to.
+    if (!pthread_main_np() && scope == kAudioUnitScope_Global && element == 0) {
+        const std::uintptr_t notice = id == kAudioUnitProperty_Latency     ? notice_latency
+                                      : id == kAudioUnitProperty_TailTime  ? notice_tail
+                                      : id == report_property              ? notice_report
+                                      : id == kAudioUnitProperty_ClassInfo ? notice_class_info
+                                      : id == kAudioUnitProperty_PresentPreset
+                                          ? notice_present_preset
+                                      : id == load_property ? notice_load
+                                                            : 0;
+        if (notice) {
+            tell_listeners(notice);
+            return;
+        }
+    }
     if (id == load_property && !pthread_main_np()) {
         tell_listeners(notice_load);
         return;

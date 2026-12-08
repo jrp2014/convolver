@@ -18,7 +18,7 @@ Usage: scripts/fuzz_campaigns.sh [--build DIR] [--output DIR] [--seconds N]
   --jobs N       campaigns at once (default: the number of physical cores)
   --source DIR   repository with tests/fuzz/seeds and tests/fuzz/regressions
                  (default: the one holding this script)
-  TARGET...      default: config_text config_list host_state ir_file
+  TARGET...      default: config_text config_list host_state ir_file vst3_preset
 USAGE
 }
 
@@ -79,7 +79,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 targets=("$@")
-[ ${#targets[@]} -gt 0 ] || targets=(config_text config_list host_state ir_file)
+[ ${#targets[@]} -gt 0 ] || targets=(config_text config_list host_state ir_file vst3_preset)
 
 if ! [[ $seconds =~ ^[1-9][0-9]*$ ]]; then
   echo "error: --seconds must be a whole number of seconds, 1 or more, not '$seconds'" >&2

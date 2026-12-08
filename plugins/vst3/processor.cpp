@@ -186,6 +186,11 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     if (result == kResultOk) {
         addAudioInput(STR16("Input"), SpeakerArr::kStereo);
         addAudioOutput(STR16("Output"), SpeakerArr::kStereo);
+        { // ROBUST-18: the buses' own layout, also after terminate().
+            const Locked lock(*this);
+            inputs_ = outputs_ = 2;
+            input_arrangement_ = output_arrangement_ = SpeakerArr::kStereo;
+        }
         if (!bridge_)
             try {
                 bridge_ = std::make_shared<Bridge>(static_cast<ProcessorLink&>(*this));
@@ -198,6 +203,15 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     return result;
 }
 tresult PLUGIN_API Processor::terminate() {
+    // ROBUST-18: a host that terminates without deactivating first stops
+    // here, so no processor outlives the buses terminate() removes.
+    bool active = false;
+    {
+        const Locked lock(*this);
+        active = settling_.active() || host();
+    }
+    if (active)
+        setActive(false);
     detach_bridge();
     return AudioEffect::terminate();
 }
@@ -384,6 +398,7 @@ tresult Processor::activate(TBool state) {
             const bool bypassed = bypass_.load();
             // EDGE-1: a list's entry for this start first.
             filter_.choose_entry(now);
+            reset_requested_.store(false); // A new processor starts reset.
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
             publish_timing();
@@ -734,14 +749,11 @@ void Processor::choose_gain_mode(GainMode mode) noexcept {
     log(change.line, change.problem); // An empty line (out of memory) logs nothing.
 }
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
-    // Not a place to explain faults: hosts may call this on the audio
-    // thread, where nothing may lock, allocate or write the log.
-    // VST3-16: a new Latency may replace it meanwhile.
-    const auto held = playing_.hold<starting_reader>();
-    if (state && held) {
-        held->set_bypass(bypass_.load());
-        held->reset();
-    }
+    // Hosts may call this on the audio thread or another one, even while
+    // process() runs (ROBUST-18), so it only asks: process() resets the
+    // processor it plays before its next block, as the Audio Unit does.
+    if (state)
+        reset_requested_.store(true);
     return kResultOk;
 }
 tresult PLUGIN_API Processor::setState(IBStream* stream) {
@@ -983,7 +995,11 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         refuse_block(&host, d, refused_channels);
         return false;
     };
-    if (d.numInputs && d.inputs && getAudioInput(0)->isActive()) {
+    // ROBUST-18: no bus after terminate() (process() then holds no
+    // processor either, so this is a second guard).
+    const auto* const input_bus = getAudioInput(0);
+    const auto* const output_bus = getAudioOutput(0);
+    if (d.numInputs && d.inputs && input_bus && input_bus->isActive()) {
         auto& bus = d.inputs[0];
         if (bus.numChannels != inputs_)
             return wrong_channels();
@@ -1000,7 +1016,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
             }
         }
     }
-    if (d.numOutputs && d.outputs && getAudioOutput(0)->isActive()) {
+    if (d.numOutputs && d.outputs && output_bus && output_bus->isActive()) {
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
             return wrong_channels();
@@ -1036,6 +1052,8 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (d.numSamples) // Restored state is now checked against the host (install()).
         settling_.played();
+    if (host && reset_requested_.exchange(false)) // setProcessing(true).
+        host->reset();
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
     auto render = [&](int32 first, int32 count) {
@@ -1145,7 +1163,8 @@ void Processor::mark_silence(ProcessData& d) noexcept {
     if (!d.numOutputs || !d.outputs)
         return;
     auto& bus = d.outputs[0];
-    if (!d.numSamples || bus.numChannels != outputs_ || !getAudioOutput(0)->isActive())
+    const auto* const output_bus = getAudioOutput(0); // None after terminate().
+    if (!d.numSamples || bus.numChannels != outputs_ || !output_bus || !output_bus->isActive())
         return;
     const auto silent = [&](const auto* channel) {
         return channel &&

@@ -596,12 +596,12 @@ if(CONVOLVER_BUILD_NATIVE)
             endif()
         endif()
         # Replay fuzz seeds and minimized regressions deterministically, without libFuzzer.
-        set(fuzz_harnesses config_text config_list host_state ir_file)
+        set(fuzz_harnesses config_text config_list host_state ir_file vst3_preset)
         if(CONVOLVER_BUILD_IO)
             foreach(harness IN LISTS fuzz_harnesses)
                 convolver_native_test(fuzz.replay.${harness} convolver_fuzz_replay_${harness}
                     SOURCES tests/fuzz/fuzz_${harness}.cpp tests/fuzz/replay_main.cpp
-                    LIBRARIES convolver_io Convolver::host
+                    LIBRARIES convolver_io convolver_presets Convolver::host
                     ARGS "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/seeds/${harness}"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/regressions/${harness}"
                     LABELS fuzz replay)
@@ -613,10 +613,10 @@ if(CONVOLVER_BUILD_NATIVE)
         if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CONVOLVER_BUILD_IO)
             message(FATAL_ERROR "CONVOLVER_BUILD_FUZZERS needs Clang (with libFuzzer) and CONVOLVER_BUILD_IO.")
         endif()
-        foreach(harness config_text config_list host_state ir_file)
+        foreach(harness config_text config_list host_state ir_file vst3_preset)
             add_executable(fuzz_${harness} tests/fuzz/fuzz_${harness}.cpp)
             target_include_directories(fuzz_${harness} PRIVATE portable)
-            target_link_libraries(fuzz_${harness} PRIVATE convolver_io Convolver::host)
+            target_link_libraries(fuzz_${harness} PRIVATE convolver_io convolver_presets Convolver::host)
             target_link_options(fuzz_${harness} PRIVATE -fsanitize=fuzzer)
             list(APPEND native_targets fuzz_${harness})
         endforeach()

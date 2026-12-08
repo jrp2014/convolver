@@ -4,8 +4,8 @@
 // while audio runs (a new Latency, an activation).
 //
 // The control side offers a replacement and returns; each reader (a thread
-// that uses the processor: VST3's process() and setProcessing(), the Audio
-// Unit's Render) adopts the newest offer when it next starts using the
+// that uses the processor: VST3's process(), the Audio Unit's Render and
+// LV2's run()) adopts the newest offer when it next starts using the
 // processor, at a callback boundary; and a later control call frees the old
 // one once no reader holds it. The control side never waits for audio, and
 // the audio side only loads and stores atomics: it never locks, allocates or

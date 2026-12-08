@@ -1004,6 +1004,27 @@ void request_file(Instance& p, const LV2_Atom* value) {
         refuse_request(p, generation, false);
 }
 
+// ROBUST-18: the value of `key` among the properties of an object that lie
+// in `bytes` from offset `first` to `last` (the end of the object's body),
+// or null, read only where every property up to it lies wholly inside the
+// object, whatever sizes the host's bytes claim (lv2_atom_object_get()
+// checks only where each property starts). It walks the host's buffer, not
+// the object's struct, as read_messages() does.
+const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::size_t last,
+                             LV2_URID key) noexcept {
+    std::size_t at = first;
+    while (at + sizeof(LV2_Atom_Property_Body) <= last) {
+        const auto* property = reinterpret_cast<const LV2_Atom_Property_Body*>(bytes + at);
+        const std::size_t length = sizeof(LV2_Atom_Property_Body) + property->value.size;
+        if (length > last - at)
+            return nullptr;
+        if (property->key == key)
+            return &property->value;
+        at += lv2_atom_pad_size(static_cast<std::uint32_t>(length));
+    }
+    return nullptr;
+}
+
 void read_messages(Instance& p) {
     if (!p.control_in)
         return;
@@ -1015,17 +1036,21 @@ void read_messages(Instance& p) {
     std::size_t at = sizeof(LV2_Atom_Sequence);
     while (at + sizeof(LV2_Atom_Event) <= end) {
         const auto* event = reinterpret_cast<const LV2_Atom_Event*>(bytes + at);
-        const std::size_t body_end = at + sizeof(LV2_Atom_Event) + event->body.size;
+        const std::size_t body_start = at + sizeof(LV2_Atom_Event);
+        const std::size_t body_end = body_start + event->body.size;
         if (body_end > end)
             break;
         at += sizeof(LV2_Atom_Event) + lv2_atom_pad_size(event->body.size);
-        if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type))
+        // ROBUST-18: an object too short for its own type is not read.
+        if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type) ||
+            event->body.size < sizeof(LV2_Atom_Object_Body))
             continue;
         const auto* object = reinterpret_cast<const LV2_Atom_Object*>(&event->body);
-        const LV2_Atom* property = nullptr;
-        const LV2_Atom* value = nullptr;
-        lv2_atom_object_get(object, u.patch_property, &property, u.patch_value, &value, 0);
+        const auto first = body_start + sizeof(LV2_Atom_Object_Body);
+        const LV2_Atom* property = object_value(bytes, first, body_end, u.patch_property);
+        const LV2_Atom* value = object_value(bytes, first, body_end, u.patch_value);
         const bool ours = property && property->type == u.urid &&
+                          property->size == sizeof(LV2_URID) &&
                           reinterpret_cast<const LV2_Atom_URID*>(property)->body == u.filter_key;
         if (object->body.otype == u.patch_set && ours && value &&
             (value->type == u.path || value->type == u.string))

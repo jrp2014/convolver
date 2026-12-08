@@ -237,8 +237,11 @@ class Classification(unittest.TestCase):
         self.assertEqual(
             runs(['plugins/editor/mac/setting_rows.mm', 'tests/au/editor_tests.mm']), {'vst3', 'au', 'release'}
         )
-        self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'plugins/identities.json']), unfuzzed)
-        self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'portable/host.cpp']), unfuzzed)
+        # ROBUST-18: the preset reader's target is built from the identities
+        # and the host code, so those run the fuzz targets too.
+        self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'plugins/identities.json']), everything)
+        self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'portable/host.cpp']), everything)
+        self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'portable/filter_file.cpp']), unfuzzed)
         self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'portable/state.cpp']), everything)
         self.assertEqual(runs(['plugins/au/effect.hpp', 'docs/use/plugins.md']), {'au', 'release'})
         self.guides['docs/use/plugins.md'] = ['Prose only.\n', 'Changed prose.\n']
@@ -389,11 +392,11 @@ class Classification(unittest.TestCase):
             'portable/engine.cpp',
             'portable/kernels.inc',
             'include/convolver/host.hpp',
+            'portable/host.cpp',  # Brought in by the preset reader (ROBUST-18).
+            'portable/presets.cpp',
         )
         skip = (
             'tests/fuzz/README.md',  # Documentation.
-            'portable/host.cpp',
-            'portable/presets.cpp',
             'portable/filter_file.cpp',
             'portable/main.cpp',
             'portable/inspection.cpp',
@@ -420,11 +423,11 @@ class Classification(unittest.TestCase):
                 self.assertNotIn('fuzz', ci_scope.needed([path]))
                 self.assertFalse(ci_scope.decide([path], 'fuzz')['build'])
         # One fuzzed file among others runs them; nothing listed, or no list, runs everything.
-        self.assertIn('fuzz', ci_scope.needed(['portable/host.cpp', 'TODO.md', 'portable/state.cpp']))
+        self.assertIn('fuzz', ci_scope.needed(['portable/filter_file.cpp', 'TODO.md', 'portable/state.cpp']))
         self.assertIn('fuzz', ci_scope.needed(['plugins/lv2/plugin.cpp', '.github/workflows/fuzz.yml']))
         self.assertEqual(ci_scope.needed([]), set(ci_scope.WORKFLOWS))
         # Other code still runs every other workflow.
-        self.assertEqual(ci_scope.needed(['portable/host.cpp']), set(ci_scope.WORKFLOWS) - {'fuzz', 'release'})
+        self.assertEqual(ci_scope.needed(['portable/filter_file.cpp']), set(ci_scope.WORKFLOWS) - {'fuzz', 'release'})
 
     def test_fuzzed_entries_exist_and_hold_their_includes(self):
         """Every FUZZED entry exists, and the sources it lists include no
@@ -1086,7 +1089,7 @@ class Command(unittest.TestCase):
     def test_fuzz_workflow_answer(self):
         # Portable code: a ready pull request runs Linux and the ready entries
         # (CI-84), so full=false and nothing is proved for later pushes.
-        written, printed = self.run_script('--workflow', 'fuzz', 'portable/host.cpp')
+        written, printed = self.run_script('--workflow', 'fuzz', 'portable/filter_file.cpp')
         self.assertEqual(written, 'build=false\npackage=false\nfull=false\nproving=false\n')
         self.assertIn('The fuzz targets do not run', printed)
         written, printed = self.run_script('--workflow', 'fuzz', 'portable/config_parse.cpp')
@@ -1136,25 +1139,37 @@ class Command(unittest.TestCase):
             )
 
         harnesses = sorted(str(path) for path in (ROOT / 'tests/fuzz').glob('fuzz_*.cpp'))
-        self.assertEqual(len(harnesses), 4)
+        self.assertEqual(len(harnesses), 5)
+        # ROBUST-18: fuzz_campaigns.sh passes each target its seeds and its
+        # regressions folder, and libFuzzer stops when either is missing.
+        for harness in harnesses:
+            name = Path(harness).stem[len('fuzz_') :]
+            for folder in ('seeds', 'regressions'):
+                with self.subTest(harness=name, folder=folder):
+                    self.assertTrue((ROOT / 'tests/fuzz' / folder / name).is_dir())
         listed = (*harnesses, str(ROOT / 'portable/state.cpp'), 'include/convolver/host.hpp')
         outside = ('/usr/include/c++/13/string', str(ROOT / 'build-fuzz/<stdin>'), '<stdin>')
         result = check(*listed, *outside)
         self.assertEqual(result.returncode, 0, result.stderr)
-        result = check(*listed, str(ROOT / 'portable/host.cpp'))
+        result = check(*listed, str(ROOT / 'portable/filter_file.cpp'))
         self.assertEqual(result.returncode, 1)
-        self.assertIn('  portable/host.cpp', result.stderr)
+        self.assertIn('  portable/filter_file.cpp', result.stderr)
         self.assertNotIn('state.cpp', result.stderr)
-        # A file the build wrote (a generated header) has inputs FUZZED may not name.
+        # A file the build wrote (a generated header) has inputs FUZZED may
+        # not name, unless FUZZED_GENERATED names it (ROBUST-18: the
+        # identities header the preset reader includes).
         with tempfile.TemporaryDirectory(dir=ROOT) as temporary:
-            written = Path(temporary) / 'generated' / 'convolver_identities.hpp'
+            written = Path(temporary) / 'generated' / 'other_generated.hpp'
             written.parent.mkdir()
             written.write_text('// generated\n')
             result = check(*listed, str(written))
             self.assertEqual(result.returncode, 1)
             self.assertIn('written by the build', result.stderr)
             self.assertIn(written.relative_to(ROOT).as_posix(), result.stderr)
-            with mock.patch.object(ci_scope, 'FUZZED_GENERATED', ('convolver_identities.hpp',)):
+            identities = Path(temporary) / 'generated' / 'convolver_identities.hpp'
+            identities.write_text('// generated\n')
+            self.assertEqual(check(*listed, str(identities)).returncode, 0)
+            with mock.patch.object(ci_scope, 'FUZZED_GENERATED', ('other_generated.hpp',)):
                 self.assertEqual(ci_scope.fuzz_sources([*listed, str(written)], ROOT), ([], [], []))
         # Every harness must be there: a list from fewer targets, or none, fails.
         result = check(*listed[1:])
