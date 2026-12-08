@@ -31,11 +31,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     try {
         const auto state = presets::read_vst3_preset(bytes);
         const auto name = presets::read_vst3_filter_name(bytes);
-        const auto again = presets::vst3_preset(state, name);
-        if (convolver::encode_host_state(presets::read_vst3_preset(again)) !=
-                convolver::encode_host_state(state) ||
-            !same(presets::read_vst3_filter_name(again), name))
+        try { // An accepted preset always writes and reads back.
+            const auto again = presets::vst3_preset(state, name);
+            if (convolver::encode_host_state(presets::read_vst3_preset(again)) !=
+                    convolver::encode_host_state(state) ||
+                !same(presets::read_vst3_filter_name(again), name))
+                std::abort();
+        } catch (const std::logic_error&) {
             std::abort();
+        }
     } catch (const std::invalid_argument&) {
     } catch (const std::length_error&) {
     }

@@ -26,7 +26,7 @@
   tooltip window behind.
 - macOS window (ROBUST-18): closing the window during a slider drag now
   ends the drag, so the host's undo history gets a whole change.
-- Plug-ins (ROBUST-18): a list that names a dozen or more filters, none of
+- Plug-ins (ROBUST-18): a list that names more than ten filters, none of
   which a plug-in can play, now names ten of them and counts the rest,
   instead of every one (up to 4096) in one message.
 
@@ -45,9 +45,10 @@
   sends three damaged atom sequences (the old reader failed it under
   AddressSanitizer); `native.filter_file`'s list import refuses four damaged
   lists and caps the "no entry plays" message; `au.adapter`'s
-  `restored_state_notices` restores off the main thread. The test of an odd IR-file entry played from a list built in
-  memory now checks that such a list is refused: decoding refused it
-  already, and `pick_list()` keeps its guard.
+  `restored_state_notices` restores off the main thread. The test of an
+  odd IR-file entry played from a list built in memory now checks that such
+  a list is refused: decoding refused it already, and `pick_list()` keeps
+  its guard.
 - Fuzzing (ROBUST-18): a fifth harness, `fuzz_vst3_preset`, reads
   `.vstpreset` files and VST3 controller states (`CVCS`), replayed as
   `fuzz.replay.vst3_preset` on every compiler. Its target brings the host

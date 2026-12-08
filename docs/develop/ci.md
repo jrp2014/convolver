@@ -493,7 +493,8 @@ changed files cannot be listed still builds everything.
 
 The fuzz workflow builds five libFuzzer targets and runs each for 60
 seconds, about 4 minutes on one Linux runner. Many code pull requests change
-nothing the targets read (about a third of the runs measured below), so a
+nothing the targets read (about a third of the runs measured below, before
+ROBUST-18 added the host code the preset reader brings in, so fewer now), so a
 pull request runs them only when it changes what they are built from (CI-34,
 chosen by jrp on 18 November 2026):
 

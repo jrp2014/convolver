@@ -1131,6 +1131,13 @@ class Command(unittest.TestCase):
 
         harnesses = sorted(str(path) for path in (ROOT / 'tests/fuzz').glob('fuzz_*.cpp'))
         self.assertEqual(len(harnesses), 5)
+        # ROBUST-18: fuzz_campaigns.sh passes each target its seeds and its
+        # regressions folder, and libFuzzer stops when either is missing.
+        for harness in harnesses:
+            name = Path(harness).stem[len('fuzz_') :]
+            for folder in ('seeds', 'regressions'):
+                with self.subTest(harness=name, folder=folder):
+                    self.assertTrue((ROOT / 'tests/fuzz' / folder / name).is_dir())
         listed = (*harnesses, str(ROOT / 'portable/state.cpp'), 'include/convolver/host.hpp')
         outside = ('/usr/include/c++/13/string', str(ROOT / 'build-fuzz/<stdin>'), '<stdin>')
         result = check(*listed, *outside)

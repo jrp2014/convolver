@@ -398,6 +398,7 @@ tresult Processor::activate(TBool state) {
             const bool bypassed = bypass_.load();
             // EDGE-1: a list's entry for this start first.
             filter_.choose_entry(now);
+            reset_requested_.store(false); // A new processor starts reset.
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
             publish_timing();

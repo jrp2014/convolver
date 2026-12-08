@@ -344,7 +344,7 @@ bool storable_host_list(const HostList& list) {
     try {
         check_host_list(list, false);
         return true;
-    } catch (const std::invalid_argument&) {
+    } catch (const std::logic_error&) { // Also the engine's limits (std::length_error).
         return false;
     }
 }

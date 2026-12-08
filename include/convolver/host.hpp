@@ -253,7 +253,8 @@ Advice host_state_size_error(const HostState&);
 // encode_host_state() checks it: 2 to max_list_entries entries with
 // increasing positions, a filter each, valid labels and configurations.
 // HostFilter::load refuses any other list before reading it. Throws only
-// what running out of memory throws.
+// what running out of memory throws: a configuration past the engine's
+// limits (std::length_error) is one a state cannot hold either.
 bool storable_host_list(const HostList&);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
