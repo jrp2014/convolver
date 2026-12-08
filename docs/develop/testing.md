@@ -531,8 +531,7 @@ cases.
   filter, Tail only where it differs from Length), the Theoretical peak and the Gain that rules
   out clipping (the same at any Mix above 0; nothing clips at Mix 0), the message's parts and
   the window's action for each kind (DIAG-2: choose filter only where the window chooses
-  files, none for a preparation failure, Copy Diagnostics for a processing failure, other
-  faults in its note), the filter's name and
+  files, none for a preparation failure, other faults in its note), the filter's name and
   reference lines for a saved and a refused file, the filter path and
   files the window reloads and watches (an accepted file's, never a refused
   one's or saved state's), and the Latency that waits; and the Copy

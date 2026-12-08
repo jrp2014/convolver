@@ -589,16 +589,13 @@ struct HostFaults {
     // finite input or filter values: those samples are silenced and the
     // filter restarts (reset) after the call, so its tail is lost.
     std::uint64_t output_overflow = 0;
-    // The engine failed: the call is silenced, the filter restarts and
-    // process() returns false.
-    std::uint64_t processing_failure = 0;
     // The host passed more frames or channels than were set up: the call is
     // refused (false), its output not written. An adapter that refuses a
     // call before process() for not matching the host's setup counts it
     // here too (refuse_call(); VST3, ROBUST-16).
     std::uint64_t invalid_call = 0;
     std::uint64_t total() const noexcept {
-        return rejected_input + output_overflow + processing_failure + invalid_call;
+        return rejected_input + output_overflow + invalid_call;
     }
     bool any() const noexcept {
         return total() != 0;
@@ -1379,12 +1376,19 @@ class HostProcessor {
     void refuse_call() noexcept;
     // Missing input channels mean silence; null output channels are discarded.
     // In-place input/output is supported. Nonfinite input/output is silenced.
-    // False means invalid dimensions, with no state advance or output guarantee,
-    // or an engine failure, with the output silenced. Each problem is counted
-    // in faults(). The whole call flushes subnormal floats to zero (x86-64 and
+    // False means invalid dimensions, with no state advance or output
+    // guarantee. Each problem is counted in faults(). The engines take the
+    // checked input as it is (PERF-7: detail::process_checked), so they
+    // cannot fail. The whole call flushes subnormal floats to zero (x86-64 and
     // AArch64) and restores the host thread's floating-point mode on return.
     bool process(std::span<const float* const>, std::span<float* const>, std::size_t) noexcept;
     bool process(std::span<const double* const>, std::span<double* const>, std::size_t) noexcept;
+    // PERF-7, audio thread: after process(), bit c is set when every sample
+    // it wrote to output c (c < 64) was zero, so an adapter can flag silent
+    // outputs without reading them again (VST3 silenceFlags, the Audio
+    // Unit's kAudioUnitRenderAction_OutputIsSilence). A null output channel
+    // counts as what it would have held.
+    std::uint64_t silent_outputs() const noexcept;
 
   private:
     struct Impl;

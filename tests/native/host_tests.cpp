@@ -292,6 +292,21 @@ void unequal_channels() {
         require(std::abs(b[i] - (i == 9 ? -2.f : 0.f)) < 1e-6, "unequal route 1->1");
         require(std::abs(d[i] - (i == 8 ? .5f : 0.f)) < 1e-6, "unequal route 0->2");
     }
+    // PERF-7: silent_outputs() names the outputs the call wrote only zeros
+    // to, null ones included, so adapters flag silence without a scan.
+    require(host.silent_outputs() == 0, "silent outputs while every output plays");
+    {
+        HostProcessor quiet(filter_playback(c), 32, 8);
+        std::array<float, 32> silent_right{};
+        const float* left_only[] = {left.data(), silent_right.data()};
+        float* unwritten[] = {a.data(), nullptr, d.data()};
+        require(quiet.process(left_only, unwritten, 32) && quiet.silent_outputs() == 0b011,
+                "silent outputs with only input 0 playing");
+        const float* none[] = {nullptr, nullptr};
+        for (int k = 0; k < 2; ++k)
+            require(quiet.process(none, out, 32), "null inputs refused");
+        require(quiet.silent_outputs() == 0b111, "silent outputs after the tail");
+    }
     float* too_many[] = {a.data(), b.data(), d.data(), d.data()};
     const float* too_many_in[] = {left.data(), right.data(), left.data()};
     require(!host.process(in, too_many, 32) && !host.process(too_many_in, out, 32),
@@ -2283,13 +2298,12 @@ void processing_faults() {
     require(f.observe(restarted).faults.rejected_input == 1 &&
                 host_status(f, layout).text.find("invalid input samples") != std::string::npos,
             "counts after activation");
-    HostFaults every{3, 2, 1, 1};
+    HostFaults every{3, 2, 1};
     const auto all = fault_message(every);
     require(all.find("(2 times)") != std::string::npos &&
                 all.find("the host sent invalid samples (3 times). Cause: Samples that are not a "
                          "number, infinite or beyond the 32-bit float range") !=
                     std::string::npos &&
-                all.find("fault in Convolver") != std::string::npos &&
                 all.find("host's developers") != std::string::npos &&
                 all.find('\n') == std::string::npos,
             "every fault explained, on one line");
@@ -2299,13 +2313,12 @@ void processing_faults() {
     HostFaults one;
     one.invalid_call = 1;
     const HostFaultReport braced{every, true};
-    require(braced.faults.total() == 7 && braced.changed && !braced.held() && braced.any(),
+    require(braced.faults.total() == 6 && braced.changed && !braced.held() && braced.any(),
             "HostFaultReport{faults, changed}");
     require(fault_message(HostFaultReport{one}).find("host's developers") != std::string::npos,
             "HostFaultReport{faults}");
     static_cast<void>(g.observe(every));
-    require(host_status(g, layout).text.find("the filter failed while playing") !=
-                std::string::npos,
+    require(host_status(g, layout).text.find("output too large") != std::string::npos,
             "most serious fault first");
 
     // jrp's review of 0.4.43: audio goes on while a replacement is prepared.

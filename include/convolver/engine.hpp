@@ -145,6 +145,15 @@ namespace detail {
 // Instance 0 is unshifted. Returns the shift in frames. portable/engine.cpp.
 // Not during processing.
 std::size_t stagger_schedule(Engine&, std::uint64_t instance) noexcept;
+// PERF-7, for HostProcessor: Engine::process on one buffer for each channel,
+// without its checks, so the caller makes them: a prepared engine,
+// input_channels() input pointers (or none, for silence), each null for a
+// silent channel or holding `frames` finite samples, and output_channels()
+// output pointers to `frames` samples each, none overlapping any input.
+// Output is bit-identical to Engine::process on the same samples
+// interleaved. portable/engine.cpp.
+void process_checked(Engine&, std::span<const float* const> input, std::span<float* const> output,
+                     std::size_t frames) noexcept;
 } // namespace detail
 
 // Prepared single-precision non-uniformly partitioned convolution (PERF-2).
@@ -184,6 +193,8 @@ class Engine {
 
   private:
     friend std::size_t detail::stagger_schedule(Engine&, std::uint64_t) noexcept;
+    friend void detail::process_checked(Engine&, std::span<const float* const>,
+                                        std::span<float* const>, std::size_t) noexcept;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

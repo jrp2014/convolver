@@ -681,13 +681,58 @@ struct Engine::Impl {
                        std::max(stage.transform_cost, stage.partition_cost)});
         }
     }
+    // PERF-7: where the frames come from and go to: interleaved spans
+    // (Engine::process) or one buffer for each channel
+    // (detail::process_checked). Empty input, and a null input channel, is
+    // silence. Each channel's delay is its own, so reading a channel at a
+    // time is the same as reading a frame at a time.
+    struct Interleaved {
+        std::span<const float> input;
+        std::span<float> output;
+        std::size_t inputs, outputs;
+        float in(std::size_t c, std::size_t t) const noexcept {
+            return input.empty() ? 0.f : input[t * inputs + c];
+        }
+        float& out(std::size_t c, std::size_t t) const noexcept {
+            return output[t * outputs + c];
+        }
+        // EDGE-11: stops at the first nonzero sample, so music costs little.
+        bool silent(std::size_t at, std::size_t count) const noexcept {
+            return input.empty() ||
+                   std::all_of(input.begin() + static_cast<std::ptrdiff_t>(at * inputs),
+                               input.begin() + static_cast<std::ptrdiff_t>((at + count) * inputs),
+                               [](float v) { return v == 0; });
+        }
+        void zero(std::size_t at, std::size_t count) const noexcept {
+            std::fill_n(output.begin() + static_cast<std::ptrdiff_t>(at * outputs), count * outputs,
+                        0.f);
+        }
+    };
+    struct Planar {
+        std::span<const float* const> input;
+        std::span<float* const> output;
+        float in(std::size_t c, std::size_t t) const noexcept {
+            return input.empty() || !input[c] ? 0.f : input[c][t];
+        }
+        float& out(std::size_t c, std::size_t t) const noexcept {
+            return output[c][t];
+        }
+        bool silent(std::size_t at, std::size_t count) const noexcept {
+            return std::all_of(input.begin(), input.end(), [&](const float* channel) {
+                return !channel || std::all_of(channel + at, channel + at + count,
+                                               [](float v) { return v == 0; });
+            });
+        }
+        void zero(std::size_t at, std::size_t count) const noexcept {
+            for (auto* channel : output)
+                std::fill_n(channel + at, count, 0.f);
+        }
+    };
     // Frames up to the next boundary of the first block size.
-    void chunk(std::span<const float> input, std::span<float> output, std::size_t at,
-               std::size_t frames) noexcept {
-        for (std::size_t t = 0; t < frames; ++t)
-            for (std::size_t c = 0; c < inputs; ++c)
-                delayed[c * first + t] =
-                    input_delays[c].push(input.empty() ? 0 : input[(at + t) * inputs + c]);
+    template <class IO> void chunk(const IO& io, std::size_t at, std::size_t frames) noexcept {
+        for (std::size_t c = 0; c < inputs; ++c)
+            for (std::size_t t = 0; t < frames; ++t)
+                delayed[c * first + t] = input_delays[c].push(io.in(c, at + t));
         const auto from = static_cast<std::size_t>(time) & recent_mask;
         for (auto& mix : mixes) {
             float* x = mix.recent.data() + from;
@@ -729,7 +774,7 @@ struct Engine::Impl {
             float* out = output_rings.data() + c * ring + position;
             for (std::size_t t = 0; t < frames; ++t) {
                 // + 0.f makes a -0 +0 (EDGE-11, the comment above Impl).
-                output[(at + t) * outputs + c] = output_delays[c].push(out[t] + 0.f);
+                io.out(c, at + t) = output_delays[c].push(out[t] + 0.f);
                 out[t] = 0;
             }
         }
@@ -739,12 +784,26 @@ struct Engine::Impl {
     }
     // EDGE-11: a silent chunk once everything that reaches the output is
     // zero: the same output as chunk(), without the work.
-    void idle(std::span<float> output, std::size_t at, std::size_t frames) noexcept {
-        std::fill_n(output.begin() + static_cast<std::ptrdiff_t>(at * outputs), frames * outputs,
-                    0.f);
+    template <class IO> void idle(const IO& io, std::size_t at, std::size_t frames) noexcept {
+        io.zero(at, frames);
         for (auto& s : stages)
             s.active = false;
         time += frames;
+    }
+    // Every frame, a chunk at a time, after the caller's checks.
+    template <class IO> void run(const IO& io, std::size_t frames) noexcept {
+        for (std::size_t done = 0; done < frames;) {
+            const auto count =
+                std::min(frames - done, first - static_cast<std::size_t>(time % first));
+            const bool silent = io.silent(done, count);
+            if (silent && silent_run >= idle_after) {
+                idle(io, done, count);
+            } else {
+                chunk(io, done, count);
+                silent_run = silent ? silent_run + count : 0;
+            }
+            done += count;
+        }
     }
     void reset() noexcept {
         time = start;
@@ -881,22 +940,13 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
         if (!std::all_of(input.begin(), input.begin() + in_samples, detail::finite_sample))
             throw std::invalid_argument("input contains nonfinite samples");
     }
-    for (std::size_t done = 0; done < frames;) {
-        const auto count =
-            std::min(frames - done, s.first - static_cast<std::size_t>(s.time % s.first));
-        // EDGE-11: stops at the first nonzero sample, so music costs little.
-        const bool silent =
-            input.empty() ||
-            std::all_of(input.begin() + static_cast<std::ptrdiff_t>(done * s.inputs),
-                        input.begin() + static_cast<std::ptrdiff_t>((done + count) * s.inputs),
-                        [](float v) { return v == 0; });
-        if (silent && s.silent_run >= s.idle_after) {
-            s.idle(output, done, count);
-        } else {
-            s.chunk(input, output, done, count);
-            s.silent_run = silent ? s.silent_run + count : 0;
-        }
-        done += count;
-    }
+    s.run(Impl::Interleaved{input, output, s.inputs, s.outputs}, frames);
+}
+// PERF-7: the caller (HostProcessor) has checked what Engine::process checks,
+// so this only runs the chunks, and the input stays in the caller's buffers.
+void detail::process_checked(Engine& e, std::span<const float* const> input,
+                             std::span<float* const> output, std::size_t frames) noexcept {
+    const detail::ScopedFlushDenormals flush;
+    e.impl_->run(Engine::Impl::Planar{input, output}, frames);
 }
 } // namespace convolver

@@ -1230,16 +1230,14 @@ void actions() {
     HostFilter bug(8);
     bug.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {});
     HostFaults totals;
-    totals.processing_failure = 2;
+    totals.output_overflow = 2;
     totals.rejected_input = 1;
     static_cast<void>(bug.observe(totals));
     const auto faulted = host_report(bug, choosing);
-    require(faulted.action == "copy diagnostics" &&
-                faulted.problem == "The filter failed while processing (2 times)." &&
-                contains(faulted.cause, "fault in Convolver") &&
+    require(faulted.problem.starts_with("The output became too large to represent (2 times)") &&
                 faulted.note.starts_with("Also: the host sent invalid samples (once). The status "
                                          "shows Audio fault until"),
-            "processing failure: " + faulted.explanation);
+            "two faults, the most serious first: " + faulted.explanation);
     // Faults are counted with no filter too: the window then says what
     // plays (PLUG-52: the heading's "No filter loaded" says there is no filter) and still
     // offers to choose one.

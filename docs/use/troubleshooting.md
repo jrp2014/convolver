@@ -107,8 +107,7 @@ If Status shows **Audio fault**, the audio itself went wrong while it played: th
 output became too large (lower the input level or the filter's gain), the
 host sent invalid samples (check the plug-ins before Convolver), the host
 passed buffers that do not match its setup (report it to the host's
-developers), or the filter failed while playing (a Convolver bug:
-report it with the log). The log says which, and how often. Audio fault clears when a filter loads or the host restarts
+developers). The log says which, and how often. Audio fault clears when a filter loads or the host restarts
 the plug-in, for example when the sample rate changes.
 
 ## Filters and configurations

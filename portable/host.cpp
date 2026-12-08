@@ -735,7 +735,6 @@ HostFaults since(const HostFaults& now, const HostFaults& before) noexcept {
     HostFaults fresh;
     fresh.rejected_input = since(now.rejected_input, before.rejected_input);
     fresh.output_overflow = since(now.output_overflow, before.output_overflow);
-    fresh.processing_failure = since(now.processing_failure, before.processing_failure);
     fresh.invalid_call = since(now.invalid_call, before.invalid_call);
     return fresh;
 }
@@ -1267,12 +1266,6 @@ namespace {
 // first (as short_fault() ranks them).
 std::vector<Advice> fault_kinds(const HostFaults& f) {
     std::vector<Advice> kinds;
-    if (f.processing_failure)
-        kinds.push_back({"the filter failed while processing (" + times(f.processing_failure) + ")",
-                         "This is a fault in Convolver, not in your audio or settings. Convolver "
-                         "silenced the audio and restarted the filter each time.",
-                         "Copy the diagnostics and report it, with a line on what was playing.",
-                         {}});
     if (f.output_overflow)
         kinds.push_back(
             {"the output became too large to represent (" + times(f.output_overflow) + ")",
@@ -1402,8 +1395,6 @@ UnfilteredSound unfiltered_sound(const HostSettings& settings, bool identity) {
 namespace {
 // The short reason of a processing fault, the most serious first.
 std::string short_fault(const HostFaults& f) {
-    if (f.processing_failure)
-        return "the filter failed while playing and was restarted.";
     if (f.output_overflow)
         return "output too large, silenced and the filter restarted.";
     if (f.invalid_call)

@@ -1034,7 +1034,10 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     host.set_gain_db(gain_db_.load());
     host.set_gain_mode(gain_mode_.load());
     host.set_mix(mix_.load());
-    return host.process(std::span(in).first(inputs_), std::span(out).first(outputs_), count);
+    const bool processed =
+        host.process(std::span(in).first(inputs_), std::span(out).first(outputs_), count);
+    silent_outputs_ &= host.silent_outputs(); // PERF-7: for mark_silence().
+    return processed;
 }
 tresult PLUGIN_API Processor::process(ProcessData& d) {
     // VST3-16: the processor this call plays, which a new Latency may
@@ -1056,6 +1059,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         host->reset();
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
+    silent_outputs_ = ~uint64(0);
     auto render = [&](int32 first, int32 count) {
         if (!count)
             return true;
@@ -1166,15 +1170,13 @@ void Processor::mark_silence(ProcessData& d) noexcept {
     const auto* const output_bus = getAudioOutput(0); // None after terminate().
     if (!d.numSamples || bus.numChannels != outputs_ || !output_bus || !output_bus->isActive())
         return;
-    const auto silent = [&](const auto* channel) {
-        return channel &&
-               std::all_of(channel, channel + d.numSamples, [](auto v) { return v == 0; });
-    };
+    // PERF-7: each segment's processor noted the outputs it wrote only
+    // zeros to (silent_outputs_), so no sample is read again here.
     for (int c = 0; c < outputs_ && c < 64; ++c) {
-        const bool zero = d.symbolicSampleSize == kSample32
-                              ? bus.channelBuffers32 && silent(bus.channelBuffers32[c])
-                              : bus.channelBuffers64 && silent(bus.channelBuffers64[c]);
-        if (zero)
+        const bool present = d.symbolicSampleSize == kSample32
+                                 ? bus.channelBuffers32 && bus.channelBuffers32[c]
+                                 : bus.channelBuffers64 && bus.channelBuffers64[c];
+        if (present && ((silent_outputs_ >> c) & 1))
             bus.silenceFlags |= uint64(1) << c;
     }
 }

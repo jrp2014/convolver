@@ -19,6 +19,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace convolver {
@@ -133,8 +134,7 @@ struct HostProcessor::Impl {
     std::atomic<std::size_t> tail{0};
     std::atomic<std::uint64_t> published{0}; // Publications so far (control writes).
     // DIAG-1: HostFaults, counted by the audio thread and read anywhere.
-    std::atomic<std::uint64_t> rejected_input{0}, output_overflow{0}, processing_failure{0},
-        invalid_call{0};
+    std::atomic<std::uint64_t> rejected_input{0}, output_overflow{0}, invalid_call{0};
     // The fault total at the last clear_faults() (control writes), and at the
     // last fault_signalled() (audio thread writes).
     std::atomic<std::uint64_t> faults_cleared{0}, faults_signalled{0};
@@ -142,17 +142,24 @@ struct HostProcessor::Impl {
     std::uint64_t fault_total() const noexcept {
         return rejected_input.load(std::memory_order_relaxed) +
                output_overflow.load(std::memory_order_relaxed) +
-               processing_failure.load(std::memory_order_relaxed) +
                invalid_call.load(std::memory_order_relaxed);
     }
     static void count(std::atomic<std::uint64_t>& n) noexcept {
         // One writer (the audio thread), so a load and a store suffice.
         n.store(n.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
+    // PERF-7: one run of `chunk` frames for each channel, so the engines
+    // read and write them in place (detail::process_checked): the host's
+    // input, checked and as float, the new and old filters' output, and the
+    // dry signal's delay line (`block` frames for each output).
     std::vector<float> input, wet, old_wet, dry;
-    // PLUG-23: the filter's inputs alone, for an engine with fewer inputs
-    // than the host.
-    std::vector<float> narrow;
+    // Where each channel's run starts; an input is null while the host
+    // gives none, which the engine reads as silence without scanning it.
+    std::vector<const float*> input_at;
+    std::vector<float*> wet_at, old_at;
+    // PERF-7: the outputs (the first 64) whose every sample the last call
+    // wrote was zero (silent_outputs()).
+    std::uint64_t silent = 0;
     // PERF-24: each frame's shares of wet, old_wet and the dry signal.
     std::vector<double> wet_share, old_share, dry_share;
     std::size_t dry_position = 0, warm = 0, fade = 0;
@@ -209,10 +216,13 @@ struct HostProcessor::Impl {
             throw std::invalid_argument("invalid host channel count or callback capacity");
         auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
         input.resize(inputs * chunk);
-        if (inputs > 1)
-            narrow.resize((inputs - 1) * chunk);
         wet.resize(outputs * chunk);
         old_wet.resize(wet.size());
+        input_at.resize(inputs);
+        for (std::size_t c = 0; c < outputs; ++c) {
+            wet_at.push_back(wet.data() + c * chunk);
+            old_at.push_back(old_wet.data() + c * chunk);
+        }
         wet_share.resize(chunk);
         old_share.resize(chunk);
         dry_share.resize(chunk);
@@ -405,56 +415,64 @@ struct HostProcessor::Impl {
         }
         started = true;
         bool invalid_input = false, invalid_output = false;
-        // PLUG-23: an engine with fewer inputs than the host reads the
-        // host's first inputs, one for each of the filter's, and the others
-        // are ignored (a filter with a dry signal has as many outputs as
-        // inputs, so the dry signal reads only those).
-        const auto run = [&](Engine& engine, std::vector<float>& to, std::size_t n) {
-            const auto filter_inputs = engine.input_channels();
-            std::span<const float> from(input);
-            if (filter_inputs != inputs) {
-                for (std::size_t t = 0; t < n; ++t)
-                    std::copy_n(input.data() + t * inputs, filter_inputs,
-                                narrow.data() + t * filter_inputs);
-                from = narrow;
-            }
-            engine.process(from.first(n * filter_inputs), std::span<float>(to).first(n * outputs),
-                           n);
-        };
+        // Bits stay set for the outputs whose samples are all zero.
+        silent = outputs < 64 ? (std::uint64_t{1} << outputs) - 1 : ~std::uint64_t{0};
         // PERF-56: a callback longer than the scratch is processed in chunks;
         // every ramp, the crossfade and the dry delay carry across them.
         for (std::size_t offset = 0; offset < frames;) {
             const auto n = std::min(frames - offset, chunk);
-            for (std::size_t t = 0; t < n; ++t)
-                for (std::size_t c = 0; c < inputs; ++c) {
-                    double v = c < in.size() && in[c] ? in[c][offset + t] : 0;
-                    const bool valid =
-                        std::isfinite(v) && std::abs(v) <= std::numeric_limits<float>::max();
-                    invalid_input = invalid_input || !valid;
-                    input[t * inputs + c] = valid ? static_cast<float>(v) : 0.f;
+            // PERF-7: each input checked once, here, in its own type (a
+            // finite float is always within float range), and the engine
+            // trusts it. A channel the host does not give is zeros for the
+            // dry signal and null for the engines; with none at all, the
+            // engines get no input, which is silence.
+            bool any_input = false;
+            for (std::size_t c = 0; c < inputs; ++c) {
+                float* const to = input.data() + c * chunk;
+                const T* const from = c < in.size() ? in[c] : nullptr;
+                input_at[c] = from ? to : nullptr;
+                if (!from) {
+                    std::fill_n(to, n, 0.f);
+                    continue;
                 }
-            // Prepared, valid nonoverlapping spans and finite input satisfy Engine's
-            // checked entry point; defensive containment keeps exceptions inside host.
-            try {
-                run(current->engine, wet, n);
-                if (previous)
-                    run(previous->engine, old_wet, n);
-            } catch (...) {
-                if (invalid_input)
-                    count(rejected_input);
-                count(processing_failure);
-                reset();
-                for (auto channel : out)
-                    if (channel)
-                        std::fill_n(channel, frames, T(0));
-                return false;
+                any_input = true;
+                for (std::size_t t = 0; t < n; ++t) {
+                    const T v = from[offset + t];
+                    bool valid = std::isfinite(v);
+                    if constexpr (!std::is_same_v<T, float>)
+                        valid = valid && std::abs(v) <= std::numeric_limits<float>::max();
+                    invalid_input = invalid_input || !valid;
+                    to[t] = valid ? static_cast<float>(v) : 0.f;
+                }
             }
+            // PLUG-23: an engine with fewer inputs than the host reads the
+            // host's first inputs, one for each of the filter's, and the
+            // others are ignored (a filter with a dry signal has as many
+            // outputs as inputs, so the dry signal reads only those).
+            const auto run = [&](Engine& engine, const std::vector<float*>& to) noexcept {
+                const auto from =
+                    any_input
+                        ? std::span<const float* const>(input_at).first(engine.input_channels())
+                        : std::span<const float* const>();
+                detail::process_checked(engine, from, to, n);
+            };
+            run(current->engine, wet_at);
+            if (previous)
+                run(previous->engine, old_at);
             // PERF-24: each output sample is one sum, the same for every
             // transition: the new filter's output (wet), the old filter's during
             // a replacement (old_wet) and the dry signal, each times a share that
             // depends only on the frame. The shares come first, a frame at a
             // time, as the ramps advance; then each channel is mixed with them.
-            for (std::size_t t = 0; t < n; ++t) {
+            // PERF-7: in the steady state (over 99.9% of callbacks) nothing
+            // ramps, so every frame's shares are the first frame's. The
+            // outgoing filter's gain may still be ramping, but nothing reads
+            // it until a replacement sets it afresh.
+            const bool steady = !previous && !gain_ramp && !mix_ramp &&
+                                dry_frames == (bypass ? setting_ramp : 0) &&
+                                (!muted || !level_frames);
+            const std::size_t varying = steady ? 1 : n;
+            for (std::size_t t = 0; t < varying; ++t) {
                 float blend = 1;
                 if (previous) {
                     if (warm) {
@@ -511,6 +529,11 @@ struct HostProcessor::Impl {
                                          before * (1.0 - mix_before) * previous_level) +
                                bypassed * passed;
             }
+            if (steady) {
+                std::fill_n(wet_share.begin() + 1, n - 1, wet_share[0]);
+                std::fill_n(old_share.begin() + 1, n - 1, old_share[0]);
+                std::fill_n(dry_share.begin() + 1, n - 1, dry_share[0]);
+            }
             // Bypass passes input c to output c when the filter's counts are
             // equal. With unequal counts it plays silence on every output
             // (owner's decision, 22 October 2026): no channel has an unfiltered
@@ -524,32 +547,39 @@ struct HostProcessor::Impl {
             const bool fading = previous != nullptr;
             for (std::size_t c = 0; c < outputs; ++c) {
                 T* const to = c < out.size() ? out[c] : nullptr;
+                const float* const new_wet = wet_at[c];
+                const float* const old = old_at[c];
+                const float* const host_input = input.data() + c * chunk;
+                float* const line = dry.data() + c * block;
                 std::size_t position = dry_position;
+                bool zero = true;
                 for (std::size_t t = 0; t < n; ++t) {
-                    const auto index = t * outputs + c;
-                    const float dry_input = any_dry ? input[t * inputs + c] : 0.f;
+                    const float dry_input = any_dry ? host_input[t] : 0.f;
                     float dry_value = dry_input; // At zero latency the dry signal is not delayed.
                     if (block) {
-                        auto& delayed = dry[position * outputs + c];
-                        dry_value = delayed;
-                        delayed = dry_input;
+                        dry_value = line[position];
+                        line[position] = dry_input;
                         if (++position == block)
                             position = 0;
                     }
                     // With the defaults (gain 1, mix 1, no transition) the wet
                     // share is exactly 1 and the others 0, so every value is the
                     // filter's output, as before the settings existed.
-                    double value = wet_share[t] * wet[index] + dry_share[t] * dry_value;
+                    double value = wet_share[t] * new_wet[t] + dry_share[t] * dry_value;
                     if (fading)
-                        value += old_share[t] * old_wet[index];
+                        value += old_share[t] * old[t];
                     if (!std::isfinite(value) ||
                         std::abs(value) > std::numeric_limits<float>::max()) {
                         value = 0;
                         invalid_output = true;
                     }
+                    const auto sample = static_cast<T>(value);
+                    zero = zero && sample == 0;
                     if (to)
-                        to[offset + t] = static_cast<T>(value);
+                        to[offset + t] = sample;
                 }
+                if (!zero && c < 64)
+                    silent &= ~(std::uint64_t{1} << c);
             }
             if (block)
                 dry_position = (dry_position + n) % block;
@@ -713,7 +743,6 @@ HostFaults HostProcessor::faults() const noexcept {
     HostFaults f;
     f.rejected_input = impl_->rejected_input.load(std::memory_order_relaxed);
     f.output_overflow = impl_->output_overflow.load(std::memory_order_relaxed);
-    f.processing_failure = impl_->processing_failure.load(std::memory_order_relaxed);
     f.invalid_call = impl_->invalid_call.load(std::memory_order_relaxed);
     return f;
 }
@@ -736,6 +765,9 @@ bool HostProcessor::fault_to_signal() const noexcept {
 }
 void HostProcessor::fault_signalled() noexcept {
     impl_->faults_signalled.store(impl_->fault_total(), std::memory_order_relaxed);
+}
+std::uint64_t HostProcessor::silent_outputs() const noexcept {
+    return impl_->silent;
 }
 void HostProcessor::refuse_call() noexcept {
     Impl::count(impl_->invalid_call);
