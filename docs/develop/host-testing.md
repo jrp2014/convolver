@@ -258,8 +258,14 @@ What it takes care of, and what you do:
   repeat brings it back once, a quarter of a second later, a double hit. A
   switch between them is plain by ear and on the meters, so a noisy room
   does not matter.
-- **Audio fault.** If Status or Convolver's window ever shows Audio fault
-  (red), note when; the script asks at the end, and checks the log.
+- **Where to read Status.** The questions are answered from Convolver's
+  window: the badge beside the filter's name (Active, Mismatch, Load
+  failed), the facts under it (Sample rate, Channels) and **Technical
+  details**. The host's Status parameter line is the `Status:` line of
+  **Copy Diagnostics**.
+- **Audio fault.** If the window or Status ever shows Audio fault (orange),
+  note when; the script asks at the end, and checks REAPER's log for it
+  (GarageBand, being sandboxed, logs inside its own container).
 
 The parts, common journeys first and corner cases last:
 
@@ -273,7 +279,7 @@ The parts, common journeys first and corner cases last:
 | F | A list that follows the host's format (EDGE-1): the echo at 48 kHz and the repeat at 96 kHz with the window closed, the project reopened without the list's files, the shipped `formats.txt` at both rates and on a six-channel track | 10 |
 | G | The Audio Unit in GarageBand at 44.1 kHz, and bypass | 5 |
 | H | The Intel installer: `auval`, REAPER from one command and the Audio Unit in REAPER, all under Rosetta | 8 |
-| I | Corner cases: no list entry for 44.1 kHz (Mismatch), and a file at another rate refused while the list plays (Load failed, previous filter kept) | 5 |
+| I | Corner cases: no list entry for 44.1 kHz (Mismatch), and a file at another rate refused while the list plays (the badge stays Active and a red box gives the reason) | 5 |
 | J | Your own copies back; the session's Convolver log saved and checked for Audio fault | 1 |
 
 Send back `smoke-log.txt` (`pbcopy < smoke-log.txt`) and
@@ -315,14 +321,16 @@ Linux or an unsigned build:
    **Technical details** name `stereo/filter.cfg` as the List entry, at
    96 kHz `stereo-96000.cfg`, with no new choice.
 6. Corner cases last. With the echo playing, set the host to a rate the
-   filter lacks: silence, and Status reads Mismatch (`Silent, waiting for
-   48000 Hz: the host runs at 44100 Hz. Details in the Convolver log.`); set
-   it back and the echo returns. Then choose a filter for another rate in
-   Convolver's window: the echo keeps playing and Status reads `Load failed,
-   previous filter kept: the filter is for 44100 Hz, the host runs at 48000
-   Hz. Details in the Convolver log.`, which stays until a filter loads.
-   Record what the host itself displays, and copy the Convolver log into
-   the report.
+   filter lacks: silence, the window's badge reads Mismatch (orange), and
+   Status `Silent, waiting for 48000 Hz: the host runs at 44100 Hz. Details
+   in the Convolver log.`; set it back and the echo returns. Then choose a
+   filter for another rate in Convolver's window: the echo keeps playing,
+   the badge stays Active, a note says `Could not load …` and a red box
+   gives the reason (`The filter is for 44100 Hz, and the host runs at 48000
+   Hz.`); the host's Status parameter reads `Load failed, previous filter
+   kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in
+   the Convolver log.` until a filter loads. Record what the host itself
+   displays, and copy the Convolver log into the report.
 
 <a id="smoke-test-in-each-first-host"></a>
 
@@ -402,7 +410,7 @@ Do this once. Run the commands in the extracted preview package folder.
    **Choose…** played but was not exported or saved; the fix (VST3-17)
    passed on 0.16.14
    ([record](../archive/reviews/2026-11-21-vst3-17-audacity-pass.md)). Only
-   step 8's preset route needs this folder.
+   Audacity step 8's preset route needs this folder.
 4. Have a stereo test file at 44.1 kHz and one at 48 kHz, with clear
    transients (a click track or spoken word). The package's
    `examples/host-audio/` folder holds a
@@ -501,7 +509,8 @@ Diagnostics** and paste it into the report with the log.
    the test file on it, add Convolver and choose `formats.txt` there:
    Status reads `Filter loaded: 48000 Hz, 2 in, 6 out; plug-in inputs 3-6
    ignored.`, the List entry is `crossover/filter.cfg`, and six meter bars
-   move, bars 3 and 6 (the tweeters) 6 dB lower.
+   move, bars 3 and 6 (the tweeters) clearly lower (about 19 dB on the
+   listening clip).
 9. The window and settings (macOS, VST3-11). Use a source checkout's
    `examples/first-use/stereo/filter.cfg` (48 kHz). In Convolver's window
    choose **Choose Filter** > **Choose File…**, pick that file: the status reads Active, the heading
@@ -550,10 +559,13 @@ Diagnostics** and paste it into the report with the log.
     back to 48000 Hz: the filter plays again without being chosen again.
 13. A file that does not fit (a corner case). While the echo plays at
     48 kHz, choose `examples/identity-44100-stereo/identity-44100-stereo.vstpreset`
-    with **Choose Filter** > **Choose File…**. The echo keeps playing.
-    Status reads `Load failed, previous filter kept: the filter is for
-    44100 Hz, the host runs at 48000 Hz. Details in the Convolver log.`,
-    and the log has a line `Request N: Not loaded; the previous filter
+    with **Choose Filter** > **Choose File…**. The echo keeps playing. The
+    window's badge stays Active, a note says `Could not load …` and a red
+    box gives the reason (`The filter is for 44100 Hz, and the host runs at
+    48000 Hz.`). The Status parameter (with the FX window's **UI** button
+    off, or the `Status:` line of **Copy Diagnostics**) reads `Load failed,
+    previous filter kept: the filter is for 44100 Hz, the host runs at
+    48000 Hz. Details in the Convolver log.`, and the log has a line `Request N: Not loaded; the previous filter
     keeps playing: …` whose `Fix:` says to load a 48000 Hz filter or set
     the host to 44100 Hz. Importing the same preset with REAPER's **+**
     menu instead is a preset the host restores, which is always kept
@@ -642,6 +654,9 @@ on the Desktop):
 ```sh
 for run in 1 2 3 4; do auval -v aufx Conv CONV > /dev/null & python3 /path/to/reaper_check.py; wait; done
 ```
+
+Each run starts one `auval` beside it, a lighter load than the smoke
+test's, which keeps `auval` running for the whole of its first run.
 
 Each run leaves its own `reaper-check-DATE-TIME/result.md`; send all four.
 A silent run's `result.md` records the meters while playing, whether
@@ -880,7 +895,7 @@ Steps 1 to 9 are the journeys; 10 and 11 are the corner cases.
     echo preset, play, and choose `identity-44100-stereo` from Audacity's
     preset menu. A preset the host restores is kept whatever its rate
     (PLUG-84), so the playing copy goes silent rather than playing
-    unfiltered sound, and its Status reads Mismatch: `Silent, waiting for
+    unfiltered sound, and the playing copy's Status reads Mismatch: `Silent, waiting for
     44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.`. Stop
     and start playback: still silence. Choose `echo-48000-stereo` again: the
     echo returns. Record what Audacity shows, and copy the log into the
@@ -952,11 +967,13 @@ Steps 1 to 9 are the journeys; step 10 holds the corner cases.
 
     While the 44.1 kHz echo plays, choose `examples/echo-48000-stereo/filter.cfg`
     with **Choose Filter** > **Choose File…** in Convolver's window: the
-    echo keeps playing, and Status reads `Load failed, previous filter kept:
-    the filter is for 48000 Hz, the host runs at 44100 Hz. Details in the
-    Convolver log.`. Then choose `echo-48000-stereo` from GarageBand's preset
+    echo keeps playing, the badge stays Active, and a red box gives the
+    reason (`The filter is for 48000 Hz, and the host runs at 44100 Hz.`);
+    Status, where it is shown (Apple's generic view, or the `Status:` line
+    of **Copy Diagnostics**), reads `Load failed, previous filter kept: the
+    filter is for 48000 Hz, the host runs at 44100 Hz. …`. Then choose `echo-48000-stereo` from GarageBand's preset
     menu: a preset the host restores is kept whatever its rate (PLUG-84),
-    so the track goes silent and Status reads Mismatch (`Silent, waiting for
+    so the track goes silent and the badge reads Mismatch (`Silent, waiting for
     48000 Hz: the host runs at 44100 Hz. …`). Choose `echo-44100-stereo`
     again: the echo returns. Record what GarageBand shows; the full reasons
     are in the system log (the `log show` command in

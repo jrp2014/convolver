@@ -13,7 +13,7 @@
   configuration list following 48 and 96 kHz and a six-channel track
   (EDGE-1), three REAPER runs from one command, the first while `auval`
   runs in another process (ROBUST-16's load), and last Mismatch and a
-  refused file. It now starts an empty
+  refused file. It starts an empty
   Convolver log, keeps it with the results and checks it for Audio fault.
   `tests/mac_smoke_tests.py` checks in pre-commit that every example it
   names exists and that the Status and window texts it asks about are

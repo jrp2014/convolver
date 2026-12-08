@@ -15,8 +15,11 @@
 # staircase on the meter) and repeat (each sound back once, 0.25 s later:
 # a double hit), so a switch between them is clear by ear and on the meter.
 # Automatic checks print PASS or FAIL; manual steps pause and ask what you
-# saw. Everything goes to smoke-log.txt in FOLDER, with the Convolver log of
-# the session beside it.
+# saw, in Convolver's window: the badge beside the filter's name (Active,
+# Mismatch, Load failed), the facts under it, and Technical details; the
+# host's Status parameter line is the Status: line of Copy Diagnostics.
+# Everything goes to smoke-log.txt in FOLDER, with the session's Convolver
+# log beside it.
 #
 # Usage:  bash mac_smoke.sh FOLDER RUN_ID [PREVIOUS]
 # RUN_ID is the "Plug-in distribution candidates" run (release.yml) on the
@@ -100,6 +103,37 @@ find_one() { find "$DIR" -maxdepth 2 -name "$1" | head -n 1; }
 sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 reset_au_cache() { killall -9 AudioComponentRegistrar 2>/dev/null; sleep 2; }
 no_audio_fault() { [ ! -f "$1" ] || ! grep -qi 'audio fault' "$1"; }
+AUVAL_PID=""
+INTEL_INSTALLED=""
+stop_auval() {
+  [ -n "$AUVAL_PID" ] || return 0
+  pkill -P "$AUVAL_PID" 2>/dev/null
+  kill "$AUVAL_PID" 2>/dev/null
+  wait "$AUVAL_PID" 2>/dev/null
+  AUVAL_PID=""
+}
+restore_parked() {
+  [ -d "$PARKED" ] || return 0
+  for bundle in "$PARKED"/*; do
+    case "$bundle" in
+      *.vst3) run mv "$bundle" "$USER_VST3_DIR/" ;;
+      *.component) run mv "$bundle" "$USER_AU_DIR/" ;;
+    esac
+  done
+  [ -d "$PARKED/replaced" ] && say "Delete $PARKED/replaced when you like (sudo rm -rf): it holds what was installed before part B."
+  rmdir "$PARKED" 2>/dev/null
+  return 0
+}
+# Whatever ends the script, even Ctrl-C, stops the auval load, puts the
+# Apple silicon plug-ins back after part H's Intel ones, and returns your own
+# parked copies.
+on_exit() {
+  stop_auval
+  [ -n "$INTEL_INSTALLED" ] && restore_arm
+  restore_parked
+}
+trap on_exit EXIT
+trap 'exit 130' INT TERM
 
 : >"$LOG"
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
@@ -129,8 +163,8 @@ VERSION=$(receipt_field "$ARM_RECEIPT" version)
 COMMIT=$(receipt_field "$ARM_RECEIPT" source_commit)
 if [ -z "$PREVIOUS" ]; then
   PREVIOUS=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)
-  PREVIOUS=${PREVIOUS#v}
 fi
+PREVIOUS=${PREVIOUS#v}
 if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$VERSION" ]; then
   say "Give the published release before $VERSION as the third argument (PREVIOUS):"
   say "the latest published release is '${PREVIOUS:-unknown}'."
@@ -223,6 +257,7 @@ if [ -f "$CONVOLVER_LOG" ]; then
   cp "$CONVOLVER_LOG" "$DIR/convolver-log-before.txt"
   say "Your Convolver log is kept as $DIR/convolver-log-before.txt; the session starts an empty one."
 fi
+[ -f "$CONVOLVER_LOG.old" ] && mv "$CONVOLVER_LOG.old" "$DIR/convolver-log-before.old.txt"
 mkdir -p "$(dirname "$CONVOLVER_LOG")"
 : >"$CONVOLVER_LOG"
 say ""
@@ -280,16 +315,15 @@ if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
   say "The first run has auval working in another process, the load under which 1.0.0's"
   say "first run rendered the reopened project silent (ROBUST-16); the other two run alone."
   for attempt in 1 2 3; do
-    auval_pid=""
     if [ "$attempt" = 1 ]; then
-      (while :; do auval -v aufx Conv CONV >/dev/null 2>&1; done) &
-      auval_pid=$!
+      (
+        end=$((SECONDS + 600))
+        while [ "$SECONDS" -lt "$end" ]; do auval -v aufx Conv CONV >/dev/null 2>&1; done
+      ) &
+      AUVAL_PID=$!
     fi
     check "HOST vst3 arm64 run $attempt of 3: REAPER render, save and reopen match the CLI (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$ARM" --zip "$ARM_PKG"
-    if [ -n "$auval_pid" ]; then
-      kill "$auval_pid" 2>/dev/null
-      wait "$auval_pid" 2>/dev/null
-    fi
+    stop_auval
     result=$(find "$ARM" -maxdepth 2 -name result.md -path '*reaper-check-*' | sort | tail -n 1)
     [ -n "$result" ] && cat "$result" >>"$LOG"
   done
@@ -309,18 +343,18 @@ say ""
 say "== F. A list that follows the host's format, in REAPER (about 10 minutes)"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
-ask "F1. Each click back 3 times, a falling staircase on the meter? Status Filter loaded: 48000 Hz, 2 in, 2 out? List entry names echo-48000-stereo?"
+ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
 pause "Close Convolver's window. Stop, $(rate_steps 96000), and play the first 7 s again (REAPER resamples the clip)."
-ask "F2. With the window closed, now each click back only ONCE, a quarter of a second later (a double hit on the meter)? Then open the window: Status 96000 Hz? List entry names repeat-96000-stereo?"
+ask "F2. With the window closed, now each click back only ONCE, a quarter of a second later (a double hit on the meter)? Then open the window: badge Active, Sample rate 96000 Hz? List entry names repeat-96000-stereo?"
 pause "Save the project as $LIST_PROJECT and quit REAPER."
 run mv "$LIST_DIR" "$LIST_DIR-moved-away"
 pause "The list's folder is moved away. Open REAPER, open $LIST_PROJECT (still 96 kHz) and play 7 s. Then stop, $(rate_steps 48000), and play 7 s again."
 ask "F3. Without the list's files: the double hit at 96 kHz, then the staircase at 48 kHz? Any message about missing files?"
 run mv "$LIST_DIR-moved-away" "$LIST_DIR"
 pause "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMATS (the shipped example, the installed copy) and play 5 s; open Technical details. Then $(rate_steps 96000), and play 5 s."
-ask "F4. At 48 kHz: List entry names stereo/filter.cfg, Filter loaded: 48000 Hz, 2 in, 2 out; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
+ask "F4. At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
 pause "Now $(rate_steps 48000). Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Play 5 s and watch the track's meter."
-ask "F5. Status Filter loaded: 48000 Hz, 2 in, 6 out; plug-in inputs 3-6 ignored? List entry names crossover/filter.cfg? Six meter bars moving, with bars 3 and 6 (the tweeters, 6 dB down) lower?"
+ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
 pause "Quit REAPER (don't save)."
 
 say ""
@@ -328,7 +362,7 @@ say "== G. Audio Unit on Apple silicon: GarageBand (about 5 minutes)"
 pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
 ask "G1. Does the window say $VERSION and No filter loaded?"
 pause "In the window, Choose File... > $WORK/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
-ask "G2. Status Filter loaded: 44100 Hz, 2 in, 2 out? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
+ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {
@@ -343,7 +377,7 @@ if [ -n "$ROSETTA" ]; then
   say "== H. The Intel installer, in REAPER under Rosetta (about 8 minutes)"
   say "The Apple silicon plug-ins are removed (put back at the end of this part) and"
   say "the Intel installer installs its own. Your password, for sudo:"
-  trap restore_arm EXIT
+  INTEL_INSTALLED=yes
   run sudo rm -rf "$SYS_VST3" "$SYS_AU"
   run sudo installer -pkg "$X86_PKG" -target /
   reset_au_cache
@@ -365,10 +399,10 @@ if [ -n "$ROSETTA" ]; then
   say "Starting REAPER under Rosetta for the Audio Unit."
   "$WRAPPER" >/dev/null 2>&1 &
   pause "In Activity Monitor's CPU view, find REAPER and read its Kind column. Then in REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver from the AU list (AU: Convolver), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then toggle bypass."
-  ask "H1. REAPER's Kind is Intel? Window says $VERSION, Filter loaded: 48000 Hz, 2 in, 2 out? Echo staircase on the meter, gone when bypassed?"
+  ask "H1. REAPER's Kind is Intel? Window says $VERSION, badge Active, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
   pause "Quit REAPER (don't save)."
   restore_arm
-  trap - EXIT
+  INTEL_INSTALLED=""
   check "Apple silicon VST3 $VERSION in place" test "$(version_of "$SYS_VST3")" = "$VERSION"
   check "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = arm64
 else
@@ -377,31 +411,24 @@ fi
 
 say ""
 say "== I. Corner cases: a rate the list has no entry for, and a file that does not fit (about 5 minutes)"
-pause "Open REAPER (Apple silicon), $(rate_steps 48000), and open $LIST_PROJECT. Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
-ask "I1. At 44.1 kHz: silence on the meter, Status Mismatch (Silent, waiting for ...), and a message naming the list's entries and the rates that would play one?"
+pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $(rate_steps 48000). Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
+ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a message naming the list's entries and the rates that would play one?"
 pause "Stop, $(rate_steps 48000), and play 7 s."
-ask "I2. Back at 48 kHz: the staircase again and Status Active, without choosing the list again?"
+ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter). Then quit REAPER (don't save)."
-ask "I3. The staircase kept playing? Status Load failed, previous filter kept: ... 44100 Hz ... 48000 Hz?"
+ask "I3. The staircase kept playing? The badge still Active, a note Could not load echo-44100-stereo, and a red box: The filter is for 44100 Hz, and the host runs at 48000 Hz?"
 
 say ""
 say "== J. Your own copies back"
 if [ -d "$PARKED" ]; then
-  for bundle in "$PARKED"/*; do
-    case "$bundle" in
-      *.vst3) run mv "$bundle" "$USER_VST3_DIR/" ;;
-      *.component) run mv "$bundle" "$USER_AU_DIR/" ;;
-    esac
-  done
-  [ -d "$PARKED/replaced" ] && say "Delete $PARKED/replaced when you like (sudo rm -rf): it holds what was installed before part B."
-  rmdir "$PARKED" 2>/dev/null
+  restore_parked
 else
   say "Nothing was parked."
 fi
-ask "J1. Did Status or Convolver's window show Audio fault (red) at any point? If so, in which part."
+ask "J1. Did Convolver's window or Status show Audio fault (orange) at any point? If so, in which part."
 if [ -f "$CONVOLVER_LOG" ]; then
-  cp "$CONVOLVER_LOG" "$DIR/convolver-log.txt"
-  check "the Convolver log reports no Audio fault" no_audio_fault "$DIR/convolver-log.txt"
+  cat "$CONVOLVER_LOG.old" "$CONVOLVER_LOG" >"$DIR/convolver-log.txt" 2>/dev/null
+  check "the Convolver log reports no Audio fault (REAPER's lines; GarageBand logs inside its own container)" no_audio_fault "$DIR/convolver-log.txt"
   say "The session's Convolver log is $DIR/convolver-log.txt; last 40 lines:"
   tail -n 40 "$CONVOLVER_LOG" | tee -a "$LOG"
 fi

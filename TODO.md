@@ -174,7 +174,7 @@ Media Foundation items are parked by owner decision instead.
   as out of scope until users ask.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the published 1.0.0's files, with REAPER step 11's check that a file
+  4) on the published 1.0.0's files, with REAPER step 9's check that a file
   chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
   each check passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.

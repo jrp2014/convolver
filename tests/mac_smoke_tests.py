@@ -27,15 +27,19 @@ TEXT = SCRIPT.read_text(encoding='utf-8')
 # Texts the script asks jrp to read in Status or Convolver's window, each as
 # the plug-in sources spell it (the window's ellipsis written as three dots).
 PLUGIN_TEXTS = (
-    'Filter loaded: ',
-    'Silent, waiting for ',
-    'Load failed, previous filter kept: ',
     'No filter loaded',
+    'Active',
+    'Mismatch',
     'Audio fault',
+    'Sample rate',
+    'Channels',
+    'Could not load',
+    'and the host runs at ',
     'List entry',
     'Technical details',
     'Choose Filter',
     'Choose File...',
+    'Copy Diagnostics',
     'Auto (Estimated)',
 )
 
@@ -94,7 +98,7 @@ class ScriptText(unittest.TestCase):
     def test_status_and_window_texts_are_the_plugins_own(self):
         sources = plugin_sources()
         for text in PLUGIN_TEXTS:
-            self.assertIn(text.strip(), TEXT, f'the script no longer asks about {text!r}')
+            self.assertTrue(text.strip() in TEXT, f'the script no longer asks about {text!r}')
             self.assertTrue(text in sources, f'the plug-ins no longer say {text!r}')
 
     def test_parts_run_in_the_order_the_header_gives(self):
@@ -165,7 +169,23 @@ class StartWithStandIns(unittest.TestCase):
     def test_takes_the_latest_release_as_previous_by_default(self):
         # The run goes on to the Mac-only checks, which fail here without
         # pausing (no terminal); only what it chose as PREVIOUS matters.
-        for name in ('pkgutil', 'xcrun', 'xattr', 'spctl', 'unzip', 'curl', 'arch'):
+        for name in (
+            'pkgutil',
+            'xcrun',
+            'xattr',
+            'spctl',
+            'unzip',
+            'curl',
+            'arch',
+            'sudo',
+            'installer',
+            'killall',
+            'open',
+            'auval',
+            'pkill',
+            'lipo',
+            'codesign',
+        ):
             self.stand_in(name, 'exit 1')
         log = self.tmp / 'run' / 'smoke-log.txt'
         self.run_script(str(self.candidates('1.3.0')), '')
