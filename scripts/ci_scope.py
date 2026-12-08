@@ -384,11 +384,28 @@ FUZZED = (
     'portable/fft_fftw.cpp',  # The runner's FFT backend.
     'portable/denormals.hpp',
     'portable/attenuation.hpp',  # Declares the tail found without reading taps (PERF-61).
+    # The preset reader (vst3_preset, ROBUST-18), and the host code its
+    # object file brings with it:
+    'portable/presets.cpp',
+    'portable/presets.hpp',
+    'portable/vst3_controller_state.hpp',
+    'plugins/identities.json',  # Makes convolver_identities.hpp, with cmake/.
+    'portable/attenuation.cpp',
+    'portable/figure_cache.cpp',
+    'portable/figure_cache.hpp',
+    'portable/file.hpp',
+    'portable/host.cpp',
+    'portable/host_common.hpp',
+    'portable/host_log.cpp',
+    'portable/host_log.hpp',
+    'portable/host_processor.cpp',
+    'portable/host_report.cpp',
+    'portable/host_report.hpp',
 )
 # Files the build writes that may be compiled into the fuzz targets, by name,
-# once the files each is made from are in FUZZED. None is today; the check
-# fails on any other written file it finds (CI-34).
-FUZZED_GENERATED = ()
+# once the files each is made from are in FUZZED; the check fails on any
+# other written file it finds (CI-34).
+FUZZED_GENERATED = ('convolver_identities.hpp',)
 # Workflows gated by this script, named by their file in .github/workflows/.
 WORKFLOWS = ('regression', 'fuzz', 'vst3', 'au', 'lv2', 'release')
 # The scope job's step that runs only when the workflow's jobs ran in full:

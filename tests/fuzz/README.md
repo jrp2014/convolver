@@ -1,6 +1,6 @@
 # Fuzzing
 
-Four libFuzzer harnesses exercise the inputs Convolver reads from users and hosts.
+Five libFuzzer harnesses exercise the inputs Convolver reads from users and hosts.
 Each one checks invariants and aborts on a broken one; sanitizers catch memory and
 undefined-behaviour errors.
 
@@ -10,6 +10,7 @@ undefined-behaviour errors.
 | `fuzz_config_list` | Up to eight in-memory files (`f0` to `f7`), split on NUL bytes | List resolution through in-memory sources: cycles, nesting, visit and text limits, every leaf visited. No real files are read. |
 | `fuzz_host_state` | Encoded host state | Decodes or raises `invalid_argument`/`length_error`; a decoded state re-encodes to the same bytes, and decoding through a reader callback reaches the same verdict and state without reading past the given size. |
 | `fuzz_ir_file` | One audio file | Opens through libsndfile and decodes within the 64 Mi sample limit, or raises `runtime_error`. Written to a private temporary directory, removed at exit. |
+| `fuzz_vst3_preset` | One `.vstpreset` file, or a VST3 controller state | Reads as `convolver-preset` and the plug-in windows read a preset, or raises `invalid_argument`/`length_error`; an accepted preset written again reads back to the same state and filter name. The same bytes decode as a controller state (`CVCS`), and a name that gives encodes and decodes to itself. |
 
 ## Replay on every compiler
 
@@ -58,4 +59,7 @@ as the `fuzz-findings` artifact.
 [compatibility corpus](../compatibility/README.md). The host-state seeds
 (`identity`, `bypass`, `matrix`, the version-2 `failed` and `failed-bypass`,
 and the version-6 `list`, `native.state`'s literal fixture of a configuration
-list) come from the C++ state encoder and are committed as they are.
+list) come from the C++ state encoder and are committed as they are. The
+`vst3_preset` seeds (`single`, `named` and `list`, written by `convolver-preset`
+from four-sample WAV files, and `controller-state`, a bare `CVCS` state) are
+committed as they are too.

@@ -97,7 +97,7 @@ jobs:
       - name: Build fuzz targets
         run: >
           cmake --build build-fuzz
-          --target fuzz_config_text fuzz_config_list fuzz_host_state fuzz_ir_file
+          --target fuzz_config_text fuzz_config_list fuzz_host_state fuzz_ir_file fuzz_vst3_preset
       # CI-34: a pull request runs this workflow only when a file in FUZZED
       # changes, so that list must name every repository file compiled into
       # the targets. The debug information lists them; a new dependency fails
