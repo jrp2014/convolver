@@ -280,7 +280,7 @@ give the same explanations as `convolver`; see
 
 - Nothing yet promises that a preset keeps loading in later versions; a
   version that drops old presets says so in its release notes.
-  So far, presets made by every published preview keep loading in later
+  So far, presets made by every published release keep loading in later
   versions of every plug-in, on any arrangement with matching sample rate
   and channel counts. The one exception: a preset or project an earlier
   version (up to 0.19) saved with a filter within 960 samples of the size
