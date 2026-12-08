@@ -696,8 +696,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   sums taps. PLUG-87 (jrp, 8 December 2026): the noise estimate is found in
   closed form from the taps and their spectrum
   ([`attenuation.cpp`](../../portable/attenuation.cpp)), not by filtering
-  noise, in 5 ms for a half-second true-stereo filter, 30 ms for a
-  10-second one, 86 ms for a 30-second one and 0.40 s for a 120-second one
+  noise, in about 6 ms for a half-second true-stereo filter, 60 ms for a
+  10-second one, 0.17 s for a 30-second one and 0.8 s for a 120-second one
   (Ooura, cloud machine, `convolver_estimate_benchmark`); the noise run it
   replaced took 1.7 s for a 30-second reverb, so the adapters searched on
   a thread of their own and played the bound until the search ended. Its

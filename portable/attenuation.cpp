@@ -148,7 +148,8 @@ namespace {
 //   approximation of that sum's cumulant generating function,
 //   K(s) = sum_k log(sinh(h_k s) / (h_k s)). An output of at most eight taps
 //   has its exact distribution instead, the piecewise polynomial of a sum of
-//   uniforms, where the approximation is weakest.
+//   uniforms, where the approximation is weakest; a tap far narrower than
+//   the distance to the top of that sum counts at its mean (few_tail()).
 // - Samples near each other are not independent once the filter is
 //   narrowband (a subwoofer low-pass, a resonance): a peak then spans many
 //   samples, so a run holds fewer chances to peak. As Rice's formula for a
@@ -175,7 +176,8 @@ namespace {
 // 6000 samples and 2 dB for a pure tone, as the tails of their spectra
 // raise the rate of the envelope's crossings. One noise run alone moves by
 // up to 1.8 dB with its seed. It takes one pass over the taps for the histogram
-// and transforms of at most 65,536 points for the spectrum.
+// and, for the spectrum, transforms of at most 65,536 points: of the whole
+// response, or of windowed segments each half over the last.
 constexpr int octaves = 64, steps = 64;
 constexpr std::size_t histogram_bins = octaves * steps + 1;
 constexpr std::size_t few_taps = 8;
@@ -195,7 +197,8 @@ struct OutputShape {
     std::array<double, 3> moments{};
 };
 
-// The transforms the spectrum moments use, one per length.
+// The transforms the spectrum moments use, one per length, and the window
+// for the longest.
 class Transforms {
   public:
     detail::RealFft& of(std::size_t n) {
@@ -204,9 +207,21 @@ class Transforms {
                 return *fft;
         return *made_.emplace_back(n, std::make_unique<detail::RealFft>(n)).second;
     }
+    // sin(pi (k + 1/2) / n) for k < n: shifted by half its length, its
+    // squares add up to 1 at every tap.
+    const std::vector<float>& window(std::size_t n) {
+        if (window_.size() != n) {
+            window_.resize(n);
+            for (std::size_t k = 0; k < n; ++k)
+                window_[k] = static_cast<float>(
+                    std::sin(pi * (static_cast<double>(k) + 0.5) / static_cast<double>(n)));
+        }
+        return window_;
+    }
 
   private:
     std::vector<std::pair<std::size_t, std::unique_ptr<detail::RealFft>>> made_;
+    std::vector<float> window_;
 };
 
 template <class Tap>
@@ -234,20 +249,39 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
         s.count[bin] += 1;
         s.squares[bin] += r * r;
     }
-    // The power spectrum, of segments of at most 65,536 taps for a long
-    // filter; dropping their cross terms smooths it a little, which only
-    // raises the rates below.
+    // The power spectrum: of the whole response, with zeros after it, when
+    // it takes at most half the largest transform. A longer one is cut into
+    // segments of the largest transform's length, each half over the last,
+    // under a sine window whose squares add up to 1 at every tap (Welch's
+    // method), so that every tap counts once and no segment's edge cuts
+    // through the response: a cut adds the spectrum of a step, which made a
+    // narrow low-pass of 65,535 taps 1.4 dB too quiet, and a response that
+    // filled its transform unwindowed showed only DC for equal taps.
+    // Dropping the segments' cross terms smooths the spectrum a little,
+    // which only raises the rates below.
     const auto size = std::clamp<std::size_t>(std::bit_ceil(2 * length), 512, largest_transform);
     auto& fft = transforms.of(size);
     const std::size_t half = size / 2;
-    for (std::size_t start = 0; start < length; start += size) {
-        const std::size_t used = std::min(size, length - start);
+    const bool whole = length <= half;
+    const float* window = whole ? nullptr : transforms.window(size).data();
+    // Segment starts, from half a segment before the first tap.
+    for (std::ptrdiff_t start = whole ? 0 : -static_cast<std::ptrdiff_t>(half);
+         start < static_cast<std::ptrdiff_t>(length); start += static_cast<std::ptrdiff_t>(half)) {
+        // The taps this segment holds: time[first..last) from tap start + k.
+        const auto first = static_cast<std::size_t>(std::max<std::ptrdiff_t>(-start, 0));
+        const auto last = static_cast<std::size_t>(std::min<std::ptrdiff_t>(
+            static_cast<std::ptrdiff_t>(size), static_cast<std::ptrdiff_t>(length) - start));
         float* time = fft.time();
-        for (std::size_t n = 0; n < used; ++n) {
-            const auto r = static_cast<float>(tap(start + n) / s.largest);
-            time[n] = std::abs(r) < std::numeric_limits<float>::min() ? 0.f : r;
+        std::fill(time, time + first, 0.f);
+        std::fill(time + last, time + size, 0.f);
+        const double scale = 1 / s.largest;
+        for (std::size_t k = first; k < last; ++k) {
+            auto r = static_cast<float>(
+                tap(static_cast<std::size_t>(start + static_cast<std::ptrdiff_t>(k))) * scale);
+            if (window)
+                r *= window[k];
+            time[k] = std::abs(r) < std::numeric_limits<float>::min() ? 0.f : r;
         }
-        std::fill(time + used, time + size, 0.f);
         fft.forward();
         const float* f = fft.frequency();
         // DC and Nyquist count half, as the ends of 0..pi.
@@ -295,25 +329,39 @@ double peak_share(const OutputShape& s, double z) {
     return std::min(1.0, density_ratio(z) * std::min(crossings, envelope));
 }
 
-// P(sum a_k U_k > x) exactly, for a few taps a_k > 0 and x >= 0: the lower
-// tail of the sum of uniforms on [0, 2 a_k] at total - x, so the terms do
-// not cancel where the figure needs them.
+// P(sum a_k U_k > x), for a few taps a_k > 0 and x >= 0: the lower tail
+// of the sum of uniforms on [0, 2 a_k] at t = total - x, so the terms do
+// not cancel where the figure needs them. A uniform far narrower than t
+// (narrow_tap) is taken at its mean, moving t by half its width: the
+// inclusion-exclusion terms would otherwise cancel to nothing beside its
+// tiny width (a loud tap with faint echoes came out 22 dB too quiet), and
+// leaving its spread out moves the figure by a share of (width / t)^2.
+constexpr double narrow_tap = 1e-2;
 double few_tail(const OutputShape& s, double x) {
-    const auto n = s.few_count;
-    double total = 0, scale = 1;
-    for (std::size_t k = 0; k < n; ++k) {
+    double total = 0;
+    for (std::size_t k = 0; k < s.few_count; ++k)
         total += s.few[k];
-        scale *= 2 * s.few[k] * static_cast<double>(k + 1);
-    }
-    const double t = total - x;
+    double t = total - x;
     if (t <= 0)
         return 0;
+    std::array<double, few_taps> wide{};
+    std::size_t n = 0;
+    const double edge = t;
+    for (std::size_t k = 0; k < s.few_count; ++k) {
+        if (2 * s.few[k] < narrow_tap * edge)
+            t -= s.few[k];
+        else
+            wide[n++] = s.few[k];
+    }
+    double scale = 1;
+    for (std::size_t k = 0; k < n; ++k)
+        scale *= 2 * wide[k] * static_cast<double>(k + 1);
     double cdf = 0;
     for (unsigned mask = 0; mask < (1U << n); ++mask) {
         double shift = 0;
         for (std::size_t k = 0; k < n; ++k)
             if (mask >> k & 1)
-                shift += 2 * s.few[k];
+                shift += 2 * wide[k];
         if (const double d = t - shift; d > 0)
             cdf += (std::popcount(mask) & 1 ? -1 : 1) * std::pow(d, static_cast<double>(n));
     }
@@ -374,7 +422,7 @@ class OutputTail {
     }
 
   private:
-    // P(Y > x): exact for a few taps, otherwise Lugannani and Rice at the
+    // P(Y > x): exact for a few taps (but for narrow ones), otherwise Lugannani and Rice at the
     // saddle point K'(s) = x, found by Newton's method on log s, kept
     // within a bisection's bracket, from the last one found.
     double tail(double x) {

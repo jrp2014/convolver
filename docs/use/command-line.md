@@ -135,7 +135,7 @@ Both report the chosen gain on stderr, as `no-clip gain` or `optimum gain`
 (the noise estimate) in decibels, with every digit needed to give the same
 figure back to `--gain-db` and get the same samples. A negative figure
 attenuates and a positive one amplifies, as for `--gain-db`. `auto` takes
-under half a second before rendering, even for a two-minute true-stereo
+under a second before rendering, even for a two-minute true-stereo
 filter; `no-clip` only adds up the taps. Both stop with an
 error, before rendering, when the filter's coefficients are too large for
 single precision (the noise or the bound peaks beyond the largest float);

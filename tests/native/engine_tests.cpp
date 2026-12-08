@@ -1299,6 +1299,62 @@ void attenuation() {
         require(std::abs(short_db - padded_db) < 0.01,
                 "trailing zeros changed the estimate: " + std::to_string(short_db) +
                     " dB against " + std::to_string(padded_db) + " dB");
+        // Codex's review of #585: a loud tap with seven faint echoes peaks
+        // where the loud tap alone does, at almost 1 (the exact few-tap form
+        // once cancelled to 0.07, +22.6 dB); and taps that fill a whole
+        // transform must still show peaks (65,536 equal taps once had only
+        // DC, a zero rate and 0 dB), as 65,535 of them do.
+        const auto mono = [](std::vector<float> taps) {
+            Configuration c{48000, 1, 1, 0, {}, {}, {}};
+            c.paths.push_back({std::move(taps), {{0, 1}}, {{0, 1}}});
+            return estimate_attenuation(c);
+        };
+        std::vector<float> echoes(8, 1e-6f);
+        echoes[0] = 1;
+        const auto faint = mono(echoes);
+        require(faint.noise_peak > 0.999 && faint.noise_peak <= faint.worst_case_peak,
+                "a tap with faint echoes: noise peak " + std::to_string(faint.noise_peak));
+        for (const double tap : {1e-3, 1e-2, 0.1, 0.5}) {
+            std::fill(echoes.begin() + 1, echoes.end(), static_cast<float>(tap));
+            const auto e = mono(echoes);
+            require(e.noise_peak >= 1 && e.noise_peak <= e.worst_case_peak,
+                    "a tap with echoes of " + std::to_string(tap) + ": noise peak " +
+                        std::to_string(e.noise_peak));
+        }
+        const double filled = mono(std::vector<float>(65536, 1.f)).noise_attenuation_db,
+                     short_of = mono(std::vector<float>(65535, 1.f)).noise_attenuation_db,
+                     doubled = mono(std::vector<float>(131072, 1.f)).noise_attenuation_db;
+        require(std::abs(filled - short_of) < 0.01 && doubled < filled - 2,
+                "equal taps filling the transform: " + std::to_string(filled) + " dB, " +
+                    std::to_string(short_of) + " dB for one fewer, " + std::to_string(doubled) +
+                    " dB for twice as many");
+        // The review of that fix: a long linear-phase low-pass, whose taps
+        // are largest in the middle, keeps its figure from one length to
+        // the next (each doubling lengthens the run, so its figure falls by
+        // about 0.4 dB), wherever the transforms' segments fall: an edge
+        // through the middle once made 65,535 taps 1.4 dB quieter than the
+        // trend (segments of half the transform), and 131,071 taps 1.3 dB
+        // (whole transforms; 1.7 dB below 65,537 taps).
+        const auto sinc = [&](std::size_t n) {
+            std::vector<float> taps(n);
+            const double centre = double(n - 1) / 2, f = 80 / 48000.0,
+                         two_pi = 2 * std::numbers::pi;
+            for (std::size_t k = 0; k < n; ++k) {
+                const double t = double(k) - centre, phase = double(k) / double(n - 1);
+                taps[k] = static_cast<float>(
+                    (t == 0 ? 2 * f : std::sin(two_pi * f * t) / (std::numbers::pi * t)) *
+                    (0.42 - 0.5 * std::cos(two_pi * phase) + 0.08 * std::cos(2 * two_pi * phase)));
+            }
+            return mono(std::move(taps)).noise_attenuation_db;
+        };
+        double previous = sinc(32767);
+        for (const std::size_t n : {65535, 65537, 131071}) {
+            const double now = sinc(n);
+            require(now < previous + 0.01 && now > previous - 0.7,
+                    "an 80 Hz low-pass of " + std::to_string(n) + " taps: " + std::to_string(now) +
+                        " dB after " + std::to_string(previous) + " dB");
+            previous = now;
+        }
     }
     rejects([&] { estimate_attenuation(Configuration{}); });
     // Finite but enormous coefficients whose noise would peak beyond the

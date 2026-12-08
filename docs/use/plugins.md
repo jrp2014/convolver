@@ -618,7 +618,7 @@ Which Gain mode to choose:
   leaves a gap ([latency and tail](#latency-and-tail)).
 - **Gain mode** cannot be automated either. A change fades like Gain,
   and plays at once: the plug-in works out both figures when it loads a
-  filter, in under half a second even for a two-minute true-stereo one,
+  filter, in under a second even for a two-minute true-stereo one,
   so an export plays the chosen figure from its first sample, and the log
   names it. The plug-in remembers the
   figures of the 64 filters it used most recently while the host runs: another
