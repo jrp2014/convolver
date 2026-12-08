@@ -167,7 +167,7 @@ def main():
         if major < 2:
             print(
                 f'Skipped: pluginval {major} has no `test` command, which renders audio from a preset; '
-                'this test needs pluginval 2 (docs/develop/testing.md#pluginval).'
+                'this test needs pluginval 2 (docs/develop/plugin-testing.md#pluginval).'
             )
             sys.exit(SKIPPED)
         acceptance(pluginval, pathlib.Path(bundle), preset_tool)

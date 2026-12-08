@@ -94,7 +94,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Implemented on one branch: Auto-Reload of the whole list pinned by tests (the plan's step 5), the window's entry for a list at selection, after a rate change and after reopening in `native.journeys` and `vst3.adapter`, the [route for an IR at another rate](docs/use/configuration.md#a-filter-for-another-sample-rate), and jrp's first-use example (6 December 2026), `examples/first-use/formats/`. Left: full CI, then jrp's REAPER check of a list on his Mac, from the [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10). Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
 | 2 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 4 | **CI-79** with **CI-88**; then **CI-82** | Workflow and script steps written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 4 | **CI-93** with **CI-88**; then **CI-82** | Script helpers written once, and Windows packages tested on current and older Windows; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -820,15 +820,17 @@ and the owner's decision its row names, and keeps its
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
 
-- [ ] **CI-79 — Workflow and script steps written once.** The audit of
-  0.22.80: `vst3.yml` downloads pluginval itself instead of using
-  `.github/actions/pluginval`; the test-evidence, compiler-cache and SDK
-  steps are repeated across workflows; the scripts repeat their `git`,
-  GitHub API, step-output, hashing and version-parsing helpers;
-  `reaper_check.py` holds its REAPER Lua as Python strings, out of any
-  linter's reach; links into `testing.md`'s moved-sections anchors could
-  point at the new pages, so the anchors can go. After 1.0. **Done when** each step has
-  one home and lint and CI run as before.
+- [ ] **CI-93 — Script helpers written once.** What CI-79 left: the
+  scripts repeat their `git`, GitHub API, step-output, hashing and
+  version-parsing helpers (`check_repository.py`, `version_source.py`,
+  `release/upstream.py`, `maintenance/delete_merged_branches.py`,
+  `reaper_check.py`, `release/contract.py`, `maintenance/host_doctor.py`),
+  and `reaper_check.py` holds its REAPER Lua as Python strings, out of any
+  linter's reach. A shared module must import from `scripts/`,
+  `scripts/release/` and `scripts/maintenance/` alike, and checking the Lua
+  needs a Lua linter in pre-commit, a new tool for jrp to agree to.
+  **Done when** each helper has one home, each script's tests pass
+  unchanged, and the Lua lives in files a linter checks, if jrp agrees.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

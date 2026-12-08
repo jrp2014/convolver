@@ -4,7 +4,7 @@ name: Plug-in distribution candidates
 
 'on':
   # Pull requests run on their own event; a branch push without a pull
-  # request can be tested with "Run workflow" (docs/develop/testing.md#ci-triggers).
+  # request can be tested with "Run workflow" (docs/develop/ci.md#ci-triggers).
   push:
     branches: [main]
   pull_request:
@@ -38,7 +38,7 @@ jobs:
   # build configuration or shipped dependencies (CI-34). For anything else,
   # start this workflow by hand on the branch. Pushes to main, the weekly and
   # manual runs always build them (scripts/ci_scope.py,
-  # docs/develop/testing.md#when-pull-requests-build-the-candidates).
+  # docs/develop/ci.md#when-pull-requests-build-the-candidates).
   scope:
     runs-on: ubuntu-latest
     # Reads this workflow's earlier runs, and the main commit each tested

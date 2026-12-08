@@ -104,7 +104,7 @@ def summarize(failures, *, advisory=False):
             '',
             (
                 'A later attempt that passes does not explain this failure: see [intermittent failures]'
-                '(https://github.com/jrp2014/convolver/blob/main/docs/develop/testing.md#intermittent-failures).'
+                '(https://github.com/jrp2014/convolver/blob/main/docs/develop/ci.md#intermittent-failures).'
             ),
             '',
         ]

@@ -100,7 +100,7 @@ endfunction()
 # PLUG-7: lifecycle sequences are enumerated up to this many operations after
 # each start; LV2, with its worker operations, has about twice as many to
 # choose from. Sanitizers make each sequence ten to twenty times slower, so
-# their builds enumerate one fewer (docs/develop/testing.md#lifecycle-sequences-plug-7).
+# their builds enumerate one fewer (docs/develop/plugin-testing.md#lifecycle-sequences-plug-7).
 if(CONVOLVER_SANITIZERS)
     set(CONVOLVER_LIFECYCLE_LENGTH 3)
     set(CONVOLVER_LV2_LIFECYCLE_LENGTH 2)
@@ -788,7 +788,7 @@ if(CONVOLVER_BUILD_TESTS)
         set_tests_properties(examples.first_use PROPERTIES LABELS "examples;real-libraries;cli"
             TIMEOUT 120 FIXTURES_SETUP first_use_renders)
         # The fixtures check reads the repository only, and no build option changes it
-        # (docs/develop/testing.md#which-configurations-run-which-tests).
+        # (docs/develop/ci.md#which-configurations-run-which-tests).
         set_tests_properties(examples.fixtures PROPERTIES LABELS "examples;repository" TIMEOUT 120)
     endif()
     if(CONVOLVER_LEGACY_TESTS)
