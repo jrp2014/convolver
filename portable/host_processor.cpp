@@ -109,8 +109,7 @@ struct HostProcessor::Impl {
                 const auto i = static_cast<std::size_t>(mode);
                 figure[i].store(db ? gain_from_db(*db) : 0.f, std::memory_order_relaxed);
             };
-            // Estimated plays the bound where the estimate is absent.
-            place(GainMode::estimate, gains.estimate_db ? gains.estimate_db : gains.no_clipping_db);
+            place(GainMode::estimate, gains.estimate_db);
             place(GainMode::no_clipping, gains.no_clipping_db);
         }
     };

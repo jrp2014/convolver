@@ -340,8 +340,19 @@ over the processor's cores. jrp's order (27 November 2026): run this tool
 on the Mac first, then investigate sharing before parallel preparation;
 [PERF-29](../../TODO.md) in TODO.
 
-**In Gain mode Estimated** a restore that brings Estimated finds the noise
-estimate before it returns, which filters ten filter lengths of noise, so
+**In Gain mode Estimated**, now: since PLUG-87 (8 December 2026) every
+load finds the noise estimate in closed form, in every Gain mode, with no
+thread of its own: about 0.1 s for a 30 s stereo filter and 0.4 s for a
+120 s one (0.17 s and 0.8 s true stereo) on the same kind of machine,
+Release, Clang 18, Ooura (`convolver_estimate_benchmark`, two runs of
+five rounds each), added to a first
+restore's Manual time below; a filter list pays it for each entry when it
+is accepted. A Gain-mode switch costs nothing, and an activation waits for
+no search. The rest of this section is the evidence
+from before, when the estimate filtered noise.
+
+Before PLUG-87, a restore that brought Estimated found the noise
+estimate before it returned, which filters ten filter lengths of noise, so
 its cost grows with the square of the length: on the same machine, 0.13 s
 for a 3 s stereo filter, 0.6 s for 10 s, 1.7 s for 30 s (3.5 s true
 stereo), 6 s for 60 s and 19 s for 120 s. Since PERF-47 the figures, the
@@ -373,8 +384,8 @@ kernels (`HostFilter::load` 96 → 20 ms at 120 s, the 20 ms being the
 identity and the cache's keyed hash, found together in one pass). The
 first restore of each filter costs what it did.
 
-Since PLUG-74 that first estimate is found on a thread of each instance's
-own (`portable/host_estimator.hpp`): a restore returns without it, and the
+From PLUG-74 until PLUG-87 that first estimate was found on a thread of each instance's
+own (`portable/host_estimator.hpp`, removed by PLUG-87): a restore returns without it, and the
 activation that follows waits for what remains, so instances restored
 before they are activated find theirs at the same time, and VST3's
 Gain-mode switch no longer waits at all. Timed through the library as the

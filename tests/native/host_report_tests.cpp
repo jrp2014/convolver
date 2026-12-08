@@ -796,13 +796,8 @@ void cases() {
         }
         HostFilter long_filter(8);
         long_filter.load(HostState{reverb}, stereo, [](const HostPlayback&) {});
-        // In Manual no estimate is found yet: the note says to try it.
-        const auto untried = fact(host_report(long_filter, facts(stereo)), "Theoretical peak").note;
-        require(untried ==
-                    "(rarely reached by music: try Gain mode Auto (Estimated); set Manual gain "
-                    "to −36.2 dB or lower)",
-                "far bound in Manual before an estimate: " + untried);
-        require(long_filter.estimate(true), "the reverb's estimate");
+        // PLUG-87: the estimate is found at the load, whatever the Gain mode,
+        // so the note in Manual names its figure.
         const auto estimate = long_filter.gains().estimate_db;
         require(estimate && *estimate > -36.1 + 12,
                 "the reverb's estimate is far above its bound: " +
@@ -2258,14 +2253,6 @@ void revision_moves() {
         f.fail_activation(&error);
     });
     moves("start() again", [&] { static_cast<void>(f.start(stereo, 512, {}, false)); });
-    moves("estimate()", [&] { static_cast<void>(f.estimate(true)); });
-    stays("cached estimate_found()", [&] { static_cast<void>(f.estimate_found()); });
-    stays("stale estimate_found(found)", [&] {
-        static_cast<void>(f.estimate_found(HostEstimateFound{f.filter_identity(), 0, -3.0}));
-    });
-    stays("find_estimates_later()", [&] { f.find_estimates_later(true); });
-    moves("estimate(false)", [&] { static_cast<void>(f.estimate(false)); });
-    stays("estimate(false) again", [&] { static_cast<void>(f.estimate(false)); });
     moves("offer_name()", [&] { f.offer_name("Hall", f.filter_identity()); });
     moves("load()",
           [&] { f.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {}); });

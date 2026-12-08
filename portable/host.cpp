@@ -394,32 +394,23 @@ std::optional<double> figure_db(double peak) {
         return std::nullopt;
     return db;
 }
-// The noise estimate's figure, or absent with estimate_failed set when the
+// filter_gains() with the bound and the noise gain already found (HostFilter
+// has them). The estimate is absent, with estimate_failed set, when the
 // noise peaks beyond the largest float; FFT-5: only a filter whose bound
 // does too, so it has no figure at all.
-// PERF-27: with the bound HostFilter found, so it is not computed again.
-void find_estimate(FilterGains& g, const Configuration& c, double worst_peak,
-                   const std::atomic<bool>* stop = nullptr) {
-    try {
-        g.estimate_db =
-            figure_db(detail::estimate_attenuation(c, worst_peak, 0, 10, stop).noise_peak);
-        g.estimate_failed = !g.estimate_db;
-    } catch (const std::overflow_error&) {
-        g.estimate_db.reset();
-        g.estimate_failed = true;
-    }
-}
-// filter_gains() with the bound and the noise gain already found (HostFilter
-// has them).
-FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain, bool estimate) {
+FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain) {
     FilterGains g;
     g.bound_far_above_music = bound_far_above_music(worst_peak, noise_gain);
     // As the CLI's no-clip refuses a bound beyond the largest float.
     g.no_clipping_db =
         worst_peak <= std::numeric_limits<float>::max() ? figure_db(worst_peak) : std::nullopt;
-    g.estimate_db.reset();
-    if (estimate)
-        find_estimate(g, c, worst_peak);
+    try {
+        g.estimate_db = figure_db(detail::estimate_attenuation(c, worst_peak).noise_peak);
+        g.estimate_failed = !g.estimate_db;
+    } catch (const std::overflow_error&) {
+        g.estimate_db.reset();
+        g.estimate_failed = true;
+    }
     return g;
 }
 } // namespace
@@ -429,30 +420,21 @@ bool bound_far_above_music(double peak, double noise) noexcept {
     return noise > 0 && peak > 0 && 20 * std::log10(peak / noise) > far_above;
 }
 
-FilterGains filter_gains(const Configuration& c, bool estimate) {
+FilterGains filter_gains(const Configuration& c) {
     validate_configuration(c);
     const auto sums = detail::kernel_sums(c);
-    return gains_for(c, sums.peak, sums.noise_gain, estimate);
+    return gains_for(c, sums.peak, sums.noise_gain);
 }
 
-void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path, bool estimating,
-                                              bool search) {
+void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     // PERF-47: a filter accepted before in this process has its figures
-    // already, the estimate too once any instance found it.
+    // already.
     if (const auto cached = detail::cached_figures({identity, keyed})) {
         peak = cached->peak;
         noise = cached->noise;
         tail = cached->tail;
         silent = cached->silent;
         gains = cached->gains;
-        if (!estimating) {
-            // As found without the estimate, which waits until Estimated
-            // needs it (and is then taken from the cache).
-            gains.estimate_db.reset();
-            gains.estimate_failed = false;
-        } else if (!cached->estimated) {
-            find_estimate(gains, search);
-        }
         return;
     }
     // PERF-27: the peak and noise gain from one pass over the kernels.
@@ -461,56 +443,9 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path, bool e
     noise = sums.noise_gain;
     // Validates the filter, which throws for one HostFilter must refuse.
     tail = detail::configuration_tail_frames(*filter, nonfinite_path);
-    gains = gains_for(*filter, peak, noise, false);
+    gains = gains_for(*filter, peak, noise);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
-    detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, gains, false});
-    if (estimating && search)
-        find_estimate(gains);
-}
-
-bool HostFilter::AcceptedFilter::find_estimate(FilterGains& into, bool search) const {
-    // PERF-47: another instance, or an earlier load, may have found it.
-    if (const auto cached = detail::cached_figures({identity, keyed});
-        cached && cached->estimated) {
-        into.estimate_db = cached->gains.estimate_db;
-        into.estimate_failed = cached->gains.estimate_failed;
-        return true;
-    }
-    if (!search)
-        return false;
-    convolver::find_estimate(into, *filter, peak);
-    detail::count_estimate();
-    detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, into, true});
-    return true;
-}
-
-HostEstimateFound detail::search_estimate(const HostEstimateSearch& s,
-                                          const std::atomic<bool>* stop, SlotWhileWaiting* slot) {
-    HostEstimateFound found{s.identity, s.keyed, std::nullopt, false};
-    // Another instance's search for the same filter may be finding it.
-    const FilterKey key{s.identity, s.keyed};
-    FilterGains cached;
-    const auto claim = claim_estimate(key, stop, cached, slot);
-    if (claim == EstimateClaim::cached) {
-        found.estimate_db = cached.estimate_db;
-        found.estimate_failed = cached.estimate_failed;
-        return found;
-    }
-    struct Release {
-        const FilterKey& key;
-        bool claimed;
-        ~Release() {
-            if (claimed)
-                release_estimate(key);
-        }
-    } release{key, claim == EstimateClaim::claimed};
-    auto gains = s.gains;
-    convolver::find_estimate(gains, *s.filter, s.peak, stop);
-    count_estimate();
-    cache_figures(key, {s.peak, s.noise, s.tail, s.silent, gains, true});
-    found.estimate_db = gains.estimate_db;
-    found.estimate_failed = gains.estimate_failed;
-    return found;
+    detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, gains});
 }
 
 const char* gain_mode_label(GainMode mode) noexcept {
@@ -699,8 +634,8 @@ HostSnapshot HostFilter::snapshot() const {
     return snapshot;
 }
 
-HostFilter::AcceptedFilter HostFilter::figures_for(std::shared_ptr<const Configuration> filter,
-                                                   bool estimating) const {
+HostFilter::AcceptedFilter
+HostFilter::figures_for(std::shared_ptr<const Configuration> filter) const {
     std::size_t nonfinite_path = 0;
     const auto key = detail::filter_key(*filter, &nonfinite_path);
     const auto same = [&](const AcceptedFilter& held) {
@@ -712,25 +647,14 @@ HostFilter::AcceptedFilter HostFilter::figures_for(std::shared_ptr<const Configu
         for (const auto* f : {&e.as_read, &e.true_stereo})
             if (!held && same(*f))
                 held = f;
-    if (held) {
-        auto accepted = *held;
-        if (estimating && !accepted.gains.estimate_db && !accepted.gains.estimate_failed)
-            accepted.find_estimate(accepted.gains, !later_);
-        return accepted;
-    }
+    if (held)
+        return *held;
     AcceptedFilter accepted;
     accepted.filter = std::move(filter);
     accepted.identity = key.identity;
     accepted.keyed = key.keyed;
-    accepted.find_figures(nonfinite_path, estimating, !later_);
+    accepted.find_figures(nonfinite_path);
     return accepted;
-}
-
-void HostFilter::remember_gains() noexcept {
-    for (auto& e : entries_)
-        for (auto* f : {&e.as_read, &e.true_stereo})
-            if (f->filter && f->identity == current_.identity && f->filter == current_.filter)
-                f->gains = current_.gains;
 }
 
 HostRequest HostFilter::numbered(HostRequest request) {
@@ -844,15 +768,12 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     auto& next = state.configuration;
     const auto* list = state.list.get(); // EDGE-1: never with `next`.
     // PLUG-39: what the request changes besides the filter, decided here once
-    // for every format (the scope table). Its own settings apply, and their
-    // Gain mode decides whether this load finds the estimate; restored state
-    // brings its bypass, a chosen file none.
+    // for every format (the scope table). Its own settings apply; restored
+    // state brings its bypass, a chosen file none.
     HostChange change;
     change.settings = state.settings;
     if (request.kind != HostRequestKind::chosen_file)
         change.bypass = state.bypass;
-    const bool estimating =
-        state.settings ? state.settings->gain_mode == GainMode::estimate : estimating_;
     const Configuration* carried = next ? &*next : nullptr;
     // Everything that is kept is built before `install` publishes anything, so
     // that running out of memory rejects the request with the previous state
@@ -952,12 +873,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             entries.reserve(list->size());
             for (const auto& e : *list) {
                 ListFilters f;
-                f.as_read = figures_for(e.filter, estimating);
+                f.as_read = figures_for(e.filter);
                 const auto& c = *e.filter;
                 if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
                     f.true_stereo = figures_for(
-                        std::make_shared<const Configuration>(detail::as_true_stereo(c)),
-                        estimating);
+                        std::make_shared<const Configuration>(detail::as_true_stereo(c)));
                 entries.push_back(std::move(f));
             }
             listed = list_identity(*list);
@@ -988,9 +908,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // PLUG-39: whether the request holds the accepted filter, equal in
         // every stored value, not by name or identity alone (PLUG-38). Decided
         // once, before any analysis: the peak and gains depend on the filter
-        // alone, so the accepted filter's figures stand, and only an estimate newly
-        // needed is found. A restore that changes only the settings no longer
-        // filters noise again for a long filter.
+        // alone, so the accepted filter's figures stand. A restore that
+        // changes only the settings finds none again.
         bool same = list && current_.filter && accepted.filter == current_.filter;
         if (next) {
             key = detail::filter_key(*next, &nonfinite_path);
@@ -1027,13 +946,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             offered = OfferedName{filter_file_name(request), identity};
         // For the window's Worst-case peak; on the control side with the rest of
         // the preparation, so a report never has to compute it.
-        if (same) {
-            auto& gains = accepted.gains;
-            if (estimating && !gains.estimate_db && !gains.estimate_failed)
-                accepted.find_estimate(gains, !later_);
-        } else if (accepted.filter && !list) {
-            accepted.find_figures(nonfinite_path, estimating, !later_);
-        }
+        if (!same && accepted.filter && !list)
+            accepted.find_figures(nonfinite_path);
         if (suits)
             notice = filter_notice(*accepted.filter, *host, accepted.silent);
         if (state.failed) {
@@ -1124,7 +1038,6 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     entry_ = entry;
     entry_stereo_ = picked && picked->true_stereo;
     list_identity_ = listed;
-    estimating_ = estimating;
     accepted_ = std::move(request);
     if (offered)
         offered_name_ = std::move(offered);
@@ -1166,8 +1079,7 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
         return a;
     }
     // EDGE-1: a list kept whole plays the entry chosen for this start, with
-    // its own figures; an estimate found since for it, by any instance, is
-    // taken from the cache.
+    // its own figures.
     if (list_) {
         const auto pick = pick_list(*list_, host);
         if (!pick) {
@@ -1177,12 +1089,9 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
         }
         const auto& e = entries_[pick->entry];
         const auto& chosen = pick->true_stereo ? e.true_stereo : e.as_read;
-        auto gains = chosen.gains;
-        if (estimating_ && !gains.estimate_db && !gains.estimate_failed)
-            chosen.find_estimate(gains, !later_);
         a.notice = filter_notice(*chosen.filter, host, chosen.silent);
         a.playback = played_on(chosen.filter, host);
-        a.playback.gains = gains;
+        a.playback.gains = chosen.gains;
         a.entry = pick->entry;
         a.true_stereo = pick->true_stereo;
         return a;
@@ -1212,10 +1121,8 @@ void HostFilter::activate(HostActivation&& a) noexcept {
         const auto& chosen = a.true_stereo ? e.true_stereo : e.as_read;
         if (chosen.filter) {
             current_ = chosen;
-            current_.gains = a.playback.gains;
             entry_ = *a.entry;
             entry_stereo_ = a.true_stereo;
-            remember_gains();
         }
     }
     state_.started(a.failure.has_value());
@@ -1233,13 +1140,10 @@ void HostFilter::choose_entry(const HostLayout& host) {
         return;
     const auto& e = entries_[pick->entry];
     auto chosen = pick->true_stereo ? e.true_stereo : e.as_read;
-    if (estimating_ && !chosen.gains.estimate_db && !chosen.gains.estimate_failed)
-        chosen.find_estimate(chosen.gains, !later_);
     touch();
     current_ = std::move(chosen);
     entry_ = pick->entry;
     entry_stereo_ = pick->true_stereo;
-    remember_gains();
 }
 
 std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::size_t max_frames,
@@ -1254,72 +1158,6 @@ std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::si
     // Before it plays, so its first block cannot show Fault over a failure.
     processor->hold_fault_signal(failure_shown());
     return processor;
-}
-
-bool HostFilter::estimate(bool on, const std::function<void(const FilterGains&)>& apply) {
-    if (estimating_ != on) {
-        estimating_ = on;
-        touch();
-    }
-    if (!on || !current_.filter || current_.gains.estimate_db || current_.gains.estimate_failed)
-        return false;
-    auto gains = current_.gains;
-    if (!current_.find_estimate(gains, !later_))
-        return false; // PLUG-74: the adapter's HostEstimator searches.
-    return take_estimate(gains, apply);
-}
-
-bool HostFilter::take_estimate(const FilterGains& gains,
-                               const std::function<void(const FilterGains&)>& apply) {
-    touch(); // A new figure also changes the report while playback is waiting.
-    if (!plays_suiting()) {
-        current_.gains = gains;
-        remember_gains();
-        return false; // It does not suit the host, or failed: silence plays.
-    }
-    if (apply)
-        apply(gains);
-    current_.gains = gains; // After everything that may throw, `apply` included.
-    remember_gains();
-    return true;
-}
-
-std::optional<HostEstimateSearch> HostFilter::estimate_wanted() const {
-    const auto& c = current_;
-    if (!estimating_ || !c.filter || c.gains.estimate_db || c.gains.estimate_failed)
-        return std::nullopt;
-    return HostEstimateSearch{c.filter, c.identity, c.keyed,  c.peak,
-                              c.noise,  c.tail,     c.silent, c.gains};
-}
-
-bool HostFilter::estimate_found(const std::function<void(const FilterGains&)>& apply) {
-    if (!estimating_)
-        return false;
-    const bool later = later_;
-    later_ = true; // From the cache only, whatever the adapter chose.
-    try {
-        const bool applied = estimate(true, apply);
-        later_ = later;
-        return applied;
-    } catch (...) {
-        later_ = later;
-        throw;
-    }
-}
-
-bool HostFilter::estimate_found(const HostEstimateFound& found,
-                                const std::function<void(const FilterGains&)>& apply) {
-    auto& c = current_;
-    if (!estimating_ || !c.filter || found.identity != c.identity || found.keyed != c.keyed ||
-        c.gains.estimate_db || c.gains.estimate_failed ||
-        (!found.estimate_db && !found.estimate_failed))
-        return estimate_found(apply);
-    auto gains = c.gains;
-    gains.estimate_db = found.estimate_db;
-    gains.estimate_failed = found.estimate_failed;
-    // Cached again, for other instances, if others pushed it out meanwhile.
-    detail::cache_figures({c.identity, c.keyed}, {c.peak, c.noise, c.tail, c.silent, gains, true});
-    return take_estimate(gains, apply);
 }
 
 void HostFilter::fail_activation(const std::exception* error, HostProcessor* playing) noexcept {
@@ -1520,7 +1358,7 @@ std::optional<double> applied_gain_db(const HostSettings& settings,
                                       const FilterGains& gains) noexcept {
     switch (settings.gain_mode) {
     case GainMode::estimate:
-        return gains.estimate_db ? gains.estimate_db : gains.no_clipping_db;
+        return gains.estimate_db; // Absent only with the bound (FilterGains).
     case GainMode::no_clipping:
         return gains.no_clipping_db;
     case GainMode::set:
@@ -1847,8 +1685,6 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
                 line.text += dry_known && clamp_mix(settings.mix) < 1
                                  ? " No gain figure for this filter: only the dry signal plays."
                                  : " Silent: no gain figure for this filter.";
-        } else if (settings.gain_mode == GainMode::estimate && !filter.gains().estimate_db) {
-            line.text += " No estimate yet: Clip-safe gain plays.";
         } else if (settings.gain_mode != GainMode::set && !mix_dry_only) {
             // PLUG-44: the figure the Gain mode plays, which hosts without
             // Convolver's window cannot show beside the Gain setting.

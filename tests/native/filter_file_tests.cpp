@@ -525,8 +525,7 @@ void list_import(const fs::path& dir) {
                     " in, " + std::to_string(host.outputs) + " out: not " + label);
         filter.activate(std::move(start));
         require(filter.list_entry()->label == label && filter.entry_true_stereo() == true_stereo &&
-                    filter.gains().no_clipping_db ==
-                        filter_gains(*filter.filter(), false).no_clipping_db,
+                    filter.gains() == filter_gains(*filter.filter()),
                 label + ": not playing with its own figures");
     };
     plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
@@ -549,14 +548,6 @@ void list_import(const fs::path& dir) {
                 [&](const HostPlayback& p) { installed = p; },
                 {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
     require(installed && installed->playing, "the same list imported again restarts its entry");
-    // Estimated: each entry's estimate, found when it is chosen, is kept
-    // for it, so returning to it finds it at once.
-    static_cast<void>(filter.estimate(true));
-    require(filter.gains().estimate_db.has_value(), "no estimate for the stereo entry");
-    plays(HostLayout{48000, 2, 6}, "imp-x48.cfg", false);
-    require(filter.gains().estimate_db.has_value(), "no estimate for the crossover");
-    plays(HostLayout{48000, 2, 2}, "imp-s48.cfg", false);
-    require(filter.gains().estimate_db.has_value(), "the stereo entry's estimate lost");
     // A list with nothing a plug-in takes is refused, saying why.
     write("imp-none.txt", "imp-wide.cfg\n");
     require(!read_filter_file((dir / "imp-none.txt").string(), std::nullopt,

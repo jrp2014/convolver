@@ -452,13 +452,9 @@ void settings_text() {
     // PLUG-50: the Gain row's box (gain_played) and the note under it.
     {
         HostSettings mode{-6, 1, 0, GainMode::estimate};
-        const FilterGains both{-12.34, -6.02, false}, unestimated{std::nullopt, -6.02, false},
-            none{std::nullopt, std::nullopt, true};
+        const FilterGains both{-12.34, -6.02, false}, none{std::nullopt, std::nullopt, true};
         for (const auto& [gains, words, box, note] :
              {std::tuple{&both, "gain -12.3 dB (Estimated)", "-12.3", ""},
-              std::tuple{&unestimated,
-                         "gain -6 dB (Clip-safe, until the filter's estimate is found)", "-6",
-                         "Clip-safe gain plays until the filter is estimated."},
               std::tuple{
                   &none,
                   "gain by Estimated: silence, as the filter's peak is beyond the range of a "
@@ -779,7 +775,7 @@ void diagnostics_follow_settings() {
 // CLI's --gain-db auto and no-clip choose them, and leave the Gain setting
 // alone; each filter of a replacement plays at its own figure.
 void gain_modes() {
-    // The figures are estimate_attenuation()'s, the estimate only on request.
+    // The figures are estimate_attenuation()'s.
     std::mt19937 random(0x9a1e);
     const auto c = random_filter(random, 2, 2, 700);
     const auto figures = estimate_attenuation(c);
@@ -787,10 +783,6 @@ void gain_modes() {
     require(gains.estimate_db == figures.noise_attenuation_db &&
                 gains.no_clipping_db == figures.worst_case_attenuation_db && !gains.estimate_failed,
             "filter_gains differs from estimate_attenuation");
-    const auto bound_only = filter_gains(c, false);
-    require(!bound_only.estimate_db && !bound_only.estimate_failed &&
-                bound_only.no_clipping_db == gains.no_clipping_db,
-            "the estimate should be found only on request");
     // Against the oracle: the filter times its figure, whatever Gain holds.
     for (const auto mode : {GainMode::estimate, GainMode::no_clipping}) {
         HostSettings s;
@@ -843,8 +835,8 @@ void gain_modes() {
     host.set_gain_mode(GainMode::no_clipping);
     per_sample(host, 100);
     const auto quarter = tap_filter(.25f);
-    host.replace(HostPlayback{std::make_shared<const Configuration>(quarter), true,
-                              filter_gains(quarter, false)});
+    host.replace(
+        HostPlayback{std::make_shared<const Configuration>(quarter), true, filter_gains(quarter)});
     out = per_sample(host, 600);
     for (std::size_t t = 0; t < out.size(); ++t)
         require(std::abs(out[t] - 1) < 1e-5,
@@ -862,7 +854,7 @@ void gain_modes() {
         per_sample(changing, 200);
         const auto eighth = tap_filter(.125f);
         changing.replace(HostPlayback{std::make_shared<const Configuration>(eighth), true,
-                                      filter_gains(eighth, false)});
+                                      filter_gains(eighth)});
         auto heard = per_sample(changing, into);
         changing.set_gain_mode(GainMode::set);
         const auto rest = per_sample(changing, 600);
@@ -878,11 +870,13 @@ void gain_modes() {
         require(std::abs(heard.back() - .125f) < 1e-6,
                 "Manual should end at the new filter's tap: " + std::to_string(heard.back()));
     }
-    // Where the estimate is absent, Estimated plays the bound; where both are
-    // absent, silence.
+    // Estimated plays the filter's estimate: one tap's is its bound, but
+    // for a peak once in 65,537 samples, 1 - 1/65,537 of it; where both
+    // figures are absent, silence.
     host.set_gain_mode(GainMode::estimate);
     out = per_sample(host, 100);
-    require(std::abs(out[99] - 1) < 1e-5, "Estimated without an estimate should play the bound");
+    require(std::abs(out[99] - 65537.0 / 65536) < 1e-5,
+            "Estimated should play the one-tap filter's estimate: " + std::to_string(out[99]));
     host.replace(HostPlayback{std::make_shared<const Configuration>(half), true,
                               FilterGains{std::nullopt, std::nullopt, true}});
     out = per_sample(host, 600);
@@ -906,9 +900,9 @@ void gain_modes() {
 // jrp's review: replacing the processor's filter to carry the estimate lost
 // the engine's history, so a filter with a quarter-second delay fell silent
 // for about 245 ms. Here a 64-tap average delayed by 0.25 s plays a steady 1
-// at its bound (0 dB: its taps sum to 1); its estimate is about +10.4 dB, so
-// Estimated must ramp up to it without any gap. A figure that never reached
-// the processor would stay at 1; a replacement would fall to 0.
+// at its bound (0 dB: its taps sum to 1) in Clip-safe; its estimate is about
+// +10 dB, so Estimated must ramp up to it without any gap. A figure that
+// never reached the processor would stay at 1; a replacement would fall to 0.
 void estimate_keeps_history() {
     Configuration c{48000, 1, 1, 0, {}, {}, {}};
     std::vector<float> delayed(12000, 0.f); // 0.25 s at 48 kHz.
@@ -918,23 +912,26 @@ void estimate_keeps_history() {
     std::optional<HostPlayback> installed;
     filter.load(HostState{c}, HostLayout{48000, 1, 1},
                 [&](const HostPlayback& p) { installed = p; });
-    require(installed && !installed->gains.estimate_db && installed->gains.no_clipping_db &&
+    require(installed && installed->gains.estimate_db && installed->gains.no_clipping_db &&
                 std::abs(*installed->gains.no_clipping_db) < 1e-6,
-            "the delayed average did not load with a 0 dB bound");
-    HostSettings s{0, 1, 0, GainMode::estimate};
+            "the delayed average did not load with its estimate and a 0 dB bound");
+    HostSettings s{0, 1, 0, GainMode::no_clipping};
     HostProcessor host(*installed, 64, s);
     const auto steady = play(host, std::vector<float>(13000, 1.f), 1, 1, 64);
     require(std::abs(steady.back() - 1) < 1e-5,
             "the bound should play the delayed average at 1: " + std::to_string(steady.back()));
     // PLUG-64: through the change every format makes for a new Gain mode.
-    const auto change = change_gain_mode(filter, s, [&] { return &host; });
-    require(filter.gains().estimate_db && !change.problem &&
-                change.line.starts_with("Gain mode set to Estimated: gain ") &&
+    s.gain_mode = GainMode::estimate;
+    const auto change = change_gain_mode(filter, s);
+    require(!change.problem && change.line.starts_with("Gain mode set to Estimated: gain ") &&
                 change.line.ends_with(" dB (Estimated)."),
-            "Estimated should find the delayed filter's estimate: " + change.line);
+            "Estimated should name the delayed filter's estimate: " + change.line);
     const auto estimate_db = *filter.gains().estimate_db;
     require(estimate_db > 6, "the average's estimate should be well above its bound: " +
                                  std::to_string(estimate_db) + " dB");
+    audio_thread = true;
+    host.set_gain_mode(GainMode::estimate); // As each format applies it, per block.
+    audio_thread = false;
     const float target = std::pow(10.f, static_cast<float>(estimate_db) / 20);
     const auto after = play(host, std::vector<float>(4000, 1.f), 1, 1, 64);
     for (std::size_t t = 0; t < after.size(); ++t)
@@ -945,12 +942,13 @@ void estimate_keeps_history() {
     require(std::abs(after.back() - target) < 1e-4f,
             "Estimated should end at the filter's estimate: " + std::to_string(after.back()) +
                 ", not " + std::to_string(target));
-    // A filter published but not yet playing gets the figures too: the
+    // A filter published but not yet playing gets new figures too: the
     // newest publication is the one update_gains() changes.
-    HostSettings bound_only{0, 1, 0, GainMode::estimate};
-    HostProcessor fresh(*installed, 64, bound_only);
+    auto unity = *installed;
+    unity.gains.estimate_db = 0.0;
+    HostProcessor fresh(unity, 64, HostSettings{0, 1, 0, GainMode::estimate});
     play(fresh, std::vector<float>(640, 1.f), 1, 1, 64);
-    fresh.replace(*installed); // Bound only, adopted at the next call.
+    fresh.replace(unity); // 0 dB, adopted at the next call.
     fresh.update_gains(filter.gains());
     const auto replaced = play(fresh, std::vector<float>(13000, 1.f), 1, 1, 64);
     require(std::abs(replaced.back() - target) < 1e-4f,
@@ -971,7 +969,7 @@ void restore_keeps_history_with_estimate() {
     HostFilter filter;
     std::optional<HostPlayback> installed;
     filter.load(HostState{c}, layout, [&](const HostPlayback& p) { installed = p; });
-    require(installed && !installed->gains.estimate_db, "Manual mode found an estimate");
+    require(installed && installed->gains.estimate_db, "the load found no estimate");
     HostProcessor host(*installed, 64, HostSettings{});
     const auto steady = play(host, std::vector<float>(13000, 1.f), 1, 1, 64);
     require(std::abs(steady.back() - 1) < 1e-5, "the delayed average should play at 1");
@@ -983,8 +981,7 @@ void restore_keeps_history_with_estimate() {
         if (!kept)
             host.replace(p);
     });
-    require(kept && filter.gains().estimate_db && filter.estimating(),
-            "the same filter with Estimated was not kept");
+    require(kept && filter.gains().estimate_db, "the same filter with Estimated was not kept");
     require(change.settings && change.settings->gain_mode == GainMode::estimate,
             "the restored settings were not handed back to apply");
     audio_thread = true;
@@ -1001,8 +998,9 @@ void restore_keeps_history_with_estimate() {
                 std::to_string(target));
 }
 
-// PLUG-10: HostFilter finds the noise estimate only while estimating, and
-// finds it for the accepted filter when estimating starts.
+// PLUG-10, PLUG-87: HostFilter finds the noise estimate with the other
+// figures as it accepts a filter, whatever the Gain mode, so choosing
+// Estimated later plays it at once.
 void filter_estimates() {
     std::mt19937 random(0xe57);
     const auto c = random_filter(random, 2, 2, 400);
@@ -1010,46 +1008,15 @@ void filter_estimates() {
     HostFilter filter;
     std::optional<HostPlayback> installed;
     filter.load(HostState{c}, layout, [&](const HostPlayback& p) { installed = p; });
-    require(installed && !installed->gains.estimate_db && installed->gains.no_clipping_db &&
-                !filter.gains().estimate_db,
-            "a load in Manual mode should not find the estimate");
-    // An update that fails keeps nothing: the window and log never show an
-    // estimate that does not play, and the next try finds it again.
-    bool threw = false;
-    try {
-        filter.estimate(true, [](const FilterGains&) { throw std::bad_alloc(); });
-    } catch (const std::bad_alloc&) {
-        threw = true;
-    }
-    require(threw && !filter.gains().estimate_db && filter.estimating(),
-            "a failed update should not keep the estimate");
+    require(installed && installed->gains == filter_gains(c) &&
+                filter.gains() == installed->gains && installed->gains.estimate_db,
+            "a load in Manual mode should find every figure");
     // PLUG-64: the adapters' change never throws (they call it from noexcept
-    // functions); the failure is explained in its log line, which reports a
-    // problem.
-    static_assert(noexcept(
-        change_gain_mode(filter, HostSettings{}, []() -> HostProcessor* { return nullptr; })));
-    const auto failed = change_gain_mode(filter, HostSettings{0, 1, 0, GainMode::estimate},
-                                         []() -> HostProcessor* { throw std::bad_alloc(); });
-    require(
-        failed.problem && !filter.gains().estimate_db &&
-            failed.line.find("The filter's estimate could not be found (") != std::string::npos &&
-            failed.line.ends_with("choose another Gain mode and then Auto (Estimated), or load the "
-                                  "filter again."),
-        "a failed estimate is not explained: " + failed.line);
-    std::optional<FilterGains> applied;
-    require(filter.estimate(true, [&](const FilterGains& g) { applied = g; }) && applied &&
-                applied->estimate_db == filter_gains(c).estimate_db && filter.gains() == *applied &&
-                filter.estimating(),
-            "estimate(true) should find and apply the accepted filter's estimate");
-    require(!filter.estimate(true), "a known estimate needs no new figures");
-    installed.reset();
-    filter.load(HostState{c}, layout, [&](const HostPlayback& p) { installed = p; });
-    require(installed && installed->gains.estimate_db == filter_gains(c).estimate_db,
-            "a load while estimating should find the estimate");
-    require(!filter.estimate(false) && !filter.estimating(),
-            "estimate(false) changes nothing played");
-    HostFilter empty;
-    require(!empty.estimate(true), "no filter, nothing to play");
+    // functions).
+    static_assert(noexcept(change_gain_mode(filter, HostSettings{})));
+    const auto chosen = change_gain_mode(filter, HostSettings{0, 1, 0, GainMode::estimate});
+    require(!chosen.problem && chosen.line.ends_with(" dB (Estimated)."),
+            "choosing Estimated: " + chosen.line);
     // Coefficients so large that the noise overflows: the estimate fails,
     // and the bound is beyond the largest float, so both are absent.
     Configuration huge{48000, 1, 1, 0, {}, {}, {}};
@@ -1060,8 +1027,7 @@ void filter_estimates() {
             "an overflowing filter has no figures");
     // FFT-5: a filter whose bound has a figure has an estimate too, in every
     // build, however close to the largest float (one 3e38 tap had none in
-    // one build and had one in others): Estimated plays its own figure, never
-    // Clip-safe's for want of one.
+    // one build and had one in others).
     for (const float tap : {3e38f, std::numeric_limits<float>::max()}) {
         Configuration loud{48000, 1, 1, 0, {}, {}, {{{tap}, {{0, 1}}, {{0, 1}}}}};
         const auto g = filter_gains(loud);
@@ -1070,29 +1036,26 @@ void filter_estimates() {
                 "a filter with a bound has an estimate, never louder than the bound");
     }
     // PERF-27: HostFilter hands the estimate the bound it found at the load.
-    // A one-tap filter's noise peaks at its bound, which caps it, so the
-    // figure is exactly filter_gains()'s only with the right bound: both
-    // ways an accepted filter reaches its estimate, Estimated chosen later
-    // and a request for the same filter that brings Estimated.
+    // A one-tap filter's noise peaks near its bound, which caps it, so the
+    // figure is exactly filter_gains()'s only with the right bound, also for
+    // a request for the same filter that brings Estimated.
     const Configuration dirac{48000, 1, 1, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
     const auto expected = filter_gains(dirac).estimate_db;
     require(expected.has_value(), "a one-tap filter has an estimate");
     const HostLayout mono{48000, 1, 1};
-    HostFilter later;
-    later.load(HostState{dirac}, mono);
-    require(later.estimate(true) && later.gains().estimate_db == expected,
-            "estimate(true) after a Manual load should give filter_gains()'s estimate");
     HostFilter restored;
     restored.load(HostState{dirac}, mono);
+    require(restored.gains().estimate_db == expected,
+            "a load should give filter_gains()'s estimate");
     HostState same{dirac};
     same.settings = HostSettings{0, 1, 0, GainMode::estimate};
     restored.load(same, mono);
-    require(restored.estimating() && restored.gains().estimate_db == expected,
+    require(restored.gains().estimate_db == expected,
             "the same filter with Estimated should give filter_gains()'s estimate");
 }
 // DIAG-10: Status says what the window's report says about the settings, in
-// short: a Latency chosen but not in use yet, Estimated with no estimate (so
-// Clip-safe's gain plays) and a filter with no gain figure (silence).
+// short: a Latency chosen but not in use yet and a filter with no gain
+// figure (silence).
 void status_names_settings() {
     const auto contains = [](const std::string& text, const std::string& part) {
         return text.find(part) != std::string::npos;
@@ -1131,20 +1094,11 @@ void status_names_settings() {
     require(line.status == HostStatus::load_failed && !contains(line.text, "Latency"),
             "load failed: " + line.text);
 
-    // Estimated chosen, and the filter's estimate not found (a failed
-    // update): Clip-safe's gain plays, and Status says so.
+    // Estimated chosen: the filter's figure plays, which Status names.
     HostSettings estimate;
     estimate.gain_mode = GainMode::estimate;
-    try {
-        filter.estimate(true, [](const FilterGains&) { throw std::bad_alloc(); });
-    } catch (const std::bad_alloc&) {
-    }
-    line = host_status(filter, layout, true, estimate);
-    require(contains(line.text, " No estimate yet: Clip-safe gain plays."),
-            "estimate missing: " + line.text);
-    require(filter.estimate(true) &&
-                !contains(host_status(filter, layout, true, estimate).text, "estimate"),
-            "estimate found: " + host_status(filter, layout, true, estimate).text);
+    require(!contains(host_status(filter, layout, true, estimate).text, "estimate"),
+            "Estimated: " + host_status(filter, layout, true, estimate).text);
     require(!contains(host_status(filter, layout, true, HostSettings{}).text, "estimate"),
             "Manual mode says nothing about the estimate");
 
@@ -1155,8 +1109,7 @@ void status_names_settings() {
     Configuration loud{48000, 1, 1, 0, {}, {}, {{{3e38f}, {{0, 1}}, {{0, 1}}}}};
     HostFilter loud_filter;
     loud_filter.load(HostState{loud}, layout);
-    require(loud_filter.estimate(true) &&
-                !contains(host_status(loud_filter, layout, true, estimate).text, "estimate"),
+    require(!contains(host_status(loud_filter, layout, true, estimate).text, "estimate"),
             "loud filter's estimate: " + host_status(loud_filter, layout, true, estimate).text);
     // No figure at all: silence, whichever mode needs one.
     Configuration huge{48000, 1, 1, 0, {}, {}, {}};

@@ -2528,14 +2528,11 @@ void gain_modes() {
     {
         const convolver::test_log::LogSince log(process_log);
         require(choose(GainMode::estimate), "Estimated not chosen");
-        // PLUG-74: Clip-safe's figure plays until the estimate, found on the
-        // processor's own thread, is ready; then the filter ramps to it.
-        require(contains(log.text(), "Gain mode set to Estimated: gain 0 dB (Clip-safe, until "
-                                     "the filter's estimate is found)."),
-                "Estimated not logged");
-        require(convolver::test_log::wait_for(log, "The filter's estimate is ready: gain ") &&
+        // PLUG-87: the estimate was found as the filter loaded, so the
+        // filter ramps to it at once and the log names it.
+        require(contains(log.text(), "Gain mode set to Estimated: gain ") &&
                     contains(log.text(), " dB (Estimated)."),
-                "the estimate's arrival not logged");
+                "Estimated not logged");
         require(std::abs(settle() - level(*figures.estimate_db)) < 1e-4,
                 "Estimated does not play the filter's estimate");
     }
@@ -2610,7 +2607,7 @@ void gain_modes() {
         convolver::HostState loud;
         loud.configuration = convolver::Configuration{
             48000, 1, 1, 0, {}, {}, {{std::vector<float>(4096, 1.f / 8), {{0, 1}}, {{0, 1}}}}};
-        const auto loud_figures = convolver::filter_gains(*loud.configuration, false);
+        const auto loud_figures = convolver::filter_gains(*loud.configuration);
         const double cut_db = -20 * std::log10(512.0);
         require(loud_figures.no_clipping_db &&
                     std::abs(*loud_figures.no_clipping_db - cut_db) < 1e-9 &&
@@ -2661,12 +2658,12 @@ void gain_modes() {
     c.terminate();
     p.terminate();
 }
-// PLUG-74: an activation, and a restore while active in offline processing
-// (an export), wait for Estimated's estimate, so the first blocks played
-// never depend on how long the search takes. The filter is 64 taps of 1/64,
-// as in gain_modes, followed by two seconds of faint noise that makes its
-// estimate take time to find, and the figure cache is emptied first, so the
-// search has to run.
+// PLUG-74, PLUG-87: an activation, and a restore while active in offline
+// processing (an export), play Estimated's estimate from the first blocks,
+// as it is found with the filter's other figures as the filter loads. The
+// filter is 64 taps of 1/64, as in gain_modes, followed by two seconds of
+// faint noise, and the figure cache is emptied first, so the figures are
+// found afresh.
 void estimate_waits() {
     using convolver::GainMode;
     convolver::HostState slow;
@@ -2749,8 +2746,7 @@ void estimate_waits() {
     const auto settings_text =
         " Settings: " + convolver::gain_words(*slow.settings, &figures) + ",";
     require(contains(activation_log, "Started at 48000 Hz, 1 in, 1 out") &&
-                contains(activation_log, settings_text) &&
-                !contains(activation_log, "until the filter's estimate is found"),
+                contains(activation_log, settings_text),
             "an activation in Estimated does not name the estimate it plays (\"" + settings_text +
                 "\"): " + activation_log);
     const auto offline = run(kOffline, before, true);
@@ -2765,8 +2761,8 @@ void estimate_waits() {
 // another thread (a failed getState() logs, as hosts autosave off the main
 // thread), held after taking the queue (writing_log_for_tests) until
 // setActive()'s own write_log() has begun. Before the fix that call found
-// the queue empty and returned with the line unwritten, as the estimator's
-// thread once made estimate_waits read an empty log on Windows.
+// the queue empty and returned with the line unwritten, as the estimate
+// search's thread once made estimate_waits read an empty log on Windows.
 namespace log_race {
 std::atomic<Processor*> instance{nullptr};
 std::atomic<bool> taken{false};

@@ -275,7 +275,7 @@ if(CONVOLVER_BUILD_NATIVE)
         set_source_files_properties(portable/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2_options}")
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
-    portable/host_estimator.cpp portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
+    portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
@@ -385,22 +385,15 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_kernel_benchmark tests/native/benchmarks/kernels.cpp)
         target_include_directories(convolver_kernel_benchmark PRIVATE portable)
         target_link_libraries(convolver_kernel_benchmark PRIVATE convolver_core)
-        # PERF-23: the noise estimate's time, through the public API only.
+        # PERF-23, PLUG-87: the noise estimate's time, through the public API only.
         add_executable(convolver_estimate_benchmark tests/native/benchmarks/estimate.cpp)
         target_link_libraries(convolver_estimate_benchmark PRIVATE convolver_core)
-        # PERF-54: many estimates at once, as a host opens a project.
-        add_executable(convolver_estimates_at_once_benchmark
-                       tests/native/benchmarks/estimates_at_once.cpp)
-        target_include_directories(convolver_estimates_at_once_benchmark PRIVATE portable)
-        target_link_libraries(convolver_estimates_at_once_benchmark PRIVATE Convolver::host
-                              Threads::Threads)
         # PERF-55: many instances on one host thread, staggered.
         add_executable(convolver_instances_benchmark tests/native/benchmarks/instances.cpp)
         target_link_libraries(convolver_instances_benchmark PRIVATE Convolver::host
                               Threads::Threads)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
-             convolver_estimate_benchmark convolver_estimates_at_once_benchmark
-             convolver_instances_benchmark)
+             convolver_estimate_benchmark convolver_instances_benchmark)
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;

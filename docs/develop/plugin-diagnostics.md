@@ -143,8 +143,7 @@ format.
   the Audio Unit is uninitialized, the choice is selected for the next
   start, so it is never "not in use yet", although for a moment, until the
   Latency queue publishes it, the host may still read the previous
-  latency, AU-19), and, with a filter, Estimated chosen without an
-  estimate ("No estimate yet: Clip-safe gain plays.") or no gain figure at all ("Silent: no gain figure for this
+  latency, AU-19), and, with a filter, no gain figure at all ("Silent: no gain figure for this
   filter.", or "No gain figure for this filter: only the dry signal
   plays." where Mix's dry share plays, and nothing beyond Mix's own note at
   Mix 0%); the gain notes come before the speaker-label and Mix 0% notes,

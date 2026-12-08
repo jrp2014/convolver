@@ -82,4 +82,8 @@ void disable_idle(bool disabled) noexcept;
 // path's spectra separately, the reference that shared spectra must match bit
 // for bit. Not thread-safe: set it before constructing engines.
 void disable_filter_sharing(bool disabled) noexcept;
+// Tests only: the storage limit, in floats, that every Engine checks, lowered
+// so that a filter at the limit can be tested without one of 1 GiB; 0
+// restores the limit. Not thread-safe: call before constructing engines.
+void force_storage_limit(std::size_t floats) noexcept;
 } // namespace convolver::detail

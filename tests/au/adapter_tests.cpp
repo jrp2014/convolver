@@ -920,8 +920,8 @@ void settings_parameters() {
     require(std::abs(steady_output(unit, 2) - (.5 * .25 * gain + .25)) < 1e-5, "Mix not applied");
     // PLUG-10: Gain mode, a non-real-time menu. Clip-safe and Estimated
     // play the filter's own figure (6 dB for one tap of 0.5, so the wet
-    // share is .5), Estimated once the unit's queue has found it; Set plays
-    // Gain again.
+    // share is .5; PLUG-87: Estimated's comes with the filter, so no search
+    // is waited for); Set plays Gain again.
     {
         AudioUnitParameterInfo info{};
         UInt32 size = sizeof info;

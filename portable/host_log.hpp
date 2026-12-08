@@ -130,41 +130,19 @@ std::string settings_words(const HostSettings&, HostDrySignal dry,
 // ("gain by Estimated").
 std::string gain_words(const HostSettings&, const FilterGains* gains);
 // PLUG-10: logged when the Gain mode changes: the new mode and the gain it
-// plays for the filter (`has_filter`), and `why` the estimate could not be
-// found, as a phrase (an exception's problem), when it could not.
-std::string gain_mode_line(const HostSettings&, const FilterGains&, bool has_filter,
-                           const std::string& why = {});
-// DIAG-24: logged when the filter's estimate could not be found (`why`, as a
-// phrase) while Estimated is chosen: Clip-safe's figure plays, and how to try
-// again. Choosing Estimated while it is chosen changes nothing in any format,
-// so the retry goes through another mode.
-std::string estimate_not_found_line(const std::string& why);
-// PLUG-64: a new Gain mode, off the audio thread, the same in every format.
-// HostFilter::estimate() finds the filter's estimate when Estimated
-// (`chosen`) needs it and gives it in place to the processor `playing`
-// returns (the newest, or null), which keeps its history and ramps to it.
-// Then the line gain_mode_line() gives for `chosen`, and whether it reports
-// a problem: the estimate could not be found, or the mode has no figure for
-// the filter. Never throws: a failed estimate leaves Estimated at the
-// Clip-safe figure and is explained in the line; out of memory for the
-// line leaves it empty. Each adapter keeps its own scheduling, status and
-// host notifications around it. `playing` is any callable, called once the
-// figures are found; it is passed by address, so passing it cannot throw
-// (a std::function might allocate).
+// plays for the filter (`has_filter`).
+std::string gain_mode_line(const HostSettings&, const FilterGains&, bool has_filter);
+// PLUG-64: a new Gain mode, the same in every format: the line
+// gain_mode_line() gives for `chosen`, and whether it reports a problem (the
+// mode has no figure for the filter, so it plays silence). Every figure was
+// found when the filter was accepted (PLUG-87), so nothing is computed here.
+// Never throws: out of memory for the line leaves it empty. Each adapter
+// keeps its own status and host notifications around it.
 struct GainModeChange {
     std::string line;
     bool problem = false;
 };
-using PlayingLookup = HostProcessor* (*)(const void* playing);
-GainModeChange change_gain_mode(HostFilter&, const HostSettings& chosen, PlayingLookup,
-                                const void* playing) noexcept;
-template <class Playing>
-GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,
-                                const Playing& playing) noexcept {
-    return change_gain_mode(
-        filter, chosen, [](const void* p) { return (*static_cast<const Playing*>(p))(); },
-        &playing);
-}
+GainModeChange change_gain_mode(const HostFilter&, const HostSettings& chosen) noexcept;
 // PLUG-71: a new Latency while a processor plays, the same in every format.
 // After `prepare` (the adapter's test hook, which may throw; null for none),
 // builds the processor for `host` with `chosen`, whose latency is the new
@@ -176,7 +154,8 @@ GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,
 // Never throws: out of memory for the line leaves it empty. Each adapter
 // keeps its own scheduling, fault reports, status and host notifications
 // around it. `offer` is any callable taking the processor, declared
-// noexcept; it is passed by address, as change_gain_mode()'s lookup is.
+// noexcept; it is passed by address, so passing it cannot throw (a
+// std::function might allocate).
 struct LatencyChange {
     bool changed = false;
     std::string line;
@@ -201,8 +180,8 @@ LatencyChange change_latency(HostFilter& filter, const HostLayout& host, std::si
 }
 // PLUG-50: under the window's Gain row in Estimated and Clip-safe, what the
 // gain box (gain_played()) cannot say: that each filter plays at its own
-// figure while none is loaded, that this one has no figure (silence), or
-// that Clip-safe plays until the filter is estimated. Empty otherwise.
+// figure while none is loaded, or that this one has no figure (silence).
+// Empty otherwise.
 std::string gain_note(const HostSettings&, const FilterGains&, bool has_filter);
 // PLUG-50: the gain Estimated or Clip-safe plays for the filter, as the
 // Gain row's box writes it ("-12.3"); empty in Manual mode, without a filter,

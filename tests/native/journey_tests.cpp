@@ -433,10 +433,10 @@ void list_reload(const fs::path& dir) {
                  "the edited playing entry at 48 kHz");
 }
 
-// (3) Gain mode Estimated on a long diffuse reverb: until the estimate is
-// found it plays the Clip-safe gain, sample for sample; once found it plays
-// the estimate, louder by the difference of the two figures, with the
-// filter's history kept.
+// (3) Gain mode Estimated chosen while a long diffuse reverb plays in
+// Clip-safe: the load found both figures (PLUG-87), so until the change it
+// plays the Clip-safe gain, sample for sample, and then the estimate, louder
+// by the difference of the two figures, with the filter's history kept.
 void estimated_long_reverb(const fs::path& dir) {
     constexpr std::size_t length = 2 * rate;
     std::vector<Taps> reverb(2);
@@ -452,20 +452,13 @@ void estimated_long_reverb(const fs::path& dir) {
     Loaded l;
     choose(l, dir / "hall.wav", host);
     const auto clip_db = l.playback->gains.no_clipping_db;
-    require(clip_db && !l.playback->gains.estimate_db, "the reverb loaded without its bound alone");
+    require(clip_db && l.playback->gains.estimate_db, "the reverb loaded without both figures");
     HostSettings clip_safe, estimated;
     clip_safe.gain_mode = GainMode::no_clipping;
     estimated.gain_mode = GainMode::estimate;
-    HostProcessor safe(*l.playback, 64, clip_safe), est(*l.playback, 64, estimated);
-    require(applied_gain_db(estimated, l.filter.gains()) == clip_db,
-            "before its estimate, Estimated does not play the Clip-safe gain");
-    // What the window's Gain row shows meanwhile: Clip-safe's figure, and why.
-    const auto shown_before = gain_played(estimated, l.filter.gains(), true);
-    const auto note_before = gain_note(estimated, l.filter.gains(), true);
-    require(shown_before == gain_played(clip_safe, l.filter.gains(), true) &&
-                note_before.find("Clip-safe") != std::string::npos,
-            "before its estimate, the window shows " + shown_before + " (" + note_before + ")");
-    // Noise in, as music would be, through both: equal before the estimate,
+    HostProcessor safe(*l.playback, 64, clip_safe), est(*l.playback, 64, clip_safe);
+    const auto shown_before = gain_played(clip_safe, l.filter.gains(), true);
+    // Noise in, as music would be, through both: equal before the change,
     // but for float rounding: two processors living together are staggered
     // (PERF-55), and a different gain would part them far more than 1e-5.
     std::vector<float> left(64), right(64), a0(64), a1(64), b0(64), b1(64);
@@ -485,19 +478,20 @@ void estimated_long_reverb(const fs::path& dir) {
         block(b0, b1);
         for (std::size_t t = 0; t < 64; ++t)
             require(std::abs(a0[t] - b0[t]) <= 1e-5f && std::abs(a1[t] - b1[t]) <= 1e-5f,
-                    "before its estimate, Estimated differs from Clip-safe at frame " +
+                    "before the change, the processors differ at frame " +
                         std::to_string(done + t));
         if (done + 64 >= length)
             for (std::size_t t = 0; t < 64; ++t)
                 before += double(b0[t]) * b0[t];
     }
-    const auto change = change_gain_mode(l.filter, estimated, [&] { return &est; });
+    const auto change = change_gain_mode(l.filter, estimated);
+    est.set_gain_mode(GainMode::estimate); // As each format applies it, per block.
     const auto estimate_db = l.filter.gains().estimate_db;
-    require(estimate_db && !change.problem, "no estimate for the reverb: " + change.line);
+    require(!change.problem, "choosing Estimated for the reverb: " + change.line);
     require(*estimate_db > *clip_db, "the diffuse reverb's estimate is not above its bound");
     const auto shown_after = gain_played(estimated, l.filter.gains(), true);
     require(shown_after != shown_before && gain_note(estimated, l.filter.gains(), true).empty(),
-            "after its estimate, the window shows " + shown_after);
+            "in Estimated, the window shows " + shown_after);
     const auto ratio = static_cast<float>(std::pow(10.0, (*estimate_db - *clip_db) / 20));
     // After the ramp, the estimate's output is Clip-safe's times the ratio.
     for (std::size_t done = 0; done < 4096; done += 64)
@@ -517,7 +511,7 @@ void estimated_long_reverb(const fs::path& dir) {
     }
     // Silence would pass both comparisons: the reverb must sound.
     require(before > 1e-6 && safe_level > 1e-6, "the reverb's output is silent");
-    require(worst < 1e-5, "after its estimate, Estimated is not Clip-safe times " +
+    require(worst < 1e-5, "after the change, Estimated is not Clip-safe times " +
                               std::to_string(ratio) + ": off by " + std::to_string(worst));
     std::cout << "estimated reverb: bound " << *clip_db << " dB, estimate " << *estimate_db
               << " dB, shown " << shown_before << " then " << shown_after << ", level "

@@ -2,7 +2,6 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "convolver_identities.hpp"
-#include "host_estimator.hpp"
 #include "host_report.hpp"
 #include "host_settling.hpp"
 #include "host_skipped.hpp"
@@ -92,12 +91,11 @@ inline constexpr Steinberg::Vst::ParamID gain_id = identity::vst3_gain_parameter
 inline constexpr Steinberg::Vst::ParamID mix_id = identity::vst3_mix_parameter_id;
 inline constexpr Steinberg::Vst::ParamID latency_id = identity::vst3_latency_parameter_id;
 // PLUG-10: Gain mode (Manual, Estimated or Clip-safe) is a list, not
-// automatable, as Latency; Estimated may filter noise for a long filter
-// before it can play, which the audio thread must not do. The controller
-// gives a new choice to the processor (ProcessorLink::chosen_gain_mode); the
-// processor finds the estimate if it needs it, publishes the filter with it
-// (the crossfade covers the change) and then plays the new mode. Saved in
-// the component state (host state version 4 when not Set).
+// automatable, as Latency. The controller gives a new choice to the
+// processor (ProcessorLink::chosen_gain_mode), which plays it from its next
+// audio call with the figure found when the filter was accepted, ramping
+// like a Gain change. Saved in the component state (host state version 4
+// when not Set).
 inline constexpr Steinberg::Vst::ParamID gain_mode_id = identity::vst3_gain_mode_parameter_id;
 inline constexpr std::size_t default_latency_index = 0;
 static_assert(host_latencies[default_latency_index] == default_host_latency);
@@ -180,10 +178,6 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // VST3-4: the settings the parameters hold (the latency as chosen).
     HostSettings settings() const noexcept;
     HostSnapshot saved_state() const;
-    // PLUG-74, tests: waits for the estimate search in progress, if any, and
-    // gives what it found to the playing filter, as an activation does, so
-    // a test that models Estimated's own figure reads it.
-    void wait_for_estimate() noexcept;
 
   private:
     // ProcessorLink (link.hpp), for the controller, which reaches them
@@ -211,8 +205,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // file access never holds up the host's other control calls. CI-87:
     // one write_log() at a time (log_writing_), from taking the queue to
     // writing its last line, so a call that returns has every line queued
-    // before it in the file, also when another thread (the estimator's) took
-    // the queue first.
+    // before it in the file, also when another thread took the queue first.
     void log(const std::string&, bool problem = true) noexcept;
     void write_log() noexcept;
     // DIAG-1, under control_: takes the processor's fault counts into
@@ -248,21 +241,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // log says why. Never throws.
     void choose_latency(std::size_t frames) noexcept;
     // PLUG-10, under control_: a Gain mode chosen in the controller or
-    // restored. Estimated plays the Clip-safe figure until the filter's
-    // estimate is found (PLUG-74: on estimator_'s thread, unless the cache
-    // has it) and, while active, then ramps the playing filter to it in
-    // place (HostProcessor::update_gains). If finding it fails, Estimated
-    // keeps the Clip-safe figure and the log says why. Never throws.
+    // restored, played from the next audio call and logged. Never throws.
     void choose_gain_mode(GainMode) noexcept;
-    // PLUG-74, on estimator_'s thread: the estimate it found (or why not) for
-    // the filter `found` names, given to the playing filter in place if that
-    // filter still waits for it in Estimated, and logged. The controller
-    // reads the processor again at its next call (the Bridge is marked).
-    void estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept;
-    // PLUG-74, under control_: starts estimator_'s search the accepted
-    // filter wants, if any; logs why the estimate could not be found when no
-    // thread could start and finding it in place failed too.
-    void search_estimate() noexcept;
     // The newest processor (null while inactive), which control calls use
     // under control_; process() may still play the one it replaced until its
     // next block (playing_).
@@ -406,14 +386,6 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // audio thread; it takes control_ inside, only to take the queue.
     std::mutex log_writing_;
     const std::string tag_; // "VST3 #n": this instance in the Convolver log.
-    // PLUG-74: Estimated's noise estimate, found on a thread of its own
-    // after a restore or a Gain-mode choice (search_estimate()), so neither
-    // setState nor the controller's thread waits for it; estimate_ready()
-    // takes it. Last, so it goes first; stopped at terminate() and in the
-    // destructor before the Bridge goes, which estimate_ready() marks.
-    HostEstimator estimator_{[this](const HostEstimateFound& found, const std::string& why) {
-        estimate_ready(found, why);
-    }};
 };
 // The edit controller. It also tells hosts which parameter is the wet/dry
 // mix (IParameterFunctionName, kDryWetMix), as the SDK's examples do.

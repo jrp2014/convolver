@@ -5,7 +5,8 @@
 The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
-check that damage in the dropped frames fails it. Others check that identical
+check that damage in the dropped frames fails it, and that a state saved in
+Gain mode Estimated may differ only in level, by at most 1 dB. Others check that identical
 samples are asked only of the captured release's own version, and that a
 render is shared only between checks given the same files (CI-78). They run
 in pre-commit.
@@ -64,30 +65,36 @@ class CaptureLayout(unittest.TestCase):
                     self.assertFalse((out / 'package/examples/host-audio').exists())
 
 
+def check_au(case, change=None):
+    """check_au's result for the release's audio after silence, changed by change(channels)."""
+    latency = case['latency']
+    channels = [
+        [0.0] * latency + list(channel) for channel in run_upgrade.fixtures.read_float_wav(FOLDER / case['expected'])
+    ]
+    if change:
+        change(channels)
+    frames = len(channels[0])
+    interleaved = [channels[c][i] for i in range(frames) for c in range(len(channels))]
+
+    def render(args):
+        pathlib.Path(args[4]).write_bytes(struct.pack(f'<{len(interleaved)}f', *interleaved))
+        return 0, f'latency {latency}\n'
+
+    with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
+        original, run_upgrade.run = run_upgrade.run, render
+        try:
+            return run_upgrade.check_au(FOLDER, case, 'render', 509, pathlib.Path(work), {})
+        finally:
+            run_upgrade.run = original
+
+
 class AudioUnitPrefix(unittest.TestCase):
     def setUp(self):
-        self.expected = run_upgrade.fixtures.read_float_wav(FOLDER / CASE['expected'])
         self.latency = CASE['latency']
         self.assertGreater(self.latency, 0, 'the case must have frames before its latency')
 
     def check(self, change=None):
-        """check_au's result for the release's audio after silence, changed by change(channels)."""
-        channels = [[0.0] * self.latency + list(channel) for channel in self.expected]
-        if change:
-            change(channels)
-        frames = len(channels[0])
-        interleaved = [channels[c][i] for i in range(frames) for c in range(len(channels))]
-
-        def render(args):
-            pathlib.Path(args[4]).write_bytes(struct.pack(f'<{len(interleaved)}f', *interleaved))
-            return 0, f'latency {self.latency}\n'
-
-        with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
-            original, run_upgrade.run = run_upgrade.run, render
-            try:
-                return run_upgrade.check_au(FOLDER, CASE, 'render', 509, pathlib.Path(work), {})
-            finally:
-                run_upgrade.run = original
+        return check_au(CASE, change)
 
     def test_release_audio_after_silence_passes(self):
         self.assertIsNone(self.check())
@@ -119,6 +126,56 @@ class AudioUnitPrefix(unittest.TestCase):
             channels[0][self.latency + 5] = math.nan
 
         self.assertIn('sample 5 of channel 0 is nan', self.check(change) or '')
+
+
+class EstimatedLevel(unittest.TestCase):
+    """PLUG-87 moved Gain mode Estimated's figure, so its states may play at another level, and nothing else."""
+
+    CASE = next(
+        c
+        for c in json.loads((FOLDER / 'au.json').read_text(encoding='utf-8'))['cases']
+        if c['name'] == 'first-use-crossover-settings'
+    )
+
+    def setUp(self):
+        self.assertEqual(self.CASE['settings']['gain_mode'], 1.0, 'the case must be saved in Gain mode Estimated')
+        self.latency = self.CASE['latency']
+
+    def check(self, change=None, case=None):
+        return check_au(case or self.CASE, change)
+
+    def scaled(self, db):
+        def change(channels):
+            for channel in channels:
+                channel[:] = [v * 10.0 ** (db / 20.0) for v in channel]
+
+        return change
+
+    def test_a_level_within_the_limit_passes(self):
+        self.assertIsNone(self.check(self.scaled(0.9)))
+        self.assertIsNone(self.check(self.scaled(-0.9)))
+
+    def test_a_larger_level_change_fails(self):
+        failure = self.check(self.scaled(-1.2)) or ''
+        self.assertIn('-1.20 dB from the release in Gain mode Estimated, more than 1.0 dB', failure)
+
+    def test_a_changed_shape_still_fails(self):
+        def change(channels):
+            self.scaled(0.5)(channels)
+            channels[2][self.latency + 600] += 0.01
+
+        self.assertIn('above the bound', self.check(change) or '')
+
+    def test_a_nan_is_found_where_it_is(self):
+        def change(channels):
+            self.scaled(0.5)(channels)
+            channels[1][self.latency + 7] = math.nan
+
+        self.assertIn('sample 7 of channel 1 is nan', self.check(change) or '')
+
+    def test_another_gain_mode_keeps_its_level(self):
+        case = dict(self.CASE, settings=dict(self.CASE['settings'], gain_mode=0.0))
+        self.assertIn('above the bound', self.check(self.scaled(0.1), case) or '')
 
 
 class SameVersion(unittest.TestCase):
