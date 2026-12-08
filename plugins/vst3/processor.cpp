@@ -186,6 +186,11 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     if (result == kResultOk) {
         addAudioInput(STR16("Input"), SpeakerArr::kStereo);
         addAudioOutput(STR16("Output"), SpeakerArr::kStereo);
+        { // ROBUST-18: the buses' own layout, also after terminate().
+            const Locked lock(*this);
+            inputs_ = outputs_ = 2;
+            input_arrangement_ = output_arrangement_ = SpeakerArr::kStereo;
+        }
         if (!bridge_)
             try {
                 bridge_ = std::make_shared<Bridge>(static_cast<ProcessorLink&>(*this));
@@ -198,6 +203,15 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     return result;
 }
 tresult PLUGIN_API Processor::terminate() {
+    // ROBUST-18: a host that terminates without deactivating first stops
+    // here, so no processor outlives the buses terminate() removes.
+    bool active = false;
+    {
+        const Locked lock(*this);
+        active = settling_.active() || host();
+    }
+    if (active)
+        setActive(false);
     detach_bridge();
     return AudioEffect::terminate();
 }
@@ -980,7 +994,11 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         refuse_block(&host, d, refused_channels);
         return false;
     };
-    if (d.numInputs && d.inputs && getAudioInput(0)->isActive()) {
+    // ROBUST-18: no bus after terminate() (process() then holds no
+    // processor either, so this is a second guard).
+    const auto* const input_bus = getAudioInput(0);
+    const auto* const output_bus = getAudioOutput(0);
+    if (d.numInputs && d.inputs && input_bus && input_bus->isActive()) {
         auto& bus = d.inputs[0];
         if (bus.numChannels != inputs_)
             return wrong_channels();
@@ -997,7 +1015,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
             }
         }
     }
-    if (d.numOutputs && d.outputs && getAudioOutput(0)->isActive()) {
+    if (d.numOutputs && d.outputs && output_bus && output_bus->isActive()) {
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
             return wrong_channels();
@@ -1144,7 +1162,8 @@ void Processor::mark_silence(ProcessData& d) noexcept {
     if (!d.numOutputs || !d.outputs)
         return;
     auto& bus = d.outputs[0];
-    if (!d.numSamples || bus.numChannels != outputs_ || !getAudioOutput(0)->isActive())
+    const auto* const output_bus = getAudioOutput(0); // None after terminate().
+    if (!d.numSamples || bus.numChannels != outputs_ || !output_bus || !output_bus->isActive())
         return;
     const auto silent = [&](const auto* channel) {
         return channel &&

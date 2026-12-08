@@ -555,6 +555,18 @@ void list_import(const fs::path& dir) {
                 has(why.message.problem, "no entry plays with 1 to 8 inputs and outputs") &&
                 has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out)"),
             "a list with no entry a plug-in takes: " + detail::advice_text(why.message));
+    // ROBUST-18: with many such entries, the message names ten and counts the rest.
+    std::string wide;
+    for (int i = 0; i < 12; ++i)
+        wide += "imp-wide.cfg\n";
+    write("imp-wide-many.txt", wide);
+    require(!read_filter_file((dir / "imp-wide-many.txt").string(), std::nullopt,
+                              detail::libsndfile_files(), why) &&
+                has(why.message.cause, "imp-wide.cfg (configuration, 48000 Hz, 1 in, 9 out); "
+                                       "and 2 more.") &&
+                why.message.cause.find("9 out); imp-wide.cfg") != std::string::npos &&
+                why.message.cause.size() < 1000,
+            "twelve entries no plug-in takes: " + detail::advice_text(why.message));
     // More than 256 entries kept: refused, saying how many.
     std::string many;
     for (int rate = 8000; rate < 8000 + 257; ++rate) {
@@ -567,25 +579,43 @@ void list_import(const fs::path& dir) {
                               detail::libsndfile_files(), why) &&
                 has(why.message.problem, "the list keeps 257 entries, more than a plug-in saves"),
             "a list keeping 257 entries: " + detail::advice_text(why.message));
-    // An entry marked as an IR file that is not shaped as one read as it is
-    // (decoding refuses it; here built directly) is never laid out as true
-    // stereo: on two channels nothing fits, and on its own four it plays.
+    // ROBUST-18: a list a saved state could not hold, which decoding and
+    // importing never give but an adapter could build, is refused before
+    // any entry is read: an entry marked as an IR file that is not shaped
+    // as one read as it is, an entry without a filter, one entry or none.
+    // The filter playing before stays.
     Configuration odd{44100, 4, 4, 0, {}, {}, {}};
     for (std::size_t c = 0; c < 5; ++c)
         odd.paths.push_back({{1.f}, {{c % 4, 1.f}}, {{c % 4, 1.f}}});
-    HostState odd_state;
-    odd_state.list = std::make_shared<const HostList>(
-        HostList{{1, true, false, "odd.wav", std::make_shared<const Configuration>(odd)},
-                 {2, false, false, "b.cfg",
-                  std::make_shared<const Configuration>(
-                      Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}})}});
-    HostFilter odd_filter;
-    odd_filter.load(std::move(odd_state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
-                    HostLoadCheck::keep_until_suited);
-    require(odd_filter.activation(HostLayout{44100, 2, 2}).failure.has_value(),
-            "an entry not shaped as an IR file played as true stereo");
-    const auto own = odd_filter.activation(HostLayout{44100, 4, 4});
-    require(!own.failure && own.entry == 0, "an odd IR-file entry on its own channels");
+    const auto mono_filter = std::make_shared<const Configuration>(
+        Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}});
+    const HostListEntry second{2, false, false, "b.cfg", mono_filter};
+    const std::vector<std::pair<std::string, HostList>> damaged{
+        {"an odd IR-file entry",
+         {{1, true, false, "odd.wav", std::make_shared<const Configuration>(odd)}, second}},
+        {"an entry without a filter", {{1, false, false, "a.cfg", nullptr}, second}},
+        {"one entry", {second}},
+        {"no entries", {}}};
+    for (const auto& [what, list] : damaged) {
+        HostFilter kept;
+        HostState before;
+        before.configuration = *mono_filter;
+        kept.load(std::move(before), std::nullopt, {}, {}, nullptr,
+                  HostLoadCheck::keep_until_suited);
+        HostState state;
+        state.list = std::make_shared<const HostList>(list);
+        bool refused = false;
+        try {
+            kept.load(std::move(state), HostLayout{44100, 2, 2}, {}, {}, nullptr,
+                      HostLoadCheck::keep_until_suited);
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        require(refused && kept.rejection() &&
+                    kept.rejection()->kind == HostFailureKind::state_unreadable && !kept.list() &&
+                    kept.filter() && kept.filter()->sample_rate == 48000,
+                "a list with " + what + " was not refused, or the filter before did not stay");
+    }
 }
 
 // DIAG-7: a name with characters from no single Windows ANSI code page

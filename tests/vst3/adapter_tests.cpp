@@ -441,6 +441,30 @@ void edge_cases() {
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
                 p.setActive(false) == kResultOk && p.getTailSamples() == 2 + latency_samples,
             "after a start at 96 kHz the tail is not the 48 kHz filter's in host samples");
+    // ROBUST-18: a host that terminates an active processor without
+    // deactivating it first stops it there, so a stray block afterwards is
+    // refused instead of reaching buses terminate() removed; initializing
+    // again gives the buses' own stereo layout, not the mono one before.
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    setup.sampleRate = 48000;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "mono start before terminate()");
+    require(p.terminate() == kResultOk, "terminate() while active");
+    left.fill(0);
+    left[0] = 1;
+    require(p.process(d) == kInvalidArgument, "a block after terminate() was played");
+    require(p.initialize(&context) == kResultOk, "initialize() after terminate()");
+    activate_audio_buses(p);
+    SpeakerArrangement in_layout = 0, out_layout = 0;
+    require(p.getBusArrangement(kInput, 0, in_layout) == kResultOk &&
+                p.getBusArrangement(kOutput, 0, out_layout) == kResultOk &&
+                in_layout == SpeakerArr::kStereo && out_layout == SpeakerArr::kStereo,
+            "initialize() after terminate() kept the old layout");
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "stereo start after initialize()");
+    require(p.process(d) == kResultOk, "a stereo block refused after initialize()");
+    p.setActive(false);
     p.terminate();
 }
 void multichannel() {

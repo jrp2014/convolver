@@ -249,6 +249,12 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
 Advice host_state_size_error(const HostState&);
+// ROBUST-18: whether `list` is one a saved state can hold, as
+// encode_host_state() checks it: 2 to max_list_entries entries with
+// increasing positions, a filter each, valid labels and configurations.
+// HostFilter::load refuses any other list before reading it. Throws only
+// what running out of memory throws.
+bool storable_host_list(const HostList&);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
 HostState decode_host_state(std::span<const std::byte>);
