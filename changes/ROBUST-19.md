@@ -24,5 +24,5 @@
 
 ## Done
 
-- [x] **ROBUST-19 — One never-throwing log path.** 8 December 2026
+- [x] **ROBUST-19 — One never-throwing log path.** 8 December 2026, PR #591
   ([plug-in diagnostics](../docs/develop/plugin-diagnostics.md#status-and-log)).

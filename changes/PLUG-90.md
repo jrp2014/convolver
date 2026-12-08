@@ -22,4 +22,4 @@
 ## Done
 
 - [x] **PLUG-90 — One instance core for the plug-in formats.** 8 December
-  2026 ([architecture](../docs/develop/architecture.md#components-and-source-of-truth)).
+  2026, PR #591 ([architecture](../docs/develop/architecture.md#components-and-source-of-truth)).
