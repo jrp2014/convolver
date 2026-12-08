@@ -7,7 +7,8 @@
   a reload) is freed within about 25 ms of its crossfade's end, in every
   format and with the window closed. Before, it stayed allocated
   until the host saved the project or another filter loaded: about 45 MiB
-  for a 30-second stereo reverb. Closing the plug-in never waits for it.
+  for a 30-second stereo reverb. Closing the plug-in waits for it only
+  when it is the last instance and a filter is being freed at that moment.
 
 ## For contributors
 

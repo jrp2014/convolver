@@ -355,16 +355,21 @@ replacement published while audio plays retires, within about 25 ms of the
 crossfade's end, with no control call needed. It takes the retired engines
 under its lock and frees them outside it, so a publication, or the
 destruction of any processor but the last (which joins the thread), never
-waits for the freeing. It watches a processor until
-the processor has nothing left to retire, or until its host stops it
-(`reset()`, which retires a crossfade's outgoing engine at once); if a host
-stops calling a processor mid-crossfade without stopping it, it keeps
-looking every 25 ms until audio resumes or the processor goes. It returns
-when it watches none; the last processor to go joins it, and at exit or
-unload it ends for good, even with processors still alive. A filter
-replaced while no audio plays, or after the host stopped, is retired at the
-first callback and freed by the next publication or the adapter's control
-calls (`collect()`), as before. `native.host`'s `retired_filters_freed`
+waits for the freeing. It watches a processor until the processor has
+nothing left to retire, or until the processor is reset (`reset()`, which
+retires a crossfade's outgoing engine at once), or until it goes. LV2
+drops its processors at `deactivate()`, but VST3 and the Audio Unit reset
+only at the first callback after the host starts audio again, so while such a host is
+stopped with a crossfade unfinished or a filter still pending, the
+reclaimer keeps looking every 25 ms until audio resumes or the processor
+goes. It returns when it watches none; the last processor to go joins it,
+and at exit or unload it ends for good, even with processors still alive.
+A filter replaced before the first callback, or after a reset, is retired
+at the next first callback and freed by the next publication or the
+adapter's control calls (`collect()`), as before. At exit on Windows,
+where the system has already ended the thread (perhaps holding the
+reclaimer's lock), it is not waited for. FFTW's planner lock is never
+destroyed either, so an engine the thread frees at exit still finds it. `native.host`'s `retired_filters_freed`
 checks these, and `native.host.exit` quits with a filter still to free.
 The [plug-in adapter contract](plugin-contract.md#replacement-and-threads) records adapter transition timing.
 

@@ -152,7 +152,15 @@ class HostProcessor::Reclaimer {
     // At exit or unload, with processors perhaps still alive and watched:
     // nothing is watched or started again, and the thread is waited for.
     void close() noexcept {
+#ifdef _WIN32
+        // At process exit Windows has already ended every other thread, the
+        // reclaimer perhaps while it held the lock, which then never frees.
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock())
+            return;
+#else
         std::unique_lock lock(mutex_);
+#endif
         closed_ = true;
         std::vector<Impl*>().swap(watched_);
         stop(lock);
@@ -538,6 +546,10 @@ struct HostProcessor::Impl {
             mute(through - 1);
         if (!frames)
             return true;
+        // PERF-50: before the adoption's exchange, which carries it to a
+        // publication that follows, so that one sees audio playing.
+        if (!started)
+            playing.store(true, std::memory_order_relaxed);
         if (!previous) {
             if (auto next = pending.exchange(nullptr, std::memory_order_acq_rel)) {
                 if (started) {
@@ -590,8 +602,6 @@ struct HostProcessor::Impl {
             mix = mix_target;
             gain_ramp = mix_ramp = 0;
         }
-        if (!started)
-            playing.store(true, std::memory_order_relaxed);
         started = true;
         bool invalid_input = false, invalid_output = false;
         // PERF-56: a callback longer than the scratch is processed in chunks;
