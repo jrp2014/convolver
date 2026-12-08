@@ -160,15 +160,19 @@ namespace {
 //   nothing for it.
 // - The figure is the level whose expected count of peaks, positive and
 //   negative, over the run (ten lengths of the longest filter, at least
-//   65,536 frames, and its tail) is one: P(Y > x) * rate = 1 / (2 * frames).
-//   It is never above worst_case_peak().
+//   65,536 frames, and its tail) and over every output together is one:
+//   the sum over outputs of P(Y > x) * rate is 1 / (2 * frames), as the
+//   run took the largest |output| of any channel. It is never above
+//   worst_case_peak().
 //
-// Against the median of five noise runs in double precision, it was within
-// 0.3 dB for room responses, reverbs and direct-dominated filters, within
-// 0.5 dB for low-pass and band-pass filters as narrow as 80 Hz at 48 kHz,
-// and up to 1.1 dB above for sharp resonances (the noise runs' own seeds
-// moved them by up to 1.8 dB). It takes one pass over the taps for the
-// histogram and transforms of at most 65,536 points for the spectrum.
+// Against the median of seven noise runs through the Engine
+// (`native.engine`'s estimate_against_noise), it is within 0.4 dB for a
+// direct sound with faint reflections, decaying noise, low-pass and
+// band-pass filters as narrow as 80 Hz at 48 kHz, a resonance, a matrix
+// and four outputs of one resonance, and up to about 1.3 dB above (a
+// quieter gain) for a sharp resonance; one noise run alone moves by up to
+// 1.8 dB with its seed. It takes one pass over the taps for the histogram
+// and transforms of at most 65,536 points for the spectrum.
 constexpr int octaves = 64, steps = 64;
 constexpr std::size_t histogram_bins = octaves * steps + 1;
 constexpr std::size_t few_taps = 8;
@@ -254,9 +258,12 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
             m1 += w * power;
             m2 += w * w * power;
         }
-        s.moments[0] += m0;
-        s.moments[1] += m1;
-        s.moments[2] += m2;
+        // Per bin, so segments of every size weigh by their taps' energy:
+        // the unnormalised transform's sums grow with its size.
+        const double per_bin = 1 / static_cast<double>(half);
+        s.moments[0] += m0 * per_bin;
+        s.moments[1] += m1 * per_bin;
+        s.moments[2] += m2 * per_bin;
     }
 }
 
@@ -272,14 +279,16 @@ double density_ratio(double z) {
 }
 // The share of samples beyond z standard deviations that start a new peak:
 // Rice's rate of upward crossings, by the output or its envelope, over the
-// rate of samples beyond z, at most 1.
+// rate of samples beyond z, at most 1. One excursion of the envelope beyond
+// z carries peaks of both signs, so it counts half for each.
 double peak_share(const OutputShape& s, double z) {
     const auto& m = s.moments;
     if (!(m[0] > 0))
         return 1;
     const double mean = m[1] / m[0], square = m[2] / m[0];
     const double crossings = std::sqrt(square) / (2 * pi);
-    const double envelope = z * std::sqrt(std::max(square - mean * mean, 0.0)) / std::sqrt(2 * pi);
+    const double envelope =
+        z * std::sqrt(std::max(square - mean * mean, 0.0)) / std::sqrt(2 * pi) / 2;
     return std::min(1.0, density_ratio(z) * std::min(crossings, envelope));
 }
 
@@ -311,73 +320,94 @@ double few_tail(const OutputShape& s, double x) {
 struct Bin {
     double count, tap;
 };
-// P(Y > K'(s)) by Lugannani and Rice, and K'(s).
-std::pair<double, double> saddle_tail(const std::vector<Bin>& bins, double s) {
-    double k = 0, k1 = 0, k2 = 0;
+struct Cumulants {
+    double k, k1, k2; // K(s), K'(s) and K''(s).
+};
+Cumulants cumulants(const std::vector<Bin>& bins, double s) {
+    Cumulants c{0, 0, 0};
     for (const auto& [count, h] : bins) {
         const double t = h * s;
         if (t < 1e-2) {
             // Series, where the closed forms below cancel.
             const double t2 = t * t;
-            k += count * t2 * (1 / 6.0 - t2 * (1 / 180.0 - t2 / 2835.0));
-            k1 += count * h * t * (1 / 3.0 - t2 * (1 / 45.0 - t2 * 2 / 945.0));
-            k2 += count * h * h * (1 / 3.0 - t2 * (1 / 15.0 - t2 * 2 / 189.0));
+            c.k += count * t2 * (1 / 6.0 - t2 * (1 / 180.0 - t2 / 2835.0));
+            c.k1 += count * h * t * (1 / 3.0 - t2 * (1 / 45.0 - t2 * 2 / 945.0));
+            c.k2 += count * h * h * (1 / 3.0 - t2 * (1 / 15.0 - t2 * 2 / 189.0));
         } else {
             const double e = std::exp(-2 * t);
-            k += count * (t + std::log1p(-e) - std::log(2 * t));
-            k1 += count * h * ((1 + e) / (1 - e) - 1 / t);
-            k2 += count * h * h * (1 / (t * t) - 4 * e / ((1 - e) * (1 - e)));
+            c.k += count * (t + std::log1p(-e) - std::log(2 * t));
+            c.k1 += count * h * ((1 + e) / (1 - e) - 1 / t);
+            c.k2 += count * h * h * (1 / (t * t) - 4 * e / ((1 - e) * (1 - e)));
         }
     }
-    const double x = k1;
-    const double w = std::sqrt(std::max(2 * (s * x - k), 0.0));
-    if (w < 1e-4)
-        return {0.5, x};
-    const double u = s * std::sqrt(k2);
-    const double density = std::exp(-0.5 * w * w) / std::sqrt(2 * pi);
-    return {upper_normal(w) + density * (1 / u - 1 / w), x};
+    return c;
 }
 
-// The level, relative to the output's largest tap, that its expected count
-// of peaks crosses `target` times per sample.
-double output_level(const OutputShape& s, double target) {
-    const double sigma = std::sqrt(s.energy / 3);
-    const auto rate = [&](double p, double x) { return p * peak_share(s, x / sigma); };
-    if (s.taps <= few_taps) {
-        double total = 0;
-        for (std::size_t k = 0; k < s.few_count; ++k)
-            total += s.few[k];
-        double lo = 0, hi = total;
-        for (int i = 0; i < 100; ++i) {
-            const double mid = 0.5 * (lo + hi);
-            (rate(few_tail(s, mid), mid) > target ? lo : hi) = mid;
+// One output's tail, relative to its largest tap.
+class OutputTail {
+  public:
+    explicit OutputTail(const OutputShape& s) : shape_(s), sigma_(std::sqrt(s.energy / 3)) {
+        if (s.taps <= few_taps) {
+            for (std::size_t k = 0; k < s.few_count; ++k)
+                total_ += s.few[k];
+            return;
         }
-        return lo;
+        for (std::size_t b = 0; b < histogram_bins; ++b)
+            if (s.count[b] > 0) {
+                const double h = std::sqrt(s.squares[b] / s.count[b]);
+                bins_.push_back({s.count[b], h});
+                total_ += s.count[b] * h;
+            }
     }
-    std::vector<Bin> bins;
-    double total = 0;
-    for (std::size_t b = 0; b < histogram_bins; ++b)
-        if (s.count[b] > 0) {
-            const double h = std::sqrt(s.squares[b] / s.count[b]);
-            bins.push_back({s.count[b], h});
-            total += s.count[b] * h;
-        }
-    // Bisect on log s: the tail falls as the saddle point s rises.
-    double lo = std::log(1e-6), hi = std::log(1e15), level = 0;
-    if (const auto [p, x] = saddle_tail(bins, std::exp(hi)); p > 0 && rate(p, x) > target)
-        return total;
-    for (int i = 0; i < 60; ++i) {
-        const double mid = 0.5 * (lo + hi);
-        const auto [p, x] = saddle_tail(bins, std::exp(mid));
-        if (p > 0 && rate(p, x) > target) {
-            lo = mid;
-            level = x;
-        } else {
-            hi = mid;
-        }
+    // The largest |output| any input can give, relative to the largest tap.
+    double total() const noexcept {
+        return total_;
     }
-    return std::min(level, total);
-}
+    // The expected count of peaks above x per sample, of one sign.
+    double rate(double x) {
+        if (!(x < total_))
+            return 0;
+        return tail(x) * peak_share(shape_, x / sigma_);
+    }
+
+  private:
+    // P(Y > x): exact for a few taps, otherwise Lugannani and Rice at the
+    // saddle point K'(s) = x, found by Newton's method on log s, kept
+    // within a bisection's bracket, from the last one found.
+    double tail(double x) {
+        if (shape_.taps <= few_taps)
+            return few_tail(shape_, x);
+        double lo = std::log(1e-6), hi = std::log(1e15), u = log_s_;
+        Cumulants c{};
+        for (int i = 0; i < 200; ++i) {
+            c = cumulants(bins_, std::exp(u));
+            const double f = c.k1 - x;
+            if (std::abs(f) <= 1e-12 * total_)
+                break;
+            (f < 0 ? lo : hi) = u;
+            double next = u - f / (c.k2 * std::exp(u));
+            if (!(next > lo && next < hi))
+                next = 0.5 * (lo + hi);
+            if (std::abs(next - u) < 1e-13)
+                break;
+            u = next;
+        }
+        log_s_ = u;
+        const double s = std::exp(u);
+        const double w = std::sqrt(std::max(2 * (s * c.k1 - c.k), 0.0));
+        if (w < 1e-4)
+            return 0.5;
+        const double v = s * std::sqrt(c.k2);
+        const double density = std::exp(-0.5 * w * w) / std::sqrt(2 * pi);
+        return std::clamp(upper_normal(w) + density * (1 / v - 1 / w), 0.0, 0.5);
+    }
+
+    const OutputShape& shape_;
+    double sigma_;
+    double total_ = 0;
+    std::vector<Bin> bins_;
+    double log_s_ = 0;
+};
 
 // The noise figure of a validated filter whose worst_case_peak() is
 // `worst_peak`.
@@ -404,14 +434,35 @@ double noise_peak(const Configuration& c, double worst_peak) {
         if (shapes[o].largest > 0 && std::isfinite(shapes[o].largest))
             add_taps(shapes[o], length, tap, transforms);
     });
-    double peak = 0;
+    // The level the outputs' peaks, of both signs, cross once in the run
+    // together: each output is a chance to peak, as each was in the run.
+    struct Heard {
+        double largest;
+        OutputTail tail;
+    };
+    std::vector<Heard> heard;
+    double hi = 0;
     for (const auto& s : shapes) {
         if (!std::isfinite(s.largest))
-            peak = std::numeric_limits<double>::infinity();
-        else if (s.taps)
-            peak = std::max(peak, s.largest * output_level(s, 1 / (2 * frames)));
+            return std::numeric_limits<double>::infinity();
+        if (s.taps) {
+            heard.push_back({s.largest, OutputTail(s)});
+            hi = std::max(hi, s.largest * heard.back().tail.total());
+        }
     }
-    return std::min(peak, worst_peak);
+    const double target = 1 / (2 * frames);
+    const auto count = [&](double level) {
+        double sum = 0;
+        for (auto& [largest, tail] : heard)
+            sum += tail.rate(level / largest);
+        return sum;
+    };
+    double lo = 0;
+    for (int i = 0; i < 100 && hi - lo > 1e-15 * hi; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        (count(mid) > target ? lo : hi) = mid;
+    }
+    return std::min(lo, worst_peak);
 }
 } // namespace
 AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {

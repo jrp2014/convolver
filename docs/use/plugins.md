@@ -1015,9 +1015,10 @@ differences and the one exception below:
 - **Gain mode Auto (Estimated).** Earlier versions found the estimate by
   filtering one run of noise; this one works out the typical peak from the
   filter, so a project saved in Estimated can play at another level: for
-  reverbs within about half a decibel, for the first-use crossover example
-  0.06 dB, and for narrow filters such as a steep low-pass up to about
-  2.5 dB louder, where one run of noise happened to peak high. Manual and
+  reverbs within about 0.4 dB, the first-use crossover example 0.02 dB,
+  and narrow filters, such as a steep low-pass or a resonance, from about
+  1.6 dB quieter to 2.3 dB louder, where one run of noise happened to peak
+  low or high. Manual and
   Clip-safe play as before.
 
 A project saved by this version may not open in an earlier one:

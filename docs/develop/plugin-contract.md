@@ -696,13 +696,14 @@ the plan's Gain modes (12 November 2026); its meters follow later
   sums taps. PLUG-87 (jrp, 8 December 2026): the noise estimate is found in
   closed form from the taps and their spectrum
   ([`attenuation.cpp`](../../portable/attenuation.cpp)), not by filtering
-  noise, in 3 ms for a half-second true-stereo filter, 27 ms for a
-  10-second one, 96 ms for a 30-second one and 0.42 s for a 120-second one
+  noise, in 5 ms for a half-second true-stereo filter, 30 ms for a
+  10-second one, 86 ms for a 30-second one and 0.40 s for a 120-second one
   (Ooura, cloud machine, `convolver_estimate_benchmark`); the noise run it
   replaced took 1.7 s for a 30-second reverb, so the adapters searched on
   a thread of their own and played the bound until the search ended. Its
-  figure is within 0.6 dB of the median of seven noise runs for the
-  oracle's filters (`native.engine`'s `estimate_against_noise`), where the
+  figure is within 0.4 dB of the median of seven noise runs for the
+  test's filters (`native.engine`'s `estimate_against_noise`), and up to
+  about 1.3 dB above it (a quieter gain) for a sharp resonance, where the
   seed alone moved a single run by up to 1.8 dB. The figures are kept with
   the filter and with each entry of a list (`AcceptedFilter`), and the
   figure cache (PERF-47) keeps the last 64 filters' figures, so a filter

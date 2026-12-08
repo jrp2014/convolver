@@ -15,6 +15,7 @@
 #include <iostream>
 #include <limits>
 #include <new>
+#include <numbers>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -1268,6 +1269,36 @@ void attenuation() {
         const auto u = estimate_attenuation(unheard);
         require(u.worst_case_peak == d.worst_case_peak && u.noise_peak == d.noise_peak,
                 "a path with no input gain changed the estimate or overflowed");
+        // PLUG-87: trailing zeros change nothing that plays, so they must
+        // not change the estimate either, though they change the size of
+        // the path's transform: a short low-pass beside a long noise into
+        // one output, then the low-pass padded to the noise's length.
+        Configuration mixed{48000, 2, 1, 0, {}, {}, {}};
+        std::normal_distribution<float> normal;
+        FilterPath noise;
+        noise.impulse.resize(40000);
+        for (std::size_t n = 0; n < noise.impulse.size(); ++n)
+            noise.impulse[n] =
+                1e-4f * normal(random) * static_cast<float>(std::exp(-double(n) / 6000));
+        noise.inputs = noise.outputs = {{0, 1}};
+        FilterPath low;
+        low.impulse.resize(1001);
+        for (std::size_t n = 0; n < low.impulse.size(); ++n) {
+            const double t = double(n) - 500, f = 500 / 48000.0;
+            low.impulse[n] = static_cast<float>(
+                (t == 0 ? 2 * f : std::sin(2 * std::numbers::pi * f * t) / (std::numbers::pi * t)) *
+                (0.54 - 0.46 * std::cos(2 * std::numbers::pi * double(n) / 1000)));
+        }
+        low.inputs = {{1, 1}};
+        low.outputs = {{0, 1}};
+        mixed.paths = {noise, low};
+        auto padded = mixed;
+        padded.paths[1].impulse.resize(40000, 0.f);
+        const double short_db = estimate_attenuation(mixed).noise_attenuation_db,
+                     padded_db = estimate_attenuation(padded).noise_attenuation_db;
+        require(std::abs(short_db - padded_db) < 0.01,
+                "trailing zeros changed the estimate: " + std::to_string(short_db) +
+                    " dB against " + std::to_string(padded_db) + " dB");
     }
     rejects([&] { estimate_attenuation(Configuration{}); });
     // Finite but enormous coefficients whose noise would peak beyond the
@@ -1293,9 +1324,10 @@ void attenuation() {
 // median and never above the bound. The filters are those where the
 // distribution of the output differs most from a normal one (a direct
 // sound with faint reflections), where samples are most dependent
-// (low-pass and band-pass filters as narrow as 80 Hz at 48 kHz, a sharp
-// resonance), a decaying noise like a room's and a two-in, two-out matrix
-// whose outputs mix both inputs. Prints the largest difference.
+// (low-pass and band-pass filters as narrow as 80 Hz at 48 kHz, two
+// resonances), a decaying noise like a room's and a two-in, two-out matrix
+// whose outputs mix both inputs, and four outputs that each peak in the
+// run. Prints the largest difference.
 void estimate_against_noise() {
     constexpr double pi = 3.14159265358979323846;
     std::mt19937 random(0x87a1);
@@ -1338,6 +1370,17 @@ void estimate_against_noise() {
         resonance[n] = static_cast<float>(std::exp(-double(n) / 600) *
                                           std::sin(2 * pi * 5000 / 48000.0 * double(n)));
     cases.push_back({"5 kHz resonance", mono(resonance)});
+    // A sharper one, where the estimate is furthest above the noise runs.
+    std::vector<float> sharp(16384);
+    for (std::size_t n = 0; n < sharp.size(); ++n)
+        sharp[n] = static_cast<float>(std::exp(-double(n) / 3000) *
+                                      std::sin(2 * pi * 5000 / 48000.0 * double(n)));
+    cases.push_back({"sharp 5 kHz resonance", mono(sharp)});
+    // Four outputs, each a chance to peak in the same run.
+    Configuration four{48000, 4, 4, 0, {}, {}, {}};
+    for (std::size_t k = 0; k < 4; ++k)
+        four.paths.push_back({resonance, {{k, 1}}, {{k, 1}}});
+    cases.push_back({"four outputs of the 5 kHz resonance", four});
     Configuration matrix{48000, 2, 2, 0, {}, {}, {}};
     matrix.paths.push_back({room(3000, 500), {{0, 1}}, {{0, 1}}});
     matrix.paths.push_back({room(3000, 300), {{1, 0.5f}}, {{0, 1}}});

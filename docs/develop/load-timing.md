@@ -342,11 +342,12 @@ on the Mac first, then investigate sharing before parallel preparation;
 
 **In Gain mode Estimated**, now: since PLUG-87 (8 December 2026) every
 load finds the noise estimate in closed form, in every Gain mode, with no
-thread of its own: 47 ms for a 30 s stereo filter and 198 ms for a 120 s
-one (96 ms and 0.42 s true stereo) on the same kind of machine, Release,
+thread of its own: 39 ms for a 30 s stereo filter and 214 ms for a 120 s
+one (86 ms and 0.40 s true stereo) on the same kind of machine, Release,
 Clang 18, Ooura (`convolver_estimate_benchmark`), added to a first
-restore's Manual time below. A Gain-mode switch costs nothing, and an
-activation waits for no search. The rest of this section is the evidence
+restore's Manual time below; a filter list pays it for each entry when it
+is accepted. A Gain-mode switch costs nothing, and an activation waits for
+no search. The rest of this section is the evidence
 from before, when the estimate filtered noise.
 
 Before PLUG-87, a restore that brought Estimated found the noise

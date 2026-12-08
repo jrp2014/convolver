@@ -6,13 +6,14 @@
 - Gain mode Auto (Estimated) and `--gain-db auto` (PLUG-87): the noise
   estimate is worked out from the filter's taps and spectrum instead of by
   filtering one run of noise, so it takes milliseconds instead of seconds
-  (96 ms for a 30-second true-stereo reverb, which took 1.7 s in stereo
+  (86 ms for a 30-second true-stereo reverb, which took 1.7 s in stereo
   before) and comes out at the typical peak of many noise runs rather than
   one run's. Audible effect: a filter in Estimated, or rendered with
   `--gain-db auto`, plays at another level than before: reverbs within
-  about 0.3 dB, the first-use crossover example 0.06 dB louder, and narrow
-  filters by up to about 2.5 dB louder (a 500 Hz low-pass 2.3 dB, a 1 kHz
-  band 1.6 dB), where the old single run happened to peak high. Manual and
+  about 0.4 dB, the first-use crossover example 0.02 dB louder, and narrow
+  filters from about 1.6 dB quieter (a 5 kHz resonance) to 2.3 dB louder
+  (a 500 Hz low-pass; a 40 Hz band at 1 kHz 2.2 dB), where the old single
+  run happened to peak low or high. Manual and
   Clip-safe are unchanged. See
   [gain and attenuation](../docs/use/command-line.md#gain-and-attenuation)
   and [projects from earlier versions](../docs/use/plugins.md#projects-from-earlier-versions).
@@ -45,10 +46,15 @@
 - Tests (PLUG-87): `native.engine`'s `estimate_against_noise` compares the
   estimate with the median of seven noise runs through the `Engine` for
   direct sound with faint reflections, decaying noise, an 80 Hz low-pass,
-  a 40 Hz band at 1 kHz, a 5 kHz resonance and a two-in, two-out matrix
-  (largest difference 0.58 dB; one run alone moves by up to 1.8 dB with
-  the seed). `native.host`'s `estimate_searched` and `estimates_limited`
-  are retired with the search they tested; `native.host_settings`'
+  a 40 Hz band at 1 kHz, a 5 kHz resonance, a sharper one, four outputs
+  of the resonance and a two-in, two-out matrix (largest difference
+  0.96 dB, the sharp resonance; one run alone moves by up to 1.8 dB with
+  the seed), and `attenuation` checks that trailing zeros leave the figure
+  as it was. Retired with the behaviour they tested: `native.host`'s
+  `estimate_searched` and `estimates_limited`, `native.engine`'s
+  `offline_blocks` and the offline-engine half of `layouts`, and the
+  estimate-search halves of `lv2.adapter`'s `pending_settings_stay_active`
+  and `activation_names_estimate`; `native.host_settings`'
   `estimate_keeps_history` and `restore_keeps_history_with_estimate`
   still check that a figure reaches the playing filter in place, with its
   history. `lv2.upgrade` and the Audio Unit's `run_upgrade.py
@@ -67,9 +73,9 @@
   noise estimate in closed form, replacing the noise run and the
   background search (jrp chose "Options 1-4 in order" on the code review's
   card, whose first option said the figure moves by up to about 1 dB).
-  The measurements found narrow filters moving further than that, up to
-  2.3 dB louder, towards the median of many noise runs; that is put to jrp
-  with the pull request. Manual stays the default Gain mode. Projects saved
+  The measurements found narrow filters moving further than that, from
+  about 1.6 dB quieter to 2.3 dB louder, towards the median of many noise
+  runs; jrp accepted that on 8 December 2026 ("I'm fine with that"). Manual stays the default Gain mode. Projects saved
   in Estimated play at
   the new figure; the upgrade check compares them after taking out the
   level change, up to 1 dB, rather than editing the retained files. See
