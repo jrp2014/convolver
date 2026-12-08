@@ -11,7 +11,9 @@
   helper kept outside the repository, and covers the four installer host
   results a release needs, the previous release's project reopened, a
   configuration list following 48 and 96 kHz and a six-channel track
-  (EDGE-1), and last Mismatch and a refused file. It now starts an empty
+  (EDGE-1), three REAPER runs from one command, the first while `auval`
+  runs in another process (ROBUST-16's load), and last Mismatch and a
+  refused file. It now starts an empty
   Convolver log, keeps it with the results and checks it for Audio fault.
   `tests/mac_smoke_tests.py` checks in pre-commit that every example it
   names exists and that the Status and window texts it asks about are
@@ -24,7 +26,8 @@
   before the refused file, so it shows Mismatch. The Audacity and GarageBand
   steps for a preset at another rate say that the host's preset menu keeps
   it and plays silence (Mismatch, since PLUG-84), and GarageBand's adds a
-  file refused in the window. The status page's checks left follow the new
+  file refused in the window. A short section gives the repeat runs for
+  ROBUST-16 on their own. The status page's checks left follow the new
   step numbers. See [steps in each first host](../docs/develop/host-testing.md#smoke-test-in-each-first-host).
 
 ## Done
