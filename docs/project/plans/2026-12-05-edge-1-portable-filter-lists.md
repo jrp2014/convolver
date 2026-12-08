@@ -29,8 +29,9 @@ one format that would work. A missing required file or an oversized list
 refuses the entire import. A working filter keeps playing. A failed first
 load is silent. Choosing an individual filter remains available.
 
-The [recorded decisions](../decisions.md#plug-in-behaviour) cover this behaviour,
-the existing versioned project state and its size limit. They add no
+The recorded decisions on [plug-in behaviour](../decisions.md#plug-in-behaviour)
+and [file formats](../decisions.md#identities-and-file-formats) cover this
+behaviour, the existing versioned project state and its size limit. They add no
 settings or modes. The exact saved representation still needs review.
 
 ## How a filter is chosen

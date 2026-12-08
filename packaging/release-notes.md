@@ -37,12 +37,13 @@ pre-commit runs it whenever the file changes.
 - A configuration list now follows the host's audio format. Convolver keeps
   the whole list, and each time the host starts the plug-in it plays the
   entry for the host's sample rate and channels, with that entry's own
-  gain. Switch a project between 44.1, 48 and 96 kHz, or give it other
+  Estimated and Clip-safe figures. Switch a project between 44.1, 48 and 96 kHz, or give it other
   channels, and the matching filter plays without choosing the list again,
   also after reopening on a computer without the list's files. When no
   entry suits, the list is kept, plays silence and shows Mismatch, naming
   the rates or channels that would play one. A list is now refused when
-  chosen if any file it names is missing or unreadable. Try it with
+  chosen if any file it names is missing or unreadable. Convolver 1.0.0
+  cannot open a project or preset saved holding a whole list. Try it with
   `examples/first-use/formats/formats.txt` ([configuration
   lists]({docs}/plugins.md#configuration-lists)).
 - A project or preset the host restores is kept whatever the host's sample
@@ -55,8 +56,8 @@ pre-commit runs it whenever the file changes.
   start, with no moment at the Clip-safe level. The figure is now the typical peak of many runs of noise rather
   than one run's, so a filter in Estimated, or rendered with
   `--gain-db auto`, plays at another level than in 1.0.0: reverbs within
-  about 0.4 dB, narrow filters by up to about 2 dB (from 1.6 dB quieter
-  to 2.3 dB louder among those measured). Manual and Clip-safe
+  about 0.4 dB, narrow filters by up to about 2.3 dB (from 1.6 dB
+  quieter to 2.3 dB louder among those measured). Manual and Clip-safe
   are unchanged ([settings]({docs}/plugins.md#settings)).
 - Clip-safe says when it plays a filter far quieter than music needs, as it
   does a long reverb, and suggests Estimated.
@@ -66,16 +67,17 @@ pre-commit runs it whenever the file changes.
   match the host's own setup shows Audio fault ([a plug-in plays
   silence]({docs}/troubleshooting.md#a-plug-in-plays-silence)).
 - A mono filter on several channels is prepared once and shared, which
-  loads a 30-second reverb on a 7.1 track in about half the time with 43%
-  less memory. Many instances playing at small buffers spread their
+  loads a 30-second mono reverb on a 7.1 track in about half the time with
+  43% less memory (on a Linux machine). Many instances playing at small buffers spread their
   costliest moments apart, cutting the slowest callbacks by a third to a
   half.
 - Fixes: a VST3 reset from another thread during playback, a VST3 crash
-  when a host sent audio after closing the plug-in, Status showing a
-  generic word in hosts that keep parameters as 32-bit floats (such as
-  Ardour), LV2 reading past a damaged host message, a Windows window's
-  tooltip left behind, and a Mac slider drag closed mid-way breaking the
-  host's undo.
+  when a host shut the plug-in down without stopping it and then sent
+  audio, VST3's Status showing a generic word in hosts that keep
+  parameters as 32-bit floats (such as Ardour), LV2 reading past a damaged host message, a Windows window's
+  tooltip left behind, closing the Mac window during a slider drag breaking
+  the host's undo, and the command line spoiling an existing output file,
+  or leaving a new one behind, when libsndfile refused its speaker map.
 - The guides say where the Windows installer puts each file, and how to
   play a filter at a sample rate it was not made for.
 
@@ -147,11 +149,11 @@ pre-commit runs it whenever the file changes.
 
 - Checks of the changes since 1.0.0 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux: the configuration list
-  example rendered at each of its formats by the command line and from
-  each package; a list playing the matching entry at each host start in
+  example rendered at each of its formats by the command line, and at
+  96 kHz from each package; a list playing the matching entry at each host start in
   VST3 and the Audio Unit, kept by LV2 when restored, and played at each
   rate after reopening without its files; Estimated's figure against the median
-  of seven runs of noise through narrow and long filters; the calls that
+  of seven runs of noise through narrow filters and short rooms; the calls that
   play no filter in each plug-in format; damaged LV2 messages; and a new
   fuzzing harness for `.vstpreset` files. Each Windows package was also
   installed on the newest Windows image and on Windows Server 2022, where
