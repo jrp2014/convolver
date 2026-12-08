@@ -40,6 +40,14 @@ emulation (docs/develop/releasing.md#publishing-an-unsigned-preview). The
 32-bit Windows package (REL-28) runs on Windows Server 2025 with a 32-bit
 Python, which loads its 32-bit plug-in as a 32-bit host would. It is not a
 host test: nothing here plays audio through a DAW.
+
+With --validator, the VST3 SDK's validator built for the package's
+architecture (the candidate run keeps it) also loads the installed plug-in
+and processes audio through it, as a host of that architecture does. The
+"Plug-in distribution candidates" workflow runs that on the newest and an older Windows
+image (CI-88), and --summary writes what each case ran on to the job
+summary: the image, the Microsoft C++ runtime installed, the files' SHA-256
+and the result.
 """
 
 import argparse
@@ -240,7 +248,7 @@ def registry_key_exists(winreg, key, view):
         return False
 
 
-def check_windows_installer(setup, unpacked, architecture):
+def check_windows_installer(setup, unpacked, architecture, validator=None):
     import winreg
 
     from installers import destinations, windows_folders
@@ -290,6 +298,13 @@ def check_windows_installer(setup, unpacked, architecture):
         assert not problems, f'installed licence materials: {problems}'
     render_first_use(install_dir / 'bin/convolver.exe', install_dir / 'examples/first-use')
     check_plugin(common / 'VST3/Convolver.vst3', 'Windows')
+    if validator:
+        # CI-88: a host of the package's architecture processes audio
+        # through the installed plug-in.
+        subprocess.run(
+            [sys.executable, str(ROOT / 'tests/vst3/validate_bundle.py'), str(validator), str(bundle)], check=True
+        )
+        print(f'The SDK validator processed audio through {bundle}', flush=True)
     # _?= keeps the uninstaller in the foreground, so its status is the result;
     # it then leaves only itself, which a user's uninstall removes too.
     result = subprocess.run(
@@ -341,6 +356,37 @@ def verified_macos_downloads(record, candidate_dir, unpacked):
     return team
 
 
+def windows_runtime(architecture):
+    """The Microsoft C++ runtime installed for `architecture` (x86 or
+    x86_64), as its installer records it, or None."""
+    import winreg
+
+    name, view = ('x86', winreg.KEY_WOW64_32KEY) if architecture == 'x86' else ('x64', winreg.KEY_WOW64_64KEY)
+    key = 'SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\' + name
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as opened:
+            return winreg.QueryValueEx(opened, 'Version')[0]
+    except OSError:
+        return None
+
+
+def write_summary(platform_id, architecture, files, result):
+    """CI-88: one line of the job summary for this case."""
+    # GitHub's runner images name themselves in ImageOS and ImageVersion.
+    names = (os.environ.get('ImageOS'), os.environ.get('ImageVersion'))  # noqa: SIM112
+    image = ' '.join(filter(None, names)) or 'unknown image'
+    release, build = platform.win32_ver()[:2]
+    runtime = windows_runtime(architecture) or 'none recorded'
+    digests = '; '.join(f'`{name}` {digest}' for name, digest in files.items()) or 'not read'
+    line = f'| {platform_id} | {image} (Windows {release} build {build}) | {runtime} | {digests} | {result} |'
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with Path(summary).open('a', encoding='utf-8') as output:
+            output.write('| Package | Image | C++ runtime | SHA-256 | Result |\n| --- | --- | --- | --- | --- |\n')
+            output.write(line + '\n')
+    print(line, flush=True)
+
+
 def describe_machine(system):
     """The system the files ran on, for the run's log."""
     if system == 'Darwin':
@@ -357,7 +403,28 @@ def describe_machine(system):
     print(f'Machine: {detail}; Python {platform.python_version()} built for {sysconfig.get_platform()}', flush=True)
 
 
-def check(candidate_dir, platform_id, *, install=False):
+def summarised_check(candidate_dir, platform_id, *, install=False, validator=None):
+    """CI-88: check(), and a job-summary row for the case whether it passes
+    or fails, even before the files' checksums are checked."""
+    architecture = platform_policy(load_policy(ROOT / 'packaging/release-policy.json'), platform_id)['architecture']
+    files = {}
+    try:
+        candidate = json.loads((candidate_dir / 'candidate.json').read_text(encoding='utf-8'))
+        record = {record['id']: record for record in candidate['platforms']}[platform_id]
+        for name in (record['artifact'], *record.get('installers', [])):
+            files[name] = sha256(candidate_dir / name)
+        check(candidate_dir, platform_id, install=install, validator=validator)
+    except BaseException:
+        write_summary(platform_id, architecture, files, 'failed')
+        raise
+    write_summary(platform_id, architecture, files, 'passed')
+
+
+def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False):
+    if summary:
+        assert platform.system() == 'Windows', '--summary records Windows cases (CI-88)'
+        summarised_check(candidate_dir, platform_id, install=install, validator=validator)
+        return
     system = platform.system()
     describe_machine(system)
     candidate = json.loads((candidate_dir / 'candidate.json').read_text(encoding='utf-8'))
@@ -386,7 +453,7 @@ def check(candidate_dir, platform_id, *, install=False):
         if install:
             assert system in ('Windows', 'Darwin') and len(installers) == 1, '--install needs the package installer'
             if system == 'Windows':
-                check_windows_installer(candidate_dir / installers[0], unpacked, architecture)
+                check_windows_installer(candidate_dir / installers[0], unpacked, architecture, validator)
             else:
                 check_macos_installer(
                     candidate_dir / installers[0], candidate_dir / record['artifact'], unpacked, payload_team
@@ -400,10 +467,22 @@ if __name__ == '__main__':
     parser.add_argument('--platform', help='linux-x86_64, windows-x86_64, windows-x86, macos-arm64 or macos-x86_64')
     parser.add_argument('--install', action='store_true', help='also install and uninstall (Windows and macOS)')
     parser.add_argument('--plugin', type=Path, help='only load this VST3 bundle and check its classes')
+    parser.add_argument(
+        '--validator', type=Path, help='with --install on Windows, the SDK validator to run on the installed plug-in'
+    )
+    parser.add_argument('--summary', action='store_true', help='write the case to the job summary (Windows, CI-88)')
     args = parser.parse_args()
+    if args.validator and not (args.install and platform.system() == 'Windows'):
+        parser.error('--validator needs --install on Windows')
     if args.plugin:
         load_plugin(args.plugin.resolve(), platform.system())
     elif args.candidate and args.platform:
-        check(args.candidate.resolve(), args.platform, install=args.install)
+        check(
+            args.candidate.resolve(),
+            args.platform,
+            install=args.install,
+            validator=args.validator.resolve() if args.validator else None,
+            summary=args.summary,
+        )
     else:
         parser.error('give --candidate and --platform, or --plugin')

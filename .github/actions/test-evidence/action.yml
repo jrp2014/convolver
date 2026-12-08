@@ -1,0 +1,35 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Keep test evidence
+description: >-
+  For a failed job: collects CTest's logs, the plug-ins' logs (lifecycle
+  reproductions included), JUnit results and build identity from the given
+  build folders with scripts/ci_evidence.py, and uploads them for 14 days
+  (docs/develop/ci.md#evidence-from-failed-ci-runs). Call it with
+  `if: failure()` (CI-79).
+inputs:
+  builds:
+    description: The build folders to collect from, separated by spaces
+    required: true
+  job-index:
+    description: The job's strategy.job-index, which keeps the artifact names of a matrix apart
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Collect test evidence
+      shell: bash
+      env:
+        BUILDS: ${{ inputs.builds }}
+      run: |
+        python=$(command -v python3 || command -v python)
+        # Word splitting gives the folders, as the workflows wrote them.
+        # shellcheck disable=SC2086
+        "$python" scripts/ci_evidence.py test-evidence $BUILDS
+    - name: Upload test evidence
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-evidence-${{ github.job }}-${{ inputs.job-index }}-attempt-${{ github.run_attempt }}
+        path: test-evidence
+        retention-days: 14
+        if-no-files-found: ignore

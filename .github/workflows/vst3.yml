@@ -3,7 +3,7 @@
 name: VST3 compatibility
 'on':
   # Pull requests run on their own event; a branch push without a pull
-  # request can be tested with "Run workflow" (docs/develop/testing.md#ci-triggers).
+  # request can be tested with "Run workflow" (docs/develop/ci.md#ci-triggers).
   push:
     branches: [main]
   pull_request:
@@ -27,7 +27,7 @@ concurrency:
 jobs:
   # Pull requests that change only documentation, or only another plug-in
   # format's or workflow's own files (CI-13), skip the builds and tests
-  # (scripts/ci_scope.py, docs/develop/testing.md#documentation-only-pull-requests).
+  # (scripts/ci_scope.py, docs/develop/ci.md#documentation-only-pull-requests).
   scope:
     runs-on: ubuntu-latest
     # Reads this workflow's earlier runs, and the main commit each tested
@@ -135,21 +135,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - uses: actions/download-artifact@v8
-        with:
-          name: vst3-sdk-lock
-          path: ${{ runner.temp }}/lock
       # CI-6: the newest SDK release and its four submodules (resolved once
       # by the sdk job, CI-7), recorded in the job summary (version, tag,
       # commits and archive checksums).
       - name: Newest VST3 SDK
         id: sdk
-        shell: bash
-        run: >-
-          python scripts/release/sources.py --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" --fetch
-          --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources"
-          --github-output "$GITHUB_OUTPUT"
-          vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+        uses: ./.github/actions/locked-sources
+        with:
+          lock: vst3-sdk-lock
+          sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev xvfb libasound2t64
@@ -176,39 +170,30 @@ jobs:
       # beta); the summary records its version and checksum, checked against
       # GitHub's published digest where there is one.
       - name: Newest pluginval release
+        id: pluginval
+        if: matrix.arch != 'Win32'
+        uses: ./.github/actions/pluginval
+      - name: Hand pluginval to the tests
         if: matrix.arch != 'Win32'
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          EXECUTABLE: ${{ steps.pluginval.outputs.path }}
+          VERSION: ${{ steps.pluginval.outputs.version }}
         run: |
-          case "$RUNNER_OS" in
-            Linux) executable=pluginval ;;
-            macOS) executable=pluginval.app/Contents/MacOS/pluginval ;;
-            Windows) executable=pluginval.exe ;;
-          esac
-          echo "PLUGINVAL_EXECUTABLE=$executable" >> "$GITHUB_ENV"
-          directory="$RUNNER_TEMP/pluginval"
-          python scripts/release/resolve.py tool pluginval --cache "$directory" --os "$RUNNER_OS" \
-            --github-output "$RUNNER_TEMP/pluginval.env"
-          archive=$(sed -n 's/^archive=//p' "$RUNNER_TEMP/pluginval.env")
-          version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/pluginval.env")
-          (cd "$directory" && unzip -q "$archive")
-          echo "PLUGINVAL=$directory/$executable" >> "$GITHUB_ENV"
-          echo "PLUGINVAL_VERSION=$version" >> "$GITHUB_ENV"
+          echo "PLUGINVAL=$EXECUTABLE" >> "$GITHUB_ENV"
+          echo "PLUGINVAL_VERSION=$VERSION" >> "$GITHUB_ENV"
           # rtcheck (pluginval 2, macOS only) flags real-time-unsafe calls
           # during processing.
-          if [ "$RUNNER_OS" = macOS ] && [ "${version%%.*}" -ge 2 ]; then
+          if [ "$RUNNER_OS" = macOS ] && [ "${VERSION%%.*}" -ge 2 ]; then
             echo "PLUGINVAL_ARGS=--rtcheck;relaxed" >> "$GITHUB_ENV"
           fi
       # Compiler cache: pull requests restore it; main and manual runs also
-      # save it (docs/develop/testing.md#compiler-cache).
+      # save it (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
         if: runner.os != 'Windows'
-        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168  # v1.2.26
+        uses: ./.github/actions/compiler-cache
         with:
           key: vst3-${{ matrix.os }}-${{ matrix.fft }}
-          max-size: 1G
-          save: ${{ github.event_name != 'pull_request' }}
       - name: Configure Unix
         if: runner.os != 'Windows'
         run: >-
@@ -270,7 +255,7 @@ jobs:
           if-no-files-found: ignore
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
-      # skipped as not qualified (docs/develop/testing.md#load-timing-perf-9).
+      # skipped as not qualified (docs/develop/plugin-testing.md#load-timing-perf-9).
       - name: Load timings
         if: always()
         shell: bash
@@ -287,7 +272,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       # VST3-12: the Windows window as vst3.editor drew it, with a filter
-      # playing and with one refused (docs/develop/testing.md#vst3-tests).
+      # playing and with one refused (docs/develop/plugin-testing.md#vst3-tests).
       - name: Keep the window's pictures
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
@@ -300,15 +285,30 @@ jobs:
       # the release above: what it reports is a warning in the summary, not a
       # failure, since a pre-release only signposts what is coming. The one
       # exception is the acceptance test, which needs pluginval 2's `test`
-      # command that no full release has yet (docs/develop/testing.md#pluginval).
+      # command that no full release has yet (docs/develop/plugin-testing.md#pluginval).
       # Pull requests run only that required test here; the advisory runs
       # are left to pushes to main, the weekly and manual runs (CI-38).
+      # Fetched only where the step below uses it: the acceptance test while
+      # the formal release is pluginval 1, and the advisory runs. A failure
+      # to fetch is that step's to report.
+      - name: Fetch the newest pluginval pre-release
+        id: pluginval-prerelease
+        if: >-
+          matrix.arch != 'Win32' &&
+          (github.event_name != 'pull_request' || startsWith(env.PLUGINVAL_VERSION, '1.'))
+        continue-on-error: true
+        uses: ./.github/actions/pluginval
+        with:
+          prerelease: 'true'
       - name: Newest pluginval pre-release (advisory)
         if: matrix.arch != 'Win32'
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           ADVISORY: ${{ github.event_name != 'pull_request' }}
+          FETCHED: ${{ steps.pluginval-prerelease.outcome }}
+          AVAILABLE: ${{ steps.pluginval-prerelease.outputs.available }}
+          EXECUTABLE: ${{ steps.pluginval-prerelease.outputs.path }}
+          VERSION: ${{ steps.pluginval-prerelease.outputs.version }}
         run: |
           # Problems here are warnings, except that the acceptance test must
           # pass while the formal release (pluginval 1) cannot run it.
@@ -339,11 +339,10 @@ jobs:
             advise "$1"
             exit 0
           }
-          directory="$RUNNER_TEMP/pluginval-prerelease"
-          python scripts/release/resolve.py tool pluginval --prerelease --cache "$directory" \
-            --os "$RUNNER_OS" --github-output "$RUNNER_TEMP/pluginval-prerelease.env" ||
-            give_up "Cannot fetch the newest pluginval pre-release; see the log of this step."
-          if ! grep -qx 'available=true' "$RUNNER_TEMP/pluginval-prerelease.env"; then
+          if [ "$FETCHED" != success ]; then
+            give_up "Cannot fetch the newest pluginval pre-release; see the log of the step before."
+          fi
+          if [ "$AVAILABLE" != true ]; then
             # No newer pre-release: the formal release must then run the acceptance test itself.
             if [ "$required" = true ]; then
               echo "::error::No pluginval 2 to run the acceptance test with."
@@ -351,18 +350,15 @@ jobs:
             fi
             exit 0
           fi
-          archive=$(sed -n 's/^archive=//p' "$RUNNER_TEMP/pluginval-prerelease.env")
-          version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/pluginval-prerelease.env")
+          version=$VERSION
           if [ "${version%%.*}" -lt 2 ]; then
             required=false  # It could not run the acceptance test either.
             advise "pluginval $version cannot run the acceptance test (it needs pluginval 2)."
             if [ "$ADVISORY" != true ]; then exit 0; fi
           fi
-          (cd "$directory" && unzip -q "$archive") ||
-            give_up "Cannot unpack pluginval $version; see the log of this step."
           arguments=''
           if [ "$RUNNER_OS" = macOS ]; then arguments='--rtcheck;relaxed'; fi
-          cmake -S . -B build-vst3 "-DCONVOLVER_PLUGINVAL=$directory/$PLUGINVAL_EXECUTABLE" \
+          cmake -S . -B build-vst3 "-DCONVOLVER_PLUGINVAL=$EXECUTABLE" \
             "-DCONVOLVER_PLUGINVAL_ARGS=$arguments" ||
             give_up "Cannot configure the tests with pluginval $version; see the log of this step."
           if [ "$ADVISORY" != true ]; then
@@ -404,17 +400,12 @@ jobs:
         run: python scripts/release/resolve.py explain-failure
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
-      - name: Collect test evidence
-        if: failure()
-        run: python scripts/ci_evidence.py test-evidence build-vst3
       - name: Keep test evidence
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/test-evidence
         with:
-          name: test-evidence-${{ github.job }}-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
-          path: test-evidence
-          retention-days: 14
-          if-no-files-found: ignore
+          builds: build-vst3
+          job-index: ${{ strategy.job-index }}
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'
@@ -438,17 +429,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - uses: actions/download-artifact@v8
-        with:
-          name: vst3-sdk-lock
-          path: ${{ runner.temp }}/lock
       - name: Newest VST3 SDK
         id: sdk
-        run: >-
-          python scripts/release/sources.py --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" --fetch
-          --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources"
-          --github-output "$GITHUB_OUTPUT"
-          vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+        uses: ./.github/actions/locked-sources
+        with:
+          lock: vst3-sdk-lock
+          sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Ardour and libraries
         run: |
           sudo apt-get update
@@ -528,18 +514,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      - uses: actions/download-artifact@v8
-        with:
-          name: vst3-sdk-lock
-          path: ${{ runner.temp }}/lock
       # Resolved once by the sdk job (CI-7).
       - name: Newest VST3 SDK
         id: sdk
-        run: >-
-          python scripts/release/sources.py --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" --fetch
-          --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources"
-          --github-output "$GITHUB_OUTPUT"
-          vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+        uses: ./.github/actions/locked-sources
+        with:
+          lock: vst3-sdk-lock
+          sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
         run: sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
@@ -547,13 +528,11 @@ jobs:
         with:
           compiler: clang
       # Compiler cache: pull requests restore it; main and manual runs also
-      # save it (docs/develop/testing.md#compiler-cache).
+      # save it (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
-        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168  # v1.2.26
+        uses: ./.github/actions/compiler-cache
         with:
           key: ${{ matrix.cache }}
-          max-size: 1G
-          save: ${{ github.event_name != 'pull_request' }}
       # ThreadSanitizer cannot map its shadow memory with the kernel's default
       # address-space randomisation on this image, so it is reduced first.
       - name: Reduce address-space randomisation
@@ -590,17 +569,12 @@ jobs:
         run: python scripts/release/resolve.py explain-failure
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
-      - name: Collect test evidence
-        if: failure()
-        run: python scripts/ci_evidence.py test-evidence build-vst3
       - name: Keep test evidence
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/test-evidence
         with:
-          name: test-evidence-${{ github.job }}-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
-          path: test-evidence
-          retention-days: 14
-          if-no-files-found: ignore
+          builds: build-vst3
+          job-index: ${{ strategy.job-index }}
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'

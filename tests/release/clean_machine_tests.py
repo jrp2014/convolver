@@ -3,6 +3,8 @@
 IDs in each platform's byte order, refuses files it cannot check, and checks
 a package against the version it was built as."""
 
+import contextlib
+import hashlib
 import json
 import sys
 import tempfile
@@ -154,6 +156,61 @@ class CleanMachineTests(unittest.TestCase):
             (root / 'VERSION.txt').write_text('Something else\n')
             with self.assertRaisesRegex(AssertionError, 'does not start with'):
                 clean_machine.package_version(root)
+
+
+class WindowsImageSummaryTests(unittest.TestCase):
+    """CI-88: each case writes one row, passed or failed, to the job summary."""
+
+    def candidate(self, root):
+        (root / 'Convolver-1.0.0-windows-x86.zip').write_bytes(b'zip')
+        (root / 'Convolver-1.0.0-windows-x86-unsigned-setup.exe').write_bytes(b'setup')
+        record = {
+            'id': 'windows-x86',
+            'artifact': 'Convolver-1.0.0-windows-x86.zip',
+            'installers': ['Convolver-1.0.0-windows-x86-unsigned-setup.exe'],
+        }
+        (root / 'candidate.json').write_text(json.dumps({'platforms': [record]}), encoding='utf-8')
+
+    def run_case(self, outcome):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.candidate(root)
+            summary = root / 'summary.md'
+            environment = {'GITHUB_STEP_SUMMARY': str(summary), 'ImageOS': 'win22', 'ImageVersion': '20261207.1'}
+            with contextlib.ExitStack() as patches:
+                patches.enter_context(mock.patch.dict(clean_machine.os.environ, environment))
+                checked = patches.enter_context(mock.patch.object(clean_machine, 'check', side_effect=outcome))
+                patches.enter_context(
+                    mock.patch.object(clean_machine, 'windows_runtime', return_value='14.44.35211.00')
+                )
+                patches.enter_context(
+                    mock.patch.object(clean_machine.platform, 'win32_ver', return_value=('2022Server', '10.0.20348'))
+                )
+                patches.enter_context(mock.patch('builtins.print'))
+                clean_machine.summarised_check(root, 'windows-x86', install=True, validator=Path('v.exe'))
+                checked.assert_called_once_with(root, 'windows-x86', install=True, validator=Path('v.exe'))
+                return summary.read_text(encoding='utf-8')
+
+    def test_a_passing_case_records_its_image_runtime_and_files(self):
+        text = self.run_case(None)
+        row = text.splitlines()[-1]
+        self.assertIn('| windows-x86 | win22 20261207.1 (Windows 2022Server build 10.0.20348) | 14.44.35211.00 |', row)
+        self.assertIn('`Convolver-1.0.0-windows-x86.zip` ' + hashlib.sha256(b'zip').hexdigest(), row)
+        self.assertTrue(row.endswith('| passed |'), row)
+
+    def test_a_failing_case_writes_a_failed_row_and_fails(self):
+        written = []
+        summary = mock.patch.object(clean_machine, 'write_summary', side_effect=lambda *a: written.append(a))
+        failure = mock.patch.object(clean_machine, 'check', side_effect=RuntimeError('install failed'))
+        with summary, failure, tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.candidate(root)
+            with self.assertRaises(RuntimeError):
+                clean_machine.summarised_check(root, 'windows-x86', install=True)
+        self.assertEqual(len(written), 1)
+        platform_id, architecture, files, result = written[0]
+        self.assertEqual((platform_id, architecture, result), ('windows-x86', 'x86', 'failed'))
+        self.assertEqual(len(files), 2)
 
 
 class ScratchTests(unittest.TestCase):
