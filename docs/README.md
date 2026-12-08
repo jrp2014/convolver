@@ -20,7 +20,7 @@ Convolver applies that response continuously to every input sample.
 | Use a configuration from Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](use/other-programs.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](use/free-impulse-responses.md) |
 | Fix a filter that does not load or play | [Troubleshooting](use/troubleshooting.md) |
-| Report a problem or say how a preview went | [Report a problem](use/report-a-problem.md) |
+| Report a problem or give feedback | [Report a problem](use/report-a-problem.md) |
 | Filter the audio of a video with FFmpeg | [FFmpeg pipe example](use/command-line.md#with-ffmpeg); a built-in filter was [planned](project/plans/2026-10-21-ffmpeg-filter.md) and is parked |
 | Build Convolver from source, or a plug-in | [Build from source](develop/build.md) |
 | Use the C++ libraries in another application | [Library guide](develop/library.md) |
@@ -41,11 +41,11 @@ explains the kinds.
 
 ### For people using Convolver
 
-These pages are in `docs/use/` and are shipped in preview packages.
+These pages are in `docs/use/` and are shipped in the release packages.
 
 | Page | Kind | What it covers |
 | --- | --- | --- |
-| [Using Convolver](use/README.md) | How-to | Choosing how to run it; the tools in a preview package |
+| [Using Convolver](use/README.md) | How-to | Choosing how to run it; the tools in a package |
 | [Concepts](use/concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
 | [Your first filter](use/first-filter.md) | Tutorial | The bundled examples with the command-line tool |
 | [Your first sound in a host](use/first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
