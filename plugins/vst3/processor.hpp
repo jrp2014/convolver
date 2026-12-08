@@ -2,11 +2,10 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "convolver_identities.hpp"
+#include "host_instance.hpp"
 #include "host_report.hpp"
-#include "host_settling.hpp"
 #include "host_skipped.hpp"
 #include "link.hpp"
-#include "playing_processor.hpp"
 #include "pluginterfaces/vst/ivstparameterfunctionname.h"
 #include "public.sdk/source/vst/vstaudioeffect.h"
 #include "public.sdk/source/vst/vsteditcontroller.h"
@@ -70,10 +69,6 @@ inline void (*holding_for_tests)() = nullptr;
 // PERF-26, for tests: getState() calls it after taking its snapshot and
 // releasing the lock, before encoding.
 inline void (*saving_for_tests)() = nullptr;
-// CI-87, for tests: write_log() calls it with 0 before it waits for another
-// thread's write_log() to finish, and with 1 once it has taken the queued
-// lines, before writing them.
-inline void (*writing_log_for_tests)(int stage) = nullptr;
 // VST3-4: PLUG-10's settings as parameters, with the Audio Unit's IDs
 // (docs/develop/plugin-contract.md#settings). Gain in dB (min_gain_db to
 // max_gain_db, linear in decibels) and Mix in percent are automatable; the
@@ -191,36 +186,36 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;
     // After a host call that may have changed what the controller shows,
-    // outside control_: the Bridge is marked and the controller told
+    // outside the control lock: the Bridge is marked and the controller told
     // (changed_message), with nothing in the message to go stale.
     void signal_change() noexcept;
     void send_key(std::uint64_t connection) noexcept;
     void ask_for_request() noexcept;
     void detach_bridge() noexcept;
-    // `error` is null when something other than a std::exception was thrown.
-    void record_activation_failure(const std::exception* error) noexcept;
-    // Queues a line for the Convolver log under control_, skipping a repeat
-    // of the line this instance queued last, as hosts restart plug-ins often;
-    // write_log() writes the queue (host_log) after control_ is released, so
-    // file access never holds up the host's other control calls. CI-87:
-    // one write_log() at a time (log_writing_), from taking the queue to
-    // writing its last line, so a call that returns has every line queued
-    // before it in the file, also when another thread took the queue first.
-    void log(const std::string&, bool problem = true) noexcept;
-    void write_log() noexcept;
-    // DIAG-1, under control_: takes the processor's fault counts into
-    // filter_ and queues their explanation for the log, with what the last
+    // ROBUST-19: queues a line for the Convolver log (HostInstance::log()),
+    // a string or a callable that builds one; write_log() writes the queue
+    // after the control lock is released, so file access never holds up the
+    // host's other control calls.
+    template <class Text> void log(Text&& line, bool problem = true) noexcept {
+        core_.log(std::forward<Text>(line), problem);
+    }
+    void write_log() noexcept {
+        core_.write_log();
+    }
+    // DIAG-1, under the control lock: takes the processor's fault counts into
+    // the filter and queues their explanation for the log, with what the last
     // refused call held (ROBUST-16) and any skipped blocks
     // (observe_skipped()). True if there were new faults, so the status has
-    // changed; a caller that writes the log only then also checks unlogged_.
+    // changed; a caller that writes the log only then also checks
+    // HostInstance::log_queued().
     bool observe_faults() noexcept;
-    // ROBUST-16, under control_: queues a line for each kind of skipped
+    // ROBUST-16, under the control lock: queues a line for each kind of skipped
     // block that skipped_.take() says is due (`now`, at activation and
     // deactivation: every one not yet logged).
     void observe_skipped(bool now) noexcept;
     // PLUG-27: while the host plays, confirms the filter it plays
     // (HostFilter::confirm(), which holds the fault signal to match). Under
-    // control_.
+    // the control lock.
     void confirm_playing();
     // Audio thread: writes Fault to the Status parameter for new faults.
     void signal_faults(HostProcessor*, Steinberg::Vst::ProcessData&) noexcept;
@@ -235,50 +230,43 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool segment(HostProcessor&, Steinberg::Vst::ProcessData&, Steinberg::int32,
                  Steinberg::int32) noexcept;
     void mark_silence(Steinberg::Vst::ProcessData&) noexcept;
-    // VST3-4, under control_: a Latency chosen in the controller or restored.
+    // VST3-4, under the control lock: a Latency chosen in the controller or restored.
     // While active, a processor with it replaces the running one at once
     // (VST3-16); if it cannot be built, the running one keeps playing and the
     // log says why. Never throws.
     void choose_latency(std::size_t frames) noexcept;
-    // PLUG-10, under control_: a Gain mode chosen in the controller or
+    // PLUG-10, under the control lock: a Gain mode chosen in the controller or
     // restored, played from the next audio call and logged. Never throws.
     void choose_gain_mode(GainMode) noexcept;
     // The newest processor (null while inactive), which control calls use
-    // under control_; process() may still play the one it replaced until its
-    // next block (playing_).
+    // under the control lock; process() may still play the one it replaced
+    // until its next block (HostInstance::playing).
     HostProcessor* host() const noexcept {
-        return playing_.newest();
+        return core_.host();
     }
-    // PLUG-39 step 6: under control_, after every change to the newest
+    // PLUG-39 step 6: under the control lock, after every change to the newest
     // processor or the accepted filter, the one place that writes the latency
-    // and tail the host reads, from host() or, with none, filter_. Before the
+    // and tail the host reads, from host() or, with none, the filter. Before the
     // host is notified, so it reads at once what the next block uses.
     void publish_timing() noexcept;
-    // control_, held for this object's lifetime. Taking it first frees the
-    // replaced processors neither process() nor setProcessing() still
-    // holds, so a processor a new Latency replaced lives until the first
-    // control call after its reader lets go. Only deactivation waits for a
-    // callback the host is still running (PlayingProcessor::clear()).
+    // The control lock (HostInstance::Locked). Taking it first frees the
+    // replaced processors process() no longer holds, so a processor a new
+    // Latency replaced lives until the first control call after its reader
+    // lets go. Only deactivation waits for a callback the host is still
+    // running (PlayingProcessor::clear()).
     struct Locked {
-        explicit Locked(Processor& p) : lock(p.control_) {
-            p.playing_.reclaim();
-        }
-        std::lock_guard<std::mutex> lock;
+        explicit Locked(Processor& p) : lock(p.core_) {}
+        HostInstance::Locked lock;
     };
-    // What a filter that does not suit the host means for a request of this
-    // kind (HostLoadCheck), under control_: a file chosen in the window,
-    // state the host restores (setState), or state the host says
-    // (IStreamAttributes) is a project being restored.
-    HostLoadCheck load_check(HostRequestKind) const noexcept;
-    // VST3-3: the common step of setState and a chosen file, under control_.
+    // VST3-3: the common step of setState and a chosen file, under the control lock.
     // Loads `next` as `request.kind` and applies what HostFilter::load()
     // returns (HostChange): restored state's bypass and settings, or a
     // chosen .vstpreset's Gain, Mix and Latency when it holds them (PLUG-26).
     // Returns the settings it applied. Throws if it is refused, which
     // HostFilter has recorded.
     std::optional<HostSettings> install(HostState next, const HostRequest&);
-    // Under control_, after a refused request: a failed first load plays
-    // silence, and the log says why.
+    // Under the control lock, after a refused request: a failed first load
+    // plays silence, and the log says why (HostInstance::refuse()).
     void refused() noexcept;
     // VST3-3, a file the window chose: reads the filter file at `path` (UTF-8) for
     // the host's rate and channels, as convolver-preset does, and loads it
@@ -290,29 +278,27 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // file was refused; throws when install() refuses it, or when memory runs
     // out.
     bool install_chosen(const std::string& path, std::optional<HostSettings>& settings);
-    // VST3-3, under control_: what the window's report says besides the
-    // HostFilter (view() builds it). The window looks for unexplained faults
-    // at most every report_fault_interval, so an open window does not log a
-    // line twice a second, as in the Audio Unit.
+    // VST3-3, under the control lock: what the window's report says besides
+    // the HostFilter (view() builds it). The window looks for unexplained
+    // faults at most every ten seconds (HostInstance::faults_due()), so an
+    // open window does not log a line twice a second, as in the Audio Unit.
     HostReportFacts report_facts() const;
     PairView view_locked(std::uint64_t report_shown);
     bool observe_faults_if_due(bool only_if_due);
     // PLUG-33: whether the window can choose filter files here (a reader
     // and a window on this system), for the report and the Status text.
     bool chooses_files() const noexcept;
-    static constexpr std::chrono::seconds report_fault_interval{10};
-    std::chrono::steady_clock::time_point report_faults_at_{};
     const detail::SoundFiles* files_ = nullptr; // The reader, or none.
-    std::mutex control_;
-    HostFilter filter_{max_bus_channels}; // The shared adapter contract's control side.
-    HostReportCount report_count_;        // PERF-64, under control_: view()'s.
-    // PLUG-39 step 3 (VST3-16): the processor the audio side plays. The
-    // control side offers a replacement and returns; process() adopts the
-    // newest offer at its next call, holding it in its mark for the length
-    // of that call; a later control call (Locked) frees a replaced one it
-    // does not hold.
-    enum Reader : std::size_t { processing_reader, readers };
-    PlayingProcessor<HostProcessor, readers> playing_;
+    // PLUG-90: the filter, the processor process() plays (PLUG-39 step 3,
+    // VST3-16: the control side offers a replacement and returns; process()
+    // adopts the newest offer at its next call, holding it for the length of
+    // that call; a later control call frees a replaced one it does not
+    // hold), when the host's rate and buses count as known (PLUG-39 step 2,
+    // PLUG-84; PLUG-89: the bus arrangements and setupProcessing are refused
+    // while the host has the plug-in active), and the log lines. Under its
+    // control lock (Locked), except what process() reads.
+    HostInstance core_;
+    HostReportCount report_count_; // PERF-64, under the control lock: view()'s.
     // ROBUST-18: setProcessing(true), which hosts may call on any thread,
     // even while process() runs; process() resets before its next block.
     std::atomic<bool> reset_requested_{false};
@@ -328,7 +314,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // PLUG-10: the Gain mode the audio thread plays (choose_gain_mode()).
     std::atomic<GainMode> gain_mode_{GainMode::set};
     static_assert(std::atomic<GainMode>::is_always_lock_free);
-    // What getLatencySamples() and getTailSamples() read without control_,
+    // What getLatencySamples() and getTailSamples() read without the control lock,
     // written only by publish_timing(): the newest processor's latency,
     // `inactive` with none (0 is a latency since PERF-2), and its tail, or
     // with none the accepted filter's.
@@ -349,7 +335,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // count it (audio while inactive); played with no input (the bus
     // switched off or absent, or a channel without a buffer), so the filter
     // heard silence there; played with nowhere to write some or all of the
-    // output. Counted by the audio thread, taken under control_.
+    // output. Counted by the audio thread, taken under the control lock.
     enum SkippedKind : std::size_t { skipped_inactive, skipped_no_input, skipped_no_output };
     detail::SkippedCalls<3> skipped_;
     // The last refused call: why (refused_shape or refused_channels; 0
@@ -367,13 +353,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     int inputs_ = 2, outputs_ = 2;
     Steinberg::Vst::SpeakerArrangement input_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo,
                                        output_arrangement_ = Steinberg::Vst::SpeakerArr::kStereo;
-    // PLUG-39 step 2, PLUG-84: when the host's rate and buses count as
-    // known, whether the host has the plug-in active (PLUG-89: the bus
-    // arrangements and setupProcessing are refused then), and whether it
-    // plays audio through the plug-in now (setupProcessing alone is not a
-    // start). Under control_, except played(), which process() calls.
-    HostSettling settling_;
-    // VST3-26, under control_: PairView::generation. PairView::restored_at.
+    // VST3-26, under the control lock: PairView::generation. PairView::restored_at.
     std::uint64_t generation_ = 0;
     std::atomic<std::uint64_t> restored_at_{0};
     std::shared_ptr<Bridge> bridge_;
@@ -382,12 +362,6 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // before one came.
     std::atomic<std::uint64_t> pair_connection_{0};
     bool layout_refusal_logged_ = false; // Declined layouts are logged once per instance.
-    std::string logged_;                 // The last line log() queued.
-    std::vector<std::pair<std::string, bool>> unlogged_; // Lines and whether each is a problem.
-    // CI-87: held by write_log() alone, never with control_ held nor on the
-    // audio thread; it takes control_ inside, only to take the queue.
-    std::mutex log_writing_;
-    const std::string tag_; // "VST3 #n": this instance in the Convolver log.
 };
 // The edit controller. It also tells hosts which parameter is the wet/dry
 // mix (IParameterFunctionName, kDryWetMix), as the SDK's examples do.

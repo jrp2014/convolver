@@ -61,6 +61,7 @@
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "filter_file.hpp"
+#include "host_instance.hpp"
 #include "host_log.hpp"
 #include "host_skipped.hpp"
 #include "playing_processor.hpp"
@@ -308,54 +309,47 @@ struct Instance {
         if (!newest)
             return 0;
         const auto totals = newest->faults();
-        try {
-            if (const auto fresh = filter.observe(totals); fresh.any())
-                log_error(fault_message(fresh));
-        } catch (...) { // Out of memory for the message: the status port still shows it.
-        }
+        // Out of memory for the message: the status port still shows it.
+        if (const auto fresh = filter.observe(totals); fresh.any())
+            log_error([&] { return fault_message(fresh); });
         return totals.total();
     }
     // ROBUST-17, control side: the blocks run() played with no processor
     // that skipped.take() says are due (`now`, at activation, deactivation
     // and cleanup: every one not yet logged).
     void log_skipped(bool now) noexcept {
-        if (const auto n = skipped.take(now)[0]) {
-            try {
-                log_error(detail::not_running_line(n, true));
-            } catch (...) { // Out of memory for the line: the count moves on.
-            }
-        }
+        if (const auto n = skipped.take(now)[0]) // Out of memory: the count moves on.
+            log_error([&] { return detail::not_running_line(n, true); });
     }
     // Why the newest request failed, or the saved failure it restored.
     void log_rejection() noexcept {
-        try {
-            if (filter.rejection())
-                log_error(rejected_line(filter, host() != nullptr,
-                                        bypass.load(std::memory_order_relaxed)));
-        } catch (...) { // Out of memory for the line: the status port still shows it.
-        }
+        if (filter.rejection()) // Out of memory for the line: the status port still shows it.
+            log_error([&] {
+                return rejected_line(filter, host() != nullptr,
+                                     bypass.load(std::memory_order_relaxed));
+            });
     }
     // PLUG-84: restored state kept although it does not suit this
     // instance's fixed rate or ports: what was loaded, why it is silent,
     // and that the session keeps it.
     void log_kept() noexcept {
-        try {
-            log_error(accepted_line(filter, layout, layout, HostRequestKind::restore,
-                                    HostLoadCheck::refuse_mismatch, false, settings(),
-                                    bypass.load(std::memory_order_relaxed)) +
-                      " Convolver keeps it and saves it with the session, which plays it when "
-                      "opened at the rate and with the channels it was made for.");
-        } catch (...) {
-        }
+        log_error([&] {
+            return accepted_line(filter, layout, layout, HostRequestKind::restore,
+                                 HostLoadCheck::refuse_mismatch, false, settings(),
+                                 bypass.load(std::memory_order_relaxed)) +
+                   " Convolver keeps it and saves it with the session, which plays it when "
+                   "opened at the rate and with the channels it was made for.";
+        });
     }
-    // Never throws, so a line that cannot be built (out of memory) never
-    // interrupts the state change it explains; the line is then dropped.
-    // A change that is not a problem (LV2-7: a new Latency plays).
-    void log_note(const std::string& message) noexcept {
-        try {
+    // ROBUST-19: `line` is a string or a callable that builds one
+    // (detail::log_text()). Never throws, so a line that cannot be built
+    // (out of memory) never interrupts the state change it explains; the
+    // line is then dropped. A change that is not a problem (LV2-7: a new
+    // Latency plays).
+    template <class Text> void log_note(Text&& line) noexcept {
+        const auto message = detail::log_text(std::forward<Text>(line));
+        if (!message.empty())
             lv2_log_note(&logger, "Convolver %s: %s\n", name.c_str(), message.c_str());
-        } catch (...) {
-        }
     }
     // EDGE-1: the entry of a list kept whole that this instance's layout
     // plays is named, with the inputs it ignores, as the other formats' logs
@@ -364,20 +358,18 @@ struct Instance {
     void note_list_entry() noexcept {
         if (!filter.list_entry() || filter.kept_unsuited())
             return;
-        try {
-            log_note(loaded_line(filter, std::optional<HostLayout>(layout)));
-        } catch (...) {
-        }
+        log_note([&] { return loaded_line(filter, std::optional<HostLayout>(layout)); });
     }
-    void log_error(const std::string& message) noexcept {
-        // Without the host's log feature this prints to stderr, which is
-        // also where LV2 hosts send a plug-in's unlogged diagnostics. One
-        // line per event (DIAG-2).
-        try {
-            lv2_log_error(&logger, "Convolver %s: %s\n", name.c_str(),
-                          detail::advice_line(Advice{message}).c_str());
-        } catch (...) {
-        }
+    // A problem, as log_note() takes it. Without the host's log feature this
+    // prints to stderr, which is also where LV2 hosts send a plug-in's
+    // unlogged diagnostics. One line per event (DIAG-2).
+    template <class Text> void log_error(Text&& line) noexcept {
+        const auto message = detail::log_text(std::forward<Text>(line));
+        if (message.empty())
+            return;
+        const auto text = detail::log_text([&] { return detail::advice_line(Advice{message}); });
+        if (!text.empty())
+            lv2_log_error(&logger, "Convolver %s: %s\n", name.c_str(), text.c_str());
     }
     // ROBUST-7: a request that failed before its failure could be recorded
     // (memory ran out building the message) still fails a first load, which
@@ -636,11 +628,8 @@ void activate_locked(Instance& p) {
             next->reset(); // Fully bypassed or silent, without a ramp.
         } catch (...) {
         }
-        try { // The line needs memory (ROBUST-7).
-            if (const auto& f = p.filter.failure())
-                p.log_error(detail::advice_line(failure_message(*f)));
-        } catch (...) {
-        }
+        if (const auto& f = p.filter.failure()) // The line needs memory (ROBUST-7).
+            p.log_error([&] { return detail::advice_line(failure_message(*f)); });
     }
     p.stage(std::move(next));
     // run() never runs during activate(), so the audio side is ours here:
@@ -809,11 +798,10 @@ void apply_latency(Instance& p) noexcept {
     p.log_faults(); // Before the processor that counted them goes.
     // DIAG-10 (jrp, 21 November 2026): the status port stays at Active while
     // the new processor is built, as the old one plays on; the log says so.
-    try { // Best effort: out of memory for the line changes nothing else.
-        p.log_note("Latency " + std::to_string(frames) + " frames chosen; the plug-in keeps " +
-                   std::to_string(before) + " frames while a processor for it is built.");
-    } catch (...) {
-    }
+    p.log_note([&] { // Best effort: out of memory for the line changes nothing else.
+        return "Latency " + std::to_string(frames) + " frames chosen; the plug-in keeps " +
+               std::to_string(before) + " frames while a processor for it is built.";
+    });
     // PLUG-71: the same change in every format; run() takes the new
     // processor at the start of its next call.
     auto settings = p.settings();
@@ -1362,11 +1350,8 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
         return store(state, p.uris.filter_key, path.c_str(), path.size() + 1, p.uris.path,
                      LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
     } catch (...) {
-        try {
-            if (!embedded)
-                p.log_error(save_failure_message); // DIAG-1: the host may not say so.
-        } catch (...) {                            // Out of memory for the message.
-        }
+        if (!embedded)
+            p.log_error(save_failure_message); // DIAG-1: the host may not say so.
         return LV2_STATE_ERR_UNKNOWN;
     }
 }
