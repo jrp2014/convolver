@@ -36,10 +36,11 @@
   - **PFFFT against Accelerate** (jrp's M5 Max, 29 November 2026, FFT-6):
     PFFFT cost 10–28% less CPU on every real-time workload, with the same
     accuracy; Accelerate was about 9% faster only for the noise estimate of
-    10 to 30 s reverbs. jrp kept Accelerate as the Mac default. Part of the
-    gap probably comes from copying spectra between split and interleaved
-    form on every Accelerate transform, which PERF-8 would remove; that has
-    not been measured ([Accelerate by default](#accelerate-by-default-on-macos)).
+    10 to 30 s reverbs. jrp kept Accelerate as the Mac default. Since
+    PERF-8 (8 December 2026) Accelerate hands its split spectra straight to
+    the engine, which took about 4.5% less time per frame on a GitHub macOS
+    runner; how much of the gap that closes on jrp's M5 Max has not been
+    measured ([Accelerate by default](#accelerate-by-default-on-macos)).
   - **FFTW against Accelerate** (jrp's M5 Max, 8 November 2026, the
     current engine's candidate): FFTW built with NEON took 10–28% less
     processing time on every workload, and saved wisdom a further 3.7%
@@ -113,7 +114,14 @@ binary has one backend; there is no automatic or runtime backend switching.
 
 The internal `portable/fft.hpp` interface owns prepared plans and buffers. All four
 implementations expose interleaved complex bins 0..N/2 with separate DC/Nyquist,
-an unscaled forward DFT, and an inverse scaled by N. The convolution engine
+an unscaled forward DFT, and an inverse scaled by N. The engine uses their
+split entry points (PERF-8): `forward_split` writes the spectrum as all real
+parts, then all imaginary parts, scaled, and `inverse_split` reads it back,
+each bit-identical to the interleaved transform followed by the engine's
+own split (`native.fft` checks every backend bit for bit). Accelerate serves
+them from vDSP's split form and Ooura transforms the time block in place;
+PFFFT and FFTW (whose plans stay as they were, so saved wisdom still
+matches) split their interleaved output. The convolution engine
 normalizes filter spectra once by 1/N. Accelerate's adapter handles the packed
 DC/Nyquist and factor-of-two forward scaling described in
 [Apple's real FFT guide](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/vDSP_Programming_Guide/UsingFourierTransforms/UsingFourierTransforms.html).
@@ -148,15 +156,23 @@ jrp kept Accelerate as the Mac default all the same ("Don't change
 Accelerate as the default FFT library for the Mac"); PFFFT is a Mac build
 option ([below](#pffft-on-linux-and-windows)).
 
-Part of Accelerate's gap probably lies outside the transform itself.
 `vDSP_fft_zrip` works on split spectra (all real parts, then all imaginary
-parts), so on every forward transform `portable/fft_accelerate.cpp` packs
-the time block into split form (`vDSP_ctoz`), interleaves and scales the
-result for the `RealFft` interface, and the engine then splits it again;
-the inverse does the same in reverse. PFFFT's ordered transform reorders
-its spectrum once, inside the library, before the engine splits it. This
-round trip has not been timed on its own: PERF-8 would hand split spectra
-straight to the engine and measure the difference.
+parts), the engine's own layout. Until PERF-8, every forward transform
+packed the time block into split form (`vDSP_ctoz`), interleaved and scaled
+the result for the `RealFft` interface, and the engine split it again, and
+the inverse did the same in reverse. Since PERF-8 the engine calls
+`RealFft::forward_split` and `inverse_split`, which `portable/fft_accelerate.cpp`
+serves straight from vDSP's split halves, bit-identical to the old round
+trip. On a GitHub macOS runner (Apple M1, virtual; 8 December 2026,
+`compare_engines.py`, both builds taking turns on one machine, 30 stereo,
+true-stereo and crossover workloads of 4,096 to 1,440,000 taps at Latency 0),
+PERF-8 alone took 4.5% less time per frame (geometric mean; single rows
+from 18% less to 6% more, within the runner's noise), and the plug-in audio
+path's changes together (PERF-7 and PERF-8) 7.4% less. Two separate
+workload runs on different macOS runners disagreed by far more than that
+(on the slower runner many workloads took 15–70% longer), so only a
+comparison on one machine counts. PFFFT's ordered transform still
+reorders its spectrum once, inside the library, before the engine splits it.
 
 FFTW remains the fallback: configure with `-DCONVOLVER_FFT_BACKEND=FFTW` after
 `brew install fftw`. Choose it for the command-line tools when you want what

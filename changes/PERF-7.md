@@ -31,6 +31,7 @@
 ## Done
 
 - [x] **PERF-7 — One input check on the plug-in audio path.** 8 December
-  2026: one check of the host's samples, planar buffers through the engine,
-  steady-state shares computed once, silent outputs noted while mixing;
-  bit-identical, 7–10% less time per frame in the callback benchmark.
+  2026, #589: one check of the host's samples, planar buffers through the
+  engine, steady-state shares computed once, silent outputs noted while
+  mixing; bit-identical, 7–10% less time per frame in the callback benchmark
+  ([processing data flow](../docs/develop/architecture.md#processing-data-flow)).

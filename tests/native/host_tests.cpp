@@ -35,6 +35,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -151,7 +152,7 @@ void retired_filters_freed() {
         audio_thread = false;
     }
     require(std::abs(output.back() - 2) < 1e-5, "the replacement does not play");
-    require(host.has_retired(), "the replaced filter was not retired");
+    // Retired by now (the crossfade is over), and perhaps already freed.
     const auto start = std::chrono::steady_clock::now();
     while (host.has_retired() && std::chrono::steady_clock::now() - start < std::chrono::seconds(5))
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -160,6 +161,21 @@ void retired_filters_freed() {
     host.process(in, out, 64);
     audio_thread = false;
     require(std::abs(output.back() - 2) < 1e-5, "the replacement stops playing after freeing");
+    // The host stops mid-crossfade: reset() retires the outgoing filter, and
+    // the reclaimer, seeing audio stopped, frees it and stops watching.
+    c.paths[0].impulse = {3};
+    host.replace(filter_playback(c));
+    for (int k = 0; k < 2; ++k) {
+        audio_thread = true;
+        host.process(in, out, 64);
+        audio_thread = false;
+    }
+    host.reset();
+    const auto stopping = std::chrono::steady_clock::now();
+    while (host.has_retired() &&
+           std::chrono::steady_clock::now() - stopping < std::chrono::seconds(5))
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    require(!host.has_retired(), "a filter retired by reset() was not freed");
     for (int round = 0; round < 3; ++round) {
         const auto closing = std::chrono::steady_clock::now();
         {
@@ -358,6 +374,11 @@ void unequal_channels() {
     const float* too_many_in[] = {left.data(), right.data(), left.data()};
     require(!host.process(in, too_many, 32) && !host.process(too_many_in, out, 32),
             "extra channels accepted");
+    // A refused call wrote nothing and promises nothing; a call with no
+    // frames wrote no sample that was not zero.
+    require(host.silent_outputs() == 0, "silent outputs after a refused call");
+    require(host.process(in, out, 0) && host.silent_outputs() == 0b111,
+            "silent outputs after a call with no frames");
     host.reset();
     host.set_bypass(true);
     left.fill(1);
@@ -3414,7 +3435,28 @@ void processor_serials_are_new() {
             "each processor's serial is new and larger than the ones before");
 }
 
-int main() {
+// PERF-50: a host that quits with a processor still alive and a replaced
+// filter still to free (published while audio played, never adopted)
+// exits cleanly: the reclaimer's thread ends for good at static
+// destruction instead of starting again (std::terminate). Run as its own
+// CTest entry, native.host.exit, which needs exit status 0. The processor
+// stays reachable, so leak checkers do not report it.
+HostProcessor* left_at_exit = nullptr;
+int exit_with_a_filter_to_free() {
+    auto c = mono();
+    c.paths[0].impulse = {1};
+    left_at_exit = new HostProcessor(filter_playback(c), 64, 8);
+    std::array<float, 64> input{}, output{};
+    const float* in[] = {input.data()};
+    float* out[] = {output.data()};
+    left_at_exit->process(in, out, 64);
+    left_at_exit->replace(filter_playback(mono(.5f)));
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
+        return exit_with_a_filter_to_free();
     const auto failed = convolver::test::run_cases(
         {
             {"processor_serials_are_new", processor_serials_are_new},

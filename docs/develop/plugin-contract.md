@@ -1002,8 +1002,9 @@ to fill its latency (at once at zero latency), then crossfades for 5.33 ms. It s
 input history: it cannot reconstruct audio that preceded loading. Old engines
 are retired off the audio thread: for a replacement published while audio
 plays, a thread shared by the library's processors frees the old engine
-about 25 ms after its crossfade ends, in every format and with the window
-closed (PERF-50); adapters' control calls (`collect()`) free them too. Pending changes coalesce to the newest; at
+within about 25 ms of its crossfade's end, in every format and with the
+window closed, unless the host stops the plug-in first (PERF-50); adapters'
+control calls (`collect()`) free them too. Pending changes coalesce to the newest; at
 most one transition and one pending replacement are retained, with up to two
 old engines awaiting collection after the last publication.
 Collection does not hold up pending changes. The tail is available before

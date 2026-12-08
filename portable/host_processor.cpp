@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -98,13 +99,16 @@ struct Instance {
 // still free them, as before.
 class HostProcessor::Reclaimer {
   public:
+    // Built in static storage and never destroyed, so a processor destroyed
+    // after static destruction (by a later exit handler) still finds it; the
+    // closer's destructor, at the point of exit or unload where a static
+    // reclaimer's would run, ends the thread for good and frees what the
+    // reclaimer allocated, so unloading the library leaks nothing.
     static Reclaimer& shared() noexcept {
-        static Reclaimer reclaimer;
-        return reclaimer;
-    }
-    ~Reclaimer() {
-        std::unique_lock lock(mutex_);
-        stop(lock);
+        alignas(Reclaimer) static std::array<std::byte, sizeof(Reclaimer)> storage;
+        static Reclaimer* const reclaimer = ::new (static_cast<void*>(storage.data())) Reclaimer;
+        static const Closer closer{*reclaimer};
+        return *reclaimer;
     }
     Reclaimer(const Reclaimer&) = delete;
     Reclaimer& operator=(const Reclaimer&) = delete;
@@ -122,6 +126,8 @@ class HostProcessor::Reclaimer {
     // Control side, after a publication: `impl` has a filter to retire.
     void watch(Impl* impl) noexcept {
         const std::lock_guard lock(mutex_);
+        if (closed_) // At exit: collect() still frees it.
+            return;
         if (std::find(watched_.begin(), watched_.end(), impl) == watched_.end()) {
             try {
                 watched_.push_back(impl);
@@ -134,9 +140,23 @@ class HostProcessor::Reclaimer {
     }
 
   private:
+    struct Closer {
+        Reclaimer& reclaimer;
+        ~Closer() {
+            reclaimer.close();
+        }
+    };
     Reclaimer() = default;
     static constexpr std::chrono::milliseconds period{25};
     void run() noexcept;
+    // At exit or unload, with processors perhaps still alive and watched:
+    // nothing is watched or started again, and the thread is waited for.
+    void close() noexcept {
+        std::unique_lock lock(mutex_);
+        closed_ = true;
+        std::vector<Impl*>().swap(watched_);
+        stop(lock);
+    }
     // Under the lock: a thread for the watched processors, unless one runs.
     void start() noexcept {
         if (running_)
@@ -165,7 +185,7 @@ class HostProcessor::Reclaimer {
         lock.lock();
         stopping_ = false;
         // A processor built meanwhile may have asked for it.
-        if (!watched_.empty())
+        if (!watched_.empty() && !closed_)
             start();
     }
     std::mutex mutex_;
@@ -174,7 +194,7 @@ class HostProcessor::Reclaimer {
     std::size_t living_ = 0;
     // The thread has work or is waking for it; once nothing is watched it
     // returns, so the last processor to go seldom has to wait for it.
-    bool stopping_ = false, running_ = false;
+    bool stopping_ = false, running_ = false, closed_ = false;
     std::thread worker_;
 };
 struct HostProcessor::Impl {
@@ -405,7 +425,9 @@ struct HostProcessor::Impl {
         collect();
     }
     void collect() noexcept {
-        auto* item = retired.exchange(nullptr, std::memory_order_acq_rel);
+        free(retired.exchange(nullptr, std::memory_order_acq_rel));
+    }
+    static void free(Prepared* item) noexcept {
         while (item) {
             auto* next = item->next_retired;
             delete item;
@@ -455,7 +477,6 @@ struct HostProcessor::Impl {
     }
     void reset() noexcept {
         started = false;
-        playing.store(false, std::memory_order_relaxed);
         // A reset breaks the stream, so a transition in progress has nothing
         // left to fade: the newer filter plays at once, and a filter published
         // before the next audio is installed directly. The older filter is only
@@ -464,6 +485,9 @@ struct HostProcessor::Impl {
             retire(previous);
             previous = nullptr;
         }
+        // PERF-50: after the retirement, so a reclaimer that sees audio
+        // stopped also sees (and frees) the filter retired here.
+        playing.store(false, std::memory_order_release);
         current->engine.reset();
         level_frames = muted ? 0 : setting_ramp;
         previous_level_frames = setting_ramp;
@@ -501,9 +525,13 @@ struct HostProcessor::Impl {
     bool process(std::span<const T* const> in, std::span<T* const> out,
                  std::size_t frames) noexcept {
         if (frames > maximum || in.size() > inputs || out.size() > outputs) {
+            silent = 0; // Nothing written, nothing promised.
             count(invalid_call);
             return false;
         }
+        // Bits stay set for the outputs whose samples are all zero (all of
+        // them after a call with no frames).
+        silent = outputs < 64 ? (std::uint64_t{1} << outputs) - 1 : ~std::uint64_t{0};
         // Before adopting a pending filter, so that one published after
         // silence() ends it and one published before stays silent.
         if (const auto through = silence_through.exchange(0, std::memory_order_acquire))
@@ -566,8 +594,6 @@ struct HostProcessor::Impl {
             playing.store(true, std::memory_order_relaxed);
         started = true;
         bool invalid_input = false, invalid_output = false;
-        // Bits stay set for the outputs whose samples are all zero.
-        silent = outputs < 64 ? (std::uint64_t{1} << outputs) - 1 : ~std::uint64_t{0};
         // PERF-56: a callback longer than the scratch is processed in chunks;
         // every ramp, the crossfade and the dry delay carry across them.
         for (std::size_t offset = 0; offset < frames;) {
@@ -700,7 +726,8 @@ struct HostProcessor::Impl {
                 T* const to = c < out.size() ? out[c] : nullptr;
                 const float* const new_wet = wet_at[c];
                 const float* const old = old_at[c];
-                const float* const host_input = input.data() + c * chunk;
+                // Only with a dry signal, which needs this output's input.
+                const float* const host_input = any_dry ? input.data() + c * chunk : nullptr;
                 float* const line = dry.data() + c * block;
                 std::size_t position = dry_position;
                 bool zero = true;
@@ -758,11 +785,31 @@ void HostProcessor::Reclaimer::run() noexcept {
     while (!stopping_ && !watched_.empty()) {
         if (wake_.wait_for(lock, period, [&] { return stopping_; }))
             break;
-        // Under the lock, so no processor leaves (is destroyed) meanwhile.
-        std::erase_if(watched_, [](Impl* impl) {
-            impl->collect();
-            return impl->settled();
+        // The retired filters are taken under the lock, so no processor
+        // leaves (is destroyed) meanwhile, and freed outside it: freeing an
+        // engine can wait (FFTW's planner lock), and a publication or a
+        // processor's destruction should not wait with it. A processor whose
+        // host stopped (reset()) has nothing left to fade, so it is no
+        // longer watched; what its next callback retires is freed at the
+        // next publication or collect(), like a filter published while no
+        // audio plays.
+        Impl::Prepared* taken = nullptr;
+        std::erase_if(watched_, [&](Impl* impl) {
+            const bool stopped = !impl->playing.load(std::memory_order_acquire);
+            auto* item = impl->retired.exchange(nullptr, std::memory_order_acq_rel);
+            while (item) {
+                auto* next = item->next_retired;
+                item->next_retired = taken;
+                taken = item;
+                item = next;
+            }
+            return stopped || impl->settled();
         });
+        if (taken) {
+            lock.unlock();
+            Impl::free(taken);
+            lock.lock();
+        }
     }
     running_ = false;
 }

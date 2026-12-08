@@ -1394,7 +1394,8 @@ class HostProcessor {
     // it wrote to output c (c < 64) was zero, so an adapter can flag silent
     // outputs without reading them again (VST3 silenceFlags, the Audio
     // Unit's kAudioUnitRenderAction_OutputIsSilence). A null output channel
-    // counts as what it would have held.
+    // counts as what it would have held. After a call with no frames every
+    // bit is set; after a refused call (false) none is.
     std::uint64_t silent_outputs() const noexcept;
 
   private:

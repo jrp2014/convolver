@@ -315,9 +315,11 @@ CLI's thread never does, so Convolver does not rely on the caller.
   subnormal sample, flushing or not (PERF-59,
   [32-bit Windows](load-timing.md#32-bit-windows)).
 
-The FFT interface uses interleaved real/imaginary bins. The engine stores its
-partition spectra in separate real and imaginary arrays for multiply-accumulate
-loops. Do not confuse these two layouts when changing a backend. All backends
+The FFT interface's `frequency()` and `sum()` buffers hold interleaved
+real/imaginary bins. The engine stores its partition spectra in separate real
+and imaginary arrays for multiply-accumulate loops, and transforms through
+`forward_split` and `inverse_split`, which read and write that split form
+directly (PERF-8). Do not confuse these two layouts when changing a backend. All backends
 expose an unscaled forward DFT and an inverse returning N times the real signal.
 See [FFT contracts](fft-backends.md#selection-and-contract).
 
@@ -345,17 +347,25 @@ audio thread calls `process`, `reset`, `set_bypass`, `mute` and `publications`; 
 serialized. Only `replace`, `prepare`, `publish` and `collect` may overlap audio
 processing (`prepare` and `publish` are `replace` in two steps, for an adapter
 that checks for a newer request in between). Construction,
-reconfiguration and destruction require stopped audio. Replaced engines are
-retired on the control side so FFT destruction cannot enter the callback:
-since PERF-50, one thread for the loaded library frees the filter a
-replacement published while audio plays retires, about 25 ms after its
-crossfade ends (`HostProcessor::Reclaimer`), with no control call needed.
-It runs only while a processor has such a filter still to retire, then
-returns; the last processor to go joins it, and a processor that goes
-meanwhile waits at most for one pass of freeing. A filter replaced while
-no audio plays is retired at the first callback and freed by the next
-publication or the adapter's control calls (`collect()`), as before. `native.host`'s
-`retired_filters_freed` checks both.
+reconfiguration and destruction require stopped audio. The audio thread
+never frees a replaced engine, so FFT destruction cannot enter the callback;
+it only links the engine onto a list of retired ones. Since PERF-50, one
+thread for the loaded library (`HostProcessor::Reclaimer`) frees what a
+replacement published while audio plays retires, within about 25 ms of the
+crossfade's end, with no control call needed. It takes the retired engines
+under its lock and frees them outside it, so a publication, or the
+destruction of any processor but the last (which joins the thread), never
+waits for the freeing. It watches a processor until
+the processor has nothing left to retire, or until its host stops it
+(`reset()`, which retires a crossfade's outgoing engine at once); if a host
+stops calling a processor mid-crossfade without stopping it, it keeps
+looking every 25 ms until audio resumes or the processor goes. It returns
+when it watches none; the last processor to go joins it, and at exit or
+unload it ends for good, even with processors still alive. A filter
+replaced while no audio plays, or after the host stopped, is retired at the
+first callback and freed by the next publication or the adapter's control
+calls (`collect()`), as before. `native.host`'s `retired_filters_freed`
+checks these, and `native.host.exit` quits with a filter still to free.
 The [plug-in adapter contract](plugin-contract.md#replacement-and-threads) records adapter transition timing.
 
 Keep release binaries compatible with the declared CPU baseline. Do not enable
@@ -387,6 +397,7 @@ The comments beside each member say the same in the code.
 | LV2 | Audio | `run()`, `connect_port()`, `work_response()` | None: atomics and a mark in `PlayingProcessor` |
 | LV2 | The host's worker | `work()`: a chosen file, a new Latency or Gain mode, a fault report | `control` |
 | LV2 | The host's other threads | `activate()`, `deactivate()` (tries first, then waits), `save()`, `restore()`, `cleanup()` | `control` |
+| Every format | The reclaimer (PERF-50), one in each plug-in binary, running only while a replaced engine waits to be freed | Frees the engines replacements retired (`HostProcessor::Reclaimer`) | The reclaimer's lock, only to take the engines; they are freed outside it |
 
 ### Locks and their order
 
@@ -403,6 +414,7 @@ The comments beside each member say the same in the code.
 | Audio Unit `Effect::logging_` | The line logged last, while the log is written | Under `control_` or not; it holds the log's own lock while writing |
 | The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors it offers (`processors`), the request records | The outermost |
+| `HostProcessor::Reclaimer::mutex_` (`host_processor.cpp`, one in each plug-in binary) | The processors it watches, how many live, its thread | A leaf: taken under an adapter's control lock when a processor publishes, is built or goes, and the engines it takes are freed after it is released |
 | The figure cache's lock (`figure_cache.cpp`, one in each plug-in binary) | The figures of the last `figure_cache_size` filters | A leaf: the figures are found outside it |
 
 ### Teardown
