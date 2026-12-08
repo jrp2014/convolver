@@ -780,6 +780,7 @@ FORMAT_REFERENCES = {
         'tests/release/package_smoke.py': 'runs the VST3 validator in the candidates (CI-34: main, weekly, by hand)',
         'scripts/release/installers.py': "finds the VST3 build's moduleinfo.json reader, in the candidates (REL-31)",
         'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
+        'tests/release/clean_machine.py': 'runs the VST3 validator on installed Windows packages (CI-88)',
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',

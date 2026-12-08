@@ -274,6 +274,15 @@ jobs:
           name: symbols-${{ matrix.platform }}
           path: build/candidate/symbols
           if-no-files-found: error
+      # CI-88: the SDK validator built for this architecture, which runs the
+      # installed package on other Windows images below.
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: validator-${{ matrix.platform }}
+          path: build/candidate/build/bin/Release/validator.exe
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -401,6 +410,51 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-user
           python scripts/release/resolve.py packages qemu-user
           python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-linux-x86_64.zip"
+
+  # CI-88: the Windows packages installed, their plug-in loaded and run by
+  # the SDK validator of the same architecture (a host processing audio
+  # through it), and uninstalled on the newest Windows image and on
+  # Windows Server 2022, the oldest GitHub offers, which also builds them.
+  # Each case writes its image, Microsoft C++ runtime, files' SHA-256 and
+  # result to the job summary.
+  # A draft skips it, as it skips collect, so its matrix needs no draft
+  # limit from the scope job.
+  windows-images:
+    needs: [scope, collect]
+    if: needs.scope.outputs.full == 'true'
+    name: Windows package (${{ matrix.platform }}, ${{ matrix.image }})
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-latest, windows-2022]
+        platform: [windows-x86_64, windows-x86]
+        include:
+          - platform: windows-x86_64
+            python_architecture: x64
+          - platform: windows-x86
+            python_architecture: x86
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+          architecture: ${{ matrix.python_architecture }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: complete-preview-candidate
+          path: build/candidate
+      - uses: actions/download-artifact@v8
+        with:
+          name: validator-${{ matrix.platform }}
+          path: build/validator
+      - name: Install, validate and uninstall the package
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: >-
+          python tests/release/clean_machine.py --candidate build/candidate
+          --platform ${{ matrix.platform }} --install --validator build/validator/validator.exe --summary
 
   collect:
     needs: [scope, candidates, without-avx2, check-signed]
