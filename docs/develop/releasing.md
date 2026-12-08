@@ -627,13 +627,14 @@ final file hashes:
 - A host test on macOS of each installer, for each plug-in format and
   architecture, which also counts for its ZIP, whose files the installer
   installs byte for byte (`macos_installer.py` checks that on every
-  candidate; jrp, 6 December 2026): for 1.0, the short
+  candidate; jrp, 6 December 2026): for 1.0 and the releases after it,
+  until jrp decides otherwise, the short
   [smoke test](host-testing.md#smoke-test-for-a-preview) on the files the
   installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
   by the previous release reopened (the smoke test's step 5). The fuller
   [production qualification](host-testing.md#production-qualification)
-  waits until after 1.0.
+  is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
 
 1.0 is treated as a beta (jrp, 5 December 2026,

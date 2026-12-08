@@ -20,8 +20,10 @@ in are in the **Decisions:** sections of the files in
 finished TODO item, also goes in the [changelog](../../CHANGELOG.md), through
 the same fragment. Changing a decision is a new decision: add an
 entry and mark the old one replaced, rather than editing it. Entries that are
-wholly replaced, such as the earlier baselines for the checks left, move
-unchanged to the [superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
+wholly replaced, such as the earlier baselines for the checks left, or that
+were carried out and no longer guide any work, such as a preview's cut or a
+version step before 1.0, move unchanged to the
+[superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
 
 Contents: [direction](#direction) · [releases](#releases) ·
 [plug-in behaviour](#plug-in-behaviour) ·
@@ -64,17 +66,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the macOS unified log), detailed enough to send with a report. See [Plug-in
   diagnostics](../develop/plugin-diagnostics.md#status-and-log),
   [plug-ins](../use/plugins.md#status-and-the-convolver-log).
-- **24 October 2026.** jrp asked for a plug-in editor window ("helpful, not
-  least for debugging"), the request the 21 October direction waited for. Its
-  framework, order and contents were open choices in the plan (all answered by
-  25 October 2026). See [Plug-in editor
-  plan](../archive/plans/2026-10-24-plugin-editor.md#decisions-for-jrp).
-- **24 October 2026.** The plug-in editor also configures the plug-in as the
-  old Convolver's windows did, using them "as inspiration for the new setup"
-  rather than copying them; better, more ergonomic ideas are welcome. Which
-  settings and their saved form were open choices in the plan (answered 25
-  October 2026). See [Plug-in editor
-  plan](../archive/plans/2026-10-24-plugin-editor.md#what-the-old-convolver-configured).
 - **24 October 2026.** The plug-in editor uses native views with no framework:
   one AppKit view on macOS for VST3 and the Audio Unit, a Win32 view on
   Windows, the content in shared code. Replaces DPF as the fallback for a
@@ -173,15 +164,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   needed to justify its maintenance cost". See [Edges plan:
   gate](plans/2026-11-06-edges-over-other-convolvers.md#before-an-item-starts),
   [experiments](plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation).
-- **7 November 2026.** A working release comes before any revision of the core
-  algorithm ("I want to get to a working release before revising the core
-  algorithm"): the long-reverb experiment, the review of other convolvers and
-  the automatic-gain findings stay in a draft pull request, and the engine is
-  to adopt the new design (non-uniform partitions, a direct head for zero
-  latency, the work spread over callbacks) after the release, "but not yet".
-  See [Edges plan, rank
-  3](plans/2026-11-06-edges-over-other-convolvers.md#3-long-reverbs-at-low-cpu-and-latency),
-  [TODO](../../TODO.md) PERF-2.
 - **8 November 2026.** No multi-threading inside one plug-in instance ("I
   don't want to set up a brittle, complex multi-threaded plug-in, but if there
   are simple, low-hanging big wins available, we should go for them"): hosts
@@ -233,40 +215,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the adapters against the historical VST plug-in). See [Independent
   review](../develop/workflow.md#check), [consolidation
   plan](../archive/plans/2026-11-13-load-restore-consolidation.md).
-- **13 November 2026.** PLUG-39's step 3, deferred reclamation of the playing
-  processor, is approved in principle ("approve deferred reclamation in
-  principle, revise these contracts, and implement it as a separately
-  reviewable change after the preview"): the control side offers a replacement
-  and returns, the audio side adopts it at a callback boundary and a later
-  control call frees the old processor. Four conditions: every reader of the
-  processor is protected (VST3's `setProcessing()` too); the host reads at
-  once the latency the next callback uses, notified without waiting for a
-  callback, and the tail follows replacements inside a processor; retirement
-  is bounded, with superseded never-played processors discarded and
-  deactivation and destruction reclaiming the last one, with no new thread;
-  and `latency_handover_waits()` changes deliberately to the safety
-  requirement. Success is simpler ownership with unchanged audio and host
-  behaviour, measured by duplicated decisions and independently maintained
-  values rather than member counts. See [Consolidation
-  plan](../archive/plans/2026-11-13-load-restore-consolidation.md#steps).
-- **13 November 2026.** PLUG-39's plan and order are approved; approving the
-  plan is not approving its implementation, and each step's pull request is
-  reviewed and tested on its own. Step 0's protection tests wait until after
-  the next preview (host sessions and publication first). One TODO item with
-  numbered step pull requests, each independently reviewable and revertible,
-  with substeps where the plan calls for several. LV2 keeps the playing filter
-  and its history when a re-chosen file's decoded configuration is unchanged,
-  compared in full and not by file name, with accompanying settings applied by
-  the change-scope rule, as VST3 and the Audio Unit do (an audible change in
-  its own commit); the VST3 and Audio Unit difference in when host settings
-  count as settled is kept. See [Consolidation
-  plan](../archive/plans/2026-11-13-load-restore-consolidation.md#decisions).
-- **18 November 2026.** PLUG-39's step 1 starts with the redundant analysis on
-  a restore: once `HostFilter::load()` has established that the request holds
-  the accepted filter, equal in full, it reuses that filter's peak and gain
-  figures and finds an estimate only when newly needed, as part of step 1's
-  single decision rather than a separate cache (jrp's review of 0.13.28). See
-  [Consolidation plan](../archive/plans/2026-11-13-load-restore-consolidation.md#steps).
 - **18 November 2026.** Pull requests run the fuzz workflow only when they
   change what the fuzz targets are built from (their harnesses and inputs, the
   parsers, state decoder and audio reader with the code compiled in with them,
@@ -344,9 +292,93 @@ Contents: [direction](#direction) · [releases](#releases) ·
   matrix. Full CI on `main` after code merges and the release procedure
   stay as they are; the saving is an estimate, checked by CI-85. See
   [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** jrp asked for the first batch of an outside audit of
+  the test suite and CI matrix, checked against main first. The check
+  found that its largest estimates did not hold: the secondary FFT
+  backends spend their time in tests that run audio through that backend
+  (labelling the rest would save 20 to 35 s of a 15-minute job), the
+  plug-in jobs' core suite costs under a minute of processor time in
+  Release, and CI-78 already renders each distinct upgrade file once (so
+  the upgrade folders stay, as decided for COMPAT-2). jrp chose this
+  scope: the small cuts above plus Release PFFFT and Ooura on macOS ("you
+  should not be testing PFFFT and Ooura under Debug+ASan when we are only
+  using Accelerate, for now"). Linux, whose plug-ins ship PFFFT, keeps
+  both under ASan and UBSan. From the audit's later batches he then chose
+  the three items that held up: the Audio Unit PFFFT build off pull
+  requests, the historical extraction tests on Linux only and one
+  core-only MSVC build. Its other claims did not hold: the pre-release
+  pluginval and upstream lilv canaries already skip pull requests (CI-38),
+  the repository checks cost seconds, and the load-timing tests are the
+  loading-responsiveness gate (PERF-9), which stays on pull requests.
+- **6 December 2026.** The main feature after 1.0 is a configuration list
+  that follows the host's audio format: a plug-in keeps the whole list and
+  switches to the matching entry when the host changes sample rate or
+  channel counts, without the user choosing the list again (EDGE-1). The
+  order of work: Codex's four audit pull requests (ROBUST-15, PLUG-81,
+  PERF-67, CI-80); behaviour-preserving groundwork (PLUG-72, PLUG-71,
+  LV2-10); EDGE-1 in two pull requests, the saved layout reviewed
+  by jrp first; the measured engine savings; meters, built-in presets and
+  the ranked edges; and, in free CI slots, shared workflow steps, Windows
+  package tests on current and older Windows, then fewer macOS
+  runner-minutes once the portable pull request scope has been measured.
+  Configurations in a structured format (CFG-4) and marking an unconfirmed
+  host rate (PLUG-25) move from parked to needing jrp's decision. See
+  [order after 1.0](../../TODO.md#order-after-10).
+- **6 December 2026.** The silent render after reopening that 1.0's smoke
+  test found once (ROBUST-16) is parked unless it is seen again ("park the
+  silent render issue for now, unless we encounter it again"), and the
+  Windows log flake (CI-87) is parked for the moment too. See
+  [parked](../../TODO.md#parked).
+- **6 December 2026.** jrp asked to maximise CI throughput ("I want
+  maximise throughput") and, after the [CI throughput
+  measurement](../archive/reviews/2026-12-06-ci-throughput.md), chose
+  "Mark ready when final": no count of pull requests or Macs before marking
+  one ready, except that a pull request needing more than one Mac waits
+  while a release or tag run's macOS jobs are queued. This replaces the
+  two full-CI pull requests at a time of 28 November 2026 and the macOS
+  count of 6 December 2026; draft-then-ready-once, grouping, the single
+  flake retry and scope-based CI stay. See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** The order after 1.0 stands while jrp looks for an
+  independent tester for 1.0.0 (REL-3), a Windows user first; their
+  findings can re-rank the steps from EDGE-1 on when they come. jrp chose
+  this over pausing EDGE-1 and the PERF items until then, from an outside
+  review that suggested real users before them. See
+  [order after 1.0](../../TODO.md#order-after-10).
+- **6 December 2026.** The review's aim (jrp): "to increase robustness,
+  maintainability and performance, while also keeping the user informed of
+  any issues, rather than just giving empty or generic diagnostics". A
+  simplification keeps or improves what the Status, the window and the log
+  say.
 
 ## Releases
 
+- **6 December 2026.** The published 1.0.0 replaces the signed 0.22.87 as
+  the baseline for the checks left: they run on its exact files, since
+  the 5 December decision has them follow 1.0. Results recorded on earlier builds
+  stay as records of those builds. This supersedes the 5 December choice of
+  0.22.87, which moved, with the 30 November choice of 0.22.33, to the
+  [superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
+  See [checks left](status.md#checks-left-before-publication).
+- **6 December 2026.** After 1.0 the version bot still tags every source
+  change merged to `main` with the next patch number: a tag identifies a
+  revision, not a release, and the release-notes merge still makes the tag
+  a release is built from. jrp kept this rather than tag only releases. See
+  [source versions](../develop/versioning.md).
+- **6 December 2026.** 1.0.0's release page is shortened to its downloads,
+  guides, what changed and current limitations, pointing to 0.23.2's notes
+  for preview-era checks and caveats; the notes as published are
+  [archived](../archive/releases/2026-12-06-1.0.0-notes.md).
+- **6 December 2026.** jrp authorized 1.0 after his smoke test of the
+  signed candidate, choosing to ship with the one silent render after
+  reopening in REAPER filed as ROBUST-16 and named in the release notes,
+  rather than investigate it first. The same day he chose to have the
+  notes list as not verified the upgrades no check ran on the shipped
+  files (the Windows installers and every ZIP but the Macs', whose
+  installers' upgrades count for them) and the ZIPs' uninstall, which the
+  release policy now lets those files ship without, and asked for plainer
+  words for both in the generated notes. See
+  [the 1.0.0 release evidence](../archive/reviews/2026-12-06-release-evidence-1.0.0.md).
 - **5 December 2026.** For 1.0, jrp: "I would not prioritise
   backward compatibility at this stage, which is really just a beta, until
   we have had many more external users." 1.0 makes no promise that
@@ -382,12 +414,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   COMPAT-2 decided, since Git stores the 159 MiB checkout as 25.4 MiB of
   distinct objects (jrp). See
   [files from released builds](../../tests/upgrade/README.md).
-- **4 December 2026.** Until 1.0, only fixes, the independent
-  walkthrough's findings (REL-3) and the work 1.0 needs (REL-32, REL-39,
-  REL-40, VST3-35, DIAG-22) go ahead; PLUG-10, PLUG-45, PERF-50, PERF-55,
-  VST3-33, IO-2 and the EDGE items wait until after 1.0 (jrp, accepting
-  the recommendations of the review of 4 December 2026). See
-  [TODO](../../TODO.md#execution-priorities).
 - **4 December 2026.** The installed C++ interface at 1.0: only
   `InspectionOptions::block_frames` is renamed, to `latency_frames`, since
   it has meant the latency since PERF-2. `Dither::rectangular`,
@@ -414,13 +440,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `tests/upgrade/` stays; from 1.0, only formal releases and the previews
   that change the saved state are captured (jrp, COMPAT-2). See
   [files from released builds](../../tests/upgrade/README.md).
-- **4 December 2026.** The preview after 0.22.68 ships its Intel Mac
-  package (`macos-x86_64`) without a named-host test of its own, signed and
-  notarized like the Apple silicon package and checked automatically on
-  macOS CI machines. jrp, asked whether to find an Intel Mac tester or ship
-  it with its host tests not verified: "yes, ship". This covers previews
-  only; whether 1.0 needs a named-host test on an Intel Mac stays open (see
-  [production gates](../develop/releasing.md#production-gates)).
 - **3 December 2026.** The Windows installer reads a per-user copy's
   `moduleinfo.json` with the VST3 SDK's own parser, in a small program it
   carries, although the change adds lines overall: it replaces a
@@ -498,12 +517,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   promise an API nothing needs. The consumer test requires it to be absent.
   A structured diagnostic API can be added in 1.x if a caller needs it.
   jrp: "Drop advice.hpp from the 1.0 install, but keep it in-tree."
-- **27 November 2026.** A tenth unsigned developer preview, cut from
-  `main` once the restore fix (VST3-31) and the window fixes (PLUG-67) from
-  jrp's first-pass review of 0.18.27 to 0.18.34 had merged (jrp: "When
-  they're in, cut another preview"), with the pipe fixes (IO-17) that jrp
-  approved meanwhile ("Merge 349"). See
-  [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
 - **26 November 2026.** No release file name says "preview": a preview and
   the full release name their files the same way, `Convolver-X.Y.Z-<platform>.zip`,
   and only the release's title and pre-release mark tell a preview apart
@@ -518,33 +531,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Windows/Linux host tests are listed as unverified"). This replaces
   Authenticode as a production gate for 1.0. See
   [production gates](../develop/releasing.md#production-gates).
-- **25 November 2026.** The ninth preview is not cut from v0.18.20: jrp's
-  review of `main` at `33971caf` found that a delayed pairing message can
-  reconnect the VST3 window to another instance's processor ("fix one
-  pairing bug before cutting the preview"), so the preview waits for that
-  fix (VST3-27) and is cut from a tag that has it and these notes. It is
-  measured against the load budget only if PERF-21 is a release step by
-  then. See
-  [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **25 November 2026.** A ninth unsigned developer preview, cut from
-  `main` once the VST3 sequence test (VST3-25) and the redesigned sync
-  between the VST3 plug-in's halves (VST3-26) had merged (jrp: "issue a
-  new preview on the basis of the current state of play"). It was cut
-  before the everyday load budget of 23 November became a release step:
-  jrp chose "Cut now, budget from next one", since nothing after 0.18.12
-  changed the engine. See
-  [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
 - **23 November 2026.** An everyday load budget beside the supported
   ceiling of 21 November: stereo room correction and the 2-to-6 crossover
   stay at or under 3% of one core at 48 kHz, Latency 0 and 64-frame
   callbacks, on the named machines of the workload measurements, checked
   before each preview (jrp approved the usage-review plan: "proceed";
   PERF-21). See [supported workloads](../develop/fft-measurements.md#supported-workloads).
-- **22 November 2026.** An eighth unsigned developer preview, cut as soon
-  as PLUG-49 and PLUG-48 merged, because 0.18.10 was already published
-  when jrp's live session on it found them (jrp chose "Yes, right after
-  #271", then "Merge them all and cut new preview", which also brought in
-  PLUG-50's window changes). See [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
 - **21 November 2026.** A seventh unsigned developer preview, for live
   host testing, cut once the open pull requests of that evening were in
   `main`, PLUG-42's fixes from jrp's review included (jrp: "When the current
@@ -553,14 +545,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   host checks not repeated on it stay listed in its notes as not checked.
   The full CI runs for every release and preview release (jrp, the same
   day). See [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **21 November 2026.** Version 0.18.0, after 0.17.x, for PLUG-39 step 6's
-  library change (`HostChange::inactive_tail` is removed;
-  `HostFilter::filter_tail()` gives the accepted filter's tail), following
-  the rule that an incompatible API change before 1.0 needs a minor step
-  (jrp chose "A — close PLUG-39 when #256 merges and take 0.18.0"). LV2's
-  minor version 36 is even, which LV2 accepts. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
 - **21 November 2026.** A plug-in workload is supported when, run as the
   plug-ins run it, its mean cost is at most 25% of one core and its
   99th-percentile callback at most half its period, on every machine
@@ -570,54 +554,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   "Adopt as proposed" on PR #248: "Agree. Merge"; PERF-3). See [Supported
   workloads](../develop/fft-measurements.md#supported-workloads),
   [limits](../use/limits.md#filter-length-channels-and-processor-load).
-- **20 November 2026.** Version 0.17.0, after 0.16.x, for PLUG-39 step 4a's
-  library change (`HostFilter::filter()` returns a
-  `std::shared_ptr<const Configuration>` instead of a
-  `std::optional<Configuration>`, and `HostPlayback::filter` holds the same
-  shared filter), following the rule that an incompatible API change before
-  1.0 needs a minor step (jrp chose "A, share the accepted filter" and asked
-  for the API change to go in 0.17.0). LV2's minor version 34 is even, which
-  LV2 accepts. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **20 November 2026.** Version 0.16.0, after 0.15.0, for PLUG-39 step 1b's
-  library change (`HostFilter::load()` returns a `HostChange` decided from
-  `HostRequest::kind`, and `set_estimating()` is removed because a load
-  follows its state's settings' Gain mode), following the rule that an
-  incompatible API change before 1.0 needs a minor step (jrp chose "0.16.0 in
-  this PR" on a decision card). LV2's minor version 32 is even, which LV2
-  accepts. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **20 November 2026.** Version 0.15.0, after 0.14.6, for ROBUST-8's library
-  change (`HostFilter::activate(const HostLayout&)` split into `activation()`,
-  which changes nothing, and `activate(HostActivation&&)`, which records it),
-  following the rule that an incompatible API change before 1.0 needs a minor
-  step (jrp chose "0.15.0 in this PR" on a decision card). LV2's minor version
-  30 is even, which LV2 accepts. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **19 November 2026.** A sixth preview, version 0.14.0, a minor step for the
-  milestone of quicker restores of the playing filter, less CPU once the sound
-  has stopped and clearer diagnostics, from the tag made by its release-notes
-  change, is published for macOS, Windows and Linux on the earlier previews'
-  terms: without the checks left or REL-3's walkthrough, which stay open as
-  follow-up work. Its notes list what changed since 0.13.24 and say that the
-  quicker restores and the saving once the sound has stopped are checked only
-  by automated tests, the saving measured on Linux only. The checks left stay
-  on 0.13.24, the baseline chosen on 16 November, unless jrp moves it (jrp:
-  "yes", to bumping to 0.14 and building a candidate for him to publish; then
-  "complete the outstanding PRs before pushing a new preview release", so the
-  release-notes change merges after PRs #213 to #216). See [Status: checks
-  left](status.md#checks-left-before-publication),
-  [publishing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **19 November 2026.** PLUG-39 continues with step 3, the shared ownership of
-  the playing processor for VST3 and the Audio Unit, before steps 1b and 2,
-  which it does not depend on; ROBUST-8 (after steps 3b and 3c), PLUG-30 (with
-  step 4), PLUG-36 (after step 1b) and PLUG-24 (its own pull request) leave
-  the parked list and are folded into PLUG-39's sequence (jrp's "yes" to
-  continuing it unattended with those four folded in). See [Consolidation
-  plan](../archive/plans/2026-11-13-load-restore-consolidation.md#steps).
 - **18 November 2026.** Lifting the runtime freeze on 10 November also ended
   the 6 November hold on optional features until the first independent
   walkthrough: optional features, such as PLUG-10's meters and the EDGE items,
@@ -626,58 +562,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   chip-level micro-optimisation still waits for the walkthroughs (7 November)
   (jrp chose "Yes, the hold ended" on a decision card, from the independent
   review of DOC-16). See [TODO](../../TODO.md#execution-priorities).
-- **18 November 2026.** Five parked items come back because they can be done
-  unattended, with no host session, Mac or further decision from jrp: DIAG-5,
-  PLUG-25's agreed Fix line, CFG-3's report of a `.cfg` that is not UTF-8,
-  CI-34's fuzz triggers and EDGE-11's exact idle once silent input has
-  outlasted the tail, for jrp's aim of a low system load with complex setups
-  and with the output kept bit-identical, which for EDGE-11 replaces the 12
-  November row's wait for a measured limitation. The rest of PLUG-25, CFG-3
-  and EDGE-11, and the other parked items, stay parked (jrp: "prioritise todos
-  that can be dealt with unattended", then chose "All five unattended items"
-  on a decision card). See [TODO](../../TODO.md#execution-priorities).
-- **16 November 2026.** A patch preview, from the 0.13.x tag made by its
-  release-notes change (PR #199), is published for macOS, Windows and Linux on
-  the earlier previews' terms, so that 0.13.20's Linux LV2 users get LV2-9's
-  fix (PR #198) for a host crash after a Gain mode change. Its notes list that
-  fix alone since 0.13.20, say that the other plug-ins and tools are unchanged
-  apart from the version number, and say which earlier previews lack the Gain
-  mode. The checks left stay on 0.13.20, the baseline chosen on 16 November,
-  unless jrp moves it; none of them involves the LV2 plug-in (jrp: "yes", to a
-  patch preview with the LV2 fix). See [Status: checks
-  left](status.md#checks-left-before-publication),
-  [publishing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **14 November 2026.** A fourth preview, from the 0.13.x tag made by the
-  release-notes change (PR #192), is published for macOS, Windows and Linux on
-  the earlier previews' terms: without the checks left or REL-3's walkthrough,
-  which stay open as follow-up work, and without jrp's Mac session on 0.13.12.
-  Its notes list what changed since 0.13.12 and say that the new features (the
-  Gain mode, a preset chosen in the window, **Choose…** on wider input buses,
-  a preset or undo that keeps the playing filter) are checked only by
-  automated tests. The checks left stay on 0.13.12, the baseline chosen on 11
-  November, unless jrp moves it (jrp: "Create a new pre release, please"). See
-  [Status: checks left](status.md#checks-left-before-publication),
-  [publishing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **10 November 2026.** A third preview, from the 0.13.x tag made by the
-  release-notes change (PR #178), is published for macOS, Windows and Linux
-  like the second: without the checks left or REL-3's walkthrough, which stay
-  open as follow-up work. It waits for the changes in flight ("wait until all
-  the other changes in flight are in"): VST3-17's Audacity fix (PR #177),
-  merged without a check in Audacity, so the notes say it is checked only by
-  automated tests and that Audacity's preset menu is the checked route; the
-  Windows window (PR #181); and LV2 in the Linux package with its controls
-  (LV2-5, LV2-7). Its notes list what changed since 0.13.2 (jrp: "Then get
-  ready for a further pre-release", after PR #175; then "go ahead without any
-  new audacity test for now" and chose "Merge #177 untested, then release" on
-  a decision card). See [Status: checks
-  left](status.md#checks-left-before-publication),
-  [publishing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **10 November 2026.** The runtime freeze of 9 November is lifted now that
-  previews are out, and significant features come before corner and edge cases
-  (jrp: "Now that we are on to pre releases, we can unfreeze, but prioritise
-  significant features over corner or edge cases"). This lets the Windows
-  window (VST3-12) be built, which the 10 November direction held until the
-  freeze lifted. See [TODO](../../TODO.md#execution-priorities).
 - **10 November 2026.** The LV2 plug-in joins the previews in the Linux
   package without a named-host session of its own, once its packaging (LV2-5)
   and its Gain, Mix and Latency (LV2-7) are both in; its automated checks
@@ -687,25 +571,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   "have a crack at the LV2 preview", then "Yes, right after the packaging PR"
   for LV2-7, whose card said LV2 previews when both are in). macOS and Windows
   LV2 bundles stay undecided. See [TODO](../../TODO.md) LV2-5, LV2-7.
-- **9 November 2026.** After the second preview, runtime changes are frozen
-  and further optimisation waits until feedback on the preview arrives;
-  crashes, lost state, wrong audio, compatibility failures and dropouts are
-  still fixed (jrp: "freeze runtime changes and defer further optimisation
-  until preview feedback arrives"). See
-  [TODO](../../TODO.md#execution-priorities).
-- **9 November 2026.** The second preview, from the 0.13.x tag that follows
-  the release-notes change (PR #167), is published for macOS, Windows and
-  Linux like the first: without PERF-2's focused REAPER and GarageBand session
-  or the checks left from the first preview, which stay open as follow-up
-  work. The release notes say that nobody has listened to the new engine in a
-  host yet, that the earlier host results were from 0.12.12, and that some
-  0.12.12 projects open at Latency 0; REL-6's qualification of the 0.12.5
-  source is quoted as such, not repeated (jrp: "prepare for a multi-platform
-  preview release", then chose "Publish without it" on a decision card). This
-  replaces, for the second preview, the sentence of 8 November that kept those
-  checks as gates for the next preview and the PERF-2 row's session before the
-  0.13.0 pre-release. See [Status: checks
-  left](status.md#checks-left-before-publication).
 - **8 November 2026.** From the second preview, the Windows and Linux packages
   the candidate run already builds are published with the macOS ones, for
   people to try: the VST3 plug-in (no window yet on those systems) and the
@@ -716,34 +581,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   check" in the project thread; REL-9). Replaces, for later previews, the
   macOS-only scope of 6 November 2026. See
   [Publishing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **8 November 2026.** The first preview is published from the next tag after
-  PR #158 (AU-17) without further testing, "so that there is something out
-  there for people to play with" (jrp, 21:02). The checks left (listening in
-  every host, REAPER's guide steps 10 and 12 and its refusal step on the final
-  candidate, Audacity's preset route, GarageBand's listening and AU-17's
-  Latency and reopen pass, and REL-3's independent walkthrough) stay open in
-  TODO and on the status page as follow-up work, not gates, and the release
-  notes say what was not checked. This waives, for the first preview only,
-  gates 2, 3 and 7 of the status page and the rerun conditions in the row
-  below; later previews keep them. See [Status: checks
-  left](status.md#checks-left-before-publication).
-- **8 November 2026.** The final preview candidate is a hand-run of the
-  candidates workflow on the first tag after DOC-10 (the shorter first-use
-  route) merges, so the independent tester and the release use that guide. The
-  remaining host checks run now on a v0.12.8 candidate and stand for the final
-  one, and REL-6's qualification of the 0.12.5 source stands too, provided no
-  engine, loading or plug-in code changes after v0.12.8 (`git diff v0.12.8
-  <final tag> -- portable plugins include`; comment-only changes do not
-  count); if it does, the affected checks run again (jrp chose "Tag after
-  DOC-10 merges" on a decision card). This is an exception to the plug-in
-  behaviour row of 8 November that runs every host step again on the preview
-  candidate, and to the acceptance plan's rule against counting an earlier
-  result for the final package. The REAPER guide steps that DOC-10 rewrites
-  (steps 10 and 12) still run on the final candidate. From 0.13 on, results on
-  earlier builds are records of those builds, not passes (see the 19 November
-  2026 baseline). See [Status: checks
-  left](status.md#checks-left-before-publication), [what blocks a
-  preview](../develop/releasing.md#what-blocks-a-preview).
 - **8 November 2026.** Use a bounded preview qualification plan: clear
   acceptance and deferred work, one fixed candidate, consequence-based
   blockers and preserved useful test coverage. CI changes stay in a separate
@@ -770,18 +607,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   (replaced 28 November 2026 by PFFFT, FFT-2) and
   Accelerate on macOS (PLUG-1). See [FFT
   guide](../develop/fft-backends.md#plug-in-builds).
-- **22 October 2026.** Preview packages ship `convolver-preset` and
-  `convolver-equalizer-apo`, not the older `convolver-vst3-preset`. See
-  [TODO](../../TODO.md) PLUG-5.
-- **23 October 2026.** The independent walkthrough (REL-3) uses the chosen
-  candidate run's exact files before they are uploaded, so the pre-release can
-  say what was demonstrated. See
-  [Releasing](../develop/releasing.md#publishing-an-unsigned-preview).
-- **23 October 2026.** The first preview holds VST3, the `convolver` CLI and
-  the preset tool; LV2 and AU join later previews once their own journeys are
-  demonstrated (AU moved into the first preview on 25 October 2026; narrowed
-  to macOS on 6 November 2026, below). See
-  [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#user-journeys-for-the-first-preview).
 - **24 October 2026.** CI runs each kind of test only where a configuration
   can change its result; plug-in jobs skip what an identical native or Audio
   Unit job runs, and the release candidates no longer run the CMake package
@@ -794,18 +619,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **24 October 2026.** The old SourceForge website stays as it is for now,
   without a banner pointing here; the SourceForge project summary points to
   GitHub. See [TODO](../../TODO.md) REL-4.
-- **24 October 2026.** Start the 0.5 series before end-to-end testing, so the
-  first preview is cut from a 0.5.x tag (replaced on 25 October 2026 by the
-  0.6 series, below). See
-  [Status](status.md#next-milestone-an-independent-user-runs-a-preview),
-  [versioning](../develop/versioning.md#minor-and-major-versions).
-- **25 October 2026.** Start the 0.6 series rather than restore 0.5.x API
-  compatibility, and keep no bridges to older library interfaces until the API
-  is more stable; the project must stay internally consistent. The first
-  preview is cut from a 0.6.x tag (replaced on 31 October 2026 by the 0.7
-  series, below). See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
 - **30 October 2026.** On macOS, builds prefer Apple's own libraries and keep
   the other platforms' libraries as build-time fallbacks. For the FFT this
   means Accelerate by default for every build, the command-line tools included
@@ -819,63 +632,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   ("agreed"). See [Which libraries each build
   uses](../develop/build.md#which-libraries-each-build-uses), [FFT
   guide](../develop/fft-backends.md#accelerate-by-default-on-macos).
-- **31 October 2026.** Start the 0.7 series as a milestone, once the Audio
-  Unit's window (AU-6) and the pre-preview fixes (PLUG-12, ROBUST-3) are
-  merged, so the first preview is cut from a 0.7.x tag (replaced on 1 November
-  2026 by the 0.8 series, below). See
-  [Status](status.md#next-milestone-an-independent-user-runs-a-preview),
-  [versioning](../develop/versioning.md#minor-and-major-versions).
-- **1 November 2026.** Version 0.8.0 for PLUG-10's library change
-  (`HostProcessor` takes its block size from the settings), following the rule
-  that an incompatible API change before 1.0 needs a minor step; the first
-  preview is cut from a 0.8.x tag (replaced on 5 November 2026 by the 0.9
-  series, below). See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **5 November 2026.** Start the 0.9 series before the host smoke tests
-  (HOST-1), so the first preview is cut from a 0.9.x tag ("yes" to the bump
-  offered after the review of 0.8.13); LV2's minor version 9 is odd, which LV2
-  reads as a development version, acceptable while LV2 is not in the preview
-  (replaced the same day by the 0.10 series, below). See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **5 November 2026.** Version 0.10.0, after 0.9.0, for DIAG-3's and DIAG-4's
-  library changes (`HostFaultReport`'s fields, `HostFailure::message` as
-  `Advice`), following the rule that an incompatible API change before 1.0
-  needs a minor step ("0.10.0 after #111's 0.9.0"); the first preview is then
-  cut from a 0.10.x tag (replaced on 7 November 2026 by the 0.11 series,
-  below). See [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **7 November 2026.** Version 0.11.0, after 0.10.13, for PLUG-23's library
-  changes (`HostFilter::activate()` returns a `HostPlayback`, the
-  `HostFilter::load()` install callback takes one and its last parameter is a
-  `HostLoadCheck`), following the rule that an incompatible API change before
-  1.0 needs a minor step ("Go for 11"); the first preview is then cut from a
-  0.11.x tag (replaced the same day by the 0.12 series, below). LV2's minor
-  version 11 is odd, which LV2 reads as a development version, acceptable
-  while LV2 is not in the preview. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **7 November 2026.** Version 0.12.0, after PLUG-23's 0.11.0, for PLUG-22's
-  library change (`HostStatus::playing` renamed `active`, `bypassed` added),
-  by the same rule; jrp chose 0.11.0 for PLUG-23, which merges first, so
-  PLUG-22 takes the next minor step. The first preview is then cut from a
-  0.12.x tag; LV2's minor version 12 is even, which LV2 accepts. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [CHANGELOG](../../CHANGELOG.md).
-- **8 November 2026.** PR #139 (PERF-2, the non-uniform engine with zero added
-  processing latency by default) is the next development milestone, compared
-  against the published pre-release `v0.12.12`, which stays available for
-  comparison and rollback. It merges for the next minor-version pre-release,
-  **0.13.0** (the C++ latency defaults change), after main is integrated, the
-  existing Mac benchmarks, stress and soak tests, a focused REAPER and
-  GarageBand session (long filters, replacement, Latency changes, projects
-  saved by the preview) and CI pass; the preview's whole acceptance campaign
-  is not repeated (jrp, project chat). LV2's minor version 13 is odd, which
-  LV2 reads as a development version, acceptable while LV2 is not in the
-  previews. See
-  [Versioning](../develop/versioning.md#minor-and-major-versions),
-  [TODO](../../TODO.md) PERF-2.
 - **5 November 2026.** The trademark wording for the VST3 plug-in, used in the
   README, the packaged guides and the plug-in's credits: "Convolver supports
   VST® 3." and "VST is a registered trademark of Steinberg Media Technologies
@@ -903,13 +659,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   history, with the limits above unchanged (jrp's review of `db54160`: "The
   proposed follow-up scope is right"; REL-6). See [Responsiveness
   qualification](../develop/releasing.md#responsiveness-qualification).
-- **6 November 2026.** The loading-responsiveness gate for the first preview
-  uses a finite set of workloads, the ones its test already runs: a stereo 48
-  kHz filter of 1, 10 and 30 s with 512-frame callbacks, loaded, replaced and
-  reset through each adapter's entry points. PERF-3's wider workloads (more
-  channels, 96 kHz, other block sizes, memory) become stated supported
-  workloads after the first preview (jrp's review of 0.10.8: "yes"). See
-  [Loading responsiveness](../../TODO.md#loading-responsiveness).
 - **8 November 2026.** The 18 example presets in the package are named after
   their folder (`KIND-RATE-LAYOUT.vstpreset`) before the first preview, so the
   independent tester learns the final names (PLUG-28). See [Your first sound
@@ -973,19 +722,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   filter was loaded, rather than still saying the filter is loaded. Each fault
   is explained in the Convolver log (DIAG-1). See [Plug-in
   diagnostics](../develop/plugin-diagnostics.md#status-and-log).
-- **25 October 2026.** The first preview waits for the editor's settings
-  (gain, mix, latency) and windows: VST3 on macOS, Windows and Linux (PLUG-9,
-  PLUG-10, VST3-3, VST3-4, VST3-11 to VST3-13). It also holds the Audio Unit,
-  with the same settings and the shared macOS window (AU-3 to AU-7); LV2 still
-  joins later (narrowed to macOS on 6 November 2026, below). See [Plug-in
-  editor
-  plan](../archive/plans/2026-10-24-plugin-editor.md#phases-and-todo-items).
-- **31 October 2026.** The first preview keeps the 25 October scope (all three
-  desktop platforms' windows), not a macOS-only preview as jrp's review of
-  `6920a45` suggested (reversed on 6 November 2026, below); an earlier,
-  explicitly limited macOS walkthrough of the stereo journey (REL-5) runs
-  first as a usability trial. See
-  [TODO](../../TODO.md#user-experience-and-distribution) (REL-5).
 - **31 October 2026.** The Audio Unit keeps reading and preparing a chosen
   filter on the main thread for now: work on load performance (a worker
   thread, as LV2 has) is deferred. In GarageBand a 1.3-million-tap filter
@@ -993,11 +729,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   1.7 s, observation included; whether the host stays responsive and the audio
   uninterrupted during the load is not qualified. See [TODO
   AU-6](../../TODO.md).
-- **1 November 2026.** REL-5 closes as a package and command-line check of a
-  macOS candidate, without its host steps; those (install, render, save and
-  reopen, presets that do not fit) move to HOST-1's REAPER smoke test and
-  REL-3 (jrp chose "Close REL-5 as CLI-only"). See [TODO](../../TODO.md#done)
-  (REL-5); evidence [archived](../archive/todo/2026-11-06-done-entries.md).
 - **1 November 2026.** A new Audio Unit Latency (PLUG-10, AU-7) plays at once,
   with a gap in the sound while the new processor starts, rather than at the
   next `Initialize`: GarageBand starts the unit before it restores a project.
@@ -1019,20 +750,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   sample rate, rather than 64 and 256 frames: jrp chose "whichever is easier
   to use, for the final user" (PLUG-17). 48 kHz plays exactly as before. See
   [Adapter contract](../develop/plugin-contract.md#settings).
-- **6 November 2026.** The first preview is macOS-only (from the second,
-  Windows and Linux packages are published too: 8 November 2026, under
-  [releases](#releases)): the VST3 plug-in and the Audio Unit with the
-  existing shared window and their Gain, Mix and Latency settings, the CLI and
-  the preset tool, qualified by HOST-1, AU-4 and REL-3. The Windows and Linux
-  windows (VST3-12, VST3-13), the other gain modes and the meters (PLUG-9,
-  PLUG-10, AU-7) and PERF-3's wider workloads move to later previews. Until
-  the first independent walkthrough, optional features and further hardening
-  wait (the hold on optional features ended with the freeze on 10 November: 18
-  November 2026, under [releases](#releases)); crashes, lost state, wrong
-  audio, ordinary compatibility failures and demonstrated dropouts are still
-  fixed at once (jrp's review of 0.10.8, and his "yes" to the macOS-first
-  preview). See [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#what-still-blocks-the-first-preview),
-  [TODO](../../TODO.md#execution-priorities).
 - **6 November 2026.** A filter plays on an input bus wider than its inputs:
   it reads the first inputs and ignores the rest, while its outputs must still
   match exactly. The dry rule for Mix and bypass follows the filter's own
@@ -1061,37 +778,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   behaviour. Host bypass/offline routing remains outside Convolver's
   control."). See [Bypass](../develop/plugin-contract.md#bypass), [bypass
   guide](../use/plugins.md#bypass).
-- **6 November 2026.** The Audio Unit's ThreadSanitizer build (AU-3) and the
-  qualification of the loading gate on a named machine (REL-6) stay
-  first-preview gates, although further hardening waits for the first
-  walkthrough (jrp: "yes"). See
-  [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#what-still-blocks-the-first-preview), [responsiveness
-  qualification](../develop/releasing.md#responsiveness-qualification).
-- **8 November 2026.** The host smoke tests stay first-preview gates,
-  GarageBand's (AU-4) and HOST-1's remaining Audacity steps included, and
-  every step, including those that passed on earlier candidates, is run again
-  on the preview candidate, so the earlier results hold for the current window
-  and code (jrp: "yes, make sure that the older tests still pass!", answering
-  DOC-11). See [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#what-still-blocks-the-first-preview),
-  [TODO](../../TODO.md) (HOST-1, AU-4).
-- **8 November 2026.** An exception to the row above for PLUG-31 ([PR
-  #148](https://github.com/jrp2014/convolver/pull/148)): the REAPER part C and
-  GarageBand steps that passed on the 0.12.5 candidate (`4117a6d`) stand for
-  the final candidate after PLUG-31. On that candidate only what PLUG-31
-  touches is retested (loading a packaged preset, and save and reopen), with
-  the steps not yet checked (jrp: "today's results can stand", answering
-  whether to re-run them). See
-  [REAPER](../archive/reviews/2026-11-08-host1-reaper-window.md) and
-  [GarageBand](../archive/reviews/2026-11-08-au4-garageband.md) records,
-  [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#what-still-blocks-the-first-preview).
-- **8 November 2026.** For REAPER, the PLUG-31 retest in the row above is
-  done: loading packaged presets, and save and reopen, passed with the
-  candidate from `f11a3dd` (the merge of PR #148) and stand for the final
-  candidate, since later commits change no plug-in code, so REAPER's part C
-  there needs only listening and the Status display. GarageBand's preset and
-  reopen retest is unchanged (jrp chose "Yes, they count" on a decision card).
-  See [PLUG-31 REAPER record](../archive/reviews/2026-11-08-plug31-reaper.md),
-  [first-preview record](../archive/releases/2026-11-08-first-preview-gates.md#what-still-blocks-the-first-preview).
 - **6 November 2026.** The plug-in window names the filter. The name, with its
   extension, comes first, with the status beside it and, under it, the
   filter's own sample rate, channels, length and speakers as labelled columns,
@@ -1155,22 +841,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the fix waits until after the preview. See [Status: checks
   left](status.md#checks-left-before-publication), VST3-17 in
   [TODO](../../TODO.md).
-- **9 November 2026.** VST3-17 is fixed now, during the runtime freeze, as
-  lost state (one of the freeze's exceptions): in Audacity a filter chosen in
-  the window must reach the export and the saved project. This replaces "the
-  fix waits until after the preview" in the row above; jrp's terms of 8
-  November for the fix still apply (keep any workaround narrow, with no
-  manufactured Gain or Mix edits; the regression check is Choose, export, save
-  and reopen with no parameter touched) (jrp: "Fix now"). See VST3-17 in
-  [TODO](../../TODO.md), [PR
-  #177](https://github.com/jrp2014/convolver/pull/177).
-- **10 November 2026.** The VST3-17 fix merges and ships in the next preview
-  without an Audacity check ("go ahead without any new audacity test for now";
-  decision card: "Merge #177 untested, then release"). The guides and release
-  notes say it is checked only by automated tests and keep Audacity's preset
-  menu as the checked route until jrp's Audacity check. See VST3-17 in
-  [TODO](../../TODO.md), [PR
-  #177](https://github.com/jrp2014/convolver/pull/177).
 - **10 November 2026.** LV2 gets Gain, Mix and Latency next (LV2-7), as
   control input ports with the symbols `gain`, `mix` and `latency_frames`, in
   its own pull request after the packaging one (LV2-5), now that jrp has
@@ -1409,6 +1079,41 @@ Contents: [direction](#direction) · [releases](#releases) ·
   instance still passes audio. A refused replacement keeps "Load failed,
   previous filter kept". See
   [status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+- **5 December 2026.** A plug-in user chooses a filter list once; Convolver
+  selects the appropriate filter as the host changes sample rate or channel
+  counts, and saves the complete usable list with the project. No new
+  user-facing settings or modes. Refuse incomplete or oversized lists as a
+  whole with a clear explanation, keeping the previous filter; choosing an
+  individual configuration remains an explicit recovery route. Implement
+  after 1.0. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+- **5 December 2026.** When no entry in the accepted list fits the host
+  and the list includes a crossover (a retained filter with unequal input
+  and output counts), the plug-in stays silent, even with its bypass on
+  or Mix set fully dry. This prevents unfiltered audio reaching crossover
+  outputs. Keep the list. Tell the user why bypass is silent and which
+  sample rate and channel counts would select an entry.
+- **6 December 2026.** Restored state: "always keep valid restored state
+  and judge it against the host's live format". Malformed, unreadable or newer state is still refused at once, and
+  a file chosen in Convolver's own window while the host plays can still be
+  refused. The cost jrp accepted: a wrong-rate preset from the host's
+  preset menu while a filter plays switches to Mismatch (silent) instead of
+  being refused. Replaces the rule of 13 November 2026 that refused
+  restored state once the host's settings counted as known. See the
+  [adapter contract](../develop/plugin-contract.md#loading-and-failure).
+- **6 December 2026.** "Make Mismatch play pure silence (same as Load
+  failed)": a kept filter that does not suit the host has no dry share,
+  and Convolver's own bypass is silent too, with the reason shown; the
+  user can use the host's own effect bypass. This generalises the EDGE-1
+  crossover rule of 5 December 2026 to every kept filter, and replaces
+  PLUG-42 and PLUG-44's dry share for a kept filter (21 November 2026) and
+  the rule of 7 November 2026 that both counts be equal. See
+  [bypass](../develop/plugin-contract.md#bypass).
+- **7 December 2026.** LV2 keeps valid restored state that does not suit
+  the instance too: it plays silence, logs the mismatch and shows Load
+  failed on the `status` port, and saving keeps the filter, so a session
+  opened at another rate never loses it. A file given through `patch:Set`
+  is still refused. One rule across the three formats. See the
+  [adapter contract](../develop/plugin-contract.md#loading-and-failure).
 
 ## Identities and file formats
 
@@ -1449,9 +1154,6 @@ Contents: [direction](#direction) · [releases](#releases) ·
   replaced 26 November 2026), Mix 1003, Latency
   1004 (64 to 4096 frames, default 256, not automatable). See [Adapter
   contract](../develop/plugin-contract.md#settings).
-- **25 October 2026.** Keep the first version of the settings simple: Gain and
-  Mix only, Audio Unit first for GarageBand; the gain modes, the Latency
-  choice and the meters wait. See [TODO PLUG-10](../../TODO.md).
 - **25 October 2026.** The editor's settings are saved in each format's own
   way for now (VST3 host state version 3 only when a setting is not at its
   default; Audio Unit and LV2 parameters and ports), and `convolver-preset`
@@ -1542,17 +1244,22 @@ Contents: [direction](#direction) · [releases](#releases) ·
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
   [output formats](../use/command-line.md#output-formats).
-- **28 November 2026.** No backward compatibility for presets and saved
-  plug-in state is promised before 1.0. jrp: "I don't yet need backward
-  compatibility for presets but you could mention the point." The upgrade
-  tests still check every kept preview's files, so a break is seen and
-  stated in the release notes. See
-  [old and new versions](../use/presets.md#old-and-new-versions).
 - **3 December 2026.** The command line's speaker-label option is spelled
   `--speaker-map cfg`, which "points directly to the `.cfg` file that
   supplies the speaker map" (jrp), replacing `--speaker-map config`; before
   1.0 the old spelling is not kept. See
   [speaker labels](../use/command-line.md#speaker-labels).
+- **5 December 2026.** Extend the existing versioned plug-in state for
+  ordered portable filter lists. Retain backward compatibility and the
+  existing 64 MiB limit, including the 4 KiB reservation for settings and
+  name. The exact wire layout remains to be specified and reviewed before
+  implementation. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+- **7 December 2026.** Saved configuration lists use host state version 6,
+  as proposed: written only for a list of two or more entries kept (a list
+  that keeps one is saved as versions 1 to 5, which 1.0 reads), at most 256
+  entries, and each entry labelled with its file name, at most 255 bytes,
+  without folders. Which entry plays is never saved. See the
+  [state format](../develop/plugin-state-format.md#host-state).
 
 ## Configuration and sound
 
@@ -1677,6 +1384,34 @@ were recorded in the repository; this log is their first written record.
   with real legacy files, an explicit conversion option is the way to
   consider, not a guess (jrp, accepting an external review of text
   encoding). See [configuration](../use/configuration.md).
+- **6 December 2026.** Check the requested speaker map with libsndfile before
+  opening the real output. Refusing a map preserves both an existing file and
+  the absence of a new one (jrp, ROBUST-15).
+- **7 December 2026.** Instances playing at the same time are staggered by
+  their order, accepting that an instance beside others differs from the
+  command line by float rounding (about 1e-7, inside the 1e-5 of the PLUG-2
+  and COMPAT-1 comparisons). Staggering by filter was rejected because
+  tracks often share a filter, and moving only the forward transforms and
+  multiply-adds (bit-identical) because the inverse transforms that make
+  most of each peak would stay aligned. The order is each instance's place
+  among those living at that moment, not a running count, so a lone
+  instance, and every fresh instance a test compares with the command
+  line, is not shifted. jrp also offered, as optional, keeping offline
+  renders unshifted so that a bounce of several instances nulls against
+  the command line, and said plain staggering by order was completely
+  fine; plain staggering was kept, so such a bounce matches within
+  rounding.
+- **8 December 2026.** Gain mode Estimated and `--gain-db auto` find the
+  noise estimate in closed form, replacing the noise run and the
+  background search (jrp chose "Options 1-4 in order" on the code review's
+  card, whose first option said the figure moves by up to about 1 dB).
+  The measurements found narrow filters moving further than that, from
+  about 1.6 dB quieter to 2.3 dB louder among those measured, towards the median of many noise
+  runs; jrp accepted that on 8 December 2026 ("I'm fine with that"). Manual stays the default Gain mode. Projects saved
+  in Estimated play at
+  the new figure; the upgrade check compares them after taking out the
+  level change, up to 1 dB, rather than editing the retained files. See
+  [settings](../develop/plugin-contract.md#settings).
 
 ## Diagnostics
 
@@ -1754,6 +1489,15 @@ were recorded in the repository; this log is their first written record.
   says that it is within the limit, then prints `Match`, rather than a
   warning before the match. That keeps the measured difference visible and
   the verdict clear.
+- **6 December 2026.** A VST3 host's call that does not match its setup
+  shows Audio fault, as an Audio Unit host's does, rather than only
+  returning an error ("Yes, show the Audio fault, too"). See
+  [Status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+- **7 December 2026.** After a user's report that Clip-safe made a long
+  reverb inaudible, which measurement showed was the correct −37.9 dB cut,
+  jrp chose to explain the cut in the plug-in (a note under the Gain row)
+  rather than only reply to the user or wait for more diagnostics. See
+  [settings](../use/plugins.md#settings).
 
 ## Licences and dependencies
 

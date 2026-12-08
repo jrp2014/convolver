@@ -986,7 +986,7 @@ plays ([system-wide filtering with PipeWire](pipewire.md)).
 
 Nothing yet promises that a project or preset saved by one version opens
 in another ([old and new versions](presets.md#old-and-new-versions)).
-So far every published preview's projects open in this one, with the
+So far every published release's projects open in this one, with the
 differences and the one exception below:
 
 - **Latency.** Earlier versions had no 0 in the Latency menu and used 256
