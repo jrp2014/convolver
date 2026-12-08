@@ -46,8 +46,7 @@ inline void append_le64(std::vector<std::byte>& out, std::uint64_t value) {
         out.push_back(std::byte((value >> (8 * i)) & 255));
 }
 // SplitMix64 (Steele, Lea and Flood, 2014): a small, fast generator for
-// seeded noise (dither, and the attenuation estimate's test signal), the
-// same sequence on every system.
+// seeded noise (dither), the same sequence on every system.
 inline std::uint64_t splitmix64(std::uint64_t& state) noexcept {
     std::uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;

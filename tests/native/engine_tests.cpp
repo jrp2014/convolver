@@ -3,7 +3,6 @@
 #include "cases.hpp"
 #include "convolver/engine.hpp"
 #include "kernels.hpp"
-#include "offline_engine.hpp"
 #include "oracle.hpp"
 #include "partitions.hpp"
 #include "require.hpp"
@@ -352,10 +351,6 @@ void history_validity() {
 // latency beyond the planned limit. Random routing, delays, filter lengths,
 // latencies and host callback sizes, against the oracle, with chunk
 // invariance, reset and silence checked by scenario().
-std::size_t largest_offline_block = 0;
-void observe_offline_block(const detail::StageWork& w) noexcept {
-    largest_offline_block = std::max(largest_offline_block, w.block);
-}
 void layouts() {
     std::mt19937 random(0x9a27);
     std::uniform_real_distribution<float> sample(-.6f, .6f);
@@ -397,72 +392,12 @@ void layouts() {
         for (int i = 0; i < 9; ++i)
             chunks.push_back(1 + random() % (3 * largest));
         close(run(engine, in, expected.size() / c.output_channels, chunks), expected, latency);
-        // PERF-23: the offline engine, whose stages grow to four times the
-        // largest block, against the same oracle.
-        auto offline = detail::OfflineEngine::make(c, latency);
-        require(offline.latency_frames() == latency && offline.tail_frames() == tail(c),
-                "offline latency and tail");
-        close(run(offline, in, expected.size() / c.output_channels, chunks), expected, latency);
     }
-    // A filter of 64 largest blocks at a latency of 16 largest blocks, which the offline
-    // engine sums in blocks larger than the real-time largest.
-    Configuration c{48000, 1, 1, 0, {}, {}, {}};
-    FilterPath p;
-    p.impulse.resize(64 * largest);
-    for (auto& x : p.impulse)
-        x = sample(random);
-    p.inputs = p.outputs = {{0, 1}};
-    c.paths.push_back(std::move(p));
-    std::vector<float> in(128 * largest);
-    for (auto& x : in)
-        x = sample(random);
-    largest_offline_block = 0;
-    detail::probe_stage_work(&observe_offline_block);
-    auto offline = detail::OfflineEngine::make(c, 16 * largest);
-    detail::probe_stage_work(nullptr);
-    const auto expected = oracle(c, in, 16 * largest);
-    close(run(offline, in, expected.size(), {1, 3 * largest, 7}), expected, 16 * largest);
-    require(largest_offline_block > largest, "the offline engine uses larger blocks");
 }
-// PERF-23: the offline engine with the layout that ships, whose 65,536-frame
-// stage no forced layout reaches, against the oracle; and a filter that fits
-// the real-time stages but not the offline ones within the storage limit,
-// which it must still build (with the real-time stages), since the noise
-// estimate of every filter that plays depends on it.
-void offline_blocks() {
-    std::mt19937 random(0x23a5);
-    std::uniform_real_distribution<float> sample(-.6f, .6f);
-    const auto largest = detail::partition_layout().largest;
-    Configuration c{48000, 1, 1, 0, {}, {}, {}};
-    FilterPath p;
-    p.impulse.resize(200000);
-    for (auto& x : p.impulse)
-        x = sample(random) / 64;
-    p.inputs = p.outputs = {{0, 1}};
-    c.paths.push_back(std::move(p));
-    std::vector<float> in(2048);
-    for (auto& x : in)
-        x = sample(random);
-    const std::size_t latency = 65536;
-    const auto expected = oracle(c, in, latency);
-    const auto frames = expected.size();
-    for (const bool limited : {false, true}) {
-        if (limited)
-            detail::force_storage_limit(analyze_configuration(c, latency).accounted_buffer_bytes /
-                                        sizeof(float));
-        largest_offline_block = 0;
-        detail::probe_stage_work(&observe_offline_block);
-        auto offline = detail::OfflineEngine::make(c, latency);
-        detail::probe_stage_work(nullptr);
-        detail::force_storage_limit(0);
-        close(run(offline, in, frames, {4096, 1000, 65536}), expected, latency);
-        if (limited)
-            require(largest_offline_block <= largest,
-                    "an offline engine beyond the storage limit falls back to real-time stages");
-        else
-            require(largest_offline_block == detail::OfflineEngine::growth * largest,
-                    "the offline engine reaches its largest stage");
-    }
+// The largest block a stage of the last engine built worked on.
+std::size_t largest_stage_block = 0;
+void observe_stage_block(const detail::StageWork& w) noexcept {
+    largest_stage_block = std::max(largest_stage_block, w.block);
 }
 // PERF-49 (jrp's review): a filter whose 16,384-frame stages would take the
 // engine past its storage limit, where the 8,192-frame stages that shipped
@@ -505,12 +440,12 @@ void fitting_layout() {
     require(configuration_tail_frames(c) == larger.tail_frames &&
                 detail::configuration_tail_frames(c, c.paths.size()) == larger.tail_frames,
             "the tail changed");
-    largest_offline_block = 0;
-    detail::probe_stage_work(&observe_offline_block);
+    largest_stage_block = 0;
+    detail::probe_stage_work(&observe_stage_block);
     Engine engine(c);
     detail::probe_stage_work(nullptr);
     close(run(engine, in, frames, {64, 1000, 4096}), expected, 0);
-    require(2 * largest_offline_block == smaller.fft_frames,
+    require(2 * largest_stage_block == smaller.fft_frames,
             "the engine did not build the stages that fit");
     detail::force_storage_limit(smaller.accounted_buffer_bytes / sizeof(float) - 1);
     rejects([&] { (void)analyze_configuration(c); });
@@ -1118,8 +1053,8 @@ void kernel_sums_one_pass() {
     require(detail::kernel_sums(partly).peak == tail &&
                 detail::kernel_sums(partly).noise_gain == std::sqrt(tail_energy),
             "partly cancelling: the cancelled head was counted");
-    const auto whole = estimate_attenuation(stereo, 5, 2);
-    const auto given = detail::estimate_attenuation(stereo, worst_case_peak(stereo), 5, 2);
+    const auto whole = estimate_attenuation(stereo);
+    const auto given = detail::estimate_attenuation(stereo, worst_case_peak(stereo));
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
 }
@@ -1172,20 +1107,20 @@ void no_clip_endpoint() {
 // FFT-5: the estimate is the same, scaled, at any level a float filter can
 // have, so whether it overflows is decided by the filter's level alone, not
 // by the FFT library or the plan it chooses (one tap of 3e38 got no estimate
-// in one Linux build and an estimate in another). Scaling taps or route gains
-// by a power of two scales both peaks exactly, down to the smallest normal
-// float and up to the largest.
+// in one Linux build and an estimate in another, when the estimate filtered
+// noise). Scaling taps or route gains by a power of two scales both peaks
+// exactly, down to the smallest normal float and up to the largest: the
+// closed form works on taps relative to each output's largest.
 void estimate_at_any_level(const Configuration& c) {
-    const auto base = estimate_attenuation(c, 3);
+    const auto base = estimate_attenuation(c);
     const auto same_scaled = [&](const Configuration& s, int shift, const std::string& what) {
-        const auto e = estimate_attenuation(s, 3);
+        const auto e = estimate_attenuation(s);
         require(e.noise_peak == std::ldexp(base.noise_peak, shift) &&
                     e.worst_case_peak == std::ldexp(base.worst_case_peak, shift),
                 (what + ": the estimate scales exactly").c_str());
     };
     // Base peaks 2.25 (bound) and above 0.5 (noise): 2^125 puts the bound near
-    // 1.2e38 and the noise above 2^124. An unscaled run managed these too
-    // (one tap overflowed from 2^127); the largest-float tap below did not.
+    // 1.2e38 and the noise above 2^124.
     for (const int shift : {-100, -20, 20, 125}) {
         auto taps = c;
         for (auto& p : taps.paths)
@@ -1251,7 +1186,7 @@ void attenuation() {
     c.paths.push_back({{1, 0.5f}, {{0, 1}}, {{0, 1}}});
     c.paths.push_back({{-1, 0, 0.25f}, {{0, 1}}, {{0, 1}}});
     c.paths.push_back({{0.25f, -0.5f}, {{1, -2}}, {{0, 1}, {1, 0.5f}}});
-    const auto e = estimate_attenuation(c, 3);
+    const auto e = estimate_attenuation(c);
     // Output 0: |0|+|0.5|+|0.25| + 2*(0.25+0.5) = 2.25; output 1: 0.5*0.75*2 = 0.75.
     require(std::abs(e.worst_case_peak - 2.25) < 1e-12, "worst-case peak");
     require(std::abs(e.worst_case_attenuation_db + 20 * std::log10(2.25)) < 1e-9,
@@ -1269,22 +1204,20 @@ void attenuation() {
     for (std::size_t i = 0; i < out.size(); i += 2)
         reached = std::max(reached, std::abs(out[i]));
     require(std::abs(reached - e.worst_case_peak) < 1e-12, "worst-case peak is attainable");
-    // The historical noise estimate is a typical peak: below the bound, and
-    // seeded, so repeatable.
+    // The noise estimate is a typical peak, below the bound.
     require(e.noise_peak > 0.5 && e.noise_peak <= e.worst_case_peak, "noise peak range");
     require(std::abs(e.noise_attenuation_db + 20 * std::log10(e.noise_peak)) < 1e-9,
             "noise attenuation");
-    const auto again = estimate_attenuation(c, 3);
-    require(again.noise_peak == e.noise_peak, "noise estimate is reproducible");
-    require(estimate_attenuation(c, 4).noise_peak != e.noise_peak, "noise estimate uses seed");
-    // A unit impulse passes noise unchanged: the estimate is just under 0 dB.
+    // A unit impulse passes noise unchanged. One tap has the uniform's
+    // exact tail, (1 - x) / 2, so the level its run of 65,536 + 1,000 frames
+    // crosses once is 1 - 1 / 66,536.
     Configuration dirac;
     dirac.sample_rate = 48000;
     dirac.input_channels = dirac.output_channels = 1;
     dirac.paths.push_back({std::vector<float>(1000, 0.f), {{0, 1}}, {{0, 1}}});
     dirac.paths[0].impulse[0] = 1;
     const auto d = estimate_attenuation(dirac);
-    require(d.worst_case_peak == 1 && d.noise_peak > 0.999 && d.noise_peak <= 1,
+    require(d.worst_case_peak == 1 && std::abs(d.noise_peak - (1 - 1 / 66536.0)) < 1e-12,
             "unit impulse estimate");
     // Silent routing: no peak, no gain change.
     auto silent = dirac;
@@ -1305,10 +1238,9 @@ void attenuation() {
             "a filter of subnormal taps plays as silence and has no figures");
     // ROBUST-12: a silent path is left out of the estimate, taps and all.
     // One of subnormal taps longer than the rest gives the figures of the
-    // same filter with that path zeroed, bit for bit (the engine's plan
-    // counted its taps, which changed the other path's rounding); one with
-    // no input gain and taps whose transform overflows gives the figures
-    // of the filter without it, not an overflow, as its bound is finite.
+    // same filter with that path zeroed, bit for bit; one with no input gain
+    // and taps at the largest float gives the figures of the filter without
+    // it, not an overflow, as its bound is finite.
     {
         auto longer = dirac;
         longer.paths[0].impulse.resize(300);
@@ -1337,11 +1269,10 @@ void attenuation() {
         require(u.worst_case_peak == d.worst_case_peak && u.noise_peak == d.noise_peak,
                 "a path with no input gain changed the estimate or overflowed");
     }
-    rejects([&] { estimate_attenuation(dirac, 0, 0); });
     rejects([&] { estimate_attenuation(Configuration{}); });
-    // Finite but enormous coefficients overflow single precision inside the
-    // convolution; the NaN output must be refused, not ignored by the peak
-    // search (jrp's review of 0.4.43 found a noise peak and 0 dB here).
+    // Finite but enormous coefficients whose noise would peak beyond the
+    // largest float have no estimate (jrp's review of 0.4.43 found a noise
+    // peak and 0 dB here when the estimate filtered noise).
     auto huge = dirac;
     std::fill(huge.paths[0].impulse.begin(), huge.paths[0].impulse.end(),
               std::numeric_limits<float>::max());
@@ -1351,9 +1282,99 @@ void attenuation() {
     } catch (const std::overflow_error&) {
         overflowed = true;
     }
-    require(overflowed, "non-finite noise response is refused");
+    require(overflowed, "a noise peak beyond the largest float is refused");
     estimate_at_any_level(c);
     no_clip_endpoint();
+}
+// PLUG-87: the closed-form estimate against the method it replaces. Each
+// filter filters uniform white noise in [-1, 1) on every input for ten
+// filter lengths (at least 65,536 frames) and its tail, as the historical
+// engine did, for seven seeds; the estimate must be within 1.5 dB of their
+// median and never above the bound. The filters are those where the
+// distribution of the output differs most from a normal one (a direct
+// sound with faint reflections), where samples are most dependent
+// (low-pass and band-pass filters as narrow as 80 Hz at 48 kHz, a sharp
+// resonance), a decaying noise like a room's and a two-in, two-out matrix
+// whose outputs mix both inputs. Prints the largest difference.
+void estimate_against_noise() {
+    constexpr double pi = 3.14159265358979323846;
+    std::mt19937 random(0x87a1);
+    std::normal_distribution<double> normal;
+    const auto room = [&](std::size_t taps, double decay) {
+        std::vector<float> h(taps);
+        for (std::size_t n = 0; n < taps; ++n)
+            h[n] = static_cast<float>(0.1 * normal(random) * std::exp(-double(n) / decay));
+        return h;
+    };
+    // A windowed-sinc low-pass at `cutoff` cycles per sample, shifted to
+    // `centre` (a band-pass of twice the cutoff's width) when it is not 0.
+    const auto band = [&](std::size_t taps, double cutoff, double centre) {
+        std::vector<float> h(taps);
+        for (std::size_t n = 0; n < taps; ++n) {
+            const double t = double(n) - double(taps - 1) / 2;
+            const double sinc = t == 0 ? 1 : std::sin(2 * pi * cutoff * t) / (2 * pi * cutoff * t);
+            const double x = 2 * pi * double(n) / double(taps - 1);
+            const double window = 0.42 - 0.5 * std::cos(x) + 0.08 * std::cos(2 * x);
+            const double shift = centre > 0 ? 2 * std::cos(2 * pi * centre * double(n)) : 1;
+            h[n] = static_cast<float>(2 * cutoff * sinc * window * shift);
+        }
+        return h;
+    };
+    struct Case {
+        const char* name;
+        Configuration c;
+    };
+    std::vector<Case> cases;
+    auto direct = room(2000, 400);
+    for (auto& v : direct)
+        v *= 0.1f;
+    direct[0] = 1;
+    cases.push_back({"direct sound and faint reflections", mono(direct)});
+    cases.push_back({"decaying noise", mono(room(4096, 800))});
+    cases.push_back({"80 Hz low-pass", mono(band(4096, 80 / 48000.0, 0))});
+    cases.push_back({"40 Hz band at 1 kHz", mono(band(4096, 20 / 48000.0, 1000 / 48000.0))});
+    std::vector<float> resonance(4096);
+    for (std::size_t n = 0; n < resonance.size(); ++n)
+        resonance[n] = static_cast<float>(std::exp(-double(n) / 600) *
+                                          std::sin(2 * pi * 5000 / 48000.0 * double(n)));
+    cases.push_back({"5 kHz resonance", mono(resonance)});
+    Configuration matrix{48000, 2, 2, 0, {}, {}, {}};
+    matrix.paths.push_back({room(3000, 500), {{0, 1}}, {{0, 1}}});
+    matrix.paths.push_back({room(3000, 300), {{1, 0.5f}}, {{0, 1}}});
+    matrix.paths.push_back({room(2000, 700), {{1, 1}}, {{1, 1}}});
+    matrix.paths.push_back({band(2048, 300 / 48000.0, 0), {{0, 1}}, {{1, 0.7f}, {0, -0.25f}}});
+    cases.push_back({"two-in, two-out matrix", matrix});
+    double worst = 0;
+    for (const auto& [name, c] : cases) {
+        const auto e = estimate_attenuation(c);
+        std::size_t longest = 0;
+        for (const auto& p : c.paths)
+            longest = std::max(longest, p.impulse.size());
+        const auto frames = std::max<std::size_t>(10 * longest, 65536);
+        std::vector<double> peaks;
+        for (std::uint32_t seed = 1; seed <= 7; ++seed) {
+            std::mt19937 noise(seed);
+            std::vector<float> in(frames * c.input_channels);
+            for (auto& x : in)
+                x = static_cast<float>(noise() >> 8) * 0x1p-23f - 1.0f;
+            Engine engine(c, 4096);
+            const auto out = run(engine, in, frames + 4096 + longest, {4096});
+            double peak = 0;
+            for (const float y : out)
+                peak = std::max(peak, static_cast<double>(std::abs(y)));
+            peaks.push_back(peak);
+        }
+        std::sort(peaks.begin(), peaks.end());
+        const double difference = 20 * std::log10(e.noise_peak / peaks[peaks.size() / 2]);
+        std::cout << "estimate against noise runs, " << name << ": " << std::showpos << std::fixed
+                  << std::setprecision(2) << difference << " dB" << std::noshowpos
+                  << std::defaultfloat << '\n';
+        worst = std::max(worst, std::abs(difference));
+        require(std::abs(difference) < 1.5 && e.noise_peak <= e.worst_case_peak,
+                (std::string(name) + ": estimate more than 1.5 dB from noise runs").c_str());
+    }
+    std::cout << "estimate against noise runs: largest difference " << std::fixed
+              << std::setprecision(2) << worst << " dB" << std::defaultfloat << '\n';
 }
 // PERF-4: the AVX2 set uses fused multiply-add (owner's decision, 24 October
 // 2026), so it may round differently from the baseline set, but each set must
@@ -1635,12 +1656,8 @@ int main(int argc, char** argv) {
     list.push_back({"trailing_zero_trimming", with_defaults(trailing_zero_trimming)});
     list.push_back({"attenuation", with_defaults(attenuation)});
     list.push_back({"kernel_sums_one_pass", with_defaults(kernel_sums_one_pass)});
+    list.push_back({"estimate_against_noise", with_defaults(estimate_against_noise)});
     list.push_back({"shared_filter_memory", with_defaults(shared_filter_memory)});
-    list.push_back({"offline_blocks", [=] {
-                        defaults();
-                        oracle_group = "offline_blocks";
-                        offline_blocks();
-                    }});
     list.push_back({"fitting_layout", [=] {
                         defaults();
                         oracle_group = "fitting_layout";

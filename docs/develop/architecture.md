@@ -15,7 +15,7 @@ For the audio vocabulary, start with [concepts](../use/concepts.md).
 | --- | --- | --- |
 | In-memory filter graph and processing | [`engine.hpp`](../../include/convolver/engine.hpp): `Configuration`, `FilterPath`, `Route`, `Engine`; [`engine.cpp`](../../portable/engine.cpp) | `Convolver::core`; no file or SDK access |
 | Validation, latency, tail and storage estimates | `validate_configuration`, `analyze_configuration`, `configuration_tail_frames` in the same files | Shared by engine construction and inspection; no FFT planning in analysis |
-| Offline attenuation estimates | `estimate_attenuation` and `worst_case_peak` in [`attenuation.cpp`](../../portable/attenuation.cpp); the estimate's engine from [`offline_engine.hpp`](../../portable/offline_engine.hpp), whose stages grow to larger blocks than real-time processing uses (PERF-23); [`attenuation.hpp`](../../portable/attenuation.hpp) (private) gives `HostFilter` the worst-case peak and noise gain of one pass over the kernels (`detail::kernel_sums`, PERF-27) and the estimate given that bound; [`figure_cache.hpp`](../../portable/figure_cache.hpp) (private, `Convolver::host`) keeps those figures for the last few filters `HostFilter` accepted in the process, keyed by `configuration_identity` and a hash keyed at random per process (PERF-47); [`host_estimator.hpp`](../../portable/host_estimator.hpp) (private, `Convolver::host`) finds the estimate behind Gain mode Estimated on a thread of each plug-in instance's own and caches it there (PLUG-74, [contract](plugin-contract.md#settings)) | `attenuation.cpp` and the offline engine are core; `figure_cache.cpp` and `host_estimator.cpp` are `Convolver::host` ([build targets](#build-targets)); `estimate_attenuation` prepares and runs an engine, and both allocate, so never call them from an audio callback; the estimator's locks are under [threads and locks](#threads-and-locks) |
+| Offline attenuation estimates | `estimate_attenuation` and `worst_case_peak` in [`attenuation.cpp`](../../portable/attenuation.cpp), the estimate in closed form from each output's taps and spectrum (PLUG-87); [`attenuation.hpp`](../../portable/attenuation.hpp) (private) gives `HostFilter` the worst-case peak and noise gain of one pass over the kernels (`detail::kernel_sums`, PERF-27) and the estimate given that bound; [`figure_cache.hpp`](../../portable/figure_cache.hpp) (private, `Convolver::host`) keeps those figures for the last few filters `HostFilter` accepted in the process, keyed by `configuration_identity` and a hash keyed at random per process (PERF-47) | `attenuation.cpp` is core; `figure_cache.cpp` is `Convolver::host` ([build targets](#build-targets)); `estimate_attenuation` transforms each output's response, and both allocate, so never call them from an audio callback |
 | Partition multiply-accumulate kernels | [`kernels.hpp`](../../portable/kernels.hpp): `Kernels`, `kernels()`; bodies in [`kernels.inc`](../../portable/kernels.inc), compiled for the baseline in [`kernels.cpp`](../../portable/kernels.cpp) and for AVX2 with FMA in [`kernels_avx2.cpp`](../../portable/kernels_avx2.cpp) | Private to core; chosen once from the CPU's features when an engine is built; the sets differ by float rounding only (`native.kernel_divergence`) |
 | Subnormal flushing while processing (PERF-15) | [`denormals.hpp`](../../portable/denormals.hpp): `ScopedFlushDenormals`, entered by `Engine::process`, `HostProcessor::process`, the `Engine` constructor and the CLI's render | Private to core; header only; x86 (64-bit, and 32-bit with SSE2) and AArch64 controls, nothing elsewhere ([numerical policy](#subnormal-numbers)) |
 | FFT contract and implementations | [`fft.hpp`](../../portable/fft.hpp): `RealFft`, `fft_storage`; [`fft_fftw.cpp`](../../portable/fft_fftw.cpp), [`fft_accelerate.cpp`](../../portable/fft_accelerate.cpp), [`fft_pffft.cpp`](../../portable/fft_pffft.cpp), [`fft_ooura.cpp`](../../portable/fft_ooura.cpp); shared planning checks in [`fft_estimate_only.cpp`](../../portable/fft_estimate_only.cpp); Ooura's transform with `RealFft`'s conventions in [`fft_ooura_transform.hpp`](../../portable/fft_ooura_transform.hpp), shared by the Ooura and PFFFT backends; vendored code in [`third_party/`](../../portable/third_party/) | One backend per build; plan/storage details stay private |
@@ -138,7 +138,7 @@ flowchart TD
 | Target | Sources | Links | Used by |
 | --- | --- | --- | --- |
 | `convolver_core` (`Convolver::core`, installed) | `engine.cpp`, `partitions.cpp`, the kernels, `attenuation.cpp`, the build's one FFT backend | The FFT library, threads | Everything below |
-| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `figure_cache.cpp`, `host_estimator.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
+| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `figure_cache.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
 | `convolver_presets` | `presets.cpp` | host | `convolver-preset`, `convolver_chosen_file`, LV2, and tests |
 | `convolver_configuration_objects` and `convolver_configuration` | `config.cpp`, `config_parse.cpp`, `sound_files.cpp`, compiled once as objects (IO-20) | core | `Convolver::io` carries the objects inside itself; `convolver_configuration` is the same objects as a library for this build's own targets |
 | `convolver_io` (`Convolver::io`, installed when `CONVOLVER_BUILD_IO`) | `io.cpp`, `inspection.cpp` and the configuration objects | core; libsndfile, privately | The CLI, the Equalizer APO tool, LV2, the VST3 plug-in on Linux and Windows |
@@ -291,9 +291,9 @@ CLI's thread never does, so Convolver does not rely on the caller.
   `native.denormals` checks the restoration rules, a subnormal input and a
   tail decaying through the subnormal range, and
   `native.kernel_divergence` checks its 1e-35 case with that absolute limit.
-- Work outside these calls, such as `estimate_attenuation`'s engine runs,
-  gets the same flushing because it builds and runs engines; code that calls
-  the FFT or kernels directly (their tests) does not.
+- Work outside these calls that transforms audio, such as
+  `estimate_attenuation`'s spectra, flushes too (`ScopedFlushDenormals`);
+  code that calls the FFT or kernels directly (their tests) does not.
 - Loading, which checks each tap for infinity or NaN several times, and the
   checks on every sample the engine takes in or `AudioReader` and
   `AudioWriter` pass, use `detail::finite_sample()`, which tests the
@@ -365,7 +365,6 @@ The comments beside each member say the same in the code.
 | LV2 | Audio | `run()`, `connect_port()`, `work_response()` | None: atomics and a mark in `PlayingProcessor` |
 | LV2 | The host's worker | `work()`: a chosen file, a new Latency or Gain mode, a fault report | `control` |
 | LV2 | The host's other threads | `activate()`, `deactivate()` (tries first, then waits), `save()`, `restore()`, `cleanup()` | `control` |
-| Every adapter | Its `HostEstimator`'s thread (PLUG-74) | The search for Estimated's estimate, then the adapter's `estimate_ready()` | The adapter's control lock, in `estimate_ready()` only |
 
 ### Locks and their order
 
@@ -382,33 +381,15 @@ The comments beside each member say the same in the code.
 | Audio Unit `Effect::logging_` | The line logged last, while the log is written | Under `control_` or not; it holds the log's own lock while writing |
 | The Convolver log's lock (`host_log.cpp`, process-wide) | Writing the log file | A leaf; it may be taken under an adapter's control lock (LV2's) or `logging_` |
 | LV2 `Instance::control` | The `HostFilter`, the processors it offers (`processors`), the request records | The outermost |
-| `HostEstimator::mutex_` | The search wanted and its state | Never held while `ready` (the adapter's `estimate_ready()`) runs, so that callback may take the adapter's lock |
-| The search slots' lock (`host_estimator.cpp`, one in each plug-in binary, PERF-54) | How many searches the estimators' threads run at once | A leaf. A thread waiting for a slot releases it every 20 ms to ask, under its estimator's `mutex_`, whether its search is still queued |
-| The figure cache's lock (`figure_cache.cpp`, one in each plug-in binary) | The figures of the last `figure_cache_size` filters and the claims on their estimates | A leaf. A search already stopped ends when it takes this lock, before it copies or prepares the filter. A search that finds another instance searching for the same filter waits until that search releases its claim, after giving back its search slot (outside this lock), which it takes again, also outside, before it claims the filter: on the estimator's thread it looks at its own stop flag every 20 ms; run by `wait()` it has none, so it waits as long as that search takes |
-
-Two rules follow from `estimate_ready()` taking the adapter's lock:
-
-- `HostEstimator::stop()` and its destructor wait for the estimator's
-  thread, including an `estimate_ready()` in progress, so they never run
-  under the adapter's control lock.
-- `HostEstimator::wait()` may: it waits only for a search already running
-  and runs a queued one on the caller's thread, so it never waits for the
-  callback (`finish_estimate()`, called under the lock). The search it runs
-  may wait for another instance's search of the same filter, holding the
-  lock all that time. That cannot deadlock while two things stay true: a
-  search releases its claim before its callback runs (`search_estimate()`
-  in `host.cpp` releases it on return), and no search takes an adapter's
-  lock.
+| The figure cache's lock (`figure_cache.cpp`, one in each plug-in binary) | The figures of the last `figure_cache_size` filters | A leaf: the figures are found outside it |
 
 ### Teardown
 
-The [adapter contract](plugin-contract.md#settings) gives the reasons for the estimator's stops.
-
 | Adapter | Order |
 | --- | --- |
-| VST3 | At `terminate()` and in the destructor: stop the estimator early, so a long search ends while the `Bridge` detaches; detach the `Bridge`, which waits for a controller call in progress; stop the estimator again, since such a call may have started a search; then drop the `Bridge`, which `estimate_ready()` marks |
-| Audio Unit | Destructor: stop the estimator; end the Latency queue, waiting for work already running; stop the estimator again, as that work may have started a search; then end the main-queue notices, which that work may have posted |
-| LV2 | `cleanup()`: under `control`, mark the instance closing and drop its processors; without it, wait for the requests `run()` queued by itself: as long as a `work()` call runs, and up to 100 ms for a request no call has taken (JUCE's host works queued requests even after it has freed the instance; a mitigation, not a guarantee), then stop the estimator; then free the instance |
+| VST3 | At `terminate()` and in the destructor: detach the `Bridge`, which waits for a controller call in progress, then drop it |
+| Audio Unit | Destructor: end the Latency queue, waiting for work already running; then end the main-queue notices, which that work may have posted |
+| LV2 | `cleanup()`: under `control`, mark the instance closing and drop its processors; without it, wait for the requests `run()` queued by itself: as long as a `work()` call runs, and up to 100 ms for a request no call has taken (JUCE's host works queued requests even after it has freed the instance; a mitigation, not a guarantee); then free the instance |
 
 ## Change and test map
 
@@ -422,7 +403,7 @@ configuration before reporting success. [Testing](testing.md) gives commands.
 | Configuration syntax or selection | Parser, resolver, inspection, CLI and preset selectors | `native.config_parse`, `native.inspection`, `native.inspection_cli`, corpus, config fuzz replays |
 | Decoder or quantizer | I/O API, CLI validation, direct-audio decoding, IR fuzz caller | `native.io`, `native.cli`, `native.limits`, `fuzz.replay.ir_file` |
 | Host lifecycle or state | Host/state implementation, `playing_processor.hpp`, `host_settling.hpp`, VST3, AU and LV2 adapters, [threads and locks](#threads-and-locks) | `native.host`, `native.host_lifecycle`, `native.playing_processor`, `native.host_settling`, `native.state`, `vst3.sync` (the processor and controller agreeing over generated sequences), host-state fuzz replay, all VST3 tests including `vst3.harness`, `vst3.lifecycle` and `vst3.upgrade`, `ctest -L lv2` (`lv2.upgrade` included), and on macOS `au.harness`, `au.adapter`, `au.lifecycle` and `run_upgrade.py --au-render` with the unit installed |
-| Settings, Gain mode or estimates | `host_common.hpp`, `attenuation.cpp`, `figure_cache.cpp`, `host_estimator.cpp`, each adapter's `estimate_ready()`, [threads and locks](#threads-and-locks) | `native.host_settings` (gain and Mix against the oracle), `native.host` (the figure cache and `estimate_searched`), each adapter's tests |
+| Settings, Gain mode or estimates | `host_common.hpp`, `attenuation.cpp`, `figure_cache.cpp`, each adapter's `choose_gain_mode()` | `native.engine` (`estimate_against_noise`: the estimate against noise runs), `native.host_settings` (gain and Mix against the oracle), `native.host` (the figure cache), each adapter's tests, `lv2.upgrade` (states saved in Estimated) |
 | Plug-in identities or layouts | [Plug-in identities](plugin-identities.md); never change a released value | `identities` (also pre-commit), `vst3.identities`, `vst3.adapter` |
 | Preset files or the preset tool | [Presets guide](../use/presets.md); version-1 state must keep loading | `native.presets`, `plugins.presets`, `upgrade.cli`, and with the SDK `vst3.preset_format`, `vst3.preset` and `vst3.upgrade` (presets from releases) |
 | The Equalizer APO export | [Equalizer APO guide](../use/equalizer-apo.md); the model in the test must follow Equalizer APO's sources | `export.equalizer_apo`, and `export.equalizer_apo.runtime` in Equalizer APO itself on Windows CI; report their worst errors |

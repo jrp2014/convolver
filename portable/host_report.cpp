@@ -613,7 +613,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (bound_far_above_music()), so following the bound alone
         // leaves it almost silent. The note then names Estimated first, with
-        // its figure once found.
+        // its figure.
         const bool far = filter.gains().bound_far_above_music;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =

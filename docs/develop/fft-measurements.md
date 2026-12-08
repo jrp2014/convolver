@@ -1249,10 +1249,11 @@ further latency into a plain delay, so a 30-second filter was summed as 176
 partitions of 8,192 frames, and its whole spectrum was read again for every
 block. The estimate now uses an offline engine whose stages grow to eight
 times the largest real-time block, 65,536 frames
-([`offline_engine.hpp`](../../portable/offline_engine.hpp); four times
+(`portable/offline_engine.hpp`; four times
 since PERF-49 raised the real-time block, so still 65,536). Real-time
 processing is unchanged. The figure changes by float rounding only: by at
-most 0.0000016 dB below.
+most 0.0000016 dB below. PLUG-87 (8 December 2026) replaced the noise run
+with a closed form and removed the offline engine.
 
 Larger stages need more memory while the estimate runs, beside the playing
 engine: longer input and output rings, and up to one more 65,536-frame
@@ -1317,13 +1318,18 @@ noise itself (14%) and the transforms and multiply-adds.
 
 ## Many estimates at once
 
+PLUG-87 (8 December 2026) removed the searches this section measured:
+every load now finds the estimate in closed form, on the thread that loads
+the filter, so nothing searches in the background or queues for a slot.
+The evidence is kept as it was measured.
+
 PERF-54 (2 December 2026): opening a project whose instances are all in
 Gain mode Estimated, each with a different long filter, starts every
 instance's search at once, each on its own thread (PLUG-74), each holding a
 scaled copy of its filter and an offline engine. Audacity makes fresh
 instances at every Play, so a project of more filters than the figure cache
 keeps (eight) may search again at every Play.
-[`convolver_estimates_at_once_benchmark`](../../tests/native/benchmarks/estimates_at_once.cpp)
+`convolver_estimates_at_once_benchmark` (`tests/native/benchmarks/estimates_at_once.cpp` before PLUG-87)
 loads one stereo 30 s filter of decaying noise per instance, one after
 another as a host restores them, starts each search, and times the last
 estimate; then it plays twice with fresh instances. Machine: the 4-vCPU
@@ -2389,7 +2395,9 @@ done
 
 ### Many estimates at once
 
-Build `convolver_estimates_at_once_benchmark` (Release,
+PLUG-87 removed this benchmark with the searches it timed; check out a
+revision before it (such as `36c3eaa`) to run it again. Build
+`convolver_estimates_at_once_benchmark` (Release,
 `-DCONVOLVER_BUILD_BENCHMARKS=ON`; it uses the private host layer), then run
 each count in its own process, so that each peak is its own:
 

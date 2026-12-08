@@ -447,8 +447,7 @@ the rate the host plays at.
 **Settings that do not play as chosen.** Status also says, after its own
 words, when a setting you chose does not play as chosen: `Latency 1024
 frames not in use yet.` when the Latency you chose has not been applied (the
-log says why, if it could not be), `No estimate yet: Clip-safe gain plays.`
-when the Gain mode is Estimated and the filter has no estimate, and `Silent: no gain figure for
+log says why, if it could not be), and `Silent: no gain figure for
 this filter.` when the filter has no figure for the Gain mode at all (`No
 gain figure for this filter: only the dry signal plays.` when Mix lets the
 dry signal through). A load failure, a fault or a kept filter's wait
@@ -458,8 +457,7 @@ Estimated or Clip-safe, Status also gives the gain that mode plays
 hosts that show only their own controls, where Gain's value is not what
 plays. LV2's `status` port keeps its five values (see
 [LV2 ports](#lv2-ports)): Bypassed reads as Active, and while a new Latency
-is applied or the estimate is found the filter plays on and the port stays
-at Active; the host's log says what is happening.
+is applied the filter plays on and the port stays at Active; the host's log says what is happening.
 
 **What Status leaves out.** In the VST3 and the Audio Unit nothing says that
 a filter is still loading: the earlier status shows until it is done, as
@@ -569,7 +567,7 @@ defaults play exactly as Convolver did before the settings existed.
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
 | **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
-| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays. **Manual** plays Gain. **Auto (Estimated)** plays the filter's own estimate of how much to turn it down, found by playing noise through it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe (Static)** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. When Clip-safe plays a filter far quieter than music needs, as it does a long reverb, the note under the Gain row says so and suggests Estimated, as does the log when Clip-safe is chosen. |
+| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays. **Manual** plays Gain. **Auto (Estimated)** plays the filter's own estimate of how much to turn it down, worked out from how loud noise would come out of it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe (Static)** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. When Clip-safe plays a filter far quieter than music needs, as it does a long reverb, the note under the Gain row says so and suggests Estimated, as does the log when Clip-safe is chosen. |
 | **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
@@ -618,36 +616,19 @@ Which Gain mode to choose:
   96 kHz), so automating them does not click. Latency cannot be automated,
   except in LV2 hosts built on JUCE, which automate it anyway; each change
   leaves a gap ([latency and tail](#latency-and-tail)).
-- **Gain mode** cannot be automated either. A change fades like Gain.
-  Estimated needs a moment for a long filter (under half a second
-  for a 10-second stereo filter, about a second and a half for 30 seconds,
-  and more for longer ones: about 6 seconds for 60 seconds and 20 for
-  120 seconds on a Linux cloud machine;
-  [measurements](../develop/load-timing.md#a-hosts-playback-start)):
-  until it is ready, Estimated plays the
-  Clip-safe figure, then fades to its own. The plug-in finds it on a thread
-  of its own (LV2 when Estimated is chosen or a file loaded: in the host's
-  worker), so neither choosing Estimated nor opening a project waits
-  for it: instances of different filters find theirs at the same time, up to
-  one per processor and the rest in turn, and instances of the same filter share one search. When the host starts
-  the plug-in it waits for the estimate first, so an export plays
-  Estimated's own figure from its first sample, and the log names that
-  figure. While the host renders
-  offline, the VST3 plug-in also waits when a project is restored; in LV2
-  hosts that run the plug-in's worker inside an offline render (Ardour
-  does), choosing Estimated or a file there plays its estimate from the
-  next block. Otherwise, Estimated chosen during a render plays the
-  Clip-safe figure until the estimate is ready. The plug-in remembers the
+- **Gain mode** cannot be automated either. A change fades like Gain,
+  and plays at once: the plug-in works out both figures when it loads a
+  filter, in under half a second even for a two-minute true-stereo one,
+  so an export plays the chosen figure from its first sample, and the log
+  names it. The plug-in remembers the
   figures of the 64 filters it used most recently while the host runs: another
   instance of the same filter, the same project reopened, or Audacity's
   next Play (which starts a fresh plug-in each time) uses the figures
-  already found, the estimate included, without the wait. Each plug-in
+  already found. Each plug-in
   format keeps its own, so a VST3 and an Audio Unit instance in one host
   do not share them. Every filter with a Clip-safe
   figure has an estimate too; one too loud for both plays silence, and
-  the log and window say so. In LV2,
-  without the host's worker thread, Estimated plays the Clip-safe figure
-  until the host next starts the plug-in. An LV2 preset saved before this
+  the log and window say so. An LV2 preset saved before this
   setting existed has no Gain mode, so loading it leaves the mode as it is.
 - The host saves the settings in the project and in presets it saves itself.
   A preset made by `convolver-preset` holds the filter only, so loading it
@@ -943,11 +924,10 @@ Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. It also shows for a kept filter that does not
 fit the session's rate or channels (Mismatch in the other formats), which
 plays silence. Loading is shown while the newest file choice
-is being loaded. While a new Latency is applied or the estimate is
-found, the filter plays on and the port stays at Active; the host's log
-says so (`Latency 256 frames chosen; the plug-in keeps 0 frames while a
-processor for it is built.`, `Finding the filter's estimate for
-Estimated; ...`) and then what happened.
+is being loaded. While a new Latency is applied, the filter plays on and
+the port stays at Active; the host's log says so (`Latency 256 frames
+chosen; the plug-in keeps 0 frames while a processor for it is built.`)
+and then what happened.
 
 The plug-in needs the host's `urid:map` feature, and the host's worker thread
 to load files. It writes messages through the host's log, or to standard
@@ -1032,6 +1012,13 @@ differences and the one exception below:
   that project: saving the project after the refusal keeps no filter.
 - **LV2 sessions** saved before the controls existed open at the default
   settings.
+- **Gain mode Auto (Estimated).** Earlier versions found the estimate by
+  filtering one run of noise; this one works out the typical peak from the
+  filter, so a project saved in Estimated can play at another level: for
+  reverbs within about half a decibel, for the first-use crossover example
+  0.06 dB, and for narrow filters such as a steep low-pass up to about
+  2.5 dB louder, where one run of noise happened to peak high. Manual and
+  Clip-safe play as before.
 
 A project saved by this version may not open in an earlier one:
 

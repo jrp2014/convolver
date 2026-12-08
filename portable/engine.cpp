@@ -805,17 +805,6 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
           detail::check_fft_options(options);
           return std::make_unique<Impl>(c, b, fitted.resources, options, fitted.sizes);
       }()) {}
-Engine::Engine(const Configuration& c, std::size_t b, FftOptions options, std::size_t largest)
-    : impl_([&] {
-          const detail::ScopedFlushDenormals flush;
-          auto sizes = detail::partition_layout();
-          sizes.largest = largest;
-          const auto analysis = validate(c, b, sizes);
-          // Checked here too: a filter short enough for the direct sum alone
-          // makes no transform that would check them.
-          detail::check_fft_options(options);
-          return std::make_unique<Impl>(c, b, analysis, options, sizes);
-      }()) {}
 // PERF-55: starting at frame `start` of the schedule is the same as having
 // processed `start` frames of silence after a reset, with the work on them
 // skipped: the history holds no spectra of them (PERF-5), the rings and

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Time the noise estimate (estimate_attenuation(), PERF-23) for stereo or true
-// stereo filters of decaying noise, as Estimated mode and every load in that
-// mode wait for it. Only the public API, so any revision can run it.
+// Time the noise estimate (estimate_attenuation(), PERF-23; in closed form since
+// PLUG-87) for stereo or true stereo filters of decaying noise, as every
+// plug-in load waits for it. Only the public API, so any revision can run it.
 #include "convolver/engine.hpp"
 #include <chrono>
 #include <cmath>

@@ -118,7 +118,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
-| **PLUG-87** | A simpler search for Estimated's figure | Measurements, with the performance step |
 | **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
 
 ### Needs a decision
@@ -302,11 +301,6 @@ done once for all three formats:
   why each exists, a first verdict and the follow-up items PLUG-84 to
   PLUG-89 in order. **Done when** each follow-up is done or decided, and
   the plan is archived.
-- [ ] **PLUG-87 — A simpler search for Estimated's figure, if measurements
-  allow.** One queue per plug-in binary, keyed by the filter, in place of
-  a thread per instance, the cross-instance claim and the slot limit.
-  **Done when** measurements show it keeps PLUG-74's and PERF-54's results
-  and it is adopted, or they show it does not and the plan records why.
 - [ ] **PLUG-88 — Whether VST3 could be a single component.** Which hosts
   accept a single-component VST3, what happens to 1.0 projects that saved
   a controller class and its state, and how JUCE's VST3 wrapper pairs its
@@ -515,7 +509,7 @@ relevant to a convolver unless the product changes.
   tables under the same design: key shared data by coefficient content and
   the preparation settings that shape it (FFT backend, rate, partition
   layout), let simultaneous loads of one filter share one preparation, as
-  PERF-47's figure cache and PLUG-74's shared search already do for gain
+  PERF-47's figure cache already does for gain
   figures, and bound the memory kept. Channel histories, scratch, overlap,
   smoothers, bypass and old tails stay private to each instance, and lookup,
   allocation and the last release happen off the audio thread. Instances
@@ -585,8 +579,8 @@ relevant to a convolver unless the product changes.
   size is spread (`portable/partitions.cpp`): since PERF-60, `advance()`
   (`portable/engine.cpp`) calls `accumulate()` once for each run of
   partitions due at a 64-frame boundary, usually a few. Tiling inside
-  `accumulate()` reaches those runs too, but each is short, so it helps the
-  offline engine and larger Latency settings most; measure the spread
+  `accumulate()` reaches those runs too, but each is short, so it helps
+  larger Latency settings and the command line's larger blocks most; measure the spread
   blocks on their own.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine

@@ -326,21 +326,10 @@ std::string gain_words(const HostSettings& s, const FilterGains* gains) {
     if (!played)
         return "gain by " + mode +
                ": silence, as the filter's peak is beyond the range of a no-clipping figure";
-    if (s.gain_mode == GainMode::estimate && !gains->estimate_db)
-        return "gain " + figure_text(*played) +
-               " (Clip-safe, until the filter's estimate is found)";
     return "gain " + figure_text(*played) + " (" + mode + ")";
 }
 
-namespace {
-// DIAG-24: choosing Estimated again while it is chosen is no change, so it
-// would not retry.
-constexpr const char* estimate_retry =
-    "to try again, choose another Gain mode and then Auto (Estimated), or load the filter again.";
-} // namespace
-
-std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool has_filter,
-                           const std::string& why) {
+std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool has_filter) {
     auto line = std::string("Gain mode set to ") + gain_mode_name(s.gain_mode);
     if (s.gain_mode == GainMode::set)
         line += ": " + gain_words(s, &gains) + ", the Gain setting.";
@@ -357,36 +346,14 @@ std::string gain_mode_line(const HostSettings& s, const FilterGains& gains, bool
                 (gains.estimate_db ? ", which plays " + figure_text(*gains.estimate_db)
                                    : std::string()) +
                 ".";
-    if (!why.empty())
-        line += " The filter's estimate could not be found (" + why + "); " + estimate_retry;
     return line;
 }
 
-std::string estimate_not_found_line(const std::string& why) {
-    return "The filter's estimate could not be found (" + why +
-           "), so Estimated plays the Clip-safe figure; " + estimate_retry;
-}
-
-GainModeChange change_gain_mode(HostFilter& filter, const HostSettings& chosen,
-                                PlayingLookup lookup, const void* playing) noexcept {
-    std::string why;
-    try {
-        filter.estimate(chosen.gain_mode == GainMode::estimate, [&](const FilterGains& gains) {
-            if (auto* processor = lookup(playing))
-                processor->update_gains(gains);
-        });
-    } catch (const std::exception& e) {
-        try {
-            why = detail::advice_of(e).problem;
-        } catch (...) {
-        }
-    } catch (...) {
-    }
+GainModeChange change_gain_mode(const HostFilter& filter, const HostSettings& chosen) noexcept {
     GainModeChange change;
+    change.problem = filter.filter() && !applied_gain_db(chosen, filter.gains());
     try { // Best effort: out of memory for the line changes nothing else.
-        change.line = gain_mode_line(chosen, filter.gains(), filter.filter() != nullptr, why);
-        change.problem =
-            !why.empty() || (filter.filter() && !applied_gain_db(chosen, filter.gains()));
+        change.line = gain_mode_line(chosen, filter.gains(), filter.filter() != nullptr);
     } catch (...) {
     }
     return change;
@@ -439,8 +406,6 @@ std::string gain_note(const HostSettings& s, const FilterGains& gains, bool has_
         return "Each filter plays at its own figure.";
     if (!applied_gain_db(s, gains))
         return "Silence: this filter has no figure.";
-    if (s.gain_mode == GainMode::estimate && !gains.estimate_db)
-        return "Clip-safe gain plays until the filter is estimated.";
     // DIAG-31: a long reverb in Clip-safe can be tens of decibels below
     // Estimated, which sounds like silence; the box shows only the figure.
     if (s.gain_mode == GainMode::no_clipping && gains.bound_far_above_music)

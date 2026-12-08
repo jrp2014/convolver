@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Offline gain estimates; the historical engine called this "optimum attenuation".
 #include "attenuation.hpp"
-#include "bytes.hpp"
 #include "convolver/engine.hpp"
-#include "offline_engine.hpp"
+#include "denormals.hpp"
+#include "fft.hpp"
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,87 +28,15 @@ float played(float tap) noexcept {
 double attenuation_db(double peak) {
     return peak > 0 ? -20 * std::log10(peak) : 0;
 }
-// The power of two at or below a positive finite value.
-int exponent_of(double v) {
-    return std::ilogb(v);
-}
-// FFT-5: where unit_scaled() puts each level, as powers of two: a path's
-// mixed input (from the absolute sum of its input gains), its taps and the
-// loudest output (from absolute sums over routes and paths). Each leaves
-// room both ways: the mixed input's FFT, at most 2^18 points, and the sum
-// over taps and routes stay far below the largest float (2^128), and a route
-// whose gain cancels against a far louder one's on the same channel keeps
-// its gain above the smallest normal float (2^-126) unless its share is
-// below about 2^-150 of that louder route's, where float rounding loses it.
-constexpr int input_level = 32, taps_level = 0, output_level = 64;
-// FFT-5: `c` with each path's input gains, taps and output gains scaled by
-// powers of two to the levels above, and the output exactly 2^-shift times
-// `c`'s. Each stage is linear and scaling by a power of two rounds the same,
-// so the scaled run gives the same floats times 2^-shift, unless a value is
-// subnormal; but no FFT library or plan can overflow inside it, as it could
-// with coefficients near the largest float (one tap of 3e38 overflowed in
-// one build and not in others).
-Configuration unit_scaled(const Configuration& c, int& shift) {
-    // Absolute sums, so cancellation between routes or paths cannot hide a
-    // large intermediate value.
-    const auto absolute_sum = [](const auto& values, auto value) {
-        double total = 0;
-        for (const auto& v : values)
-            total += std::abs(static_cast<double>(value(v)));
-        return total;
-    };
-    std::vector<double> inputs(c.paths.size()), taps(c.paths.size());
-    std::vector<double> outputs(c.output_channels);
-    for (std::size_t p = 0; p < c.paths.size(); ++p) {
-        const auto& path = c.paths[p];
-        inputs[p] = absolute_sum(path.inputs, [](const Route& r) { return r.gain; });
-        taps[p] = absolute_sum(path.impulse, [](float v) { return played(v); });
-        for (const auto& r : path.outputs)
-            outputs[r.channel] += inputs[p] * taps[p] * std::abs(r.gain);
-    }
-    double level = 0;
-    for (const double l : outputs)
-        level = std::max(level, l);
-    Configuration scaled = c;
-    shift = level > 0 ? exponent_of(level) - output_level : 0;
-    for (std::size_t p = 0; p < c.paths.size(); ++p) {
-        auto& path = scaled.paths[p];
-        if (!(inputs[p] > 0 && taps[p] > 0)) {
-            // Silent: its output is zero at any scale. ROBUST-12: its taps
-            // are zeroed too. They may all be subnormal, which a CPU that
-            // does not flush them would still play, and which the engine's
-            // plan counts (so the other paths' rounding no longer depends
-            // on them); or, with no input gain, large enough that the
-            // transform overflows although nothing reaches the output.
-            std::fill(path.impulse.begin(), path.impulse.end(), 0.f);
-            continue;
-        }
-        const int in = exponent_of(inputs[p]) - input_level;
-        const int h = exponent_of(taps[p]) - taps_level;
-        for (auto& r : path.inputs)
-            r.gain = std::ldexp(r.gain, -in);
-        for (auto& v : path.impulse)
-            v = std::ldexp(played(v), -h);
-        // |gain| * inputs * taps <= level < 2^(shift + output_level + 1), so
-        // the path's output stays below 2^(output_level + 1) and the gain
-        // below 2^(output_level - input_level - taps_level + 1).
-        for (auto& r : path.outputs)
-            r.gain = std::ldexp(r.gain, in + h - shift);
-    }
-    return scaled;
-}
-} // namespace
-// Exact peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
-// out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|.
-// PERF-27: the noise gain's squares are summed in the same traversal, each
-// total in its own order, so neither figure changes.
-detail::KernelSums detail::kernel_sums(const Configuration& c) {
+// Calls visit(o, length, tap) for each output o, in order, and each input
+// feeding it, in order: tap(n), n < length, is the combined input-to-output
+// response k_oi[n], the sum over paths of out_gain * in_gain * h[n], taps
+// below the smallest normal float counting as zero. Shared paths are summed
+// in file order, so cancellation is preserved.
+template <class Visit> void visit_kernels(const Configuration& c, Visit&& visit) {
     std::vector<double> kernel; // Reuse its storage across shared channel pairs.
     std::vector<std::pair<const FilterPath*, double>> others;
-    KernelSums sums;
-    double loudest = 0; // The largest output's sum of squares.
     for (std::size_t o = 0; o < c.output_channels; ++o) {
-        double total = 0, energy = 0;
         for (std::size_t i = 0; i < c.input_channels; ++i) {
             const FilterPath* first = nullptr;
             double first_gain = 0;
@@ -136,14 +67,11 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
                 continue;
             // PERF-31: the usual one-path pair needs no temporary kernel.
             if (others.empty()) {
-                for (const float tap : first->impulse) {
-                    const double v = first_gain * played(tap);
-                    total += std::abs(v);
-                    energy += v * v;
-                }
+                const float* taps = first->impulse.data();
+                visit(o, first->impulse.size(),
+                      [taps, first_gain](std::size_t n) { return first_gain * played(taps[n]); });
                 continue;
             }
-            // Sum shared paths in file order so cancellation is preserved.
             // Release the previous pair's storage before growing: retaining
             // it during reallocation can double the peak scratch requirement.
             if (length > kernel.capacity())
@@ -156,14 +84,38 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
             add(*first, first_gain);
             for (const auto& [path, gain] : others)
                 add(*path, gain);
-            for (const double tap : kernel) {
-                total += std::abs(tap);
-                energy += tap * tap;
-            }
+            const double* taps = kernel.data();
+            visit(o, length, [taps](std::size_t n) { return taps[n]; });
         }
+    }
+}
+} // namespace
+// Exact peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
+// out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|.
+// PERF-27: the noise gain's squares are summed in the same traversal, each
+// total in its own order, so neither figure changes.
+detail::KernelSums detail::kernel_sums(const Configuration& c) {
+    KernelSums sums;
+    double loudest = 0; // The largest output's sum of squares.
+    std::size_t current = 0;
+    double total = 0, energy = 0;
+    const auto finish = [&] {
         sums.peak = std::max(sums.peak, total);
         loudest = std::max(loudest, energy);
-    }
+        total = energy = 0;
+    };
+    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+        if (o != current) {
+            finish();
+            current = o;
+        }
+        for (std::size_t n = 0; n < length; ++n) {
+            const double v = tap(n);
+            total += std::abs(v);
+            energy += v * v;
+        }
+    });
+    finish();
     sums.noise_gain = std::sqrt(loudest);
     return sums;
 }
@@ -182,112 +134,312 @@ double worst_case_peak(const Configuration& c) {
     return detail::kernel_sums(c).peak;
 }
 namespace {
-// PLUG-75: ends a stopped estimate between the stages attenuation.hpp names.
-void check_stop(const std::atomic<bool>* stop) {
-    if (stop && stop->load(std::memory_order_relaxed))
-        throw detail::EstimateStopped();
+// PLUG-87: the noise figure in closed form. The historical engine filtered
+// uniform white noise in [-1, 1) on every input for ten filter lengths and
+// took the largest |output|; each output sample is then a sum of the
+// output's taps times independent uniforms, Y = sum_k h_k U_k. Rather than
+// filter noise, this finds the level that sum exceeds about once in the
+// run, as follows.
+//
+// - Each output's taps, relative to its largest, go into a histogram of 64
+//   steps per octave over 64 octaves (smaller ones share one bin), each bin
+//   standing for its taps' root mean square, so the variance is exact.
+// - The tail P(Y > x) comes from the saddle-point (Lugannani-Rice)
+//   approximation of that sum's cumulant generating function,
+//   K(s) = sum_k log(sinh(h_k s) / (h_k s)). An output of at most eight taps
+//   has its exact distribution instead, the piecewise polynomial of a sum of
+//   uniforms, where the approximation is weakest.
+// - Samples near each other are not independent once the filter is
+//   narrowband (a subwoofer low-pass, a resonance): a peak then spans many
+//   samples, so a run holds fewer chances to peak. As Rice's formula for a
+//   Gaussian process counts them, the rate of peaks is cut to the rate of
+//   upward crossings of x, by the output itself or by its envelope,
+//   whichever is lower, from the first moments of the output's power
+//   spectrum. A broadband filter, such as a room's response or a direct
+//   sound with its reflections, crosses at every sample, so this changes
+//   nothing for it.
+// - The figure is the level whose expected count of peaks, positive and
+//   negative, over the run (ten lengths of the longest filter, at least
+//   65,536 frames, and its tail) is one: P(Y > x) * rate = 1 / (2 * frames).
+//   It is never above worst_case_peak().
+//
+// Against the median of five noise runs in double precision, it was within
+// 0.3 dB for room responses, reverbs and direct-dominated filters, within
+// 0.5 dB for low-pass and band-pass filters as narrow as 80 Hz at 48 kHz,
+// and up to 1.1 dB above for sharp resonances (the noise runs' own seeds
+// moved them by up to 1.8 dB). It takes one pass over the taps for the
+// histogram and transforms of at most 65,536 points for the spectrum.
+constexpr int octaves = 64, steps = 64;
+constexpr std::size_t histogram_bins = octaves * steps + 1;
+constexpr std::size_t few_taps = 8;
+constexpr double few_smallest = 1e-9; // Relative taps the exact form leaves out.
+constexpr std::size_t largest_transform = 65536;
+constexpr double pi = 3.14159265358979323846;
+
+// What the figure needs of one output, its taps relative to the largest.
+struct OutputShape {
+    double largest = 0;
+    std::size_t taps = 0; // Nonzero.
+    std::array<double, few_taps> few{};
+    std::size_t few_count = 0;
+    double energy = 0; // Sum of squared relative taps.
+    std::vector<double> count, squares;
+    // Sums over the power spectrum's bins, 0..pi, of w^j |K(w)|^2.
+    std::array<double, 3> moments{};
+};
+
+// The transforms the spectrum moments use, one per length.
+class Transforms {
+  public:
+    detail::RealFft& of(std::size_t n) {
+        for (auto& [length, fft] : made_)
+            if (length == n)
+                return *fft;
+        return *made_.emplace_back(n, std::make_unique<detail::RealFft>(n)).second;
+    }
+
+  private:
+    std::vector<std::pair<std::size_t, std::unique_ptr<detail::RealFft>>> made_;
+};
+
+template <class Tap>
+void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& transforms) {
+    if (s.count.empty()) {
+        s.count.assign(histogram_bins, 0);
+        s.squares.assign(histogram_bins, 0);
+    }
+    const int top = std::ilogb(s.largest);
+    for (std::size_t n = 0; n < length; ++n) {
+        const double v = std::abs(tap(n));
+        if (v == 0)
+            continue;
+        const double r = v / s.largest;
+        s.energy += r * r;
+        ++s.taps;
+        if (s.few_count < few_taps && r >= few_smallest)
+            s.few[s.few_count++] = r;
+        // The octave below the largest tap's, and 64 steps of the mantissa.
+        const auto bits = std::bit_cast<std::uint64_t>(v);
+        const int below = top - std::ilogb(v);
+        const std::size_t bin = below < octaves
+                                    ? static_cast<std::size_t>(below) * steps + ((bits >> 46) & 63)
+                                    : histogram_bins - 1;
+        s.count[bin] += 1;
+        s.squares[bin] += r * r;
+    }
+    // The power spectrum, of segments of at most 65,536 taps for a long
+    // filter; dropping their cross terms smooths it a little, which only
+    // raises the rates below.
+    const auto size = std::clamp<std::size_t>(std::bit_ceil(2 * length), 512, largest_transform);
+    auto& fft = transforms.of(size);
+    const std::size_t half = size / 2;
+    for (std::size_t start = 0; start < length; start += size) {
+        const std::size_t used = std::min(size, length - start);
+        float* time = fft.time();
+        for (std::size_t n = 0; n < used; ++n) {
+            const auto r = static_cast<float>(tap(start + n) / s.largest);
+            time[n] = std::abs(r) < std::numeric_limits<float>::min() ? 0.f : r;
+        }
+        std::fill(time + used, time + size, 0.f);
+        fft.forward();
+        const float* f = fft.frequency();
+        // DC and Nyquist count half, as the ends of 0..pi.
+        const double dc = 0.5 * double(f[0]) * f[0];
+        const double nyquist = 0.5 * double(f[size]) * f[size];
+        double m0 = dc + nyquist, m1 = pi * nyquist, m2 = pi * pi * nyquist;
+        for (std::size_t m = 1; m < half; ++m) {
+            const double power = double(f[2 * m]) * f[2 * m] + double(f[2 * m + 1]) * f[2 * m + 1];
+            const double w = pi * static_cast<double>(m) / static_cast<double>(half);
+            m0 += power;
+            m1 += w * power;
+            m2 += w * w * power;
+        }
+        s.moments[0] += m0;
+        s.moments[1] += m1;
+        s.moments[2] += m2;
+    }
 }
-void check_lengths(std::size_t lengths) {
-    if (lengths == 0 || lengths > 1000)
-        throw std::invalid_argument("attenuation noise length must be 1..1000 filter lengths");
+
+double upper_normal(double z) {
+    return 0.5 * std::erfc(z / std::sqrt(2.0));
 }
-// The estimate of a filter both entry points below have validated, once
-// each: the public one before its worst-case peak, the other for a caller
-// that has not (cheap beside the noise run here).
-AttenuationEstimate estimate_validated(const Configuration& c, double worst_peak,
-                                       std::uint64_t seed, std::size_t lengths,
-                                       const std::atomic<bool>* stop = nullptr) {
+// exp(-z^2 / 2) / upper_normal(z), for z >= 0, without underflow.
+double density_ratio(double z) {
+    if (z < 25)
+        return std::exp(-0.5 * z * z) / upper_normal(z);
+    const double r = 1 / (z * z);
+    return std::sqrt(2 * pi) * z / (1 - r + 3 * r * r);
+}
+// The share of samples beyond z standard deviations that start a new peak:
+// Rice's rate of upward crossings, by the output or its envelope, over the
+// rate of samples beyond z, at most 1.
+double peak_share(const OutputShape& s, double z) {
+    const auto& m = s.moments;
+    if (!(m[0] > 0))
+        return 1;
+    const double mean = m[1] / m[0], square = m[2] / m[0];
+    const double crossings = std::sqrt(square) / (2 * pi);
+    const double envelope = z * std::sqrt(std::max(square - mean * mean, 0.0)) / std::sqrt(2 * pi);
+    return std::min(1.0, density_ratio(z) * std::min(crossings, envelope));
+}
+
+// P(sum a_k U_k > x) exactly, for a few taps a_k > 0 and x >= 0: the lower
+// tail of the sum of uniforms on [0, 2 a_k] at total - x, so the terms do
+// not cancel where the figure needs them.
+double few_tail(const OutputShape& s, double x) {
+    const auto n = s.few_count;
+    double total = 0, scale = 1;
+    for (std::size_t k = 0; k < n; ++k) {
+        total += s.few[k];
+        scale *= 2 * s.few[k] * static_cast<double>(k + 1);
+    }
+    const double t = total - x;
+    if (t <= 0)
+        return 0;
+    double cdf = 0;
+    for (unsigned mask = 0; mask < (1U << n); ++mask) {
+        double shift = 0;
+        for (std::size_t k = 0; k < n; ++k)
+            if (mask >> k & 1)
+                shift += 2 * s.few[k];
+        if (const double d = t - shift; d > 0)
+            cdf += (std::popcount(mask) & 1 ? -1 : 1) * std::pow(d, static_cast<double>(n));
+    }
+    return std::clamp(cdf / scale, 0.0, 0.5);
+}
+
+struct Bin {
+    double count, tap;
+};
+// P(Y > K'(s)) by Lugannani and Rice, and K'(s).
+std::pair<double, double> saddle_tail(const std::vector<Bin>& bins, double s) {
+    double k = 0, k1 = 0, k2 = 0;
+    for (const auto& [count, h] : bins) {
+        const double t = h * s;
+        if (t < 1e-2) {
+            // Series, where the closed forms below cancel.
+            const double t2 = t * t;
+            k += count * t2 * (1 / 6.0 - t2 * (1 / 180.0 - t2 / 2835.0));
+            k1 += count * h * t * (1 / 3.0 - t2 * (1 / 45.0 - t2 * 2 / 945.0));
+            k2 += count * h * h * (1 / 3.0 - t2 * (1 / 15.0 - t2 * 2 / 189.0));
+        } else {
+            const double e = std::exp(-2 * t);
+            k += count * (t + std::log1p(-e) - std::log(2 * t));
+            k1 += count * h * ((1 + e) / (1 - e) - 1 / t);
+            k2 += count * h * h * (1 / (t * t) - 4 * e / ((1 - e) * (1 - e)));
+        }
+    }
+    const double x = k1;
+    const double w = std::sqrt(std::max(2 * (s * x - k), 0.0));
+    if (w < 1e-4)
+        return {0.5, x};
+    const double u = s * std::sqrt(k2);
+    const double density = std::exp(-0.5 * w * w) / std::sqrt(2 * pi);
+    return {upper_normal(w) + density * (1 / u - 1 / w), x};
+}
+
+// The level, relative to the output's largest tap, that its expected count
+// of peaks crosses `target` times per sample.
+double output_level(const OutputShape& s, double target) {
+    const double sigma = std::sqrt(s.energy / 3);
+    const auto rate = [&](double p, double x) { return p * peak_share(s, x / sigma); };
+    if (s.taps <= few_taps) {
+        double total = 0;
+        for (std::size_t k = 0; k < s.few_count; ++k)
+            total += s.few[k];
+        double lo = 0, hi = total;
+        for (int i = 0; i < 100; ++i) {
+            const double mid = 0.5 * (lo + hi);
+            (rate(few_tail(s, mid), mid) > target ? lo : hi) = mid;
+        }
+        return lo;
+    }
+    std::vector<Bin> bins;
+    double total = 0;
+    for (std::size_t b = 0; b < histogram_bins; ++b)
+        if (s.count[b] > 0) {
+            const double h = std::sqrt(s.squares[b] / s.count[b]);
+            bins.push_back({s.count[b], h});
+            total += s.count[b] * h;
+        }
+    // Bisect on log s: the tail falls as the saddle point s rises.
+    double lo = std::log(1e-6), hi = std::log(1e15), level = 0;
+    if (const auto [p, x] = saddle_tail(bins, std::exp(hi)); p > 0 && rate(p, x) > target)
+        return total;
+    for (int i = 0; i < 60; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        const auto [p, x] = saddle_tail(bins, std::exp(mid));
+        if (p > 0 && rate(p, x) > target) {
+            lo = mid;
+            level = x;
+        } else {
+            hi = mid;
+        }
+    }
+    return std::min(level, total);
+}
+
+// The noise figure of a validated filter whose worst_case_peak() is
+// `worst_peak`.
+double noise_peak(const Configuration& c, double worst_peak) {
+    if (!(worst_peak > 0))
+        return 0;
     std::size_t longest = 0;
     for (const auto& p : c.paths)
         longest = std::max(longest, p.impulse.size());
-    // PERF-23: a latency near the filter length, up to the offline engine's
-    // largest block, lets it sum a long filter in large blocks, which keeps
-    // the partition count, and so the cost per frame, small; the result does
-    // not depend on it beyond float rounding.
-    const auto block = std::clamp<std::size_t>(std::bit_ceil(longest), 256, 65536);
-    int shift = 0;
-    check_stop(stop);
-    // The scaled copy lives only until the engine has prepared it.
-    auto engine = [&] {
-        const auto scaled = unit_scaled(c, shift);
-        check_stop(stop);
-        return detail::OfflineEngine::make(scaled, block);
-    }();
-    check_stop(stop);
-    constexpr std::size_t chunk = 4096;
-    std::vector<float> in(chunk * c.input_channels), out(chunk * c.output_channels);
-    std::uint64_t state = seed;
-    double peak = 0;
-    bool finite_output = true;
-    const auto scan = [&](std::size_t frames) {
-        check_stop(stop);
-        for (std::size_t i = 0; i < frames * c.output_channels; ++i) {
-            finite_output = finite_output && std::isfinite(out[i]);
-            peak = std::max(peak, static_cast<double>(std::abs(out[i])));
-        }
-    };
-    // The historical engine used exactly ten filter lengths; a floor keeps short
-    // filters from being judged on a handful of samples.
+    // The historical run: ten filter lengths, at least 65,536 frames, and
+    // the filter's tail.
     constexpr std::size_t minimum_frames = 65536;
-    for (std::size_t remaining = std::max(longest * lengths, minimum_frames); remaining;) {
-        const auto frames = std::min(chunk, remaining);
-        for (std::size_t i = 0; i < frames * c.input_channels; ++i)
-            // 24 random bits: exactly representable floats in [-1, 1).
-            in[i] = static_cast<float>(detail::splitmix64(state) >> 40) * 0x1p-23f - 1.0f;
-        engine.process(std::span<const float>(in).first(frames * c.input_channels), out, frames);
-        scan(frames);
-        remaining -= frames;
+    const auto frames = static_cast<double>(std::max(10 * longest, minimum_frames) + longest);
+    std::vector<OutputShape> shapes(c.output_channels);
+    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+        for (std::size_t n = 0; n < length; ++n)
+            shapes[o].largest = std::max(shapes[o].largest, std::abs(tap(n)));
+    });
+    // The spectrum's transforms carry relative taps, so a tap's own size,
+    // up to the largest float times a gain, cannot overflow them.
+    const detail::ScopedFlushDenormals flush;
+    Transforms transforms;
+    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+        if (shapes[o].largest > 0 && std::isfinite(shapes[o].largest))
+            add_taps(shapes[o], length, tap, transforms);
+    });
+    double peak = 0;
+    for (const auto& s : shapes) {
+        if (!std::isfinite(s.largest))
+            peak = std::numeric_limits<double>::infinity();
+        else if (s.taps)
+            peak = std::max(peak, s.largest * output_level(s, 1 / (2 * frames)));
     }
-    for (auto remaining = engine.latency_frames() + engine.tail_frames(); remaining;) {
-        const auto frames = std::min(chunk, remaining);
-        engine.process({}, out, frames);
-        scan(frames);
-        remaining -= frames;
-    }
-    // std::max ignores NaN, so a non-finite output is refused here rather than
-    // reported as a smaller peak (jrp's review of 0.4.43). At unit scale it
-    // would be a fault in the convolution, not the filter's level.
-    if (!finite_output || !std::isfinite(peak))
-        throw std::overflow_error("cannot estimate the attenuation: filtering noise at unit "
-                                  "scale gave infinite or undefined output");
+    return std::min(peak, worst_peak);
+}
+} // namespace
+AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {
+    validate_configuration(c);
     AttenuationEstimate result;
     result.worst_case_peak = worst_peak;
-    result.worst_case_attenuation_db = attenuation_db(result.worst_case_peak);
-    // Back to the filter's own level, exactly. The peak cannot exceed the
-    // bound; float rounding could put it a few units above, so the bound caps
-    // it, and a filter whose bound is within the largest float always has an
-    // estimate. Only the level of the output decides overflow, in double, the
-    // same in every build: whether single-precision processing could carry
-    // the noise response, as the CLI's no-clip refuses a bound beyond it. So
-    // the estimate has a figure whenever the bound has one.
-    peak = std::min(std::ldexp(peak, shift), result.worst_case_peak);
+    result.worst_case_attenuation_db = attenuation_db(worst_peak);
+    double peak = noise_peak(c, worst_peak);
     // Output below the smallest normal float is flushed to zero while
-    // Convolver processes (PERF-15), so such a filter plays silence: 0 dB, as
-    // an unscaled run gave, rather than a gain beyond the largest float.
+    // Convolver processes (PERF-15), so such a filter plays silence: 0 dB
+    // rather than a gain beyond the largest float.
     if (peak < std::numeric_limits<float>::min())
         peak = 0;
-    if (peak > std::numeric_limits<float>::max())
+    // Only the level of the output decides overflow, in double, the same in
+    // every build: whether single-precision processing could carry the
+    // noise, as the CLI's no-clip refuses a bound beyond it. So the estimate
+    // has a figure whenever the bound has one.
+    if (!(peak <= std::numeric_limits<float>::max()))
         throw std::overflow_error(
-            "cannot estimate the attenuation: filtering full-scale noise peaks beyond the "
-            "largest single-precision value, so the filter coefficients are too large. Check "
+            "cannot estimate the attenuation: full-scale noise through the filter peaks beyond "
+            "the largest single-precision value, so the filter coefficients are too large. Check "
             "how the IR files are scaled");
     result.noise_peak = peak;
     result.noise_attenuation_db = attenuation_db(peak);
     return result;
 }
-} // namespace
-AttenuationEstimate estimate_attenuation(const Configuration& c, std::uint64_t seed,
-                                         std::size_t lengths) {
-    check_lengths(lengths);
+AttenuationEstimate estimate_attenuation(const Configuration& c) {
     validate_configuration(c);
-    return estimate_validated(c, detail::kernel_sums(c).peak, seed, lengths);
-}
-AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak,
-                                                 std::uint64_t seed, std::size_t lengths,
-                                                 const std::atomic<bool>* stop) {
-    check_lengths(lengths);
-    check_stop(stop);
-    validate_configuration(c);
-    return estimate_validated(c, worst_peak, seed, lengths, stop);
+    return detail::estimate_attenuation(c, detail::kernel_sums(c).peak);
 }
 } // namespace convolver
