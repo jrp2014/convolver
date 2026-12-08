@@ -346,7 +346,16 @@ serialized. Only `replace`, `prepare`, `publish` and `collect` may overlap audio
 processing (`prepare` and `publish` are `replace` in two steps, for an adapter
 that checks for a newer request in between). Construction,
 reconfiguration and destruction require stopped audio. Replaced engines are
-retired on the control side so FFT destruction cannot enter the callback.
+retired on the control side so FFT destruction cannot enter the callback:
+since PERF-50, one thread for the loaded library frees the filter a
+replacement published while audio plays retires, about 25 ms after its
+crossfade ends (`HostProcessor::Reclaimer`), with no control call needed.
+It runs only while a processor has such a filter still to retire, then
+returns; the last processor to go joins it, and a processor that goes
+meanwhile waits at most for one pass of freeing. A filter replaced while
+no audio plays is retired at the first callback and freed by the next
+publication or the adapter's control calls (`collect()`), as before. `native.host`'s
+`retired_filters_freed` checks both.
 The [plug-in adapter contract](plugin-contract.md#replacement-and-threads) records adapter transition timing.
 
 Keep release binaries compatible with the declared CPU baseline. Do not enable

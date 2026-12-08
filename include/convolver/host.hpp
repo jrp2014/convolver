@@ -1267,7 +1267,14 @@ class HostProcessor {
     };
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
-    void collect() noexcept; // Retire old FFT plans off-thread.
+    // Frees the filters the audio thread has retired, off it. PERF-50: a
+    // thread shared by the processors of the loaded library does this
+    // shortly after each replacement's crossfade too, so a replaced filter
+    // is not held until a control call; adapters still call it where they
+    // already hold the control side.
+    void collect() noexcept;
+    // PERF-50: whether a retired filter is waiting to be freed. Any thread.
+    bool has_retired() const noexcept;
     void reset() noexcept;
     void set_bypass(bool) noexcept;
     // PLUG-10, audio thread, like set_bypass: the gain in decibels (clamped
@@ -1392,6 +1399,7 @@ class HostProcessor {
 
   private:
     struct Impl;
+    class Reclaimer; // PERF-50.
     std::unique_ptr<Impl> impl_;
     std::uint64_t serial_;
 };

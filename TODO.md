@@ -573,31 +573,6 @@ relevant to a convolver unless the product changes.
   untiled against 346,000 to 394,000 tiled); not adopted. **Worth doing
   when** a measurement on Apple silicon, whose L1 data cache is larger,
   or another CPU shows a gain.
-- [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
-  After a live replacement or watched-file reload, the replaced engine
-  stays allocated until the host saves state or another filter loads.
-  On 29 November 2026, an Apple M5 Max running the 0.22.17 Release libraries
-  replaced one 30 s stereo filter with another at 48 kHz, with zero latency
-  and 4,096-frame callbacks. After the replacement warmed up,
-  `HostProcessor::collect()` reduced live heap from 102.01 to 56.60 MiB
-  with PFFFT (45.41 MiB reclaimed) and from 105.60 to 58.39 MiB with
-  Accelerate (47.21 MiB reclaimed). The process footprint stayed about
-  the same immediately after collection. #424 freed it after the 5.3 ms crossfade,
-  but it was reverted before the first signed preview: LV2's collect
-  request, queued from `run()`, was often still queued when a host that
-  drops its queue closed the plug-in, so `cleanup()` waited its full
-  100 ms for it, and `lv2.lifecycle` timed out at 600 s in every Linux
-  candidate run. A new design must not make a close wait for a request
-  that only frees memory, for example by freeing in `deactivate()` and
-  asking the worker only when nothing else will. A delay before asking
-  is not enough: a host can stop with the request still queued (jrp, 29
-  November 2026). **Done when** two acceptance tests pass: with the window
-  closed and playback continuing, the old engine is freed off the audio
-  thread and the replacement plays correctly; with the host stopping
-  immediately after the swap and dropping queued work, closing completes
-  without the 100 ms wait. Also: the engine is freed promptly in all three
-  formats, and `lv2.lifecycle` takes about as long as before (9 s on the
-  Linux candidate).
 - [ ] **PERF-68 — Smoother callbacks for a lone instance.** PERF-55
   spread the costliest callbacks of instances playing together, but one
   instance's costliest callback is still the one before each

@@ -10,16 +10,21 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace convolver {
@@ -79,6 +84,99 @@ struct Instance {
     }
 };
 } // namespace
+// PERF-50: frees the filters the processors' audio threads retire (a
+// replaced filter once its crossfade ends), off the audio thread and
+// without waiting for a control call, so a replaced engine does not stay
+// allocated until the host saves or another filter loads. One thread for
+// the loaded library: a publication made while audio plays starts it, it
+// looks every `period` while any processor still has a filter to retire,
+// and then it returns, so a library loaded and closed many times (as
+// lv2.lifecycle does) seldom pays for it. The last living processor joins
+// it, so no thread outlives the library, and a close waits at most for one
+// pass of freeing, never for a queued request (#424 made LV2's close wait
+// for one). If the thread cannot start, the control side's collect() calls
+// still free them, as before.
+class HostProcessor::Reclaimer {
+  public:
+    static Reclaimer& shared() noexcept {
+        static Reclaimer reclaimer;
+        return reclaimer;
+    }
+    ~Reclaimer() {
+        std::unique_lock lock(mutex_);
+        stop(lock);
+    }
+    Reclaimer(const Reclaimer&) = delete;
+    Reclaimer& operator=(const Reclaimer&) = delete;
+    // Control side, at construction and destruction.
+    void enter() noexcept {
+        const std::lock_guard lock(mutex_);
+        ++living_;
+    }
+    void leave(const Impl* impl) noexcept {
+        std::unique_lock lock(mutex_);
+        std::erase(watched_, impl);
+        if (--living_ == 0)
+            stop(lock);
+    }
+    // Control side, after a publication: `impl` has a filter to retire.
+    void watch(Impl* impl) noexcept {
+        const std::lock_guard lock(mutex_);
+        if (std::find(watched_.begin(), watched_.end(), impl) == watched_.end()) {
+            try {
+                watched_.push_back(impl);
+            } catch (...) { // Out of memory: collect() still frees it.
+                return;
+            }
+        }
+        start();
+        wake_.notify_one();
+    }
+
+  private:
+    Reclaimer() = default;
+    static constexpr std::chrono::milliseconds period{25};
+    void run() noexcept;
+    // Under the lock: a thread for the watched processors, unless one runs.
+    void start() noexcept {
+        if (running_)
+            return;
+        // A thread that ran out of work has returned, or is returning
+        // without the lock, so joining it here takes no time.
+        if (worker_.joinable())
+            worker_.join();
+        try {
+            worker_ = std::thread([this] { run(); });
+            running_ = true;
+        } catch (...) { // No thread (or no memory): collect() still frees them.
+            watched_.clear();
+        }
+    }
+    // Under the lock: ends the thread and waits for it (outside the lock,
+    // as it takes the lock to see `stopping_`).
+    void stop(std::unique_lock<std::mutex>& lock) noexcept {
+        if (!worker_.joinable())
+            return;
+        stopping_ = true;
+        wake_.notify_one();
+        auto worker = std::move(worker_);
+        lock.unlock();
+        worker.join();
+        lock.lock();
+        stopping_ = false;
+        // A processor built meanwhile may have asked for it.
+        if (!watched_.empty())
+            start();
+    }
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::vector<Impl*> watched_;
+    std::size_t living_ = 0;
+    // The thread has work or is waking for it; once nothing is watched it
+    // returns, so the last processor to go seldom has to wait for it.
+    bool stopping_ = false, running_ = false;
+    std::thread worker_;
+};
 struct HostProcessor::Impl {
     struct Prepared {
         Engine engine;
@@ -131,6 +229,21 @@ struct HostProcessor::Impl {
     // is published, so this one is alive for update_gains().
     Prepared* latest = nullptr;
     std::atomic<Prepared*> pending{nullptr}, retired{nullptr};
+    // PERF-50: publications publish() replaced while still pending (the
+    // control side writes), and filters retired (whoever retires them).
+    // Every other publication is adopted, which retires the filter it
+    // replaces exactly once, so the retirements to come are published -
+    // dropped - retirements.
+    std::atomic<std::uint64_t> dropped{0}, retirements{0};
+    // Whether nothing more will be retired and what was retired has been
+    // freed. `dropped` before `published`, which publish() counts first, so
+    // a publication in progress only makes it later.
+    bool settled() const noexcept {
+        const auto lost = dropped.load(std::memory_order_acquire);
+        const auto made = published.load(std::memory_order_acquire);
+        return retirements.load(std::memory_order_acquire) + lost == made &&
+               !retired.load(std::memory_order_acquire);
+    }
     std::atomic<std::size_t> tail{0};
     std::atomic<std::uint64_t> published{0}; // Publications so far (control writes).
     // DIAG-1: HostFaults, counted by the audio thread and read anywhere.
@@ -204,6 +317,29 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> silence_through{0};
     bool bypass = false;
     bool started = false; // Audio processed since construction or reset.
+    // PERF-50: `started`, for the control side. A filter published while
+    // no audio plays is installed at the first callback, retiring the one
+    // it replaces then, so only one published while audio plays is retired
+    // later (after its crossfade) and needs the reclaimer.
+    std::atomic<bool> playing{false};
+    // PERF-50: counted among the living processors from here until the
+    // destructor's first line; declared last, so a constructor that throws
+    // leaves too.
+    struct Registration {
+        Impl* impl;
+        explicit Registration(Impl* i) noexcept : impl(i) {
+            Reclaimer::shared().enter();
+        }
+        ~Registration() {
+            leave();
+        }
+        Registration(const Registration&) = delete;
+        Registration& operator=(const Registration&) = delete;
+        void leave() noexcept {
+            if (impl)
+                Reclaimer::shared().leave(std::exchange(impl, nullptr));
+        }
+    } registration{this};
     Impl(const Configuration& c, bool has_dry, const FilterGains& gains, std::size_t maximum_,
          std::size_t block_, const HostSettings& settings, std::size_t inputs_)
         : rate(c.sample_rate), inputs(std::max(inputs_, c.input_channels)),
@@ -262,6 +398,7 @@ struct HostProcessor::Impl {
         }
     }
     ~Impl() {
+        registration.leave(); // The reclaimer no longer reads this one.
         delete current;
         delete previous;
         delete pending.load();
@@ -291,7 +428,15 @@ struct HostProcessor::Impl {
         prepared->number = published.load(std::memory_order_relaxed) + 1;
         published.store(prepared->number, std::memory_order_release);
         latest = prepared.get();
-        delete pending.exchange(prepared.release(), std::memory_order_acq_rel);
+        if (auto* replaced = pending.exchange(prepared.release(), std::memory_order_acq_rel)) {
+            dropped.store(dropped.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+            delete replaced;
+        }
+        // PERF-50: a filter retired later, after a crossfade, is freed by
+        // the reclaimer; one retired at the first callback is freed here at
+        // the next publication, or by the adapter's control calls.
+        if (playing.load(std::memory_order_relaxed))
+            Reclaimer::shared().watch(this);
     }
     void replace(const Configuration& c, bool has_dry, const FilterGains& gains = {}) {
         publish(prepare(c, has_dry, gains));
@@ -304,9 +449,13 @@ struct HostProcessor::Impl {
             item->next_retired = head;
         } while (!retired.compare_exchange_strong(head, item, std::memory_order_release,
                                                   std::memory_order_relaxed));
+        // After the item is linked, so settled() never misses it. reset()
+        // retires too, on whichever thread the adapter calls it.
+        retirements.fetch_add(1, std::memory_order_acq_rel);
     }
     void reset() noexcept {
         started = false;
+        playing.store(false, std::memory_order_relaxed);
         // A reset breaks the stream, so a transition in progress has nothing
         // left to fade: the newer filter plays at once, and a filter published
         // before the next audio is installed directly. The older filter is only
@@ -413,6 +562,8 @@ struct HostProcessor::Impl {
             mix = mix_target;
             gain_ramp = mix_ramp = 0;
         }
+        if (!started)
+            playing.store(true, std::memory_order_relaxed);
         started = true;
         bool invalid_input = false, invalid_output = false;
         // Bits stay set for the outputs whose samples are all zero.
@@ -602,6 +753,19 @@ struct HostProcessor::Impl {
         return true;
     }
 };
+void HostProcessor::Reclaimer::run() noexcept {
+    std::unique_lock lock(mutex_);
+    while (!stopping_ && !watched_.empty()) {
+        if (wake_.wait_for(lock, period, [&] { return stopping_; }))
+            break;
+        // Under the lock, so no processor leaves (is destroyed) meanwhile.
+        std::erase_if(watched_, [](Impl* impl) {
+            impl->collect();
+            return impl->settled();
+        });
+    }
+    running_ = false;
+}
 namespace {
 std::size_t offered_latency(std::size_t frames) {
     if (std::find(host_latencies.begin(), host_latencies.end(), frames) == host_latencies.end())
@@ -676,6 +840,9 @@ void HostProcessor::publish(Replacement&& r) noexcept {
 }
 void HostProcessor::collect() noexcept {
     impl_->collect();
+}
+bool HostProcessor::has_retired() const noexcept {
+    return impl_->retired.load(std::memory_order_acquire) != nullptr;
 }
 void HostProcessor::reset() noexcept {
     impl_->reset();

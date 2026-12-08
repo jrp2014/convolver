@@ -126,6 +126,53 @@ template <class T> void numeric() {
     require(host.faults().invalid_call == 1 && host.faults().total() == 2,
             "invalid call not counted");
 }
+// PERF-50: a replaced filter is freed shortly after its crossfade ends,
+// off the audio thread and with no control call (collect()), and a processor
+// closed right after a replacement, its audio stopped and its retirement
+// never coming, closes at once instead of waiting for it.
+void retired_filters_freed() {
+    auto c = mono();
+    c.paths[0].impulse = {1};
+    HostProcessor host(filter_playback(c), 64, 8);
+    std::array<float, 64> input{}, output{};
+    input.fill(1);
+    const float* in[] = {input.data()};
+    float* out[] = {output.data()};
+    audio_thread = true;
+    host.process(in, out, 64);
+    audio_thread = false;
+    c.paths[0].impulse = {2};
+    host.replace(filter_playback(c));
+    // The Latency (8 frames), then the 256-frame crossfade: five callbacks,
+    // well within the reclaimer's first 25 ms.
+    for (int k = 0; k < 6; ++k) {
+        audio_thread = true;
+        host.process(in, out, 64);
+        audio_thread = false;
+    }
+    require(std::abs(output.back() - 2) < 1e-5, "the replacement does not play");
+    require(host.has_retired(), "the replaced filter was not retired");
+    const auto start = std::chrono::steady_clock::now();
+    while (host.has_retired() && std::chrono::steady_clock::now() - start < std::chrono::seconds(5))
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    require(!host.has_retired(), "the replaced filter was not freed without collect()");
+    audio_thread = true;
+    host.process(in, out, 64);
+    audio_thread = false;
+    require(std::abs(output.back() - 2) < 1e-5, "the replacement stops playing after freeing");
+    for (int round = 0; round < 3; ++round) {
+        const auto closing = std::chrono::steady_clock::now();
+        {
+            HostProcessor stopped(filter_playback(c), 64, 8);
+            audio_thread = true;
+            stopped.process(in, out, 64);
+            audio_thread = false;
+            stopped.replace(filter_playback(mono(.5f)));
+        }
+        require(std::chrono::steady_clock::now() - closing < std::chrono::milliseconds(500),
+                "closing waits for a retirement that never comes");
+    }
+}
 void lifecycle() {
     auto c = mono();
     c.paths[0].impulse = {0};
@@ -3377,6 +3424,7 @@ int main() {
             {"staggered_instances", staggered_instances},
             {"queued_replacements", queued_replacements},
             {"unequal_channels", unequal_channels},
+            {"retired_filters_freed", retired_filters_freed},
             {"direct_installation", direct_installation},
             {"prepared_replacements", prepared_replacements},
             {"reset_during_transition", reset_during_transition},
