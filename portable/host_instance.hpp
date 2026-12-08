@@ -62,9 +62,6 @@ class HostLines {
     template <class Text> void add_each(Text&& line, bool problem = true) noexcept {
         queue(detail::log_text(std::forward<Text>(line)), problem, true);
     }
-    // After an accepted load: the next line is queued even if it repeats an
-    // earlier one, so a later failure is logged although it was seen before.
-    void forget_last() noexcept;
     bool empty() noexcept;
     // CI-87: writes every queued line to the Convolver log as `tag`, in the
     // order queued. Lines queued by another thread while this one writes
@@ -83,8 +80,13 @@ class HostLines {
     // Out of memory, or the lock failed: the line is dropped.
     void queue(std::string line, bool problem, bool each) noexcept;
 
-    std::mutex lock_;    // lines_ and last_.
+    // Declared before lock_, which is taken under it, as the control lock is
+    // declared before HostInstance's lines: every lock taken under another
+    // lies above it in memory, so ThreadSanitizer, which may take a stack
+    // mutex at a reused address for another one, sees no cycle between two
+    // instances' locks.
     std::mutex writing_; // CI-87: held from taking lines until they are written.
+    std::mutex lock_;    // lines_ and last_.
     std::vector<Line> lines_;
     std::string last_;
 };
@@ -92,10 +94,11 @@ class HostLines {
 // PLUG-90: one plug-in instance's filter, the processor it plays, what it
 // knows of the host's configuration and its log lines, with the steps every
 // format takes with them. The adapter owns the threads and the SDK: it holds
-// the control lock (Locked) around every step below except log() and
-// write_log(), publishes the latency and tail after each step that may change
-// them, and tells its host and window. Nothing here allocates on, locks for or
-// waits on the audio thread, which reads playing and settling's played() only.
+// the control lock (Locked) around every step below except the log calls
+// (log(), log_each(), log_queued(), write_log() and take_log()), publishes
+// the latency and tail after each step that may change them, and tells its
+// host and window. Nothing here allocates on, locks for or waits on the
+// audio thread, which reads playing and settling's played() only.
 class HostInstance {
   public:
     // `max_channels`, the format's channel bound; `tag`, the instance in the
@@ -156,9 +159,6 @@ class HostInstance {
     template <class Text> void log_each(Text&& line, bool problem = true) noexcept {
         lines_.add_each(std::forward<Text>(line), problem);
     }
-    void log_again() noexcept {
-        lines_.forget_last();
-    }
     bool log_queued() noexcept {
         return !lines_.empty();
     }
@@ -207,7 +207,9 @@ class HostInstance {
     };
     Installed install(HostState next, const HostRequest&, const HostLayout& now);
     // After install() and the adapter's settings: the line that says what
-    // was loaded (accepted_line()), logged even if it repeats an earlier one.
+    // was loaded (accepted_line()). A problem it repeats under another
+    // request number is left out (HostLines::add()), as GarageBand restoring
+    // one preset five times showed; a note always differs by its number.
     void log_accepted(const Installed&, const HostLayout& now, HostRequestKind,
                       const HostSettings& settings, bool bypassed) noexcept;
     // A refused request: a failed first load plays silence rather than the

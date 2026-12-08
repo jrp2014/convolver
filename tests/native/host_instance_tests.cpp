@@ -70,7 +70,7 @@ bool has(const std::vector<HostLines::Line>& lines, const std::string& part) {
 // Which lines are queued: a repeat of the last line is left out, a problem
 // also under another request number (AU-6: GarageBand restoring one preset
 // five times), news (faults, skipped calls) each time and one line for each
-// of its lines, and anything after forget_last() even if it repeats.
+// of its lines.
 void lines_kept_and_left_out() {
     HostLines lines;
     lines.add("Request 1: loaded a.wav.", false);
@@ -87,14 +87,14 @@ void lines_kept_and_left_out() {
     lines.add_each("While audio played: one fault.");
     lines.add_each("While audio played: one fault.");
     lines.add_each("first\n\nsecond\n");
-    lines.add("second"); // Repeats the last line news left.
-    lines.forget_last();
-    lines.add("Request 4: refused b.wav.");
+    lines.add("second");                    // Repeats the last line news left.
+    lines.add("Request 4: refused b.wav."); // No longer the last line.
     const auto second = texts(lines.take());
     require(second == std::vector<std::string>{"While audio played: one fault.",
                                                "While audio played: one fault.", "first", "second",
                                                "Request 4: refused b.wav."},
-            "news was not logged each time and line by line, or forget_last() did not hold");
+            "news was not logged each time and line by line, or a repeat that was not the last "
+            "line was left out");
     require(lines.empty() && lines.take().empty(), "take() left lines queued");
 }
 
@@ -113,7 +113,6 @@ void unbuildable_lines_dropped() {
     allocations_left = 0;
     lines.add([] { return std::string(200, 'x'); });
     lines.add_each([] { return std::string(200, 'y'); });
-    lines.forget_last();
     allocations_left = 1; // The string, and not the queue's room for it.
     lines.add([] { return std::string(300, 'z'); });
     allocations_left = -1;
@@ -188,13 +187,15 @@ void loaded_and_refused() {
     require(installed.known && core.filter.filter() &&
                 installed.check == HostLoadCheck::keep_until_suited,
             "the accepted request did not load, or not with the start's configuration");
+    // Logged once: the same line again, as a host restoring one preset
+    // repeatedly gives (au.editor's GarageBand case), is left out.
     core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
     core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
     auto lines = core.take_log();
     std::size_t accepted = 0;
     for (const auto& [text, problem] : lines)
         accepted += text.find("Request ") == 0 && !problem;
-    require(accepted == 2, "an accepted load's line was not logged each time");
+    require(accepted == 1, "an accepted load's line was not logged once");
     // A filter for another rate, chosen while a suiting one plays: refused.
     core.settling.played();
     auto other = mono();

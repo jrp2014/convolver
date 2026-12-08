@@ -41,14 +41,6 @@ void HostLines::queue(std::string line, bool problem, bool each) noexcept {
     }
 }
 
-void HostLines::forget_last() noexcept {
-    try {
-        const std::lock_guard lock(lock_);
-        last_.clear();
-    } catch (...) { // The lock failed: a repeat is left out.
-    }
-}
-
 bool HostLines::empty() noexcept {
     try {
         const std::lock_guard lock(lock_);
@@ -159,7 +151,6 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
 void HostInstance::log_accepted(const Installed& installed, const HostLayout& now,
                                 HostRequestKind kind, const HostSettings& settings,
                                 bool bypassed) noexcept {
-    log_again(); // A later failure is logged even if it repeats an earlier one.
     // A restored failed load says why it plays silence (PLUG-62).
     log(
         [&] {
