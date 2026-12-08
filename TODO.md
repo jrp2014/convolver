@@ -879,6 +879,105 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **ROBUST-18 — Hardening from the 7 December code review.** 8 December
+  2026, PR #586 ([adapter contract](docs/develop/plugin-contract.md#replacement-and-threads)).
+- [x] **PLUG-87 — Estimated's figure in closed form, with no search.**
+  8 December 2026 ([settings](docs/develop/plugin-contract.md#settings)).
+- [x] **ROBUST-17 — Name the Audio Unit and LV2 calls that play no
+  filter.** 7 December 2026, PR #583: each is counted on the audio thread and
+  logged off it, and a render refused while running shows Audio fault, as
+  jrp chose for VST3 on 6 December 2026; the SDK's refusals before
+  `Render` are seen by the unit's own Render method entry
+  ([Status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log)).
+- [x] **PLUG-89 — The adapters' own flags against the shared records.**
+  7 December 2026: two duplicates merged and two copies of the worker
+  request shared; each flag that stays says why; adapter tests unchanged,
+  PR #583 ([PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-89-outcome)).
+- [x] **PLUG-86 — The status, log and audio side from one derivation.**
+  7 December 2026: one precedence drives the status, the log and the held
+  fault signal; the calls that change a failure hold the signal, PR #583
+  ([PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-86-outcome)).
+- [x] **PLUG-85 — One ordering for the newest request.** 7 December 2026:
+  `next_request()` removed; each other count stays, with its reason in the
+  code, PR #583 ([PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-85-outcome)).
+- [x] **CI-92 — Headroom for `native.engine` in slow Debug builds.**
+  7 December 2026: the limit is 300 s, as for `native.engine_stress`,
+  PR #584.
+- [x] **CI-88 — Test Windows release packages on current and older
+  Windows.** 8 December 2026: four cases in the release candidates'
+  `windows-images` job, each recorded in its job summary, PR #584.
+- [x] **CI-79 — Workflow and script steps written once.** 8 December
+  2026: pluginval, the compiler cache, test evidence and the SDK fetch
+  each have one home in `.github/actions/`, and the moved-sections anchors
+  are gone; the scripts' helpers and the REAPER Lua moved to CI-93,
+  PR #584.
+- [x] **DIAG-31 — Say when Clip-safe plays a filter far too quietly.**
+  7 December 2026, [PR #582](https://github.com/jrp2014/convolver/pull/582):
+  the Gain row note, the log line and the Theoretical peak
+  note in Clip-safe name Estimated when the bound is far above what music
+  makes through the filter
+  ([settings](docs/use/plugins.md#settings)).
+- [x] **PLUG-84 — Keep the request and judge it at each start.** 7 December
+  2026, PR #580: restored state is always kept in every format and judged
+  at each start, Mismatch plays silence, `HostBinding` and one played flag
+  removed, awaiting kept, for the reasons the
+  [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-84-outcome)
+  gives; PLUG-40's list retry goes with EDGE-1's list code.
+- [x] **PERF-55 — Smoother callbacks at small buffers.** 7 December 2026,
+  [PR #579](https://github.com/jrp2014/convolver/pull/579):
+  the p99 callback of instances playing together fell by 35–53% at
+  64-frame callbacks; a lone instance's peaks, set by its largest
+  transforms, are unchanged and moved to PERF-68
+  ([measurements](docs/develop/fft-measurements.md#staggered-instances)).
+- [x] **PERF-35 — One spectrum for a mono filter on each channel.**
+  7 December 2026, [PR #579](https://github.com/jrp2014/convolver/pull/579):
+  the filter's spectra and their preparation fall by the channel count; the
+  totals fall by less, for the per-channel histories and the tap copy, which
+  stays until a measurement shows it matters
+  ([measurements](docs/develop/fft-measurements.md#one-filter-shared-by-several-paths)).
+- [x] **DOC-79 — Summarise the FFT library findings.** 6 December 2026,
+  PR #578 ([FFT backends](docs/develop/fft-backends.md)).
+- [x] **PLUG-72 — `HostFilter`'s state as one value.** 6 December 2026.
+- [x] **PLUG-71 — One live Latency change for every format.**
+  6 December 2026.
+- [x] **LV2-10 — The shared handover in LV2.** 6 December 2026.
+- [x] **CI-87 — Read the activation log reliably in `estimate_waits`.**
+  6 December 2026: the VST3 plug-in's own log queue, not a refused open
+  ([status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log)).
+- [x] **PERF-67 — Smaller load and window costs.** 6 December 2026,
+  [PR #528](https://github.com/jrp2014/convolver/pull/528)
+  ([plug-in testing](docs/develop/plugin-testing.md)).
+- [x] **DOC-78 — Bring the README, status and TODO up to date after 1.0.**
+  6 December 2026, PR #574 ([status](docs/project/status.md)).
+- [x] **CI-90 — Replace the two-PR full CI rule.** 6 December 2026,
+  PR #575 ([full CI runs](docs/develop/workflow.md#full-ci-runs)).
+- [x] **ROBUST-15 — Core code written once.** 6 December 2026,
+  [#529](https://github.com/jrp2014/convolver/pull/529)
+  ([architecture](docs/develop/architecture.md)).
+- [x] **PLUG-81 — Code the adapters and windows repeat.** The three
+  adapters share the estimate result and error wording. VST3 and the
+  Audio Unit report the libsndfile version when using that reader.
+  VST3 uses the SDK for ID-only messages and owns its Bypass text
+  conversion on the parameter. The windows share latency lookup and
+  retain their native controls and accessibility.
+- [x] **COMPAT-2 — Which released builds' files to keep from 1.0.** 6
+  December 2026, PR #571 ([files from released builds](tests/upgrade/README.md#rules)).
+- [x] **CI-80 — Test and build code written once.** 6 December 2026,
+  PR #526. All existing test cases and CTest registrations are retained.
+- [x] **DOC-77 — Set the order of work after 1.0.** 6 December 2026,
+  PR #572 ([order after 1.0](TODO.md#order-after-10)).
+- [x] **CI-86 — Cut macOS minutes found by the test audit.** 6 December
+  2026, PR #562, at jrp's request
+  ([which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests)).
+- [x] **REL-1 — Production release checklist.** 6 December 2026, last PRs
+  #565 and #567; jrp published 1.0.0 the same day
+  ([production gates](docs/develop/releasing.md#production-gates)).
+- [x] **CI-89 — Warn before deleting a checked-out branch's upstream.**
+  6 December 2026 ([branch cleanup](scripts/maintenance/README.md)).
+- [x] **CI-83 — Run the Win32 VST3 build in x86 VSTHost.** 6 December
+  2026, at jrp’s request ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **DOC-76 — Show where the Windows installer puts each component.**
+  6 December 2026, PR #566 ([installation guide](docs/use/install.md#where-the-windows-installer-puts-the-files)).
 - [x] **CI-84 — Run fewer platforms on ready portable pull requests.**
   6 December 2026, PR #559, at jrp's decision
   ([portable code](docs/develop/ci.md#portable-code-on-a-ready-pull-request)).

@@ -344,9 +344,108 @@ Contents: [direction](#direction) · [releases](#releases) ·
   matrix. Full CI on `main` after code merges and the release procedure
   stay as they are; the saving is an estimate, checked by CI-85. See
   [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** jrp asked for the first batch of an outside audit of
+  the test suite and CI matrix, checked against main first. The check
+  found that its largest estimates did not hold: the secondary FFT
+  backends spend their time in tests that run audio through that backend
+  (labelling the rest would save 20 to 35 s of a 15-minute job), the
+  plug-in jobs' core suite costs under a minute of processor time in
+  Release, and CI-78 already renders each distinct upgrade file once (so
+  the upgrade folders stay, as decided for COMPAT-2). jrp chose this
+  scope: the small cuts above plus Release PFFFT and Ooura on macOS ("you
+  should not be testing PFFFT and Ooura under Debug+ASan when we are only
+  using Accelerate, for now"). Linux, whose plug-ins ship PFFFT, keeps
+  both under ASan and UBSan. From the audit's later batches he then chose
+  the three items that held up: the Audio Unit PFFFT build off pull
+  requests, the historical extraction tests on Linux only and one
+  core-only MSVC build. Its other claims did not hold: the pre-release
+  pluginval and upstream lilv canaries already skip pull requests (CI-38),
+  the repository checks cost seconds, and the load-timing tests are the
+  loading-responsiveness gate (PERF-9), which stays on pull requests.
+- **6 December 2026.** The main feature after 1.0 is a configuration list
+  that follows the host's audio format: a plug-in keeps the whole list and
+  switches to the matching entry when the host changes sample rate or
+  channel counts, without the user choosing the list again (EDGE-1). The
+  order of work: Codex's four audit pull requests (ROBUST-15, PLUG-81,
+  PERF-67, CI-80); behaviour-preserving groundwork (PLUG-72, PLUG-71,
+  LV2-10); EDGE-1 in two pull requests, the saved layout reviewed
+  by jrp first; the measured engine savings; meters, built-in presets and
+  the ranked edges; and, in free CI slots, shared workflow steps, Windows
+  package tests on current and older Windows, then fewer macOS
+  runner-minutes once the portable pull request scope has been measured.
+  Configurations in a structured format (CFG-4) and marking an unconfirmed
+  host rate (PLUG-25) move from parked to needing jrp's decision. See
+  [order after 1.0](../../TODO.md#order-after-10).
+- **6 December 2026.** The silent render after reopening that 1.0's smoke
+  test found once (ROBUST-16) is parked unless it is seen again ("park the
+  silent render issue for now, unless we encounter it again"), and the
+  Windows log flake (CI-87) is parked for the moment too. See
+  [parked](../../TODO.md#parked).
+- **6 December 2026.** jrp asked to maximise CI throughput ("I want
+  maximise throughput") and, after the [CI throughput
+  measurement](../archive/reviews/2026-12-06-ci-throughput.md), chose
+  "Mark ready when final": no count of pull requests or Macs before marking
+  one ready, except that a pull request needing more than one Mac waits
+  while a release or tag run's macOS jobs are queued. This replaces the
+  two full-CI pull requests at a time of 28 November 2026 and the macOS
+  count of 6 December 2026; draft-then-ready-once, grouping, the single
+  flake retry and scope-based CI stay. See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
+- **6 December 2026.** The order after 1.0 stands while jrp looks for an
+  independent tester for 1.0.0 (REL-3), a Windows user first; their
+  findings can re-rank the steps from EDGE-1 on when they come. jrp chose
+  this over pausing EDGE-1 and the PERF items until then, from an outside
+  review that suggested real users before them. See
+  [order after 1.0](../../TODO.md#order-after-10).
+- **6 December 2026.** The host and plug-in state review fits inside the
+  work on filter lists that follow the host's format: PLUG-84 is decided
+  with EDGE-1's saved layout review and is the EDGE-1 branch's own first
+  commit, so a regression from the simplification can be told apart from
+  one in list selection, and split off if it rewrites many adapter tests;
+  PLUG-85 and PLUG-86 follow EDGE-1 part 1 (jrp chose this over
+  simplifying first or reviewing after EDGE-1). See the
+  [plan](plans/2026-12-06-plug-83-host-state-review.md#order-and-how-it-fits-edge-1).
+- **6 December 2026.** The review's aim (jrp): "to increase robustness,
+  maintainability and performance, while also keeping the user informed of
+  any issues, rather than just giving empty or generic diagnostics". A
+  simplification keeps or improves what the Status, the window and the log
+  say.
+- **6 December 2026.** PERF-35, then PERF-55, run beside EDGE-1 part 1
+  instead of after EDGE-1, because they are the engine savings users notice
+  and touch only the engine: PERF-35 first, as it is bit-identical, then
+  PERF-55's measurements and design for jrp, since smoothing callback peaks
+  across instances is not bit-identical. PERF-7, PERF-8 and PERF-34 save
+  fractions of a percent of a core on workloads already at 0.3 to 2% and
+  follow later. See [order after 1.0](../../TODO.md#order-after-10).
 
 ## Releases
 
+- **6 December 2026.** The published 1.0.0 replaces the signed 0.22.87 as
+  the baseline for the checks left: they run on its exact files, since
+  the 5 December decision has them follow 1.0. Results recorded on earlier builds
+  stay as records of those builds. This supersedes the 5 December choice of
+  0.22.87, which moved, with the 30 November choice of 0.22.33, to the
+  [superseded decisions](../archive/releases/2026-11-20-superseded-decisions.md).
+  See [checks left](status.md#checks-left-before-publication).
+- **6 December 2026.** After 1.0 the version bot still tags every source
+  change merged to `main` with the next patch number: a tag identifies a
+  revision, not a release, and the release-notes merge still makes the tag
+  a release is built from. jrp kept this rather than tag only releases. See
+  [source versions](../develop/versioning.md).
+- **6 December 2026.** 1.0.0's release page is shortened to its downloads,
+  guides, what changed and current limitations, pointing to 0.23.2's notes
+  for preview-era checks and caveats; the notes as published are
+  [archived](../archive/releases/2026-12-06-1.0.0-notes.md).
+- **6 December 2026.** jrp authorized 1.0 after his smoke test of the
+  signed candidate, choosing to ship with the one silent render after
+  reopening in REAPER filed as ROBUST-16 and named in the release notes,
+  rather than investigate it first. The same day he chose to have the
+  notes list as not verified the upgrades no check ran on the shipped
+  files (the Windows installers and every ZIP but the Macs', whose
+  installers' upgrades count for them) and the ZIPs' uninstall, which the
+  release policy now lets those files ship without, and asked for plainer
+  words for both in the generated notes. See
+  [the 1.0.0 release evidence](../archive/reviews/2026-12-06-release-evidence-1.0.0.md).
 - **5 December 2026.** For 1.0, jrp: "I would not prioritise
   backward compatibility at this stage, which is really just a beta, until
   we have had many more external users." 1.0 makes no promise that
@@ -1409,6 +1508,41 @@ Contents: [direction](#direction) · [releases](#releases) ·
   instance still passes audio. A refused replacement keeps "Load failed,
   previous filter kept". See
   [status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+- **5 December 2026.** A plug-in user chooses a filter list once; Convolver
+  selects the appropriate filter as the host changes sample rate or channel
+  counts, and saves the complete usable list with the project. No new
+  user-facing settings or modes. Refuse incomplete or oversized lists as a
+  whole with a clear explanation, keeping the previous filter; choosing an
+  individual configuration remains an explicit recovery route. Implement
+  after 1.0. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+- **5 December 2026.** When no entry in the accepted list fits the host
+  and the list includes a crossover (a retained filter with unequal input
+  and output counts), the plug-in stays silent, even with its bypass on
+  or Mix set fully dry. This prevents unfiltered audio reaching crossover
+  outputs. Keep the list. Tell the user why bypass is silent and which
+  sample rate and channel counts would select an entry.
+- **6 December 2026.** Restored state: "always keep valid restored state
+  and judge it against the host's live format". Malformed, unreadable or newer state is still refused at once, and
+  a file chosen in Convolver's own window while the host plays can still be
+  refused. The cost jrp accepted: a wrong-rate preset from the host's
+  preset menu while a filter plays switches to Mismatch (silent) instead of
+  being refused. Replaces the rule of 13 November 2026 that refused
+  restored state once the host's settings counted as known. See the
+  [adapter contract](../develop/plugin-contract.md#loading-and-failure).
+- **6 December 2026.** "Make Mismatch play pure silence (same as Load
+  failed)": a kept filter that does not suit the host has no dry share,
+  and Convolver's own bypass is silent too, with the reason shown; the
+  user can use the host's own effect bypass. This generalises the EDGE-1
+  crossover rule of 5 December 2026 to every kept filter, and replaces
+  PLUG-42 and PLUG-44's dry share for a kept filter (21 November 2026) and
+  the rule of 7 November 2026 that both counts be equal. See
+  [bypass](../develop/plugin-contract.md#bypass).
+- **7 December 2026.** LV2 keeps valid restored state that does not suit
+  the instance too: it plays silence, logs the mismatch and shows Load
+  failed on the `status` port, and saving keeps the filter, so a session
+  opened at another rate never loses it. A file given through `patch:Set`
+  is still refused. One rule across the three formats. See the
+  [adapter contract](../develop/plugin-contract.md#loading-and-failure).
 
 ## Identities and file formats
 
@@ -1553,6 +1687,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   supplies the speaker map" (jrp), replacing `--speaker-map config`; before
   1.0 the old spelling is not kept. See
   [speaker labels](../use/command-line.md#speaker-labels).
+- **5 December 2026.** Extend the existing versioned plug-in state for
+  ordered portable filter lists. Retain backward compatibility and the
+  existing 64 MiB limit, including the 4 KiB reservation for settings and
+  name. The exact wire layout remains to be specified and reviewed before
+  implementation. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+- **7 December 2026.** Saved configuration lists use host state version 6,
+  as proposed: written only for a list of two or more entries kept (a list
+  that keeps one is saved as versions 1 to 5, which 1.0 reads), at most 256
+  entries, and each entry labelled with its file name, at most 255 bytes,
+  without folders. Which entry plays is never saved. See the
+  [state format](../develop/plugin-state-format.md#host-state).
 
 ## Configuration and sound
 
@@ -1677,6 +1822,34 @@ were recorded in the repository; this log is their first written record.
   with real legacy files, an explicit conversion option is the way to
   consider, not a guess (jrp, accepting an external review of text
   encoding). See [configuration](../use/configuration.md).
+- **6 December 2026.** Check the requested speaker map with libsndfile before
+  opening the real output. Refusing a map preserves both an existing file and
+  the absence of a new one (jrp, ROBUST-15).
+- **7 December 2026.** Instances playing at the same time are staggered by
+  their order, accepting that an instance beside others differs from the
+  command line by float rounding (about 1e-7, inside the 1e-5 of the PLUG-2
+  and COMPAT-1 comparisons). Staggering by filter was rejected because
+  tracks often share a filter, and moving only the forward transforms and
+  multiply-adds (bit-identical) because the inverse transforms that make
+  most of each peak would stay aligned. The order is each instance's place
+  among those living at that moment, not a running count, so a lone
+  instance, and every fresh instance a test compares with the command
+  line, is not shifted. jrp also offered, as optional, keeping offline
+  renders unshifted so that a bounce of several instances nulls against
+  the command line, and said plain staggering by order was completely
+  fine; plain staggering was kept, so such a bounce matches within
+  rounding.
+- **8 December 2026.** Gain mode Estimated and `--gain-db auto` find the
+  noise estimate in closed form, replacing the noise run and the
+  background search (jrp chose "Options 1-4 in order" on the code review's
+  card, whose first option said the figure moves by up to about 1 dB).
+  The measurements found narrow filters moving further than that, from
+  about 1.6 dB quieter to 2.3 dB louder among those measured, towards the median of many noise
+  runs; jrp accepted that on 8 December 2026 ("I'm fine with that"). Manual stays the default Gain mode. Projects saved
+  in Estimated play at
+  the new figure; the upgrade check compares them after taking out the
+  level change, up to 1 dB, rather than editing the retained files. See
+  [settings](../develop/plugin-contract.md#settings).
 
 ## Diagnostics
 
@@ -1754,6 +1927,15 @@ were recorded in the repository; this log is their first written record.
   says that it is within the limit, then prints `Match`, rather than a
   warning before the match. That keeps the measured difference visible and
   the verdict clear.
+- **6 December 2026.** A VST3 host's call that does not match its setup
+  shows Audio fault, as an Audio Unit host's does, rather than only
+  returning an error ("Yes, show the Audio fault, too"). See
+  [Status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+- **7 December 2026.** After a user's report that Clip-safe made a long
+  reverb inaudible, which measurement showed was the correct −37.9 dB cut,
+  jrp chose to explain the cut in the plug-in (a note under the Gain row)
+  rather than only reply to the user or wait for more diagnostics. See
+  [settings](../use/plugins.md#settings).
 
 ## Licences and dependencies
 

@@ -50,12 +50,13 @@ pre-commit runs it whenever the file changes.
   suit was refused. A filter that does not suit (Mismatch) now plays silence
   at any Mix and with Convolver's own bypass on ([when a filter does not
   fit]({docs}/plugins.md#when-a-filter-does-not-fit)).
-- Auto (Estimated) works its figure out at once, in milliseconds instead of
-  seconds, and plays it from the start, with no moment at the Clip-safe
-  level. The figure is now the typical peak of many runs of noise rather
+- Auto (Estimated) works its figure out when the filter loads, in under a
+  second even for a long reverb (it took seconds), and plays it from the
+  start, with no moment at the Clip-safe level. The figure is now the typical peak of many runs of noise rather
   than one run's, so a filter in Estimated, or rendered with
   `--gain-db auto`, plays at another level than in 1.0.0: reverbs within
-  about 0.4 dB, narrow filters by up to about 2 dB. Manual and Clip-safe
+  about 0.4 dB, narrow filters by up to about 2 dB (from 1.6 dB quieter
+  to 2.3 dB louder among those measured). Manual and Clip-safe
   are unchanged ([settings]({docs}/plugins.md#settings)).
 - Clip-safe says when it plays a filter far quieter than music needs, as it
   does a long reverb, and suggests Estimated.
