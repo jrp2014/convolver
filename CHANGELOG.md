@@ -568,10 +568,13 @@ yet folded in are in [`changes/`](changes/README.md).
 - TODO (DOC-77): the order of work after 1.0, with the configuration list
   that follows the host's sample rate and channels (EDGE-1) as its main
   feature. See [order after 1.0](TODO.md#order-after-10).
-- CI should spend about 7 fewer macOS runner-minutes on each full run, and
-  about 3 fewer Windows minutes (an
-  estimate from the runs of 5 and 6 December 2026), without
-  dropping a test from every job
+- CI spends about 5 fewer macOS runner-minutes on each full run, and
+  about 2.5 fewer Windows minutes, without dropping a test from every job.
+  Measured on `main` (14 runs before the change, 18 after, 29 November to
+  8 December 2026): the native macOS job's PFFFT and Ooura steps fell from
+  a median 435 s to 97 s, the job itself from 1000 s to 723 s; the removed
+  Windows step took a median 157 s. The other macOS jobs changed by less
+  than their run-to-run variation
   ([which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests)):
   - The native macOS job builds PFFFT and Ooura in Release without
     sanitizers. The Mac ships neither, and native Clang on Linux still runs
