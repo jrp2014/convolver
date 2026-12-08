@@ -501,9 +501,8 @@ struct Engine::Impl {
                 const auto from = stage.offset + p * stage.block - layout.planned;
                 const auto count = std::min(stage.block, taps - from);
                 std::copy_n(impulse.data() + from, count, time_data);
-                stage.fft->forward();
                 float* spectrum = own.spectra.data() + p * 2 * stage.bins;
-                k.deinterleave(stage.fft->frequency(), spectrum, stage.bins, normalization);
+                stage.fft->forward_split(spectrum, normalization); // PERF-8.
                 finite = finite &&
                          std::all_of(spectrum, spectrum + 2 * stage.bins, detail::finite_sample);
             }
@@ -549,10 +548,8 @@ struct Engine::Impl {
         std::copy_n(mix.recent.data() + from, first_part, data);
         std::copy_n(mix.recent.data(), n - first_part, data + first_part);
         std::fill_n(data + n, n, 0.f);
-        stage.fft->forward();
-        k.deinterleave(stage.fft->frequency(),
-                       own.history.data() + (job % own.partitions) * 2 * stage.bins, stage.bins,
-                       1.f);
+        // PERF-8: straight into the history's split form.
+        stage.fft->forward_split(own.history.data() + (job % own.partitions) * 2 * stage.bins, 1.f);
         if (own.valid < own.partitions)
             ++own.valid;
     }
@@ -560,8 +557,7 @@ struct Engine::Impl {
         return std::min(filters[path.filter].stages[s].partitions, mixes[path.mix].stages[s].valid);
     }
     void inverse(Stage& stage, const Path& path, std::size_t job) noexcept {
-        k.interleave(stage.re.data(), stage.im.data(), stage.fft->sum(), stage.bins);
-        stage.fft->inverse();
+        stage.fft->inverse_split(stage.re.data(), stage.im.data()); // PERF-8.
         const float* data = stage.fft->time();
         const std::size_t ring = ring_mask + 1;
         const auto at = static_cast<std::size_t>(job * stage.block + stage.offset);

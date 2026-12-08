@@ -96,10 +96,11 @@ FftScratch::FftScratch(std::size_t max_length)
 
 struct RealFft::Impl {
     FftScratch owned; // Owned scratch outlives plans, including on exceptions.
+    std::size_t n = 0;
     float* time = nullptr;
     float* spectrum = nullptr;
     Plan forward, inverse;
-    explicit Impl(std::size_t n, FftOptions options, FftScratch* scratch) {
+    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         const auto flags = planning_flags(options);
         FftScratch* active = scratch;
         if (!active) {
@@ -140,6 +141,16 @@ void RealFft::forward() noexcept {
 }
 void RealFft::inverse() noexcept {
     fftwf_execute(impl_->inverse.value);
+}
+// PERF-8: the plans write and read an interleaved spectrum (kept so that
+// saved wisdom still matches), so these split it as the engine did.
+void RealFft::forward_split(float* to, float scale) noexcept {
+    forward();
+    split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
+}
+void RealFft::inverse_split(float* re, float* im) noexcept {
+    join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
+    inverse();
 }
 } // namespace detail
 } // namespace convolver

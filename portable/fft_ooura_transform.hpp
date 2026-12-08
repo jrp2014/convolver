@@ -39,6 +39,38 @@ class OouraTransform {
         frequency[n] = work_[1];
         frequency[n + 1] = 0;
     }
+    // PERF-8: forward() then kernels' deinterleave into `to` (n/2 + 1 real
+    // parts, then as many imaginary parts, each times `scale`), bit for
+    // bit, transformed in place in `time`, so neither the copy into the
+    // work buffer nor the interleaved spectrum is needed.
+    void forward_split(float* time, float* to, float scale) noexcept {
+        const auto n = static_cast<std::size_t>(n_);
+        const auto bins = n / 2 + 1;
+        ooura::rdft(n_, 1, time, const_cast<int*>(tables_->bit_reversal.data()),
+                    const_cast<float*>(tables_->twiddles.data()));
+        const float nyquist = time[1], zero = 0;
+        to[0] = time[0] * scale;
+        to[bins] = zero * scale;
+        for (std::size_t k = 1; k < n / 2; ++k) {
+            to[k] = time[2 * k] * scale;
+            to[bins + k] = -time[2 * k + 1] * scale;
+        }
+        to[n / 2] = nyquist * scale;
+        to[bins + n / 2] = zero * scale;
+    }
+    // PERF-8: inverse() of the split spectrum re, im (n/2 + 1 bins each),
+    // bit for bit, without the interleaved spectrum.
+    void inverse_split(const float* re, const float* im, float* time) noexcept {
+        const auto n = static_cast<std::size_t>(n_);
+        time[0] = 2 * re[0];
+        time[1] = 2 * re[n / 2];
+        for (std::size_t k = 1; k < n / 2; ++k) {
+            time[2 * k] = 2 * re[k];
+            time[2 * k + 1] = -2 * im[k];
+        }
+        ooura::rdft(n_, -1, time, const_cast<int*>(tables_->bit_reversal.data()),
+                    const_cast<float*>(tables_->twiddles.data()));
+    }
     // Canonical bins to n times the n time samples, transformed in place in
     // `time`; `spectrum` is left as it was.
     void inverse(const float* spectrum, float* time) noexcept {

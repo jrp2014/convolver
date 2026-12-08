@@ -129,5 +129,15 @@ void RealFft::inverse() noexcept {
     in[1] = in[s.n];
     pffft_transform_ordered(s.setup.get(), in, s.time, s.work, PFFFT_BACKWARD);
 }
+// PERF-8: PFFFT's ordered transform writes an interleaved spectrum, so these
+// split it as the engine did.
+void RealFft::forward_split(float* to, float scale) noexcept {
+    forward();
+    split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
+}
+void RealFft::inverse_split(float* re, float* im) noexcept {
+    join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
+    inverse();
+}
 } // namespace detail
 } // namespace convolver
