@@ -58,4 +58,4 @@
 ## Done
 
 - [x] **ROBUST-18 — Hardening from the 7 December code review.** 8 December
-  2026, PR #NNN ([adapter contract](../docs/develop/plugin-contract.md#replacement-and-threads)).
+  2026, PR #586 ([adapter contract](../docs/develop/plugin-contract.md#replacement-and-threads)).
