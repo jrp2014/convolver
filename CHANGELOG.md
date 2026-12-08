@@ -24,6 +24,597 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- Documentation (IO-2): how to play a filter at a sample rate it was not
+  made for: export it again from the design program, or for a reverb
+  convert a copy with a resampler and multiply it by the old rate over the
+  new one, which keeps its level, then keep the copies together in a
+  configuration list. Convolver still never resamples. See
+  [a filter for another sample rate](docs/use/configuration.md#a-filter-for-another-sample-rate).
+- Examples (EDGE-1): `examples/first-use/formats/` holds one configuration
+  list, `formats.txt`, with a filter for each of three formats: the stereo
+  example at 48 kHz, the same echoes at 96 kHz, and the crossover example
+  for two inputs and six outputs. Its 96 kHz input and expected output, and
+  the stereo and crossover examples' own, show which entry plays; packages
+  ship it with `first-use-formats.vstpreset`, the whole list as a preset.
+  See [configuration lists](docs/use/plugins.md#configuration-lists).
+- Plug-ins (EDGE-1): a configuration list is kept whole. Choosing one, or
+  loading a project or preset holding one, keeps every entry that some
+  sample rate the list names and 1 to 8 inputs and outputs would play, and
+  each time the host starts the plug-in it plays the entry for the host's
+  rate and channels, with that entry's own Clip-safe and Estimated gain. So
+  a project switched between 44.1, 48 and 96 kHz, or given other channels,
+  plays the matching filter without choosing the list again, also when
+  reopened on a computer without the list's files. The Convolver log and
+  the window's List entry line say which entry plays. See
+  [configuration lists](docs/use/plugins.md#configuration-lists).
+
+### Changed
+
+- Gain mode Auto (Estimated) and `--gain-db auto` (PLUG-87): the noise
+  estimate is worked out from the filter's taps and spectrum instead of by
+  filtering one run of noise, so it takes milliseconds instead of seconds
+  (0.17 s for a 30-second true-stereo reverb, which took 1.7 s in stereo
+  before) and comes out at the typical peak of many noise runs rather than
+  one run's. Audible effect: a filter in Estimated, or rendered with
+  `--gain-db auto`, plays at another level than before: reverbs within
+  about 0.4 dB, the first-use crossover example 0.02 dB louder, and narrow
+  filters, among those measured, from about 1.6 dB quieter (a 5 kHz
+  resonance) to 2.3 dB louder
+  (a 500 Hz low-pass; a 40 Hz band at 1 kHz 2.2 dB), where the old single
+  run happened to peak low or high. Manual and
+  Clip-safe are unchanged. See
+  [gain and attenuation](docs/use/command-line.md#gain-and-attenuation)
+  and [projects from earlier versions](docs/use/plugins.md#projects-from-earlier-versions).
+- Plug-ins (PLUG-87): choosing Estimated, or opening a project saved in
+  it, plays the filter's own figure at once in every format: no more
+  Clip-safe level for a moment while the estimate was found, no wait when
+  the host starts the plug-in, and the same render whether or not the
+  filter was used before. Status no longer shows "No estimate yet", and
+  the log no longer says the estimate is being found. See
+  [settings](docs/use/plugins.md#settings).
+- Audio Unit (ROBUST-17): a render Convolver refuses while it runs (its
+  input not connected or not fetched, missing or too many buffers, more
+  frames than the host set up, buffers that do not match the output
+  format, or an output bus it does not have) now shows Audio fault, as
+  VST3's refused calls do since ROBUST-16, and the Convolver log says how
+  often and what the last one held; before, the render failed with Status
+  and the log as in a good run.
+  See [Status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+- Audio Unit and LV2 (ROBUST-17): the Convolver log says, with how often,
+  when the host sent audio while the plug-in was not running (the Audio
+  Unit refuses it; LV2 plays silence), at the next start or stop, save or
+  load. See
+  [a plug-in plays silence](docs/use/troubleshooting.md#a-plug-in-plays-silence).
+- Plug-ins (EDGE-1): the window's Auto-Reload tooltip names lists as well
+  as `.cfg` files, and the guides say that a reloaded list is kept whole:
+  an edit to an entry that is not playing is saved with the project, and
+  the entry that plays, unchanged, plays on without a break. See
+  [the window](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-ins (DIAG-31): Clip-safe now says when it plays a filter far quieter
+  than music needs, as it does a long reverb. The note under the window's
+  Gain row reads "Plays far quieter than music needs: try Auto (Estimated).", or
+  gives Estimated's figure once it is known; the log line for choosing
+  Clip-safe adds the same advice; and the Theoretical peak note in Clip-safe
+  says the bound is rarely reached by music. Nothing that plays changes. A
+  user who chose Clip-safe to tame occasional overloads on a 7 s cathedral
+  reverb heard silence: its bound of +37.9 dB turned the reverb down by
+  37.9 dB, about 35 dB below Estimated, and only the figure in the Gain box
+  hinted why. See [settings](docs/use/plugins.md#settings).
+- Plug-ins (PLUG-84): every plug-in keeps a well-formed project or preset
+  the host restores, whatever the host's sample rate and channels, and
+  VST3 and the Audio Unit check it each time the host starts the plug-in.
+  Before, VST3 and the Audio Unit refused one that arrived after audio had
+  played, and LV2 refused it at once. So a project reopened at another
+  rate, or a preset from the host's own menu, is kept and saved, shows
+  Mismatch (Load failed on LV2's `status` port) and plays when the host's
+  settings suit it; saving an LV2 session opened at another rate no longer
+  loses its filter. An LV2 session's embedded filter for another rate
+  first gives way to its saved file, whose configuration list may have an
+  entry for the new rate. Damaged, unreadable or newer state, and a filter
+  with more channels than the plug-in takes, are still refused at once, and
+  so is a file chosen in Convolver's window (or given to LV2 through
+  `patch:Set`) that does not suit the host while it plays another filter.
+  See [when a filter does not fit](docs/use/plugins.md#when-a-filter-does-not-fit).
+- Plug-ins (PLUG-84): Mismatch, a kept filter that does not suit the host,
+  now plays silence at any Mix and with Convolver's own bypass on, as Load
+  failed does. Before, Mix's dry share and bypass passed the input where
+  the host and the filter each had as many inputs as outputs. Status reads
+  `Silent, waiting for …`, or `Silent, bypass too, waiting for …` while
+  bypassed; the host's own effect bypass still passes the track. See
+  [bypass](docs/use/plugins.md#bypass).
+- Plug-ins (EDGE-1): when no entry of a list suits the host, the list is
+  kept, plays silence and shows Mismatch, as a single filter that does not
+  suit is kept; the message lists the entries and says which rate or
+  channels would play one. Before, such a list was refused when chosen, and
+  a list chosen before the host had played was refused with "Play audio
+  once…" and read again once the window saw the host playing (PLUG-40);
+  both are gone, as the entry is now chosen at each start. A plug-in now
+  reads the whole list when it is chosen, so a list is refused if any
+  `.cfg` or IR file it names is missing or unreadable, even one after the
+  entry the host plays (before, a plug-in stopped at that entry, as the
+  command line still does), and if an entry some host would play has a
+  missing or unreadable IR file; the IRs named by a `.cfg` no host would
+  play (after one for the same rate and channels) still need not be
+  there. A list keeping more than 256 entries,
+  or none with 1 to 8 channels, is refused, saying why.
+- Plug-in state (EDGE-1): a project or preset holding a list of two or
+  more entries is saved as state version 6, which Convolver 1.0 and earlier
+  refuse as saved by a newer version; a list keeping one entry is saved as
+  that filter, as before. `convolver-preset` converts a `.vstpreset` holding
+  a list to an `.aupreset`, and refuses to make an LV2 preset from it. See
+  [plug-in presets](docs/use/presets.md).
+- Fewer dropouts with many plug-in instances at small buffers (PERF-55):
+  instances playing at the same time now spread their costliest callbacks
+  apart instead of all having them on the same callback. With eight to 32
+  instances on one host thread at 64-frame buffers, the slowest 1% of
+  callbacks took 35–53% less time on a Linux machine, and 37% less at 128
+  frames. An instance started while no other is playing plays exactly as
+  before, and exactly as the command line does; one started beside others,
+  or given a new Latency while playing, differs from it only by float
+  rounding, far below anything audible (a few times 1e-7 of the peak).
+- Less memory and quicker loading for a mono filter played on each channel
+  (PERF-35): the filter is prepared once and shared by every channel
+  instead of once per channel, with the same output bit for bit. A 30 s
+  mono reverb on a 7.1 track prepared in about half the time, held 43% less
+  memory and cost 16% less CPU on a Linux machine; on a stereo track it
+  prepared in 30% less time and a quarter less memory. Each channel still
+  keeps its own input history, as large as the filter, so totals fall by
+  less than the channel count. Any configuration
+  whose paths use the same filter shares it the same way.
+- VST3 (ROBUST-16): a call that does not match the host's setup (more
+  frames than its largest block, or other channels than it arranged) now
+  shows Audio fault, as it does in the Audio Unit, and the log says how
+  often and what the last such call held; before, the call was refused and
+  Status and the log stayed as in a good run. See
+  [Status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+- VST3 (ROBUST-16): the Convolver log says, with how often, when the host
+  sent audio while the plug-in was not running, or gave it no input or
+  nowhere to write its output, which played no filter and left Status
+  unchanged. The first of each is logged at the next save, or within ten
+  seconds while the window is open, and later ones every few minutes at
+  most and when the host starts or stops the plug-in. See
+  [a plug-in plays silence](docs/use/troubleshooting.md#a-plug-in-plays-silence).
+- Plug-in performance (PERF-67): keep the cached report on repeated Manual
+  gain-mode updates, and read fewer VST3 automation queues during audio
+  processing. Mac plug-in windows reuse unchanged Audio rows. Windows
+  VST3 windows reuse their drawing pens and brushes when painting.
+- Documentation (REL-1): the README's download links and status now point
+  to the published
+  [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) and its
+  Mac smoke test.
+- Installation guide (DOC-76): find the Windows VST3 plug-in, command-line
+  tools, examples and guides for each host and Windows architecture. See
+  [Windows installation locations](docs/use/install.md#where-the-windows-installer-puts-the-files).
+
+### Removed
+
+- Library (PLUG-87): `estimate_attenuation()` takes only the
+  configuration; its `seed` and `lengths` arguments are gone with the
+  noise run.
+
+### Fixed
+
+- VST3 (ROBUST-18): a host that calls `setProcessing(true)` on another
+  thread while audio plays could reset the filter in the middle of a block,
+  from two threads at once. It now asks for the reset, and the next block
+  carries it out before it plays, as the Audio Unit's `Reset` does.
+- VST3 (ROBUST-18): a host that terminates the plug-in without stopping it
+  first, then sends one more block, no longer crashes it; initializing it
+  again gives stereo buses, not the layout it had before.
+- VST3 (ROBUST-18): in a host that keeps parameters as 32-bit floats (such
+  as Ardour), Status showed a generic word such as "Audio fault" instead of
+  its full explanation, because the value read back did not equal the one
+  sent. Status values are now compared by the state they name.
+- LV2 (ROBUST-18): a damaged message from the host (an object too short to
+  hold its header, a path that runs past its message or a property of the
+  wrong size) could read past the end of the message. It is now ignored,
+  and the filter that plays stays.
+- Audio Unit (ROBUST-18): a preset or project restored off the main thread
+  told its property listeners on that thread; they are now told on the
+  main thread, as the unit's other notices are.
+- Windows window (ROBUST-18): a window the host destroyed without asking
+  the plug-in first (some hosts close the parent window directly) left its
+  tooltip window behind.
+- macOS window (ROBUST-18): closing the window during a slider drag now
+  ends the drag, so the host's undo history gets a whole change.
+- Plug-ins (ROBUST-18): a list that names more than ten filters, none of
+  which a plug-in can play, now names ten of them and counts the rest,
+  instead of every one (up to 4096) in one message.
+- VST3 (CI-87): a host call such as starting the plug-in could return
+  before its line was in the Convolver log, when Estimated's background
+  search, finishing at that moment, took the line to write it on its own
+  thread. Each call now returns only once its lines are written, and the
+  search writes only a line of its own. See
+  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+- README (DOC-78): the download table gives macOS 15 or later for the
+  linked 1.0.0, rather than macOS 14. See [the README](README.md).
+- Audio output (ROBUST-15): a speaker map refused by libsndfile leaves an
+  existing destination intact and a new destination absent.
+
+### For contributors
+
+- Plug-ins (ROBUST-18): `PlayingProcessor` now has one reader in every
+  format; VST3's `starting_reader` is gone. `HostFilter::load()` refuses a
+  list that a saved state could not hold (`storable_host_list()`, the same
+  check `encode_host_state()` makes) before reading any entry, so an
+  adapter's mistake cannot reach a null filter or an empty list. The Audio
+  Unit report decoder bounds each list's count by the smallest size its
+  items can take (a fact takes 40 bytes, not 8).
+- Tests (ROBUST-18): `vst3.adapter` races `setProcessing(true)` against
+  `process()`, terminates an active processor and initializes it again, and
+  reads a float-rounded Status value; `lv2.adapter`'s `damaged_messages`
+  sends three damaged atom sequences (the old reader failed it under
+  AddressSanitizer); `native.filter_file`'s list import refuses four damaged
+  lists and caps the "no entry plays" message; `au.adapter`'s
+  `restored_state_notices` restores off the main thread. The test of an
+  odd IR-file entry played from a list built in memory now checks that such
+  a list is refused: decoding refused it already, and `pick_list()` keeps
+  its guard.
+- Fuzzing (ROBUST-18): a fifth harness, `fuzz_vst3_preset`, reads
+  `.vstpreset` files and VST3 controller states (`CVCS`), replayed as
+  `fuzz.replay.vst3_preset` on every compiler. Its target brings the host
+  code with the preset reader, so pull requests that change `host.cpp`,
+  `host_log.cpp`, `host_report.cpp`, `host_processor.cpp`, the figure cache
+  or `plugins/identities.json` now run the fuzz workflow too.
+- Host layer (PLUG-87): `portable/host_estimator.*`, the figure cache's
+  claims, PERF-54's search slots, `HostFilter`'s estimate search
+  (`estimate()`, `estimating()`, `find_estimates_later()`,
+  `estimate_wanted()`, `estimate_found()`, `take_estimate()`,
+  `remember_gains()`), each adapter's estimator, `estimate_ready()` and
+  `finish_estimate()` calls, LV2's `EstimatesInPlace`, the offline engine
+  (`portable/offline_engine.hpp`, with `Engine`'s private constructor for
+  it) and `convolver_estimates_at_once_benchmark` are removed. Every
+  accepted filter carries both figures (`filter_gains()`), and
+  `change_gain_mode()` only builds the log line.
+- Tests (PLUG-87): `native.engine`'s `estimate_against_noise` compares the
+  estimate with the median of seven noise runs through the `Engine` for
+  direct sound with faint reflections, decaying noise, an 80 Hz low-pass,
+  a 40 Hz band at 1 kHz, a 5 kHz resonance, a sharper one, four outputs
+  of the resonance and a two-in, two-out matrix (largest difference
+  0.96 dB, the sharp resonance; one run alone moves by up to 1.8 dB with
+  the seed), and `attenuation` checks that trailing zeros leave the figure
+  as it was, that a loud tap with faint echoes peaks near 1, that equal
+  taps filling a whole transform still have a figure, and that a long
+  linear-phase low-pass keeps its figure from one length to the next.
+  Retired with the behaviour they tested: `native.host`'s
+  `estimate_searched` and `estimates_limited`, `native.engine`'s
+  `offline_blocks` and the offline-engine half of `layouts`, and the
+  estimate-search halves of `lv2.adapter`'s `pending_settings_stay_active`
+  and `activation_names_estimate`; `native.host_settings`'
+  `estimate_keeps_history` and `restore_keeps_history_with_estimate`
+  still check that a figure reaches the playing filter in place, with its
+  history. `lv2.upgrade` and the Audio Unit's `run_upgrade.py
+  --au-render` compare a state saved in Estimated after taking out one
+  level, which must be within 1 dB (`harness_tests.py`'s
+  `EstimatedLevel`).
+- Plug-ins (ROBUST-17): `detail::SkippedCalls` (`portable/host_skipped.hpp`)
+  counts calls that played no filter on the audio thread and decides when
+  each kind is logged, for all three adapters; VST3's ROBUST-16 counts now
+  use it. The Audio Unit's component routes its Render method through
+  `Effect::render_entry()` (`EffectLookup` and `EffectFactory`, the
+  SDK's `AUBaseLookup` and `AUBaseFactory` otherwise), the only way it sees
+  `AUBase::DoRender`'s refusals before `Render` from its first render: a
+  render notification reaches the unit only after a render the SDK
+  accepted. The bundle's entry point keeps its name.
+- Tests (ROBUST-17): `au.adapter`'s `refused_renders_logged` and
+  `lv2.adapter`'s `skipped_runs_logged`.
+- Plug-in adapters (PLUG-89): VST3's processor reads whether it is active
+  from `HostSettling::active()` instead of its own copy; LV2's `closing`
+  is folded into `stopping`, and its Latency and Gain mode requests share
+  one `WorkerSetting` and one function that asks the worker. The flags
+  that stay (LV2's `working` and `fault_report_queued`, the Audio Unit's
+  `reset_requested_` and `applied_gain_mode_`) say why in the code, as the
+  [PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-89-outcome)
+  records. Nothing users hear or see changes.
+- Host layer (PLUG-86): the status, the log's wording and the audio side's
+  held fault signal now derive from one precedence, `host_status_value()`.
+  `HostFaultReport` carries the status and answers `held()` and `waits()`;
+  `HostFilter::load()`, `fail_request()`, `fail_activation()` and the new
+  `confirm()` hold the playing processor's fault signal themselves, so the
+  VST3 and AU adapters no longer do it after each call. `failure()`,
+  `shown_failure()` and `rejection()` stay separate records, for the
+  reasons the [PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-86-outcome)
+  gives. LV2-12 asks whether LV2's status port should gain Mismatch.
+- Host layer (PLUG-85): `HostFilter::next_request()`, which no adapter
+  used, is removed; `HostRequest::number`'s comment gives the reason each
+  other count that orders events stays (the publication count,
+  `SupersededRequest`, LV2's generation records and VST3's generation and
+  stamps), as the [PLUG-83 plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#plug-85-outcome)
+  records.
+- Tests (CI-92): `native.engine` may run for 300 s instead of 120 s. After
+  PERF-35 it took 76 s in Linux CI's Debug sanitizer build with Ooura and
+  timed out once on a slow runner (pull request #582's first run); it
+  measures no time, so the longer limit leaves it as strict. Its CTest
+  cost is the 76 s it took there.
+- Release candidates (CI-88): once every platform is built, a job installs
+  each Windows package, x86-64 and 32-bit, on the newest Windows image and
+  on Windows Server 2022. The installed plug-in loads, and the VST3 SDK
+  validator built for the package's architecture processes audio through
+  it, before the uninstaller removes everything. Each case's job summary
+  records the image, the Microsoft C++ runtime installed, the files'
+  SHA-256 and the result (`clean_machine.py --validator --summary`;
+  [releasing](docs/develop/releasing.md#candidates)).
+- CI (CI-79): each repeated workflow step has one home. The VST3 workflow
+  fetches pluginval, the release and the pre-release, through
+  `.github/actions/pluginval`, as the LV2 and Audio Unit workflows did,
+  and that action now runs on Windows too. New composite actions hold the
+  compiler cache (`compiler-cache`, the one place the ccache action is
+  pinned), a failed job's test evidence (`test-evidence`) and fetching the
+  SDKs a run's lock file names (`locked-sources`). Links that went through
+  `testing.md`'s "Moved sections" anchors point at the pages the sections
+  moved to, and that list is gone; dated records in `docs/archive/` keep
+  their links, which now open the testing page at its top. The scripts'
+  repeated helpers and the REAPER check's Lua are CI-93.
+- Tests (HOST-17, its second check): the window's List entry line for a
+  configuration list at the choice, after each rate change and after
+  reopening without the files, in `native.journeys`
+  `list_after_rate_change`, and in `vst3.adapter` `list_window_entry` in
+  REAPER's order, with the list's name kept and a reopened project on two
+  inputs and six outputs playing the crossover entry.
+- Tests (EDGE-1): `native.journeys` `list_reload` checks what Auto-Reload
+  watches for a list, that an edit to an entry that does not play is kept
+  and saved while the playing entry keeps its history, and that a list
+  with a kept entry's IR missing is refused when read. `examples.first_use` runs the list's
+  documented renders, each against the `expected.wav` beside its input
+  (`--output-channels` is now allowed there), and the package smoke test
+  renders the list and compares its shipped preset.
+- DIAG-31: `FilterGains::bound_far_above_music`, found with the bound from
+  `bound_far_above_music()` (the PLUG-52 test, now shared with the report's
+  Theoretical peak note), feeds `gain_note()` and `gain_mode_line()`.
+  `vst3.adapter`'s `gain_modes()` adds a filter with a +54.2 dB bound:
+  Clip-safe plays the same output as Manual at that gain, so a large cut is
+  checked directly, not only a 0 dB one. Measured before the change, with a
+  stand-in 7.13 s stereo reverb whose bound is +37.9 dB driven through the
+  VST3 processor and controller (0.22.87 on x86-64 and 32-bit x86, and
+  1.1.0): Clip-safe matched Manual at −37.9 dB within 3.8e-7 of the peak,
+  and a unity impulse played bit-identically in Clip-safe and Manual at 0 dB.
+- Host layer (PLUG-84): `HostSettling` follows one rule in VST3 and the
+  Audio Unit: `HostBinding` and VST3's memory of audio from an earlier
+  start are gone, the configuration is known while started and, stopped,
+  while it matches the last start that processed audio, and `check()`
+  answers `keep_unless_one_plays` only for a file chosen while the host
+  plays. `HostDrySignal::mismatch` gives a kept unsuited filter no dry
+  signal, which removed `unplayed_dry()` and the load's `kept_dry` and
+  `dry_before`. LV2's `restore()` keeps mismatched state
+  (`keep_until_suited`) and logs why; its `patch:Set` keeps
+  `refuse_mismatch`. `suits_host()` is the shared suitability check. The
+  log's restore sentence is `kept_restored_sentence`. See the
+  [adapter contract](docs/develop/plugin-contract.md#loading-and-failure).
+- Tests (PLUG-84): the cases that refused a wrong-rate restore now refuse a
+  filter with more inputs than the format takes, which every format still
+  refuses through the same call, and check that a wrong-rate restore is
+  kept, saved and silent: harness `failed-replacement`,
+  `failed-replacement-inactive` and `failed-initial-load` (the adapter
+  capability `keeps_unsuited_when_nothing_plays()` is gone, as every format
+  keeps), `vst3.sync` state X, and the `vst3.adapter`, `au.adapter` and
+  `lv2.adapter` status and refusal cases; `lv2.adapter` `path_state` adds
+  the embedded copy giving way to a list. The lifecycle model treats VST3
+  as the Audio Unit (`Known::rendering`; `Known::played` is gone), keeps
+  restored state in every format, and gives a kept unsuited filter no dry
+  signal. Retired, with their
+  survivors: `au.adapter` `layout_probe_before_restore`'s zero-frame probe
+  (no restore depends on what rendered; the probe case before it still
+  checks that a JUCE probe does not turn the project's filter into a
+  failure, and `au.editor` `chosen_before_rendering`'s zero-frame render
+  checks the same rule, `HostSettling::played()`), and Codex's "same bytes accepted at 44.1 kHz" in `vst3.adapter`
+  `refused_state_keeps_parameters` (the 9-input refusal keeps the
+  parameters through the same `setState` call). LV2's wrong-output
+  refusals in `lv2.adapter` `status_and_log` now refuse a 9-input filter
+  through the same `restore()` call, which still checks "the previous
+  filter keeps playing" and its bypassed wording.
+- Host layer (EDGE-1): `HostState::list` holds the entries kept
+  (`HostListEntry`: position, kind, label, filter), saved as CNVS version 6
+  ([state format](docs/develop/plugin-state-format.md#host-state)).
+  `detail::pick_entry()` in `portable/list_selection.hpp` is the one rule
+  the import and `HostFilter` share (the loader shares its default
+  routings);
+  `detail::import_configuration_list()` walks a list twice, reading every
+  entry's counts and then decoding only the entries kept. `HostFilter`
+  finds every entry's figures at load, keeps each estimate with its entry,
+  chooses at `load()` and `activation()`, and adapters call
+  `choose_entry()` before `finish_estimate()`. Removed with PLUG-40's
+  retry: `HostFailureKind::settings_unknown`, `HostRequest::wider_entry`,
+  `take_unsettled_list()`, `list_waits()`, `played_with()`,
+  `settings_now_known()`, `shown_failure_message()`, `retaken_list()`,
+  VST3's `Processor::unchanged_state()` and the argument of `confirm()`.
+  A version 6 entry marked as an IR file must be shaped as one read as it
+  is (`detail::read_as_is()`), or the state is refused, and `HostFilter`
+  lays out no entry that is not, so damaged state cannot reach a default
+  routing (the independent review; `native.state`, `native.filter_file`
+  `list_import`, and the fuzz seed `list`). Before the host's settings are
+  known, Status and the window name no entry and show no entry's tail,
+  gain figure or dry signal (`native.host_report` `kept_list`).
+  The resolver's chosen sources now include the IRs of every entry a
+  visitor chooses, so a list's watched files leave out IRs of entries it
+  never uses. See [configuration lists](docs/develop/plugin-contract.md#configuration-lists).
+- Tests (EDGE-1): `native.filter_file` `list_import` (entries kept and
+  passed over, nested positions, true stereo for a four-channel IR file,
+  each host's entry with its own figures and estimate, a list imported
+  again playing on, no usable entry, the 256 cap); `native.state` (a literal
+  version 6 fixture, its refusals word by word, streaming, and the exact
+  size boundary); `lv2.adapter` `restored_list`; `native.presets` (no LV2
+  preset from a list). Retired, with their survivors, as the behaviour
+  they pinned is gone: `vst3.adapter` and `au.editor` `list_read_again`
+  (a list read again once the host plays) by `list_follows_host` in each,
+  which chooses a list before the host plays and checks the entry for each
+  start; `native.host_report` `unsettled_list` by `kept_list`; the
+  lifecycle model's `settings_unknown` refusal, whose case, a list chosen
+  before the host settles, `native.filter_file` `before_host_settles` now
+  checks is kept whole; and `native.journeys` `list_after_rate_change`
+  now plays each entry at its rate, before and after reopening without
+  the files.
+- PERF-55: `detail::stagger_schedule` starts an engine's schedule of
+  spread blocks part of the way through its largest block, which matches
+  having played that much silence first (bit for bit with one path, to
+  rounding with several); each `HostProcessor` staggers its engines by its
+  place among the processors living when it is built, kept across filter
+  replacements, so the first living processor is unshifted. `native.engine`'s
+  `staggered_schedule` and `native.host`'s `staggered_instances` check
+  both. Checks that compare two instances living at once (`lv2.adapter`,
+  `native.journeys`) allow 1e-5. New benchmark: `convolver_instances_benchmark`.
+  Measurements:
+  [staggered instances](docs/develop/fft-measurements.md#staggered-instances).
+  A lone instance's peaks are PERF-68.
+- PERF-35: `Engine` keeps each distinct filter's spectra and direct taps
+  once, and skips delay lines of zero frames; `detail::disable_filter_sharing`
+  builds the unshared engine `native.engine`'s new `shared_filters` and
+  `shared_filter_memory` cases compare with. `convolver_callback_benchmark`
+  gained `--layout each` and a `prepared_mib` column. The test oracle now
+  skips zero-gain routes, which could write past its output. Measurements:
+  [one filter shared by several paths](docs/develop/fft-measurements.md#one-filter-shared-by-several-paths).
+- FFT guide (DOC-79): the summary now opens with which FFT each kind of
+  build uses and the measured findings behind each choice: PFFFT against
+  FFTW and Ooura on Linux, PFFFT against Accelerate on Apple silicon, and
+  why the Mac keeps Accelerate. It also names the split and interleaved
+  copies around each Accelerate transform as a probable, unmeasured part
+  of Accelerate's gap (PERF-8). See
+  [FFT backends](docs/develop/fft-backends.md).
+- FFT measurements (DOC-79): the page's summary opens with the FFT library
+  headlines, and each FFT library comparison opens with its result before
+  its method. See
+  [FFT and engine measurements](docs/develop/fft-measurements.md).
+- Plans (PLUG-83): a [plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md)
+  that lists every state and transition between the hosts and the plug-in
+  adapters, why each exists and which test pins it, a first verdict on
+  each, a comparison with open-source convolvers on when they decide that
+  an impulse response suits the host, and the follow-up items PLUG-84 to
+  PLUG-89 in order beside EDGE-1. No code changes.
+- Plug-ins (PLUG-72): `HostFilter` keeps its state as one value: what it
+  holds (nothing, a failed first load or an accepted filter), how the last
+  start left it (playing, kept unsuited or not started) and whether a
+  chosen file awaits validation. Its predicates (`plays_suiting()`,
+  `kept_unsuited()`, `waits_for_settings()`, `awaiting()`, `waiting()`,
+  `failure_shown()`, `failure()`, `shown_failure()`, `failed()`) read that
+  value, and a filter kept unsuited or awaiting validation cannot be
+  recorded without a filter. The failure records stay apart from it. No
+  change in behaviour: the host and adapter tests pass unchanged.
+- Plug-ins (PLUG-71): a new Latency while a processor plays goes through
+  one helper in every format, `change_latency()`: it builds the processor
+  as an activation does, hands it to the audio side and gives the log line,
+  which VST3, the Audio Unit and LV2 each built for themselves. VST3 and
+  the Audio Unit also share the tail they publish for the host
+  (`published_tail()`) and the steps their windows read a chosen file with
+  (`chosen_file_check()`, `read_chosen_request()`) and read a waiting list
+  again (`retaken_list()`). VST3 keeps its control lock across the file
+  read, where the Audio Unit releases it: unchanged, so a chosen file is
+  still checked against the state it is installed into. VST3 now clamps
+  the published tail to its 32-bit field as the Audio Unit did; no filter
+  the plug-ins accept comes near it. No change in behaviour: the adapter
+  tests pass unchanged.
+- Plug-ins (LV2-10): the LV2 plug-in hands its processor to `run()`
+  through `PlayingProcessor`, as VST3 and the Audio Unit do, in place of
+  its own handover (`host`, `retiring`, `handover`). `run()` holds the
+  processor it plays until it returns, and tells a newly adopted one by
+  `HostProcessor::serial()`, a number no other processor in the process
+  has. A host that overlaps `deactivate()` or `cleanup()` with `run()`,
+  which LV2 forbids, now has that call waited for before its processor is
+  freed. No change in behaviour: the LV2 adapter, lifecycle and harness
+  tests pass, and the adapter tests pass under ThreadSanitizer.
+- Host tests (ROBUST-16): `scripts/reaper_check.py` records the track's and
+  the master's peak meters and the device's block size while REAPER plays,
+  and, on reopening, the device, whether Convolver is enabled or offline,
+  whether the track or item is muted and the item's source, so that a
+  repeat of the silent render after reopening shows whether REAPER played
+  anything live. See
+  [REAPER from one command](docs/develop/host-testing.md#reaper-from-one-command).
+- Tests (ROBUST-16): `vst3.adapter`'s `skipped_blocks_logged` checks that
+  refused calls show Audio fault and the other kinds are logged with their
+  counts, once each.
+- Tests (CI-87): `vst3.adapter`'s `log_written_on_return` holds another
+  thread's write of the log at the moment that made `estimate_waits` read an
+  empty log on the Windows runner, and fails without the fix in the same
+  way. The other cases that read the log once after an action read lines
+  written by the action's own call; the one line written on the estimator's
+  thread is already waited for (`wait_for`).
+- PERF-67: the VST3 restore benchmark can measure silent filters and filters
+  that start with a long stretch of silence. The six load and window
+  measurements are recorded in [PR #528](https://github.com/jrp2014/convolver/pull/528).
+- Status, TODO and the workflow guide (DOC-78): the outstanding host checks
+  use the published 1.0.0's files rather than 0.22.87's; a new TODO ID
+  counts the open pull requests as well as `main`, after two pairs of pull
+  requests took the same ID on 6 December 2026; REL-42 (Windows signing and
+  Linux packaging after 1.0) and ROBUST-17 (the Audio Unit and LV2 calls
+  that play no filter) are filed. See
+  [checks left](docs/project/status.md#checks-left-before-publication)
+  and [recording progress in TODO](docs/develop/workflow.md#recording-progress-in-todo).
+- CI (CI-90): a pull request is marked ready as soon as its final commit is
+  pushed and reviewed, with no limit on how many are in full CI at once.
+  Only a pull request needing more than one Mac waits, while a release or
+  tag run's macOS jobs are queued. Wait for a push's runs to start before
+  marking ready. See [full CI runs](docs/develop/workflow.md#full-ci-runs)
+  and [the measurement](docs/archive/reviews/2026-12-06-ci-throughput.md).
+- ROBUST-15: share configuration-list selection between loading and inspection,
+  bounded reads, command-line entry points, UTF-8 validation, FFT setup caches
+  and window facts. The window watches the individual file names in the report.
+- The VST3 window reads an ordinary report in one processor control-lock
+  acquisition. Both windows use the published latency choices. The Mac
+  window takes typed parameter metadata and edit callbacks from each
+  adapter. The Windows window reuses its accessibility service and the
+  system brush, and positions its controls in one batch (PLUG-81).
+- Tests (COMPAT-2): the upgrade tests' guide and the publication steps say
+  which releases to capture from 1.0: each formal release, and a preview
+  only when it changes the saved state; every folder already kept stays
+  ([files from released builds](tests/upgrade/README.md#rules)).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.0.0, its LV2 and Audio Unit state included; every one matches 0.23.2's
+  byte for byte, apart from the records of the release
+  ([files from released builds](tests/upgrade/README.md)).
+- Tests and builds (CI-80): share the VST3 test host setup, test assertions,
+  allocation guards, temporary paths and WAV fixtures. Each build compiles
+  the common plug-in harness, lifecycle and load-timing sources once.
+  The native and plug-in targets share their compiler warning settings.
+- TODO (DOC-77): the order of work after 1.0, with the configuration list
+  that follows the host's sample rate and channels (EDGE-1) as its main
+  feature. See [order after 1.0](TODO.md#order-after-10).
+- CI should spend about 7 fewer macOS runner-minutes on each full run, and
+  about 3 fewer Windows minutes (an
+  estimate from the runs of 5 and 6 December 2026), without
+  dropping a test from every job
+  ([which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests)):
+  - The native macOS job builds PFFFT and Ooura in Release without
+    sanitizers. The Mac ships neither, and native Clang on Linux still runs
+    both with ASan and UBSan (PFFFT's SSE code; its NEON code now runs only
+    in Release); Accelerate, which the Mac ships, stays Debug
+    with sanitizers. Those two builds' tests took 186 and 219 s of the
+    job's 15 minutes; in Release the core suite takes about a ninth of the
+    processor time.
+  - The Audio Unit job runs only `-L au`: its core and CLI suite was the
+    VST3 macOS job's (Release, Accelerate, the same `macos-26-arm64`
+    image), which keeps it.
+  - `native.load_timing_harness` (label `backend-independent`) runs once in
+    each native job's full build, no longer in the core-only builds, the
+    Audio Unit job or VST3 on macOS and 64-bit Windows (15 to 29 s each on
+    a Mac). VST3 for 32-bit Windows and the candidates keep it.
+  - The candidates no longer run `versioning`, which builds disposable Git
+    repositories; the native jobs and pre-commit run it.
+  - The Audio Unit job's Release PFFFT build (about 53 s on a Mac) no
+    longer runs on pull requests; pushes to `main`, the weekly run and the
+    release tag's dispatch keep it.
+  - The native macOS job leaves out the historical extraction tests
+    (`regression.*`, about 40 s of processor time), which test only
+    `historical/`; native Clang on Linux still runs them under the same
+    sanitizers (only a local Mac build now runs the harness's Xcode
+    `SDKROOT` setting).
+  - The native Windows job no longer builds the core-only package with
+    FFTW (150 to 206 s): the full MSVC build tests the package's FFTW
+    dependency through vcpkg, and the core-only Ooura build the core-only
+    shape.
+  - `upgrade.cli`'s CTest `COST` is 20 (it took 3 to 17 s in the runs of
+    5 and 6 December 2026, since CI-78 renders each distinct release file
+    once), not 77.
+- Records (REL-1): the status page and TODO describe the published 1.0.0
+  and its [smoke test](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test).
+- Branch cleanup (CI-89) warns when deleting a remote branch would leave a
+  checked-out local branch unable to pull. The warning names the worktree.
+- CI (CI-83): exercise the Win32 VST3 build in Hermann Seib’s x86 VSTHost.
+- Releases (REL-1): `packaging/evidence/1.0.0.json` holds 1.0's production
+  evidence, recorded in [the 1.0.0 release evidence](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md),
+  and the release policy enables production releases. A full release's
+  notes name a check its files ship without in plain words, such as
+  "installing over an earlier version" for an upgrade.
+
 ## [1.0.0] - 2026-12-06
 
 The [first release](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) after the developer previews, treated as a beta: the guides and packages no longer call Convolver a preview, and the release notes list what its files were not checked with. Its programs are built from the same source code as 0.23.2's, apart from the version number.

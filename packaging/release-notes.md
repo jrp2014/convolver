@@ -30,17 +30,56 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-0.23.2
+1.0.0
 
 ## What changed
 
-- Convolver 1.0 is the first full release, treated as a beta: what was
-  checked on its files is above, and what was not is under Known
-  limitations. Saved projects, presets and diagnostic codes may still change
-  in a later release, which will say so.
-- Each package's `VERSION.txt` says Release. The guides no longer call the
-  packages previews, and the issue form for what worked and what did not is
-  called Feedback.
+- A configuration list now follows the host's audio format. Convolver keeps
+  the whole list, and each time the host starts the plug-in it plays the
+  entry for the host's sample rate and channels, with that entry's own
+  Estimated and Clip-safe figures. Switch a project between 44.1, 48 and 96 kHz, or give it other
+  channels, and the matching filter plays without choosing the list again,
+  also after reopening on a computer without the list's files. When no
+  entry suits, the list is kept, plays silence and shows Mismatch, naming
+  the rates or channels that would play one. A list is now refused when
+  chosen if any file it names is missing or unreadable. Convolver 1.0.0
+  cannot open a project or preset saved holding a whole list. Try it with
+  `examples/first-use/formats/formats.txt` ([configuration
+  lists]({docs}/plugins.md#configuration-lists)).
+- A project or preset the host restores is kept whatever the host's sample
+  rate and channels, and plays once they suit it; before, one that did not
+  suit was refused. A filter that does not suit (Mismatch) now plays silence
+  at any Mix and with Convolver's own bypass on ([when a filter does not
+  fit]({docs}/plugins.md#when-a-filter-does-not-fit)).
+- Auto (Estimated) works its figure out when the filter loads, in under a
+  second even for a long reverb (it took seconds), and plays it from the
+  start, with no moment at the Clip-safe level. The figure is now the typical peak of many runs of noise rather
+  than one run's, so a filter in Estimated, or rendered with
+  `--gain-db auto`, plays at another level than in 1.0.0: reverbs within
+  about 0.4 dB, narrow filters by up to about 2.3 dB (from 1.6 dB
+  quieter to 2.3 dB louder among those measured). Manual and Clip-safe
+  are unchanged ([settings]({docs}/plugins.md#settings)).
+- Clip-safe says when it plays a filter far quieter than music needs, as it
+  does a long reverb, and suggests Estimated.
+- In every format, a host call that plays no filter, such as audio sent
+  while the plug-in is not running, is now named in the Convolver log with
+  how often it happened. In VST3 and the Audio Unit, a call that does not
+  match the host's own setup shows Audio fault ([a plug-in plays
+  silence]({docs}/troubleshooting.md#a-plug-in-plays-silence)).
+- A mono filter on several channels is prepared once and shared, which
+  loads a 30-second mono reverb on a 7.1 track in about half the time with
+  43% less memory (on a Linux machine). Many instances playing at small buffers spread their
+  costliest moments apart, cutting the slowest callbacks by a third to a
+  half.
+- Fixes: a VST3 reset from another thread during playback, a VST3 crash
+  when a host shut the plug-in down without stopping it and then sent
+  audio, VST3's Status showing a generic word in hosts that keep
+  parameters as 32-bit floats (such as Ardour), LV2 reading past a damaged host message, a Windows window's
+  tooltip left behind, closing the Mac window during a slider drag breaking
+  the host's undo, and the command line spoiling an existing output file,
+  or leaving a new one behind, when libsndfile refused its speaker map.
+- The guides say where the Windows installer puts each file, and how to
+  play a filter at a sample rate it was not made for.
 
 ## Known limitations
 
@@ -92,15 +131,45 @@ pre-commit runs it whenever the file changes.
   was checked, and on which version, is under "Checks and earlier versions"
   below and on the [status
   page]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication).
-- In Ardour, the VST3 plug-in on a Flexible-I/O track gets 2 inputs and 2
+- <!-- previews --> In Ardour, the VST3 plug-in on a Flexible-I/O track gets 2 inputs and 2
   outputs whatever the track has; a mono filter plays on each of them
   (checked by automated tests, not yet in Ardour's window), but a crossover
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
   a crossover ([Ardour]({docs}/plugins.md#ardour)).
+- <!-- full releases --> In Ardour, a crossover cannot play in the VST3
+  plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
+  ([Ardour]({docs}/plugins.md#ardour)).
+- Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
+  the VST3 plug-in rendered silence although its window said the filter was
+  loaded; three later tries rendered correctly. If it happens to you,
+  please report it with Copy Diagnostics.
 
 ## Checks and earlier versions
 
+- Checks of the changes since 1.0.0 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: the configuration list
+  example rendered at each of its formats by the command line, and at
+  96 kHz from each package; a list playing the matching entry at each host start in
+  VST3 and the Audio Unit, kept by LV2 when restored, and played at each
+  rate after reopening without its files; Estimated's figure against the median
+  of seven runs of noise through narrow filters and short rooms; the calls that
+  play no filter in each plug-in format; damaged LV2 messages; and a new
+  fuzzing harness for `.vstpreset` files. Each Windows package was also
+  installed on the newest Windows image and on Windows Server 2022, where
+  the VST3 SDK's validator played audio through the installed plug-in.
+- <!-- full releases --> Opening a project in an earlier version: a project
+  or preset that holds a configuration list of two or more entries, saved
+  with this version, is refused by 1.0.0 and earlier as saved by a newer
+  version; one holding a single filter opens there as before
+  ([configuration lists]({docs}/plugins.md#configuration-lists)). A project
+  saved in Estimated plays in this version at the new figure ([projects
+  from earlier versions]({docs}/plugins.md#projects-from-earlier-versions)).
+- <!-- full releases --> Coming from a preview: what was checked on which
+  version, and what changes for projects saved with earlier previews, is
+  in [1.0.0's notes]({base}/releases/tag/v1.0.0), [0.23.2's
+  notes]({base}/releases/tag/v0.23.2) and the
+  [changelog]({base}/blob/{tag}/CHANGELOG.md).
 - <!-- previews --> An early preview, published before its last checks. Its
   new audio engine, which adds no delay at Latency 0, has been checked
   automatically, against an exact reference and the command-line tool, on
@@ -137,7 +206,7 @@ pre-commit runs it whenever the file changes.
   macOS packages were also installed and removed on such machines with macOS 15, on Apple silicon and Intel.
   [Status]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)
   lists what is open. Other hosts are untested.
-- In Audacity, a filter chosen with Convolver's Choose File…, even before
+- <!-- previews --> In Audacity, a filter chosen with Convolver's Choose File…, even before
   playing, is kept for exports and saved projects, and one chosen from its
   recent files for exports (checked in Audacity 4.0.2 on macOS on 21
   November 2026 with a 0.16.14 test build, whose window had separate
@@ -146,7 +215,7 @@ pre-commit runs it whenever the file changes.
   preset menu was last checked on 7 November 2026, with a build before the
   first preview). Reload and reloading when the file changes are checked
   only by automated tests.
-- Checks of the changes since 0.23.2 include automated tests, on GitHub's
+- <!-- previews --> Checks of 1.0.0's changes included automated tests, on GitHub's
   test machines for macOS, Windows and Linux, of each package's
   `VERSION.txt`, and, on Linux, of the release's notes. Those of 0.23.2's changes
   included automated tests of the examples folder in
@@ -196,10 +265,10 @@ pre-commit runs it whenever the file changes.
   the sound has stopped; new in 0.13.20, the Gain mode, a `.vstpreset`
   chosen in the window, choosing a file on a track with more inputs than the
   filter's, and a preset or undo that keeps the playing filter.
-- Since 0.13, Latency starts at 0 frames. Some projects saved with 0.12.12
+- <!-- previews --> Since 0.13, Latency starts at 0 frames. Some projects saved with 0.12.12
   at its default of 256 frames open at 0; choose 256 again if you want its
   delay back ([projects from earlier versions]({docs}/plugins.md#settings)).
-- Opening a project in an earlier preview: in VST3, a project or preset
+- <!-- previews --> Opening a project in an earlier preview: in VST3, a project or preset
   saved with this version at Latency 0, the default, is refused as damaged
   by the first preview, 0.12.12, which plays silence and says so in its log,
   and one saved with a Gain mode other than Manual is refused by every
