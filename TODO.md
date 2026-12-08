@@ -565,7 +565,14 @@ relevant to a convolver unless the product changes.
   partitions due at a 64-frame boundary, usually a few. Tiling inside
   `accumulate()` reaches those runs too, but each is short, so it helps
   larger Latency settings and the command line's larger blocks most; measure the spread
-  blocks on their own.
+  blocks on their own. Measured on 8 December 2026 (PR #589) on the Linux
+  cloud VM (Intel Xeon at 2.1 GHz, 48 KiB L1 data cache per core, AVX2
+  kernels, `convolver_kernel_benchmark`): tiles of 256, 512, 1,024 and
+  2,048 bins, bit-identical, gave no consistent gain from 257 to 32,769
+  bins and were often slower (16,385 bins by 32 partitions: 351,000 ns
+  untiled against 346,000 to 394,000 tiled); not adopted. **Worth doing
+  when** a measurement on Apple silicon, whose L1 data cache is larger,
+  or another CPU shows a gain.
 - [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
   After a live replacement or watched-file reload, the replaced engine
   stays allocated until the host saves state or another filter loads.
