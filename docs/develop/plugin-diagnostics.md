@@ -413,7 +413,12 @@ format.
   processor, which explains; it also explains on
   `getState`, `setState` and `setActive` (not `setProcessing`, which hosts
   may call on the audio thread). Each episode is logged, even if its text
-  repeats the last line. The Audio Unit's
+  repeats the last line; any other line is left out when it repeats the
+  line logged last, and a problem also when it repeats it under another
+  request number, as GarageBand restoring one preset five times showed
+  (`HostLines`, in both formats since ROBUST-19). A line that cannot be built
+  because memory ran out is dropped, without a try block at each call. The
+  Audio Unit's
   Render sets the parameter's value, and the next request for its text, save,
   restore, initialization or cleanup explains. LV2 shows Audio fault on its status
   port in the same `run()` and schedules a fault report (worker request

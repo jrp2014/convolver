@@ -73,8 +73,8 @@ different count is rejected (an IR file has as many outputs as inputs). There is
 nearest-rate substitution.
 
 `--block-size` is the engine's latency in frames, from 0 (the default, as the
-plug-ins) to 1048576. It is not the historical partition count, and since
-0.13.0 it does not set the transform size: the engine sums a filter's first
+plug-ins) to 1048576. It is not the historical partition count, and it does
+not set the transform size: the engine sums a filter's first
 taps directly and divides the rest into blocks of 64 to 16384 frames whatever
 the latency (at most 8192 for a filter so large that the larger blocks would
 pass the storage limit), so any value works with every FFT backend. A larger latency can

@@ -99,14 +99,6 @@ CFBundleRef view_bundle() {
     return bundle;
 }
 
-// A numbered line without its "Request 3: " prefix; any other line whole.
-std::string_view unnumbered(std::string_view line) {
-    constexpr std::string_view prefix = "Request ";
-    if (line.substr(0, prefix.size()) != prefix)
-        return line;
-    const auto end = line.find(": ", prefix.size());
-    return end == std::string_view::npos ? line : line.substr(end + 2);
-}
 } // namespace
 
 HostSettings Effect::settings() {
@@ -152,41 +144,6 @@ std::optional<HostSettings> Effect::saved_settings(const SavedSettings& saved) {
     return s;
 }
 
-void Effect::log(const std::string& message, bool problem) noexcept {
-    try {
-        std::lock_guard lock(logging_);
-        // The same line again is left out. A problem is left out even under
-        // a new request number: GarageBand restored one preset five times in
-        // a second on a mono track, and five identical failures pushed the
-        // useful lines out of Copy diagnostics (jrp's run of AU-6). An
-        // accepted load is always logged, so each reload has its line.
-        if (message.empty() || message == logged_ ||
-            (problem && unnumbered(message) == unnumbered(logged_)))
-            return;
-        host_log(tag_.c_str(), message, problem);
-        logged_ = message;
-    } catch (...) { // Out of memory: the line is dropped.
-    }
-}
-
-void Effect::log_faults(const std::string& message) noexcept {
-    try {
-        std::lock_guard lock(logging_);
-        // One log line for each line of the message (ROBUST-17).
-        for (std::size_t begin = 0; begin < message.size();) {
-            auto end = message.find('\n', begin);
-            if (end == std::string::npos)
-                end = message.size();
-            if (end > begin) {
-                logged_ = message.substr(begin, end - begin);
-                host_log(tag_.c_str(), logged_); // Repeats are logged: the log counts them.
-            }
-            begin = end + 1;
-        }
-    } catch (...) { // Out of memory: the line is dropped.
-    }
-}
-
 namespace {
 void add_line(std::string& lines, const std::string& line) {
     if (line.empty())
@@ -197,18 +154,17 @@ void add_line(std::string& lines, const std::string& line) {
 }
 } // namespace
 
-std::string Effect::observe_faults(bool now) noexcept {
-    std::string lines;
-    try {
-        if (const auto n = skipped_.take(now)[0]) // ROBUST-17: renders while not running.
-            add_line(lines, detail::not_running_line(n, false));
-    } catch (...) { // Out of memory for the line: the count moves on.
+bool Effect::observe_faults(bool now) noexcept {
+    bool queued = false;
+    if (const auto n = skipped_.take(now)[0]) { // ROBUST-17: renders while not running.
+        core_.log_each([&] { return detail::not_running_line(n, false); });
+        queued = true;
     }
     if (!host())
-        return lines;
+        return queued;
+    queued = core_.observe_faults().any() || queued;
+    std::string lines;
     try {
-        const auto fresh = filter_.observe(host()->faults());
-        add_line(lines, fault_message(fresh));
         // ROBUST-17: what the last render refused before it played held,
         // which the shared explanation cannot know. Read by its own count:
         // the fault count is read without ordering against it, so a refusal
@@ -266,7 +222,10 @@ std::string Effect::observe_faults(bool now) noexcept {
         }
     } catch (...) { // Out of memory for the message: the status still shows it.
     }
-    return lines;
+    if (lines.empty())
+        return queued;
+    core_.log_each(std::move(lines));
+    return true;
 }
 
 void Effect::update_status() noexcept {
@@ -274,10 +233,10 @@ void Effect::update_status() noexcept {
         // PLUG-39 step 4a: one snapshot of the control side, built whole and
         // then published, so a reader never mixes two generations. Copying
         // the HostFilter shares the accepted filter rather than copying it.
-        if (settling_.playing())     // PLUG-27: the host renders the filter.
-            filter_.confirm(host()); // Holds Render's Fault signal to match.
+        if (core_.settling.playing())     // PLUG-27: the host renders the filter.
+            core_.filter.confirm(host()); // Holds Render's Fault signal to match.
         auto next = std::make_shared<const Diagnostics>(Diagnostics{
-            filter_, known_layout(), host_log_written(),
+            core_.filter, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
         const auto status = host_status_value(next->filter, next->host.has_value(), bypass_.load());
         {
@@ -312,7 +271,7 @@ HostStatusLine Effect::status_line(const Diagnostics& d) {
 
 HostReportFacts Effect::report_facts(const Diagnostics& d) {
     HostReportFacts facts;
-    facts.format = tag_;
+    facts.format = core_.tag();
     facts.host = d.host;
     facts.max_frames = d.max_frames;
     facts.running = d.running;
@@ -336,7 +295,7 @@ std::uint64_t Effect::publish(const Diagnostics& d, HostReport* report) {
     const auto facts = report_facts(d);
     std::uint64_t count = 0;
     {
-        // Not control_: the snapshot's readers do not wait for a load.
+        // Not the control lock: the snapshot's readers do not wait for a load.
         std::lock_guard counting(report_count_lock_);
         count = report_count_(d.filter, facts);
     }
@@ -363,32 +322,28 @@ void Effect::notify_status() noexcept {
 }
 
 bool Effect::confirm_rendered() noexcept {
-    if (!settling_.playing() || !filter_.awaiting())
+    if (!core_.settling.playing() || !core_.filter.awaiting())
         return false;
     update_status(); // Confirms it.
     return true;
 }
 
-std::shared_ptr<const Effect::Diagnostics> Effect::report_locked(std::string& faults,
-                                                                 bool& confirmed) {
+std::shared_ptr<const Effect::Diagnostics> Effect::report_locked(bool& faults, bool& confirmed) {
     // As for the Status text: faults Render signalled are explained here,
     // and a chosen filter the host renders is confirmed (PLUG-27). Only an
     // update that has observed new faults rewrites the Status value,
     // which Render may have just set to Fault. A Fault Render wrote that is
     // not explained yet is taken in at once; faults that go on after it at
-    // most every report_fault_interval, so an open window does not log a
+    // most every ten seconds (HostInstance::faults_due()), so an open window does not log a
     // line twice a second (the independent review).
-    const auto now = std::chrono::steady_clock::now();
-    const bool unexplained = host_status_value(filter_, known_layout().has_value(),
+    const bool unexplained = host_status_value(core_.filter, known_layout().has_value(),
                                                bypass_.load()) != HostStatus::fault &&
                              Globals()->GetParameter(status_parameter) ==
                                  static_cast<AudioUnitParameterValue>(HostStatus::fault);
-    if (unexplained || now - report_faults_at_ >= report_fault_interval) {
+    if (core_.faults_due(!unexplained))
         faults = observe_faults();
-        report_faults_at_ = now;
-    }
     confirmed = confirm_rendered();
-    if (!faults.empty() && !confirmed)
+    if (faults && !confirmed)
         update_status();
     return diagnostics();
 }
@@ -404,8 +359,7 @@ std::uint64_t Effect::report_count() {
 }
 
 std::uint64_t Effect::poll(HostReport* report) {
-    std::string faults;
-    bool confirmed = false;
+    bool faults = false, confirmed = false;
     std::uint64_t count = 0;
     {
         // A load or the Latency work holds the lock while it prepares a
@@ -414,15 +368,14 @@ std::uint64_t Effect::poll(HostReport* report) {
         // finishes (PLUG-39 step 4a), and rereads when the call notifies
         // (AU-6). Faults Render counted since are explained at the next read
         // that gets the lock.
-        std::unique_lock lock(control_, std::try_to_lock);
-        if (!lock.owns_lock())
+        const HostInstance::TryLocked lock(core_);
+        if (!lock.owns())
             return publish(*diagnostics(), report);
-        playing_.reclaim(); // As every control call does (Locked).
         count = publish(*report_locked(faults, confirmed), report);
     }
-    if (!faults.empty()) // As when a host reads the Status text.
-        log_faults(faults);
-    if (!faults.empty() || confirmed)
+    if (faults) // As when a host reads the Status text.
+        core_.write_log();
+    if (faults || confirmed)
         notify_status();
     return count;
 }
@@ -606,7 +559,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
     if (id == test_failure_property) {
         TestFailure t;
         const Locked lock(*this);
-        if (const auto& f = filter_.failure()) {
+        if (const auto& f = core_.filter.failure()) {
             t.present = 1;
             t.kind = static_cast<UInt32>(f->kind);
             t.source = static_cast<UInt32>(f->request.source);
@@ -633,7 +586,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
                 value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
                                      static_cast<CFIndex>(bytes.size()));
             } else {
-                value = cf_string(diagnostics_text(r, tag_)).release();
+                value = cf_string(diagnostics_text(r, core_.tag())).release();
             }
         } catch (...) { // Out of memory.
         }
@@ -659,7 +612,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         std::string path;
         try {
             const Locked lock(*this);
-            if (const auto& r = filter_.accepted(); r.source == HostFilterSource::file)
+            if (const auto& r = core_.filter.accepted(); r.source == HostFilterSource::file)
                 path = r.path;
         } catch (...) {
             return kAudioUnitErr_InvalidPropertyValue;
@@ -719,15 +672,15 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         if (request->inParamID != status_parameter)
             return kAudioUnitErr_InvalidParameter;
-        std::string text, faults;
-        bool confirmed = false;
+        std::string text;
+        bool faults = false, confirmed = false;
         try {
             const Locked lock(*this);
             // A host showing Fault, which Render wrote, asks for its text:
             // the faults are explained here, on the host's control thread.
             faults = observe_faults();
             confirmed = confirm_rendered(); // PLUG-27: read while it renders.
-            if (!faults.empty() && !confirmed)
+            if (faults && !confirmed)
                 update_status();
             // Gain or Mix may have changed, on any thread (PLUG-10).
             const auto line = status_line(*diagnostics());
@@ -741,9 +694,9 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         } catch (...) {
             return kAudioUnitErr_InvalidPropertyValue;
         }
-        if (!faults.empty())
-            log_faults(faults);
-        if (!faults.empty() || confirmed)
+        if (faults)
+            core_.write_log();
+        if (faults || confirmed)
             notify_status();
         if (text.empty())
             return kAudioUnitErr_InvalidPropertyValue;
@@ -775,12 +728,10 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         // CI failure of 2f3cb80), so the Latency work's serial queue, which
         // may wait, shows the bypass once the lock is free (AU-16; the
         // pattern is TODO PLUG-30).
-        std::string faults;
-        bool updated = false;
+        bool faults = false, updated = false;
         try {
-            std::unique_lock lock(control_, std::try_to_lock);
-            if (lock.owns_lock()) {
-                playing_.reclaim(); // As every control call does (Locked).
+            const HostInstance::TryLocked lock(core_);
+            if (lock.owns()) {
                 faults = observe_faults();
                 update_status();
                 updated = true;
@@ -789,8 +740,8 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         if (!updated)
             request_status();
-        if (!faults.empty())
-            log_faults(faults);
+        if (faults)
+            core_.write_log();
         if (updated)
             notify_status();
         return noErr;

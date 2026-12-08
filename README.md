@@ -201,8 +201,8 @@ tried.
   2→6 crossover, Convolver's own bypass fades to silence instead of
   passing unfiltered audio; a host that takes the plug-in out of the signal
   path can still route audio around it, so check which kind of bypass your
-  host's button uses ([bypass](docs/use/plugins.md#bypass)). From 0.13.2
-  on, each published preview's example presets and renders are kept, and
+  host's button uses ([bypass](docs/use/plugins.md#bypass)). Example
+  presets and renders from published releases since 0.13.2 are kept, and
   every later build's command-line tool and VST3 plug-in must reproduce
   them within a stated tolerance ([upgrade tests](tests/upgrade/README.md)).
 - **Behaves as you'd expect.** Changes are smoothed, with tails preserved

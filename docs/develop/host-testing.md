@@ -877,7 +877,7 @@ cases; no measured DAW deadline envelope is advertised.
 3. Rescan, load the candidate and record the installed bundle path and version.
    Check its executable with `lipo -archs` and record `x86_64`. Run the
    [smoke test](#smoke-test-for-a-preview) for each format (VST3 and Audio
-   Unit), or after 1.0 the [production qualification](#production-qualification),
+   Unit), or, once jrp requires it, the [production qualification](#production-qualification),
    and record the rates and channel counts covered, failures and any
    untested case in the report. REAPER can also be started under Rosetta
    from Terminal (`arch -x86_64 /Applications/REAPER.app/Contents/MacOS/REAPER`).

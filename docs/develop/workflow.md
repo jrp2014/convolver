@@ -194,7 +194,7 @@ busy while work waits.
 
 3. **Group fixes when they belong in the same review**, as a
    [tightly coupled group](#kinds-of-task). A shared code path or regression
-   test is a good reason to group; a shared pre-1.0 deadline alone isn't.
+   test is a good reason to group; a shared deadline alone isn't.
    Keep one commit and one [change fragment](#change-fragments) for each TODO
    item, and name every ID in the pull request.
 4. **Retry the failed job once, on the current commit, for a recognised
@@ -219,7 +219,7 @@ busy while work waits.
    pull request.
 
 The project keeps the free runners: the Pro plan keeps the same five-macOS
-limit ([CI triggers](ci.md#ci-triggers)). After 1.0 it aims to spend fewer
+limit ([CI triggers](ci.md#ci-triggers)). It aims to spend fewer
 macOS runner-minutes instead (CI-82;
 [the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 

@@ -92,8 +92,6 @@ other accounts' folders; an installation from the command line or a
 management tool that does not name that account tidies none. Its log
 (**Window > Installer Log**) lists each step under "Convolver".
 
-The 0.22.27 installer offered only the all-users location.
-
 ## Windows
 
 1. Install the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (also
@@ -236,7 +234,7 @@ example by starting the host with
 
 ## 32-bit Windows hosts
 
-From 0.22.41, the Windows downloads also include a
+The Windows downloads also include a
 32-bit package, `Convolver-VERSION-windows-x86.zip`, and its installer,
 `Convolver-VERSION-windows-x86-unsigned-setup.exe`. Use it only with a host
 that is itself a 32-bit program: a 64-bit host cannot load it, and a 32-bit

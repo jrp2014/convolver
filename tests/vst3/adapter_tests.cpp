@@ -2831,7 +2831,7 @@ void estimate_waits() {
 // log, also when another thread's call took the queue first and is still
 // writing. Here setActive()'s "Started at" line is taken by a save on
 // another thread (a failed getState() logs, as hosts autosave off the main
-// thread), held after taking the queue (writing_log_for_tests) until
+// thread), held after taking the queue (HostLines::writing_for_tests) until
 // setActive()'s own write_log() has begun. Before the fix that call found
 // the queue empty and returned with the line unwritten, as the estimate
 // search's thread once made estimate_waits read an empty log on Windows.
@@ -2866,13 +2866,13 @@ void log_written_on_return() {
     std::string text;
     {
         const convolver::test_log::LogSince log(process_log);
-        writing_log_for_tests = log_race::stage;
+        convolver::HostLines::writing_for_tests = log_race::stage;
         // Joined and cleared however this block ends.
         struct Done {
             ~Done() {
                 if (log_race::saver.joinable())
                     log_race::saver.join();
-                writing_log_for_tests = nullptr;
+                convolver::HostLines::writing_for_tests = nullptr;
             }
         } done;
         const auto activated = p.setActive(true);
