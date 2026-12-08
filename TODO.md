@@ -57,7 +57,9 @@ than another substantial refactor: move code into shared layers only when
 two formats need the same behaviour, and keep libsndfile at the I/O boundary
 and C++20 in the core.
 
-Brought up to date with `main` at `4e6b9a2` (1.0.3) on 6 December 2026.
+Summary and priorities brought up to date with `main` at `e98d22a` (1.2.2) on
+8 December 2026; the tables below were last checked at `4e6b9a2` (1.0.3) on
+6 December 2026.
 
 ### In progress
 
