@@ -14,6 +14,18 @@
   to the [archive](../docs/archive/todo/2026-12-08-done-items.md), and the
   summary and execution priorities describe the work after 1.0. See
   [TODO](../TODO.md#execution-priorities).
+- Status page (DOC-80): each host check and feature row keeps the
+  published 1.0.0's result, or the newest where 1.0.0 did not run a step;
+  the older packages' results, the signed Mac candidate runs and the
+  earlier responsiveness runs moved unchanged to a
+  [dated record](../docs/archive/releases/2026-12-08-earlier-host-results.md).
+  See [status](../docs/project/status.md).
+- Guides (DOC-80): the index, the README, the user and developer guides,
+  `AGENTS.md` and the scripts index say package and release where they
+  still said preview package or spoke of work before 1.0, and the
+  releasing guide says the short smoke test stands for releases after 1.0
+  until jrp decides otherwise. See
+  [production gates](../docs/develop/releasing.md#production-gates).
 
 ## Done
 
