@@ -1761,7 +1761,7 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   and reworded in the next no longer carries the candidates' result past
   the removal; when the earlier text cannot be read, the candidates run.
   From jrp's check of a scripts audit
-  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+  ([CI triggers](docs/develop/ci.md#ci-triggers)).
 - `TODO.md` records the verified parts of an external resource-usage audit
   of 29 November 2026: PERF-53 (saving and restoring a long filter's state
   with one copy of it), PERF-54 (estimates for many different filters at
@@ -1952,7 +1952,7 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   `SurroundCrossover` in `tests/vst3/view_host.hpp`, beside the shared test
   host, instead of repeating it. Each test still attaches its own native
   view, refreshes it and checks its own Mix controls, note and Host
-  channels row ([plug-in format tests](docs/develop/testing.md#plug-in-format-tests)).
+  channels row ([plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests)).
 - Tests (GAIN-5): `native.cli`'s check that a silent filter prints no gain
   figure looks for the labels GAIN-4 introduced, `no-clip gain` and
   `optimum gain`; it looked for "attenuation", which GAIN-4 removed, so it
@@ -2558,7 +2558,7 @@ library package
   not only Ctrl-click (PLUG-67), before the trackbar takes the focus from
   the box. `vst3.editor` (Windows) clicks the Gain track after typing `-6` and
   `abc` and requires that nothing is set for the typing
-  ([testing](docs/develop/testing.md#plug-in-format-tests)).
+  ([testing](docs/develop/plugin-testing.md#plug-in-format-tests)).
 - `Effect::apply_latency` shows the bypass for every run woken by the
   bypass setter (`status_wake`), instead of only when the Status value
   differs between the two bypass settings; `au.adapter`
@@ -3811,7 +3811,7 @@ refusal ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.29)).
   the processor after a refused restore (the window and host show the
   earlier value). It is built but not yet a CTest test;
   the change that makes it pass registers it. See
-  [VST3 tests](docs/develop/testing.md#vst3-tests).
+  [VST3 tests](docs/develop/plugin-testing.md#vst3-tests).
 - Tests (VST3-19): `vst3.adapter` `accepted_restore_beats_queued_edit`
   replays jrp's sequence (Latency 256 and No clipping, then a preset with
   512 and Set) through forwarding and deferring connections, in the SDK's
@@ -3881,7 +3881,7 @@ refusal ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.29)).
   full CI: the draft-release workflow refuses a tag on which the native,
   VST3, LV2, Audio Unit, fuzz and Lint workflows have not passed when
   started by hand. See
-  [drafts and later pushes](docs/develop/testing.md#drafts-and-later-pushes).
+  [drafts and later pushes](docs/develop/ci.md#drafts-and-later-pushes).
 - CI (CI-54): a draft pull request runs Lint and the Linux jobs only;
   marking it ready, or starting the workflows by hand on the branch, runs
   macOS and Windows.
@@ -4430,7 +4430,7 @@ audible echo examples
   request that changes only the record checks, the fragment folder or their
   tests now runs Lint alone, and one that changes the version helper adds
   only the native workflow, instead of every plug-in workflow
-  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+  ([CI triggers](docs/develop/ci.md#ci-triggers)).
 - Code (PLUG-24): `HostProcessor`, the plug-ins' audio path, moved out of
   `portable/host.cpp` into `portable/host_processor.cpp` unchanged; the
   gain, Mix and dry-signal rules it shares with `HostFilter` are in
@@ -4443,7 +4443,7 @@ audible echo examples
   earlier part failed. A pull request that changes the core takes three of
   the account's five macOS runners instead of five, or five instead of seven
   with the candidates, and every test still runs
-  ([CI triggers](docs/develop/testing.md#ci-triggers)).
+  ([CI triggers](docs/develop/ci.md#ci-triggers)).
 - Tests (CI-50): `vst3.lifecycle` has a 600-second CTest limit, as
   `au.lifecycle` and `lv2.lifecycle` have, instead of 300. The Intel macOS
   candidate took 124 to 221 seconds in ten passing runs on 20 and 21
@@ -4610,7 +4610,7 @@ audible echo examples
   `macos-15` (the macOS candidates' image), is left to `main`; the VST3
   macOS job (newer Xcode) and the native macOS builds still run it against
   the same bound. The saving was not measured
-  ([CI triggers](docs/develop/testing.md#pull-requests-for-one-plug-in-format)).
+  ([CI triggers](docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
 
 - Benchmarks (PERF-20, from jrp's audit of v0.14.0):
   `tests/native/benchmarks/compare_engines.py` refused to compare two
@@ -4784,12 +4784,12 @@ messages for a sample-rate refusal and a `.cfg` file name that is not UTF-8
   still run it, a new Monday run gives each target 600 seconds, and every
   native build still replays the committed fuzz inputs. Each run checks
   that the list names every repository file compiled into the targets
-  ([when pull requests run the fuzz targets](docs/develop/testing.md#when-pull-requests-run-the-fuzz-targets)).
+  ([when pull requests run the fuzz targets](docs/develop/ci.md#when-pull-requests-run-the-fuzz-targets)).
 - CI (CI-38, jrp's request of 16 November 2026 for safe speedups without
   restructuring): `native.engine_stress`, `native.engine` and `native.host`,
   the longest core tests under sanitizers, carry a CTest `COST`, so they
   start first
-  ([test order](docs/develop/testing.md#build-targets-and-test-order)).
+  ([test order](docs/develop/ci.md#build-targets-and-test-order)).
   Pull requests no longer run the advisory newest-pluginval pre-release in
   the VST3, Audio Unit and LV2 workflows, nor with it the macOS real-time
   check (`--rtcheck relaxed`); pushes to `main`, the weekly and manual runs
@@ -4807,7 +4807,7 @@ messages for a sample-rate refusal and a `.cfg` file name that is not UTF-8
   about 45 s of test time there; how much of it shortens the job depends
   on the tests running beside it. Every FFT-dependent test, backend
   comparison and plug-in timing test still runs where it did
-  ([which configurations run which tests](docs/develop/testing.md#which-configurations-run-which-tests)).
+  ([which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests)).
 
 - CI (CI-40, from jrp's review of 18 November 2026): clang-tidy ran on a
   hand-kept list of portable sources, repeated in CONTRIBUTING, that had
@@ -5147,7 +5147,7 @@ checked in Audacity ([release](https://github.com/jrp2014/convolver/releases/tag
   `vst3.preset` gets 300 s in sanitizer builds. Both passed on their first
   run, with no reports. From the whole-project review of 9 November 2026.
   No change to the plug-in
-  ([VST3 tests](docs/develop/testing.md#vst3-tests)).
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
 - Source (TIDY-1, from the whole-project review of 9 November 2026): small
   helpers that existed in two or three copies now have one: the SplitMix64
   generator and the little-endian readers and writers in `bytes.hpp`, and
@@ -5242,7 +5242,7 @@ in a host ([release](https://github.com/jrp2014/convolver/releases/tag/v0.13.2))
   command marked `<!-- first-use-example -->` now runs Lint (and, for the
   packaged guide, only what a guide edit runs) instead of every workflow;
   a change to those commands still runs everything
-  ([CI triggers](docs/develop/testing.md#documentation-only-pull-requests)).
+  ([CI triggers](docs/develop/ci.md#documentation-only-pull-requests)).
 
 ## [0.12.12] - 2026-11-08
 
@@ -6259,7 +6259,7 @@ last host checks ([release](https://github.com/jrp2014/convolver/releases/tag/v0
   after a held load until it says Playing, as the Latency worker the restore
   wakes may hold the lock a moment. The cause of the one Windows `request_worker`
   timeout is still open (CI-24). See
-  [intermittent failures](docs/develop/testing.md#intermittent-failures).
+  [intermittent failures](docs/develop/ci.md#intermittent-failures).
   Tests and CI only: no change to the plug-ins, the CLI or the sound.
 - Continuous integration (CI-23): `vst3.fft_symbols` now runs on Windows
   instead of always skipping, finding `dumpbin` through `vswhere` when it
@@ -6378,7 +6378,7 @@ have no entries of their own.
   analyses the portable files side by side. No test was dropped; on 25 October
   2026 the Linux VST3 jobs went from 76 s and 67 s to 39 s and 52 s and
   clang-tidy from 70 s to 49 s. See
-  [build targets and test order](docs/develop/testing.md#build-targets-and-test-order).
+  [build targets and test order](docs/develop/ci.md#build-targets-and-test-order).
 - Continuous integration (CI-10): the Linux release candidate is built from
   the corresponding-source archive with networking disabled and CMake's
   default generator (Unix Makefiles), replacing the second, offline build of
@@ -6388,14 +6388,14 @@ have no entries of their own.
 - Continuous integration (CI-11): the native macOS job keeps its FFT
   backends in one job instead of splitting them, since the macOS runner limit
   would make the release candidates wait longer. See
-  [CI triggers](docs/develop/testing.md#ci-triggers).
+  [CI triggers](docs/develop/ci.md#ci-triggers).
 - Continuous integration (CI-14): builds and tests use every CPU of the
   runner (4 on the Linux and Windows runners, which ran 2 at a time before),
   through the new `use-every-cpu` action; the release scripts use the
   machine's CPU count. No test was dropped. On 27 October 2026 the macOS
   Accelerate and Ooura builds took 65 to 82 seconds instead of about 120;
   whole workflows vary too much from run to run to show a firm gain. See
-  [build targets and test order](docs/develop/testing.md#build-targets-and-test-order).
+  [build targets and test order](docs/develop/ci.md#build-targets-and-test-order).
 - Continuous integration (CI-12): the four 60-second fuzz campaigns run two at
   a time, one per core of the Linux runner, so the step takes about 2 minutes
   instead of 4 and each campaign keeps about its usual number of executions.
@@ -6405,7 +6405,7 @@ have no entries of their own.
   only one workflow file, runs Lint and that format's workflows and skips the
   others; VST3 changes also run the candidates. Pushes to `main` still run
   everything. See
-  [pull requests for one plug-in format](docs/develop/testing.md#pull-requests-for-one-plug-in-format).
+  [pull requests for one plug-in format](docs/develop/ci.md#pull-requests-for-one-plug-in-format).
 - Continuous integration (CI-15): the fuzz workflow's scheduler moved from the
   workflow into `scripts/fuzz_campaigns.sh`, and `tests/fuzz/scheduler_tests.py`
   (in pre-commit) runs it with stand-in fuzzers to check that a failing
@@ -6758,7 +6758,7 @@ automatically as 0.4.1 to 0.4.46.
   sequence of host operations, and long seeded ones, against a reference
   model of the shared adapter contract, checking the saved filter, the failure
   record, what is audible and that audio-thread calls neither allocate nor
-  lock ([testing](docs/develop/testing.md#lifecycle-sequences-plug-7)).
+  lock ([testing](docs/develop/plugin-testing.md#lifecycle-sequences-plug-7)).
 - An Audio Unit (AUv2 effect) adapter for macOS, `Convolver.component`
   (AU-1, AU-2): build with `-DCONVOLVER_BUILD_AU=ON` and the pinned
   AudioUnitSDK, then load `.aupreset` files from `convolver-preset` through the
@@ -6961,12 +6961,12 @@ automatically as 0.4.1 to 0.4.46.
   ([provenance](portable/third_party/ooura/README.md#upstream-comparison-21-october-2026)).
 - CI (CI-1): pull requests that change only documentation run Lint, and the
   workflows that build or package skip their other jobs
-  ([documentation-only pull requests](docs/develop/testing.md#documentation-only-pull-requests)).
+  ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
 - CI (CI-2): shorter runs without losing coverage: the LV2 sanitizer stages
   run as parallel jobs building only their targets, each package consumer is
   its own CTest entry, the offline rebuild runs in parallel, ccache is used on
   Linux and macOS, and each kind of test runs only where it can change
-  ([which configurations run which tests](docs/develop/testing.md#which-configurations-run-which-tests)).
+  ([which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests)).
 - Formatting and analysis (CI-3) use the latest stable packaged Clang tools in
   CI and cloud sessions
   ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).

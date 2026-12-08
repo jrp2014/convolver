@@ -370,7 +370,10 @@ the lists in `ci_scope.py`. `tests/ci_scope_tests.py` (in pre-commit) checks the
 lists against the test and packaging sources and checks that every workflow
 run for pull requests, other than Lint, either starts with the `scope` job or
 filters its own paths, and that no job in them overrides a skip with
-`always()` or `cancelled()`. A job that needs `scope` runs on exactly its
+`always()` or `cancelled()` unless it also asks for the success of every job
+it needs besides `scope`. That is how a job gets past a skipped job further
+up its chain, as the Windows package job gets past `check-signed` in an
+unsigned release run. A job that needs `scope` runs on exactly its
 gate; only the advisory jobs the test lists, now the upstream lilv check,
 also leave out pull requests, so a required job cannot skip them unnoticed
 (CI-49).
@@ -651,7 +654,8 @@ Workflows use the latest major release of each GitHub-owned action
 newest release, with the release in a comment, as in
 `hendrikmuhs/ccache-action@<sha> # v1.2.24`, because a tag can be moved to
 other code and a SHA cannot (jrp, 1 November 2026). Dependabot
-(`.github/dependabot.yml`) checks weekly and opens one grouped pull request when
+(`.github/dependabot.yml`) checks the workflows and the composite actions in
+`.github/actions/` weekly and opens one grouped pull request when
 an action has a new release, moving major tags, SHAs and their comments; review
 its release notes for changed inputs before merging. Pin a third-party action to
 a release for the runner's current Node.js: `ccache-action`'s `v1` tag pointed

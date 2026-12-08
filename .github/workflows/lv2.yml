@@ -17,7 +17,7 @@ name: LV2
 
 'on':
   # Pull requests run on their own event; a branch push without a pull
-  # request can be tested with "Run workflow" (docs/develop/testing.md#ci-triggers).
+  # request can be tested with "Run workflow" (docs/develop/ci.md#ci-triggers).
   push:
     branches: [main]
   pull_request:
@@ -50,7 +50,7 @@ concurrency:
 jobs:
   # Pull requests that change only documentation, or only another plug-in
   # format's or workflow's own files (CI-13), skip the builds and tests
-  # (scripts/ci_scope.py, docs/develop/testing.md#documentation-only-pull-requests).
+  # (scripts/ci_scope.py, docs/develop/ci.md#documentation-only-pull-requests).
   scope:
     runs-on: ubuntu-latest
     # Reads this workflow's earlier runs, and the main commit each tested
@@ -329,13 +329,11 @@ jobs:
         with:
           compiler: gcc
       # Compiler cache: pull requests restore it; main and manual runs also
-      # save it (docs/develop/testing.md#compiler-cache).
+      # save it (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
-        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168  # v1.2.26
+        uses: ./.github/actions/compiler-cache
         with:
           key: lv2-${{ matrix.tsan && 'tsan' || 'asan' }}
-          max-size: 1G
-          save: ${{ github.event_name != 'pull_request' }}
       # ThreadSanitizer cannot map its shadow memory with the kernel's default
       # address-space randomisation on this image, so it is reduced first.
       - name: Reduce address-space randomisation
@@ -355,17 +353,12 @@ jobs:
         run: python scripts/release/resolve.py explain-failure
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
-      - name: Collect test evidence
-        if: failure()
-        run: python scripts/ci_evidence.py test-evidence build-lv2
       - name: Keep test evidence
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/test-evidence
         with:
-          name: test-evidence-${{ github.job }}-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
-          path: test-evidence
-          retention-days: 14
-          if-no-files-found: ignore
+          builds: build-lv2
+          job-index: ${{ strategy.job-index }}
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run
         if: success() && github.run_attempt != '1'

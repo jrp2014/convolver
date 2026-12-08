@@ -1,0 +1,23 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Compiler cache
+description: >-
+  Restores the job's ccache; runs other than pull requests (main, scheduled
+  and manual) also save it (docs/develop/ci.md#compiler-cache). The one
+  place the ccache action is pinned (CI-79).
+inputs:
+  key:
+    description: The cache's key, one for each configuration
+    required: true
+  max-size:
+    description: The cache's largest size
+    default: 1G
+runs:
+  using: composite
+  steps:
+    - name: Restore, and save at the job's end outside pull requests
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168  # v1.2.26
+      with:
+        key: ${{ inputs.key }}
+        max-size: ${{ inputs.max-size }}
+        save: ${{ github.event_name != 'pull_request' }}
