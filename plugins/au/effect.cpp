@@ -545,6 +545,7 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // they are not annotated [[clang::nonblocking]], so Clang's effect analysis
     // is told about these three calls only; the rest of Render stays checked.
     bool processed = false;
+    std::uint64_t quiet = 0;
     AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
     if (reset_requested_.exchange(false))
         host->reset();
@@ -554,6 +555,7 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     host->set_gain_mode(gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter)));
     host->set_mix(Globals()->GetParameterRT(mix_parameter) / 100.0);
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
+    quiet = host->silent_outputs();
     AUSDK_RT_UNSAFE_END
     signal_fault(*host);
     if (!processed)
@@ -565,10 +567,13 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     if (frames)
         core_.settling.played();
     // Silent only once the output is: a filter's tail outlasts silent input.
+    // PERF-7: the processor noted which outputs it wrote only zeros to
+    // (max_channels is within its 64).
+    static_assert(max_channels <= 64);
     bool silent = silent_input;
     for (UInt32 c = 0; silent && c < outputs; ++c)
         if (out[c])
-            silent = std::all_of(out[c], out[c] + frames, [](float v) { return v == 0.f; });
+            silent = (quiet >> c) & 1;
     if (silent)
         flags |= kAudioUnitRenderAction_OutputIsSilence;
     else

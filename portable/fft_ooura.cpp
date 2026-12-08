@@ -59,5 +59,11 @@ void RealFft::forward() noexcept {
 void RealFft::inverse() noexcept {
     impl_->transform->inverse(impl_->spectrum, impl_->time);
 }
+void RealFft::forward_split(float* to, float scale) noexcept {
+    impl_->transform->forward_split(impl_->time, to, scale);
+}
+void RealFft::inverse_split(float* re, float* im) noexcept {
+    impl_->transform->inverse_split(re, im, impl_->time);
+}
 } // namespace detail
 } // namespace convolver

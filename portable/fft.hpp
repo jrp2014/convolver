@@ -95,6 +95,24 @@ class FftScratch {
     AlignedFloats time_, spectrum_, work_;
 };
 
+// PERF-8: an interleaved spectrum of `bins` bins split into real parts then
+// imaginary parts, each times `scale`, and the reverse: the arithmetic of
+// kernels' deinterleave and interleave (one rounding per value in every
+// kernel set), for the backends whose transforms keep an interleaved
+// spectrum.
+inline void split_spectrum(const float* from, float* to, std::size_t bins, float scale) noexcept {
+    for (std::size_t j = 0; j < bins; ++j) {
+        to[j] = from[2 * j] * scale;
+        to[bins + j] = from[2 * j + 1] * scale;
+    }
+}
+inline void join_spectrum(const float* re, const float* im, float* to, std::size_t bins) noexcept {
+    for (std::size_t j = 0; j < bins; ++j) {
+        to[2 * j] = re[j];
+        to[2 * j + 1] = im[j];
+    }
+}
+
 // Canonical bins 0..N/2, interleaved real/imaginary; separate DC and Nyquist.
 // Forward is the mathematical DFT; inverse returns N times the real signal.
 // Read-only transform tables are cached across engines (PERF-43); scratch
@@ -113,6 +131,16 @@ class RealFft {
     float* sum() noexcept;
     void forward() noexcept;
     void inverse() noexcept;
+    // PERF-8: the engine's split form, so a backend that transforms in
+    // split form (Accelerate) or in place (Ooura) skips the interleaved
+    // spectrum. forward_split is forward() then kernels' deinterleave into
+    // `to` (the real parts of bins 0 to n/2, then their imaginary parts,
+    // each times `scale`), bit for bit; it may overwrite time(), which the
+    // caller fills before every transform. inverse_split is interleaving
+    // re and im (bins 0 to n/2 each) into sum() then inverse(), bit for
+    // bit; it may overwrite re and im, which the caller refills.
+    void forward_split(float* to, float scale) noexcept;
+    void inverse_split(float* re, float* im) noexcept;
 
   private:
     struct Impl;

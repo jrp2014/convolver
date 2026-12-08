@@ -589,16 +589,13 @@ struct HostFaults {
     // finite input or filter values: those samples are silenced and the
     // filter restarts (reset) after the call, so its tail is lost.
     std::uint64_t output_overflow = 0;
-    // The engine failed: the call is silenced, the filter restarts and
-    // process() returns false.
-    std::uint64_t processing_failure = 0;
     // The host passed more frames or channels than were set up: the call is
     // refused (false), its output not written. An adapter that refuses a
     // call before process() for not matching the host's setup counts it
     // here too (refuse_call(); VST3, ROBUST-16).
     std::uint64_t invalid_call = 0;
     std::uint64_t total() const noexcept {
-        return rejected_input + output_overflow + processing_failure + invalid_call;
+        return rejected_input + output_overflow + invalid_call;
     }
     bool any() const noexcept {
         return total() != 0;
@@ -1270,7 +1267,14 @@ class HostProcessor {
     };
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
-    void collect() noexcept; // Retire old FFT plans off-thread.
+    // Frees the filters the audio thread has retired, off it. PERF-50: a
+    // thread shared by the processors of the loaded library does this
+    // shortly after each replacement's crossfade too, so a replaced filter
+    // is not held until a control call; adapters still call it where they
+    // already hold the control side.
+    void collect() noexcept;
+    // PERF-50: whether a retired filter is waiting to be freed. Any thread.
+    bool has_retired() const noexcept;
     void reset() noexcept;
     void set_bypass(bool) noexcept;
     // PLUG-10, audio thread, like set_bypass: the gain in decibels (clamped
@@ -1379,15 +1383,24 @@ class HostProcessor {
     void refuse_call() noexcept;
     // Missing input channels mean silence; null output channels are discarded.
     // In-place input/output is supported. Nonfinite input/output is silenced.
-    // False means invalid dimensions, with no state advance or output guarantee,
-    // or an engine failure, with the output silenced. Each problem is counted
-    // in faults(). The whole call flushes subnormal floats to zero (x86-64 and
+    // False means invalid dimensions, with no state advance or output
+    // guarantee. Each problem is counted in faults(). The engines take the
+    // checked input as it is (PERF-7: detail::process_checked), so they
+    // cannot fail. The whole call flushes subnormal floats to zero (x86-64 and
     // AArch64) and restores the host thread's floating-point mode on return.
     bool process(std::span<const float* const>, std::span<float* const>, std::size_t) noexcept;
     bool process(std::span<const double* const>, std::span<double* const>, std::size_t) noexcept;
+    // PERF-7, audio thread: after process(), bit c is set when every sample
+    // it wrote to output c (c < 64) was zero, so an adapter can flag silent
+    // outputs without reading them again (VST3 silenceFlags, the Audio
+    // Unit's kAudioUnitRenderAction_OutputIsSilence). A null output channel
+    // counts as what it would have held. After a call with no frames every
+    // bit is set; after a refused call (false) none is.
+    std::uint64_t silent_outputs() const noexcept;
 
   private:
     struct Impl;
+    class Reclaimer; // PERF-50.
     std::unique_ptr<Impl> impl_;
     std::uint64_t serial_;
 };

@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/engine.hpp"
 #include "fft.hpp"
+#include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <fftw3.h>
 #include <mutex>
+#include <new>
 #include <stdexcept>
 
 namespace convolver {
 namespace {
+// Never destroyed: a plan freed at exit (by the plug-ins' reclaimer
+// thread, PERF-50) after static destruction still finds it.
 std::mutex& planner_mutex() {
-    static std::mutex mutex;
-    return mutex;
+    alignas(std::mutex) static std::array<std::byte, sizeof(std::mutex)> storage;
+    static std::mutex* const mutex = ::new (static_cast<void*>(storage.data())) std::mutex;
+    return *mutex;
 }
 unsigned planning_flags(FftOptions options) {
     unsigned flags = 0;
@@ -96,10 +102,11 @@ FftScratch::FftScratch(std::size_t max_length)
 
 struct RealFft::Impl {
     FftScratch owned; // Owned scratch outlives plans, including on exceptions.
+    std::size_t n = 0;
     float* time = nullptr;
     float* spectrum = nullptr;
     Plan forward, inverse;
-    explicit Impl(std::size_t n, FftOptions options, FftScratch* scratch) {
+    explicit Impl(std::size_t length, FftOptions options, FftScratch* scratch) : n(length) {
         const auto flags = planning_flags(options);
         FftScratch* active = scratch;
         if (!active) {
@@ -140,6 +147,16 @@ void RealFft::forward() noexcept {
 }
 void RealFft::inverse() noexcept {
     fftwf_execute(impl_->inverse.value);
+}
+// PERF-8: the plans write and read an interleaved spectrum (kept so that
+// saved wisdom still matches), so these split it as the engine did.
+void RealFft::forward_split(float* to, float scale) noexcept {
+    forward();
+    split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
+}
+void RealFft::inverse_split(float* re, float* im) noexcept {
+    join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
+    inverse();
 }
 } // namespace detail
 } // namespace convolver

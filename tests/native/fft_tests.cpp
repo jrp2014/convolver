@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "fft.hpp"
+#include "kernels.hpp"
 #include <algorithm>
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <numbers>
@@ -151,6 +153,43 @@ int main() {
                 w.join();
             if (failed.load())
                 throw std::runtime_error("concurrent shared-table FFT mismatch");
+        }
+        // PERF-8: the split entry points give the same bits as forward() then
+        // deinterleave, and as interleave then inverse(), at every length the
+        // engine and the tests' layouts use, with the engine's two scales
+        // (1 for input, 1/n for filter spectra).
+        {
+            const auto& k = convolver::detail::kernels();
+            const auto same = [](const std::vector<float>& a, const std::vector<float>& b) {
+                return a.size() == b.size() &&
+                       std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0;
+            };
+            for (std::size_t n : {std::size_t(4), std::size_t(8), std::size_t(32), std::size_t(128),
+                                  std::size_t(2048), std::size_t(32768)}) {
+                convolver::detail::RealFft fft(n);
+                const auto bins = n / 2 + 1;
+                std::vector<float> input(n);
+                for (std::size_t i = 0; i < n; ++i)
+                    input[i] = float(std::sin(double(i) * .29) * std::exp(-double(i) / double(n)));
+                for (const float scale : {1.f, 1.f / float(n)}) {
+                    std::vector<float> expected(2 * bins), got(2 * bins);
+                    std::copy(input.begin(), input.end(), fft.time());
+                    fft.forward();
+                    k.deinterleave(fft.frequency(), expected.data(), bins, scale);
+                    std::copy(input.begin(), input.end(), fft.time());
+                    fft.forward_split(got.data(), scale);
+                    if (!same(got, expected))
+                        throw std::runtime_error("forward_split differs from forward()");
+                    std::vector<float> re(expected.begin(), expected.begin() + bins),
+                        im(expected.begin() + bins, expected.end());
+                    k.interleave(re.data(), im.data(), fft.sum(), bins);
+                    fft.inverse();
+                    const std::vector<float> back(fft.time(), fft.time() + n);
+                    fft.inverse_split(re.data(), im.data());
+                    if (!same(std::vector<float>(fft.time(), fft.time() + n), back))
+                        throw std::runtime_error("inverse_split differs from inverse()");
+                }
+            }
         }
         std::cout << "FFT layout, DC/Nyquist, direct DFT and normalization passed\n";
     } catch (const std::exception& e) {

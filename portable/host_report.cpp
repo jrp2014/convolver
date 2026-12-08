@@ -236,8 +236,6 @@ Message message(const HostFilter& filter, const HostReportFacts& facts) {
             add_note(m, load_fix(facts.chooses_files));
             m.action = choose;
         }
-        if (filter.faults().processing_failure)
-            m.action = "copy diagnostics";
     } else if (status == HostStatus::bypassed) {
         // PLUG-76: Status already says "Bypassed: the input plays unfiltered."
         // (and copied diagnostics include Status), so ordinary dry-path bypass

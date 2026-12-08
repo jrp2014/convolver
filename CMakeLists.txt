@@ -504,6 +504,9 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/denormal_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.host convolver_host_tests
             SOURCES tests/native/host_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # PERF-50: quitting with a processor alive and a filter still to free.
+        add_test(NAME native.host.exit COMMAND convolver_host_tests --exit-with-a-filter-to-free)
+        set_tests_properties(native.host.exit PROPERTIES LABELS "native;real-libraries" TIMEOUT 120)
         # PLUG-39 step 3: the playing processor's ownership, with two readers.
         convolver_native_test(native.playing_processor convolver_playing_processor_tests
             SOURCES tests/native/playing_processor_tests.cpp LIBRARIES Threads::Threads)

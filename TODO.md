@@ -87,8 +87,8 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Implemented on one branch: Auto-Reload of the whole list pinned by tests (the plan's step 5), the window's entry for a list at selection, after a rate change and after reopening in `native.journeys` and `vst3.adapter`, the [route for an IR at another rate](docs/use/configuration.md#a-filter-for-another-sample-rate), and jrp's first-use example (6 December 2026), `examples/first-use/formats/`. Left: full CI, then jrp's REAPER check of a list on his Mac, from the [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10). Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
-| 2 | **PERF-7**, **PERF-8**, **PERF-34**, **PERF-50**, then **PERF-68** | The audio path's checks and kernels, and freeing a replaced engine; then a lone instance's costliest callbacks, if jrp accepts the rounding change. Each change measured, output bit-identical or within its bound, the oracle tests passing | Each saves a fraction of a percent of a core, except PERF-68, which lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
+| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Merged (#581): Auto-Reload of the whole list pinned by tests (the plan's step 5), the window's entry for a list at selection, after a rate change and after reopening in `native.journeys` and `vst3.adapter`, the [route for an IR at another rate](docs/use/configuration.md#a-filter-for-another-sample-rate), and jrp's first-use example (6 December 2026), `examples/first-use/formats/`. Left: jrp's REAPER check of a list on his Mac, from the [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10). Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 2 | **PERF-68** | A lone instance's costliest callbacks, if jrp accepts the rounding change (PERF-7, PERF-8 and PERF-50 done, PERF-34 measured and waiting for a CPU that gains from it) | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-93**; then **CI-82** | Script helpers written once; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
@@ -529,39 +529,9 @@ relevant to a convolver unless the product changes.
   Audio workgroups on macOS and MMCSS on Windows, in the test host only.
 - [ ] **PERF-18 — Performance regressions measured apart from CI.**
   Interleaved base and head runs on one machine, with every result kept.
-- [ ] **PERF-7 — One input check on the plug-in audio path.** A private
-  planar entry point for `HostProcessor` that drops the second scan, two
-  transposes and the `try`, with bit-identical output. The pre-1.0 review of
-  0.19.21 (§4.3) adds: in the steady state, over 99.9% of callbacks,
-  `HostProcessor::process` still runs its per-sample ramp loop, widens
-  samples to double to check them and stores the dry signal interleaved,
-  and the engine scans the input again for finite and zero samples. The
-  resource audit of 29 November 2026 adds two (a third, the fixed-size
-  scratch, became PERF-56): when every input pointer is null (the Audio
-  Unit's `Render` turns the host's
-  `kAudioUnitRenderAction_OutputIsSilence` into null inputs), give the
-  engine an empty input span, which it already takes as silence, so neither
-  scan runs (VST3 keeps reading input the host flags silent, by VST3-8's
-  design); and note while mixing whether each output is silent, so
-  the VST3 adapter's scan of every output sample on every callback
-  (`mark_silence` in `plugins/vst3/processor.cpp`) can go. After 1.0.
 - [ ] **PERF-19 — Copies of whole configurations on the control side.**
   Remove a copy only where a profiler shows it in preparation time or peak
   memory.
-- [ ] **PERF-8 — Split spectra straight from the FFT.** Skip the
-  interleave and deinterleave kernels where the backend works in split form,
-  within the divergence gates. The pre-1.0 review of 0.19.21 (§4.1) found
-  both plug-in backends pay for it: Accelerate's `vDSP_fft_zrip` is already
-  split, yet `forward()` interleaves and the engine splits again (and the
-  reverse on `inverse()`), and Ooura also copies the time block into its
-  work buffer on every `forward()`; PFFFT, the Linux and Windows plug-ins'
-  FFT since FFT-2, reorders its output inside its ordered transform before
-  the engine splits it. Split `forward`/`inverse` entry points on
-  the internal `RealFft` would remove two passes per transform. FFT-6
-  measured PFFFT 10–28% cheaper than Accelerate on Apple silicon, and this
-  round trip is a probable part of that gap, so measure Accelerate first
-  ([FFT guide](docs/develop/fft-backends.md#accelerate-by-default-on-macos)).
-  After 1.0.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** `accumulate()`
   (`portable/kernels.inc`) sweeps every bin of each partition: at a
   16,384-frame block its sums spill a typical L1 data cache, and offline at
@@ -577,32 +547,14 @@ relevant to a convolver unless the product changes.
   partitions due at a 64-frame boundary, usually a few. Tiling inside
   `accumulate()` reaches those runs too, but each is short, so it helps
   larger Latency settings and the command line's larger blocks most; measure the spread
-  blocks on their own.
-- [ ] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
-  After a live replacement or watched-file reload, the replaced engine
-  stays allocated until the host saves state or another filter loads.
-  On 29 November 2026, an Apple M5 Max running the 0.22.17 Release libraries
-  replaced one 30 s stereo filter with another at 48 kHz, with zero latency
-  and 4,096-frame callbacks. After the replacement warmed up,
-  `HostProcessor::collect()` reduced live heap from 102.01 to 56.60 MiB
-  with PFFFT (45.41 MiB reclaimed) and from 105.60 to 58.39 MiB with
-  Accelerate (47.21 MiB reclaimed). The process footprint stayed about
-  the same immediately after collection. #424 freed it after the 5.3 ms crossfade,
-  but it was reverted before the first signed preview: LV2's collect
-  request, queued from `run()`, was often still queued when a host that
-  drops its queue closed the plug-in, so `cleanup()` waited its full
-  100 ms for it, and `lv2.lifecycle` timed out at 600 s in every Linux
-  candidate run. A new design must not make a close wait for a request
-  that only frees memory, for example by freeing in `deactivate()` and
-  asking the worker only when nothing else will. A delay before asking
-  is not enough: a host can stop with the request still queued (jrp, 29
-  November 2026). **Done when** two acceptance tests pass: with the window
-  closed and playback continuing, the old engine is freed off the audio
-  thread and the replacement plays correctly; with the host stopping
-  immediately after the swap and dropping queued work, closing completes
-  without the 100 ms wait. Also: the engine is freed promptly in all three
-  formats, and `lv2.lifecycle` takes about as long as before (9 s on the
-  Linux candidate).
+  blocks on their own. Measured on 8 December 2026 (PR #589) on the Linux
+  cloud VM (Intel Xeon at 2.1 GHz, 48 KiB L1 data cache per core, AVX2
+  kernels, `convolver_kernel_benchmark`): tiles of 256, 512, 1,024 and
+  2,048 bins, bit-identical, gave no consistent gain from 257 to 32,769
+  bins and were often slower (16,385 bins by 32 partitions: 351,000 ns
+  untiled against 346,000 to 394,000 tiled); not adopted. **Worth doing
+  when** a measurement on Apple silicon, whose L1 data cache is larger,
+  or another CPU shows a gain.
 - [ ] **PERF-68 — Smoother callbacks for a lone instance.** PERF-55
   spread the costliest callbacks of instances playing together, but one
   instance's costliest callback is still the one before each

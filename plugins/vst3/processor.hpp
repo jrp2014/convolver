@@ -230,6 +230,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     bool segment(HostProcessor&, Steinberg::Vst::ProcessData&, Steinberg::int32,
                  Steinberg::int32) noexcept;
     void mark_silence(Steinberg::Vst::ProcessData&) noexcept;
+    // PERF-7, audio thread: the outputs every segment of this process()
+    // call wrote only zeros to (HostProcessor::silent_outputs()).
+    Steinberg::uint64 silent_outputs_ = 0;
     // VST3-4, under the control lock: a Latency chosen in the controller or restored.
     // While active, a processor with it replaces the running one at once
     // (VST3-16); if it cannot be built, the running one keeps playing and the

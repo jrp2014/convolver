@@ -430,6 +430,10 @@ cases.
 - `native.host`: a second processor living beside the first is staggered,
   within rounding of it, keeps its place when its filter is replaced, and
   one built after the first has gone is not staggered (PERF-55);
+  a replaced filter is freed without `collect()`, also after a reset
+  mid-crossfade, and closing straight after a replacement does not wait
+  (PERF-50, `retired_filters_freed`); `native.host.exit` quits with a
+  processor alive and a filter still to free, and must exit cleanly;
   planar/in-place float and double buffers, invalid samples, bypass/reset, concurrent and queued filter replacements, with a callback heap guard;
   the shared adapter contract's `HostFilter`, including the failure record
   (PLUG-8): its kind, request number and silence for each failure, kept across
@@ -543,8 +547,7 @@ cases.
   filter, Tail only where it differs from Length), the Theoretical peak and the Gain that rules
   out clipping (the same at any Mix above 0; nothing clips at Mix 0), the message's parts and
   the window's action for each kind (DIAG-2: choose filter only where the window chooses
-  files, none for a preparation failure, Copy Diagnostics for a processing failure, other
-  faults in its note), the filter's name and
+  files, none for a preparation failure, other faults in its note), the filter's name and
   reference lines for a saved and a refused file, the filter path and
   files the window reloads and watches (an accepted file's, never a refused
   one's or saved state's), and the Latency that waits; and the Copy

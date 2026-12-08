@@ -343,8 +343,7 @@ format.
   counts, per `process()` call and without locking or allocating, rejected
   input (nonfinite or out-of-range samples, played as silence), output
   overflow (extreme but finite input or filter values: those samples are
-  silenced and the filter restarts), processing failure (the engine threw:
-  the call is silenced and returns false) and invalid calls (more frames or
+  silenced and the filter restarts) and invalid calls (more frames or
   channels than set up: refused; only the Audio Unit reaches this, as the
   VST3 adapter refuses such calls itself and LV2's are split to fit). `HostProcessor::faults()` reads the counts
   from any thread. On the control side, `HostFilter::observe()` takes them and

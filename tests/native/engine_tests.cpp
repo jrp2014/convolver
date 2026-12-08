@@ -773,6 +773,74 @@ void staggered_schedule() {
     require(std::adjacent_find(shifts.begin(), shifts.end()) == shifts.end(),
             "two of the first eight instances share a shift");
 }
+// PERF-7: detail::process_checked, HostProcessor's entry point, reads one
+// buffer for each input and writes one for each output, and must give the
+// same bits as Engine::process on the same samples interleaved: over random
+// routing, delays, latencies and callback sizes, with a channel the caller
+// leaves null (silence, never scanned), calls with no input at all, and
+// silence long enough for both to idle (EDGE-11).
+void planar_entry() {
+    std::mt19937 random(0x9e7a17);
+    std::uniform_real_distribution<float> sample(-.6f, .6f);
+    const auto& layout = detail::partition_layout();
+    for (std::size_t trial = 0; trial < 12; ++trial) {
+        const std::size_t latencies[] = {0, 1, layout.first, layout.first + 3};
+        const auto latency = latencies[trial % std::size(latencies)];
+        Configuration c{48000, 1 + random() % 3, 1 + random() % 3, 0, {}, {}, {}};
+        if (trial % 2)
+            for (std::size_t i = 0; i < c.input_channels; ++i)
+                c.input_delays.push_back(random() % 9);
+        for (std::size_t path = 0, count = 1 + trial % 3; path < count; ++path) {
+            FilterPath f;
+            f.impulse.resize(1 + random() % (3 * layout.largest));
+            for (auto& x : f.impulse)
+                x = sample(random);
+            f.inputs = {{random() % c.input_channels, sample(random)}};
+            f.outputs = {{random() % c.output_channels, sample(random)}};
+            c.paths.push_back(std::move(f));
+        }
+        Engine interleaved(c, latency), planar(c, latency);
+        const auto inputs = c.input_channels, outputs = c.output_channels;
+        // The last input is null throughout in odd trials.
+        const bool null_last = trial % 2 && inputs > 1;
+        const std::size_t heard = 1 + random() % (2 * layout.largest);
+        const auto frames = heard + latency + tail(c) + 2 * layout.largest;
+        std::vector<float> in(frames * inputs, 0.f);
+        for (std::size_t t = 0; t < heard; ++t)
+            for (std::size_t ch = 0; ch < inputs; ++ch)
+                if (!(null_last && ch + 1 == inputs))
+                    in[t * inputs + ch] = sample(random);
+        std::vector<std::vector<float>> in_planar(inputs, std::vector<float>(frames)),
+            out_planar(outputs, std::vector<float>(frames));
+        for (std::size_t t = 0; t < frames; ++t)
+            for (std::size_t ch = 0; ch < inputs; ++ch)
+                in_planar[ch][t] = in[t * inputs + ch];
+        std::vector<float> expected(frames * outputs);
+        const std::size_t chunks[] = {1 + random() % 300, 64, 1 + random() % 7};
+        std::vector<const float*> from(inputs);
+        std::vector<float*> to(outputs);
+        for (std::size_t done = 0, tick = 0; done < frames;) {
+            const auto n = std::min(chunks[tick++ % std::size(chunks)], frames - done);
+            // After the heard frames, every third call has no input at all.
+            const bool none = done > heard && tick % 3 == 0;
+            interleaved.process(none
+                                    ? std::span<const float>{}
+                                    : std::span<const float>(in).subspan(done * inputs, n * inputs),
+                                std::span<float>(expected).subspan(done * outputs, n * outputs), n);
+            for (std::size_t ch = 0; ch < inputs; ++ch)
+                from[ch] = null_last && ch + 1 == inputs ? nullptr : in_planar[ch].data() + done;
+            for (std::size_t ch = 0; ch < outputs; ++ch)
+                to[ch] = out_planar[ch].data() + done;
+            detail::process_checked(planar, none ? std::span<const float* const>{} : from, to, n);
+            done += n;
+        }
+        std::vector<float> got(frames * outputs);
+        for (std::size_t t = 0; t < frames; ++t)
+            for (std::size_t ch = 0; ch < outputs; ++ch)
+                got[t * outputs + ch] = out_planar[ch][t];
+        require(same_bits(got, expected), "the planar entry point differs from Engine::process");
+    }
+}
 void no_processing_allocation() {
     Engine engine(mono(std::vector<float>(71, .01f)), 7);
     std::vector<float> input(100, 1), output(100);
@@ -1747,6 +1815,7 @@ int main(int argc, char** argv) {
             list.push_back({"shared_filters" + where, oracle("shared_filters", shared_filters)});
             list.push_back(
                 {"staggered_schedule" + where, oracle("staggered_schedule", staggered_schedule)});
+            list.push_back({"planar_entry" + where, oracle("planar_entry", planar_entry)});
         }
     const auto with_defaults = [&](void (*test)()) {
         return [=] {
