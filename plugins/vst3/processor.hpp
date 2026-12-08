@@ -307,13 +307,15 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     HostFilter filter_{max_bus_channels}; // The shared adapter contract's control side.
     HostReportCount report_count_;        // PERF-64, under control_: view()'s.
     // PLUG-39 step 3 (VST3-16): the processor the audio side plays. The
-    // control side offers a replacement and returns; process() and
-    // setProcessing(), which hosts may call on different threads, each
-    // adopt the newest offer at their next call, holding it in their own
-    // mark for the length of that call; a later control call (Locked) frees
-    // a replaced one that neither holds.
-    enum Reader : std::size_t { processing_reader, starting_reader, readers };
+    // control side offers a replacement and returns; process() adopts the
+    // newest offer at its next call, holding it in its mark for the length
+    // of that call; a later control call (Locked) frees a replaced one it
+    // does not hold.
+    enum Reader : std::size_t { processing_reader, readers };
     PlayingProcessor<HostProcessor, readers> playing_;
+    // ROBUST-18: setProcessing(true), which hosts may call on any thread,
+    // even while process() runs; process() resets before its next block.
+    std::atomic<bool> reset_requested_{false};
     std::atomic<bool> bypass_{false};
     // PLUG-22: Bypass as the Status and the report show it: the audio
     // thread's value, or the controller's when it told the processor first

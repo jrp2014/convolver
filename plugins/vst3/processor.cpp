@@ -734,14 +734,11 @@ void Processor::choose_gain_mode(GainMode mode) noexcept {
     log(change.line, change.problem); // An empty line (out of memory) logs nothing.
 }
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
-    // Not a place to explain faults: hosts may call this on the audio
-    // thread, where nothing may lock, allocate or write the log.
-    // VST3-16: a new Latency may replace it meanwhile.
-    const auto held = playing_.hold<starting_reader>();
-    if (state && held) {
-        held->set_bypass(bypass_.load());
-        held->reset();
-    }
+    // Hosts may call this on the audio thread or another one, even while
+    // process() runs (ROBUST-18), so it only asks: process() resets the
+    // processor it plays before its next block, as the Audio Unit does.
+    if (state)
+        reset_requested_.store(true);
     return kResultOk;
 }
 tresult PLUGIN_API Processor::setState(IBStream* stream) {
@@ -1036,6 +1033,8 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (d.numSamples) // Restored state is now checked against the host (install()).
         settling_.played();
+    if (host && reset_requested_.exchange(false)) // setProcessing(true).
+        host->reset();
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
     auto render = [&](int32 first, int32 count) {

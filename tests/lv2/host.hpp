@@ -188,6 +188,11 @@ class Plugin {
     // patch:Get.
     void set_filter(const std::string& path, LV2_URID type = 0);
     void get_filter();
+    // ROBUST-18: these bytes, a whole atom sequence as a host or a damaged
+    // session might write it, in place of the messages above at the next
+    // run(), in a buffer of exactly their size, so that a read beyond them
+    // is a read beyond the allocation.
+    void send_raw(std::vector<std::uint8_t> sequence);
     // Paths the plug-in named in patch:Set on its notify port, oldest first.
     std::vector<std::string> notified;
 
@@ -250,6 +255,8 @@ class Plugin {
     // Atom buffers, 8-byte aligned.
     std::vector<std::uint64_t> control_, notify_;
     std::vector<std::pair<bool, std::pair<std::string, LV2_URID>>> messages_; // set?, path, type
+    std::vector<std::uint8_t> raw_;              // send_raw()'s, until run().
+    std::unique_ptr<std::uint8_t[]> raw_buffer_; // Exactly raw_'s size, while connected.
     // The worker thread, its queue and the answers waiting for delivery.
     std::thread thread_;
     std::mutex work_mutex_;

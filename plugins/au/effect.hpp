@@ -445,8 +445,7 @@ class Effect final : public ausdk::AUBase {
     std::atomic<bool> bypass_{false};
     // The host's Reset, which it may call from any thread, even while
     // rendering: Render performs it before its next block, as it applies
-    // bypass (PLUG-89: VST3 resets in setProcessing, which no render runs
-    // beside, so it needs no such flag).
+    // bypass (VST3's setProcessing does the same since ROBUST-18).
     std::atomic<bool> reset_requested_{false};
     // What GetLatency, GetTailTime and the report read without `control_`,
     // in frames, written only by publish_timing(): the newest processor's

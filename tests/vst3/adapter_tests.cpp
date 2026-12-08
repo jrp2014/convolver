@@ -285,6 +285,41 @@ void edge_cases() {
                 "silence flags cut the tail or dropped flagged audio");
     // Only the left output, all zero, is flagged (VST3-10); the right holds the tail.
     require(output.silenceFlags == 1, "tail marked silent, or silent output not marked");
+    // ROBUST-18: setProcessing(true), which hosts may call on any thread,
+    // asks for a reset that the next block performs: an impulse at a
+    // block's end leaves its echo for the next block, and a reset asked for
+    // from another thread in between drops it. Then asked for over and over
+    // while blocks play, it resets between blocks, never inside one.
+    {
+        input.silenceFlags = 0;
+        left.fill(0);
+        left[511] = 1;
+        require(p.process(d) == kResultOk, "impulse before a reset");
+        std::thread starter([&] { p.setProcessing(true); });
+        starter.join();
+        left[511] = 0;
+        require(p.process(d) == kResultOk, "block after a reset");
+        require(std::all_of(out_left.begin(), out_left.end(), [](float v) { return v == 0; }) &&
+                    std::all_of(out_right.begin(), out_right.end(), [](float v) { return v == 0; }),
+                "the echo played on after setProcessing(true)");
+        std::atomic<bool> playing{true};
+        std::thread restarting([&] {
+            while (playing.load())
+                p.setProcessing(true);
+        });
+        bool finite = true;
+        for (int block = 0; block < 200; ++block) {
+            left[0] = 1;
+            finite = p.process(d) == kResultOk &&
+                     std::all_of(out_right.begin(), out_right.end(),
+                                 [](float v) { return std::isfinite(v) && std::abs(v) <= 1; }) &&
+                     finite;
+        }
+        playing.store(false);
+        restarting.join();
+        require(finite, "blocks played wrongly while setProcessing(true) came from another thread");
+        left[0] = 1;
+    }
     auto mismatch = saved;
     mismatch.configuration->sample_rate = 44100;
     MemoryStream wrong;
@@ -1546,6 +1581,19 @@ void status_and_log() {
                             : "No filter loaded. Load a Convolver preset.") &&
                 status() == convolver::HostStatus::no_filter,
             "status before activation");
+    // ROBUST-18: the current value as a float-keeping host passes it back
+    // reads as the explanation too, not as the value's name.
+    {
+        String128 text{};
+        const auto as_float =
+            static_cast<ParamValue>(static_cast<float>(c.getParamNormalized(status_id)));
+        std::string ascii;
+        if (c.getParamStringByValue(status_id, as_float, text) == kResultOk)
+            for (int i = 0; text[i]; ++i)
+                ascii += static_cast<char>(text[i]);
+        require(as_float != c.getParamNormalized(status_id) && ascii == shown(),
+                "the current status, rounded to float, read as its name: " + ascii);
+    }
     // Other values read as their names (a host asking how a value would read).
     String128 name{};
     require(c.getParamStringByValue(status_id, 0, name) == kResultOk && name[0] == 'A' &&

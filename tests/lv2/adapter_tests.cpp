@@ -1641,6 +1641,96 @@ void oversized_files(host::World& world, const fs::path& work) {
     fs::remove(folder / "long.wav");
 }
 
+// ROBUST-18: control messages whose sizes claim more than the host's buffer
+// holds, each the last bytes of a buffer of exactly their size, so that a
+// read beyond what they declare reads beyond the allocation (AddressSanitizer
+// stops the test). None loads a file; the filter that plays plays on, and a
+// well-formed message afterwards still works.
+void damaged_messages(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    auto& u = world.urids();
+    const auto put = [](std::vector<std::uint8_t>& out, std::uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    };
+    // A sequence of one event whose body is an atom of `type` that claims
+    // `size` bytes and holds `contents`, which may be fewer.
+    const auto sequence = [&](LV2_URID type, std::uint32_t size,
+                              const std::vector<std::uint8_t>& contents) {
+        std::vector<std::uint8_t> out;
+        const auto events = static_cast<std::uint32_t>(sizeof(LV2_Atom_Sequence_Body) + 8 +
+                                                       sizeof(LV2_Atom) + contents.size());
+        put(out, events);
+        put(out, u.map(LV2_ATOM__Sequence));
+        put(out, 0); // unit
+        put(out, 0); // pad
+        put(out, 0); // frames, low
+        put(out, 0); // frames, high
+        put(out, size);
+        put(out, type);
+        out.insert(out.end(), contents.begin(), contents.end());
+        return out;
+    };
+    const LV2_URID object = u.map(LV2_ATOM__Object), set = u.map(LV2_PATCH__Set),
+                   property = u.map(LV2_PATCH__property), value = u.map(LV2_PATCH__value),
+                   urid = u.map(LV2_ATOM__URID), path = u.map(LV2_ATOM__Path),
+                   key = u.map(host::filter_uri().c_str());
+    std::vector<std::vector<std::uint8_t>> damaged;
+    // An object too short to hold its own type.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0); // id, and no otype
+        damaged.push_back(sequence(object, 4, c));
+    }
+    // patch:Set whose path claims 4,096 bytes and holds 8 with no NUL; the
+    // object's own size ends where the bytes do.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0);
+        put(c, set);
+        put(c, property);
+        put(c, 0);
+        put(c, 4);
+        put(c, urid);
+        put(c, key);
+        put(c, 0); // pad to 8
+        put(c, value);
+        put(c, 0);
+        put(c, 4096);
+        put(c, path);
+        for (const char ch : std::string("abcdefgh"))
+            c.push_back(static_cast<std::uint8_t>(ch));
+        damaged.push_back(sequence(object, static_cast<std::uint32_t>(c.size()), c));
+    }
+    // patch:Set whose property is a URID atom of no bytes, at the very end.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0);
+        put(c, set);
+        put(c, property);
+        put(c, 0);
+        put(c, 0);
+        put(c, urid);
+        damaged.push_back(sequence(object, static_cast<std::uint32_t>(c.size()), c));
+    }
+    auto p = worker_instance(world, host::Worker::threaded);
+    p->activate();
+    p->set_filter(files.original.string());
+    settle(*p);
+    for (std::size_t i = 0; i < damaged.size(); ++i) {
+        p->log.messages.clear();
+        p->send_raw(damaged[i]);
+        settle(*p);
+        check(near(play_constant(*p, 1024).back(), .5f) &&
+                  reported(*p) == files.original.string() && p->log.messages.empty(),
+              "damaged message " + std::to_string(i + 1) + " changed the filter or was logged");
+    }
+    p->set_filter(files.a.string());
+    settle(*p);
+    check(near(play_constant(*p, 1024).back(), .25f) && reported(*p) == files.a.string(),
+          "a well-formed message after damaged ones did not load");
+}
+
 // --- Expectations from the shared contract and the LV2 specification -------------
 // Found in jrp's review of 0.4.30, where tests had followed the implementation.
 
@@ -2631,6 +2721,7 @@ int main(int argc, char** argv) {
         activation_names_estimate(world);
         skipped_runs_logged(world);
         oversized_files(world, work);
+        damaged_messages(world, work);
         path_state(world, work);
         refused_first_loads(world, work);
         preset_name_state(world, work);

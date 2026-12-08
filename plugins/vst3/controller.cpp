@@ -600,7 +600,10 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
         to_string128(latency_value_text(latency_frames(value), rate), string);
         return kResultOk;
     }
-    if (id == status_id && value == EditController::getParamNormalized(status_id)) {
+    // ROBUST-18: by index, as hosts that keep normalized values as float
+    // pass back a value a rounding away from the one they read.
+    if (id == status_id &&
+        status_index(value) == status_index(EditController::getParamNormalized(status_id))) {
         std::lock_guard lock(status_lock_);
         // The text belongs to the status read last; a Fault
         // value from the audio thread reads as its name until it explains.

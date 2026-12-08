@@ -414,8 +414,27 @@ void Plugin::set_filter(const std::string& path, LV2_URID type) {
 void Plugin::get_filter() {
     messages_.push_back({false, {"", 0}});
 }
+void Plugin::send_raw(std::vector<std::uint8_t> sequence) {
+    raw_ = std::move(sequence);
+}
 void Plugin::write_messages() {
     auto& u = world_.urids();
+    if (!raw_.empty()) {
+        raw_buffer_ = std::make_unique<std::uint8_t[]>(raw_.size());
+        std::memcpy(raw_buffer_.get(), raw_.data(), raw_.size());
+        lilv_instance_connect_port(instance_, control_port_, raw_buffer_.get());
+        raw_.clear();
+    } else if (raw_buffer_) {
+        lilv_instance_connect_port(instance_, control_port_, control_.data());
+        raw_buffer_.reset();
+    }
+    if (raw_buffer_) {
+        auto* out = reinterpret_cast<LV2_Atom*>(notify_.data());
+        out->type = u.map(LV2_ATOM__Chunk);
+        out->size =
+            static_cast<std::uint32_t>(notify_.size() * sizeof(std::uint64_t) - sizeof(LV2_Atom));
+        return;
+    }
     LV2_Atom_Forge forge;
     lv2_atom_forge_init(&forge, u.map_feature());
     lv2_atom_forge_set_buffer(&forge, reinterpret_cast<std::uint8_t*>(control_.data()),
