@@ -1332,9 +1332,9 @@ void attenuation() {
         // are largest in the middle, keeps its figure from one length to
         // the next (each doubling lengthens the run, so its figure falls by
         // about 0.4 dB), wherever the transforms' segments fall: an edge
-        // through the middle once made 65,535 taps 1.4 dB quieter (segments
-        // of half the transform), and 131,071 taps 1.7 dB quieter (whole
-        // transforms) than the trend.
+        // through the middle once made 65,535 taps 1.4 dB quieter than the
+        // trend (segments of half the transform), and 131,071 taps 1.3 dB
+        // (whole transforms; 1.7 dB below 65,537 taps).
         const auto sinc = [&](std::size_t n) {
             std::vector<float> taps(n);
             const double centre = double(n - 1) / 2, f = 80 / 48000.0,

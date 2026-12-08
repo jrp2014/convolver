@@ -342,7 +342,7 @@ on the Mac first, then investigate sharing before parallel preparation;
 
 **In Gain mode Estimated**, now: since PLUG-87 (8 December 2026) every
 load finds the noise estimate in closed form, in every Gain mode, with no
-thread of its own: about 0.1 s for a 30 s stereo filter and 0.3 s for a
+thread of its own: about 0.1 s for a 30 s stereo filter and 0.4 s for a
 120 s one (0.17 s and 0.8 s true stereo) on the same kind of machine,
 Release, Clang 18, Ooura (`convolver_estimate_benchmark`, two runs of
 five rounds each), added to a first
