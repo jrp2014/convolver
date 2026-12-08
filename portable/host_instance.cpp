@@ -15,24 +15,29 @@ std::string_view unnumbered(std::string_view line) noexcept {
 constexpr std::chrono::seconds fault_interval{10};
 } // namespace
 
-void HostLines::queue(std::string line, bool problem, bool each) {
-    const std::lock_guard lock(lock_);
-    if (!each) {
-        if (line.empty() || line == last_ || (problem && unnumbered(line) == unnumbered(last_)))
-            return;
-        lines_.emplace_back(line, problem);
-        last_ = std::move(line);
+void HostLines::queue(std::string line, bool problem, bool each) noexcept {
+    if (line.empty())
         return;
-    }
-    for (std::size_t begin = 0; begin < line.size();) {
-        auto end = line.find('\n', begin);
-        if (end == std::string::npos)
-            end = line.size();
-        if (end > begin) {
-            lines_.emplace_back(line.substr(begin, end - begin), problem);
-            last_ = lines_.back().first;
+    try {
+        const std::lock_guard lock(lock_);
+        if (!each) {
+            if (line == last_ || (problem && unnumbered(line) == unnumbered(last_)))
+                return;
+            lines_.emplace_back(line, problem);
+            last_ = std::move(line);
+            return;
         }
-        begin = end + 1;
+        for (std::size_t begin = 0; begin < line.size();) {
+            auto end = line.find('\n', begin);
+            if (end == std::string::npos)
+                end = line.size();
+            if (end > begin) {
+                lines_.emplace_back(line.substr(begin, end - begin), problem);
+                last_ = lines_.back().first;
+            }
+            begin = end + 1;
+        }
+    } catch (...) {
     }
 }
 

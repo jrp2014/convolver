@@ -5,10 +5,9 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "convolver_identities.hpp"
+#include "host_instance.hpp"
 #include "host_report.hpp"
-#include "host_settling.hpp"
 #include "host_skipped.hpp"
-#include "playing_processor.hpp"
 #include "view_properties.hpp"
 #include <AudioUnitSDK/AUBase.h>
 #include <AudioUnitSDK/ComponentBase.h>
@@ -140,7 +139,7 @@ inline void (*latency_preparation_for_tests)() = nullptr;
 // HostProcessor::set_bypass.
 //
 // Threads: properties, state and initialization on the host's control
-// threads, serialized by `control_`; Render on one audio thread. The host
+// threads, serialized by the control lock; Render on one audio thread. The host
 // does not render while it initializes or uninitializes the unit.
 class Effect final : public ausdk::AUBase {
   public:
@@ -223,7 +222,7 @@ class Effect final : public ausdk::AUBase {
     // counted before it (observe_faults()) and the refusal, and notifies.
     void reject(HostFailureKind, const Advice& why, const HostRequest& = {},
                 const Configuration* carried = nullptr);
-    // Under `control_`, after a request failed: marks it failed
+    // Under the control lock, after a request failed: marks it failed
     // (HostFilter::fail_request(), in case it could not be recorded), so
     // that a failed first load plays silence rather than the unfiltered
     // input; uninitialized, a failed filter's tail is 0. Returns
@@ -233,7 +232,7 @@ class Effect final : public ausdk::AUBase {
     using SavedSettings = std::vector<std::pair<AudioUnitParameterID, AudioUnitParameterValue>>;
     // The settings `saved` holds, over the present ones for any it leaves
     // out, each within its range as store() keeps it; none when it holds
-    // none of Gain, Mix, Latency and Gain mode. Under `control_`.
+    // none of Gain, Mix, Latency and Gain mode. Under the control lock.
     std::optional<HostSettings> saved_settings(const SavedSettings& saved);
     // The common step of RestoreState and a chosen file: loads `next` as
     // `request.kind`, then logs and notifies outside the lock. The settings
@@ -253,12 +252,8 @@ class Effect final : public ausdk::AUBase {
                     bool& settings_unreadable);
     // ROBUST-7: a request that failed before its failure could be recorded
     // (memory ran out building the message) still fails a first load, as
-    // silence_failed_first_load() says; then notifies. Takes `control_`.
+    // silence_failed_first_load() says; then notifies. Takes the control lock.
     void fail_unrecorded() noexcept;
-    // Records an initialization that could not build the processor (PLUG-8);
-    // returns the message to log. Called under `control_`.
-    // `error` is null when something other than a std::exception was thrown.
-    std::string activation_failed(const std::exception* error) noexcept;
     void timing_changed();
     // AU-17: tells the host's property listeners about the unit's own
     // changes (the `notice_*` bits), on the main thread. AUBase keeps its
@@ -274,13 +269,15 @@ class Effect final : public ausdk::AUBase {
                                     notice_load = 32;
     void tell_listeners(std::uintptr_t notices) noexcept;
     void deliver_notices(std::uintptr_t notices) noexcept;
-    // Writes to the Convolver log (host_log), skipping a repeat of the line
-    // this instance wrote last, as hosts restart plug-ins often.
-    void log(const std::string&, bool problem = true) noexcept;
-    // A fault explanation (observe_faults), logged even if it repeats the
-    // last line: each episode counts.
-    void log_faults(const std::string&) noexcept;
-    // Under `control_`, after the control side changes anything: publishes
+    // ROBUST-19: writes a line to the Convolver log (HostInstance::log(),
+    // a string or a callable that builds one, skipping a repeat of the line
+    // this instance logged last, as hosts restart plug-ins often), with the
+    // lines queued before it. Outside the control lock.
+    template <class Text> void log(Text&& line, bool problem = true) noexcept {
+        core_.log(std::forward<Text>(line), problem);
+        core_.write_log();
+    }
+    // Under the control lock, after the control side changes anything: publishes
     // a new diagnostics snapshot and the Status value (the HostFilter call
     // that changed a failure has held Render's Fault signal to match);
     // notify_status() then tells listeners, outside the lock, as they may
@@ -288,7 +285,7 @@ class Effect final : public ausdk::AUBase {
     void update_status() noexcept;
     void notify_status() noexcept;
     // PLUG-39 step 4a: what the Status and the window's report show, taken
-    // under `control_` by update_status() whenever the control side changes
+    // under the control lock by update_status() whenever the control side changes
     // something, and combined, each time either is read, with the values
     // that change without it (Gain, Mix, bypass, latency and tail). The
     // HostFilter is a copy that shares the accepted filter, immutable (jrp,
@@ -313,24 +310,25 @@ class Effect final : public ausdk::AUBase {
     std::uint64_t publish(const Diagnostics&, HostReport* report);
     // report() and report_count(): `report` as for publish().
     std::uint64_t poll(HostReport* report);
-    // DIAG-1, under `control_`: takes the processor's fault counts into
-    // filter_ and returns their explanation, to log; empty if none are new.
-    // ROBUST-17: with what the last refused render held, and a line for
-    // renders while not running that skipped_.take() says are due (`now`:
-    // at Initialize and Cleanup, every one not yet logged), one line each.
-    std::string observe_faults(bool now = false) noexcept;
-    // AU-6, under `control_`: the snapshot the report is made from, as it
-    // stands; `faults` receives the explanation of faults counted since the
-    // last look, to log. The window reads it twice a second, so while faults
-    // go on it takes them in at most every report_fault_interval, once
-    // Render's Fault is explained.
-    std::shared_ptr<const Diagnostics> report_locked(std::string& faults, bool& confirmed);
+    // DIAG-1, under the control lock: takes the processor's fault counts into
+    // the filter and queues their explanation for the log
+    // (HostInstance::observe_faults()), which the caller writes after the
+    // lock (HostInstance::write_log()). ROBUST-17: with what the last refused
+    // render held, and a line for renders while not running that
+    // skipped_.take() says are due (`now`: at Initialize and Cleanup, every
+    // one not yet logged). Returns whether it queued anything.
+    bool observe_faults(bool now = false) noexcept;
+    // AU-6, under the control lock: the snapshot the report is made from, as
+    // it stands; `faults` says whether it queued an explanation of faults
+    // counted since the last look. The window reads it twice a second, so
+    // while faults go on it takes them in at most every ten seconds
+    // (HostInstance::faults_due()), once Render's Fault is explained.
+    std::shared_ptr<const Diagnostics> report_locked(bool& faults, bool& confirmed);
     // PLUG-27: when the host renders a chosen filter that awaits validation,
     // its check stands (HostFilter::confirm()) and the status is updated.
     // Under the control lock; says whether it confirmed, so the caller can
     // tell the host the Status changed.
     bool confirm_rendered() noexcept;
-    static constexpr std::chrono::seconds report_fault_interval{10};
     // AU-7: stores a Gain, Mix, Latency or Gain mode value clamped to its
     // range; other IDs are ignored.
     void store(AudioUnitParameterID, AudioUnitParameterValue) noexcept;
@@ -351,7 +349,7 @@ class Effect final : public ausdk::AUBase {
     // plus the filter's own delay). The host is told of the new latency and
     // tail, from the queue, and the log says what happened. A Latency
     // that cannot be built is tried again only when chosen again. A bypass
-    // switched while another call held `control_` wakes the work too, with
+    // switched while another call held the control lock wakes the work too, with
     // its own bit of the source's data (request_status()), and such a run
     // only shows the bypass in the Status: it does not touch the Latency
     // (AU-16).
@@ -370,40 +368,43 @@ class Effect final : public ausdk::AUBase {
     void wake(std::uintptr_t why) noexcept;
     void apply_latency(std::uintptr_t wakes) noexcept; // The wakes' bits, ORed.
     // The newest processor (null while uninitialized), which control calls
-    // use under `control_`; Render may still play the one it replaced until
-    // its next call (`playing_`).
+    // use under the control lock; Render may still play the one it replaced
+    // until its next call (HostInstance::playing).
     HostProcessor* host() const noexcept {
-        return playing_.newest();
+        return core_.host();
     }
-    // PLUG-39 step 6: under `control_`, after every change to the newest
+    // PLUG-39 step 6: under the control lock, after every change to the newest
     // processor or the accepted filter, the one place that writes the latency
-    // and tail the host reads, from host() or, with none, filter_. Before the
+    // and tail the host reads, from host() or, with none, the filter. Before the
     // host is notified, so it reads at once what the next render uses.
     // Returns whether the latency changed: uninitialized, it is the Latency
     // parameter as it is now, which a chosen file or a restore may publish
     // before the Latency queue runs, so whichever call publishes a new value
     // tells the listeners.
     bool publish_timing() noexcept;
-    // `control_`, held for this object's lifetime. Taking it first frees the
-    // replaced processors Render no longer holds, so a processor a new
-    // Latency replaced lives until the first control call after Render lets
-    // it go, and no call under the lock waits for Render (whose input
-    // callback may call into the unit). The two calls that only try the
-    // lock free them once they hold it.
+    // The control lock (HostInstance::Locked), held for this object's
+    // lifetime. Taking it first frees the replaced processors Render no
+    // longer holds, so a processor a new Latency replaced lives until the
+    // first control call after Render lets it go, and no call under the lock
+    // waits for Render (whose input callback may call into the unit). The two
+    // calls that only try the lock (HostInstance::TryLocked) free them once
+    // they hold it.
     struct Locked {
-        explicit Locked(Effect& e) : lock(e.control_) {
-            e.playing_.reclaim();
-        }
-        std::lock_guard<std::mutex> lock;
+        explicit Locked(Effect& e) : lock(e.core_) {}
+        HostInstance::Locked lock;
     };
 
-    std::mutex control_;
-    HostFilter filter_{max_channels}; // The shared adapter contract's control side.
-    // PLUG-39 step 3: the processor Render plays. The control side offers a
-    // replacement and returns; Render, the one reader, adopts the newest
-    // offer at its next call and holds it for that call; a later control
-    // call (Locked) frees a replaced one Render no longer holds.
-    PlayingProcessor<HostProcessor, 1> playing_;
+    // PLUG-90: the filter, the processor Render plays (PLUG-39 step 3: the
+    // control side offers a replacement and returns; Render, the one reader,
+    // adopts the newest offer at its next call and holds it for that call; a
+    // later control call frees a replaced one Render no longer holds), when
+    // the host has settled its formats (PLUG-39 step 2: an initialization
+    // binds them only once audio has rendered with it; then, uninitialized,
+    // they count as known while they still match: hosts may restore state
+    // before they set the formats, and may initialize briefly at a
+    // placeholder rate, see Cleanup), and the log lines. Under its control
+    // lock (Locked), except what Render reads.
+    HostInstance core_;
     // ROBUST-17: renders answered without playing the filter, counted on
     // the audio thread (relaxed, never reset) and logged by the next control
     // call (observe_faults()). A render refused while a processor exists
@@ -430,7 +431,7 @@ class Effect final : public ausdk::AUBase {
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
         refused_outputs_{0}, refused_bus_{0};
     std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
-    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control_.
+    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control lock.
     detail::SkippedCalls<1> skipped_;
     // Audio thread: Render ran in the render in progress (render_entry()),
     // so an error from it is Render's own, already counted.
@@ -447,7 +448,7 @@ class Effect final : public ausdk::AUBase {
     // rendering: Render performs it before its next block, as it applies
     // bypass (VST3's setProcessing does the same since ROBUST-18).
     std::atomic<bool> reset_requested_{false};
-    // What GetLatency, GetTailTime and the report read without `control_`,
+    // What GetLatency, GetTailTime and the report read without the control lock,
     // in frames, written only by publish_timing(): the newest processor's
     // latency and tail, or with none the chosen Latency (what the next
     // initialization uses) and the accepted filter's tail.
@@ -457,28 +458,16 @@ class Effect final : public ausdk::AUBase {
     // frames); 0 while a processor plays, whose tail is at the host's rate.
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
-    // PLUG-10, under control_: the Gain mode the queue last applied and
+    // PLUG-10, under the control lock: the Gain mode the queue last applied and
     // logged. The parameter is the mode Render plays, so this record says
     // whether the queue has caught up with it (PLUG-89: LV2 keeps the same
     // record for its worker; VST3's processor is told of each change on the
     // control side and needs none).
     GainMode applied_gain_mode_ = GainMode::set;
-    // PLUG-39 step 2: when the host has settled its formats. An
-    // initialization binds them only once audio has rendered with it; then,
-    // uninitialized, they count as known while they still match: hosts may
-    // restore state before they set the formats, and may initialize briefly
-    // at a placeholder rate (see Cleanup). Under control_, except played(),
-    // which Render calls.
-    HostSettling settling_;
-    std::chrono::steady_clock::time_point
-        report_faults_at_{}; // Last report_locked() look; under control_.
     std::mutex report_count_lock_;
     HostReportCount report_count_; // PERF-64, under report_count_lock_.
     mutable std::mutex diagnostics_lock_;
     std::shared_ptr<const Diagnostics> diagnostics_; // Under diagnostics_lock_.
-    std::mutex logging_;
-    std::string logged_;    // The last line log() wrote, under logging_.
-    const std::string tag_; // "Audio Unit #n": this instance in the Convolver log.
     // AU-17: hands tell_listeners() calls to the main queue through a
     // DISPATCH_SOURCE_TYPE_DATA_OR source; defined in effect.cpp. Declared,
     // made before latency_queue_ and closed after it, so the Latency work can

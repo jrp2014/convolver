@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-90 and ROBUST-19: the instance core every plug-in format uses
+// (HostInstance) and its log lines (HostLines), driven directly in the
+// orders the formats call them. The formats' own suites (vst3.adapter,
+// lv2.adapter, au.adapter and the lifecycle runners) replay the same steps
+// through each SDK; these cases pin what the core promises on its own: which
+// lines are logged, that a line that cannot be built never throws, and what
+// each step leaves playing.
+#include "allocation_countdown.hpp"
+#include "cases.hpp"
+#include "host_instance.hpp"
+#include "require.hpp"
+#include "temp_path.hpp"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <new>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using convolver::test::allocations_left;
+void* operator new(std::size_t n) {
+    convolver::test::count_allocation();
+    if (auto p = std::malloc(n ? n : 1))
+        return p;
+    throw std::bad_alloc();
+}
+// GCC warns that free() here mismatches the operator new above once this
+// delete is inlined; both use malloc's heap, so the pair matches.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+void operator delete(void* p) noexcept {
+    std::free(p);
+}
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include "replaced_allocation.hpp"
+
+using namespace convolver;
+using ::convolver::test::require;
+
+namespace {
+const HostLayout mono_host{48000, 1, 1};
+
+Configuration mono(float gain = 1) {
+    return {48000, 1, 1, 0, {}, {}, {{{gain, .25f}, {{0, 1}}, {{0, 1}}}}};
+}
+
+std::vector<std::string> texts(const std::vector<HostLines::Line>& lines) {
+    std::vector<std::string> out;
+    for (const auto& [text, problem] : lines)
+        out.push_back(text);
+    return out;
+}
+
+bool has(const std::vector<HostLines::Line>& lines, const std::string& part) {
+    for (const auto& [text, problem] : lines)
+        if (text.find(part) != std::string::npos)
+            return true;
+    return false;
+}
+
+// Which lines are queued: a repeat of the last line is left out, a problem
+// also under another request number (AU-6: GarageBand restoring one preset
+// five times), news (faults, skipped calls) each time and one line for each
+// of its lines, and anything after forget_last() even if it repeats.
+void lines_kept_and_left_out() {
+    HostLines lines;
+    lines.add("Request 1: loaded a.wav.", false);
+    lines.add("Request 1: loaded a.wav.", false);
+    lines.add("Request 2: loaded a.wav.", false); // A note: the number is news.
+    lines.add("Request 3: refused b.wav.");
+    lines.add("Request 4: refused b.wav."); // The same problem again.
+    lines.add(std::string());               // Empty: nothing.
+    const auto first = texts(lines.take());
+    require(first == std::vector<std::string>{"Request 1: loaded a.wav.",
+                                              "Request 2: loaded a.wav.",
+                                              "Request 3: refused b.wav."},
+            "repeats and empty lines were not left out as they should be");
+    lines.add_each("While audio played: one fault.");
+    lines.add_each("While audio played: one fault.");
+    lines.add_each("first\n\nsecond\n");
+    lines.add("second"); // Repeats the last line news left.
+    lines.forget_last();
+    lines.add("Request 4: refused b.wav.");
+    const auto second = texts(lines.take());
+    require(second == std::vector<std::string>{"While audio played: one fault.",
+                                               "While audio played: one fault.", "first", "second",
+                                               "Request 4: refused b.wav."},
+            "news was not logged each time and line by line, or forget_last() did not hold");
+    require(lines.empty() && lines.take().empty(), "take() left lines queued");
+}
+
+// ROBUST-19: a line that cannot be built, because memory ran out or its
+// builder threw, is dropped, and logging never throws (the calls are
+// noexcept, so a throw would end the test). A callable is called only here.
+void unbuildable_lines_dropped() {
+    HostLines lines;
+    bool called = false;
+    lines.add([&] {
+        called = true;
+        return std::string("built here");
+    });
+    require(called, "a callable line was not built");
+    lines.add([]() -> std::string { throw std::runtime_error("no line"); });
+    allocations_left = 0;
+    lines.add([] { return std::string(200, 'x'); });
+    lines.add_each([] { return std::string(200, 'y'); });
+    lines.forget_last();
+    allocations_left = 1; // The string, and not the queue's room for it.
+    lines.add([] { return std::string(300, 'z'); });
+    allocations_left = -1;
+    const auto queued = texts(lines.take());
+    require(queued == std::vector<std::string>{"built here"},
+            "a line that could not be built or queued was not dropped");
+    lines.add("afterwards");
+    require(texts(lines.take()) == std::vector<std::string>{"afterwards"},
+            "logging stopped after lines were dropped");
+    require(detail::log_text([]() -> std::string { throw std::bad_alloc(); }).empty(),
+            "log_text() did not give an empty line for one that could not be built");
+}
+
+// write() writes every queued line to the Convolver log in order, under the
+// instance's tag, and leaves none queued (CI-87's ordering is vst3.adapter's
+// log_written_on_return, through a processor's two threads).
+void written_in_order() {
+    const auto folder = test::create_temp_folder("convolver-host-instance");
+    const auto file = folder / "convolver.log";
+#ifdef _WIN32
+    _wputenv_s(L"CONVOLVER_LOG", file.wstring().c_str());
+#else
+    setenv("CONVOLVER_LOG", file.c_str(), 1);
+#endif
+    HostLines lines;
+    lines.add("first line", false);
+    lines.add("second line");
+    lines.write("Test #1");
+    require(lines.empty(), "write() left lines queued");
+    std::ifstream in(file);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    const auto first = text.find("Test #1");
+    const auto a = text.find("first line"), b = text.find("second line");
+    require(first != std::string::npos && a != std::string::npos && b != std::string::npos && a < b,
+            "the lines were not written to the log under the tag, in order:\n" + text);
+    in.close();
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+
+// The steps a format takes at its host's start and stop: the list entry, a
+// processor offered, the start recorded and the line that says what plays;
+// at the stop, no processor and the configuration bound once audio played.
+void started_and_stopped() {
+    HostInstance core(8, "Test #2");
+    {
+        const HostInstance::Locked lock(core);
+        core.install(HostState{mono()}, {}, mono_host);
+        require(!core.host() && !core.settling.active(), "a load started the instance");
+        require(core.start(mono_host, 256, HostSettings{}, false), "the start failed");
+        require(core.host() && core.settling.active() && core.settling.last_start(),
+                "the start offered no processor or was not recorded");
+        core.settling.played();
+        core.stop(true);
+        require(!core.host() && core.playing.kept() == 0 && !core.settling.active() &&
+                    core.settling.known(mono_host),
+                "the stop left a processor, or did not bind the configuration audio played");
+    }
+    const auto lines = core.take_log();
+    require(has(lines, "Started at 48000 Hz"), "the start's line was not logged");
+}
+
+// A request through install() and log_accepted(), and a refused one through
+// refuse(): what each leaves playing and the line each logs.
+void loaded_and_refused() {
+    HostInstance core(8, "Test #3");
+    const HostInstance::Locked lock(core);
+    require(core.start(mono_host, 256, HostSettings{}, false), "the start failed");
+    HostRequest request;
+    request.kind = HostRequestKind::chosen_file;
+    const auto installed = core.install(HostState{mono(.5f)}, request, mono_host);
+    require(installed.known && core.filter.filter() &&
+                installed.check == HostLoadCheck::keep_until_suited,
+            "the accepted request did not load, or not with the start's configuration");
+    core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
+    core.log_accepted(installed, mono_host, request.kind, HostSettings{}, false);
+    auto lines = core.take_log();
+    std::size_t accepted = 0;
+    for (const auto& [text, problem] : lines)
+        accepted += text.find("Request ") == 0 && !problem;
+    require(accepted == 2, "an accepted load's line was not logged each time");
+    // A filter for another rate, chosen while a suiting one plays: refused.
+    core.settling.played();
+    auto other = mono();
+    other.sample_rate = 44100;
+    bool threw = false;
+    try {
+        core.install(HostState{other}, request, mono_host);
+    } catch (const std::exception&) {
+        threw = true;
+        core.refuse(false);
+    }
+    require(threw && core.filter.filter() && core.filter.rejection(),
+            "a filter for another rate was not refused, or the playing one did not stay");
+    lines = core.take_log();
+    require(lines.size() == 1 && lines[0].second &&
+                lines[0].first.find("44100") != std::string::npos,
+            "the refusal's line was not logged as a problem naming the filter's rate");
+    core.stop(true);
+}
+
+// A processor that cannot be built: the start fails, the failure is recorded
+// and logged, and nothing plays (the format then plays silence or refuses).
+void failed_start() {
+    HostInstance core(8, "Test #4");
+    const HostInstance::Locked lock(core);
+    core.install(HostState{mono()}, {}, mono_host);
+    HostSettings settings;
+    allocations_left = 0;
+    const bool started = core.start(mono_host, 256, settings, false);
+    allocations_left = -1;
+    require(!started && !core.host() && core.filter.failure(),
+            "a start that could not build its processor did not fail as recorded");
+}
+
+// Faults are explained once each, under the processor that counted them, and
+// the window's look is held to every ten seconds unless asked now.
+void faults_explained_once() {
+    HostInstance core(8, "Test #5");
+    const HostInstance::Locked lock(core);
+    require(!core.observe_faults().any(), "faults were found with no processor");
+    require(core.start(mono_host, 256, HostSettings{}, false), "the start failed");
+    (void)core.take_log();
+    core.host()->refuse_call(); // As an adapter counts a call it refused.
+    const auto fresh = core.observe_faults();
+    require(fresh.any() && fresh.faults.invalid_call, "the refused call was not observed");
+    require(!core.observe_faults().any(), "the same fault was observed twice");
+    const auto lines = core.take_log();
+    require(lines.size() == 1 && lines[0].second && lines[0].first.find("While audio played") == 0,
+            "the fault's explanation was not logged once as a problem");
+    require(core.faults_due(true), "the first look was held back");
+    require(!core.faults_due(true), "a second look within ten seconds was not held back");
+    require(core.faults_due(false), "a look asked for now was held back");
+    core.stop(true);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::vector<test::Case> cases = {
+        {"lines_kept_and_left_out", lines_kept_and_left_out},
+        {"unbuildable_lines_dropped", unbuildable_lines_dropped},
+        {"written_in_order", written_in_order},
+        {"started_and_stopped", started_and_stopped},
+        {"loaded_and_refused", loaded_and_refused},
+        {"failed_start", failed_start},
+        {"faults_explained_once", faults_explained_once},
+    };
+    try {
+        // A failed case may leave allocations failing: the next one starts afresh.
+        if (test::run_cases(test::select_cases(cases, argc, argv), [] { allocations_left = -1; }))
+            return 1;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 2;
+    }
+    std::cout << "host instance tests passed\n";
+    return 0;
+}

@@ -160,27 +160,25 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
         return kAudioUnitErr_InvalidPropertyValue;
     // DIAG-1: hosts may not say that saving failed, so the log does.
     const auto failed = [this](OSStatus status) noexcept {
-        try {
-            this->log(save_failure_message);
-        } catch (...) { // Out of memory for the message.
-        }
+        this->log(save_failure_message);
         return status;
     };
     cf_owned<CFMutableDataRef> data;
-    std::string faults, filter_name;
+    std::string filter_name;
+    bool faults = false;
     try {
         HostSnapshot state;
         {
             const Locked lock(*this);
             // Hosts save often (autosave too): faults are explained here as well.
             faults = observe_faults();
-            if (!faults.empty())
+            if (faults)
                 update_status();
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
-            state = filter_.snapshot();
+            state = core_.filter.snapshot();
             if (state.configuration || state.list)
-                filter_name = filter_file_name(filter_.accepted());
+                filter_name = filter_file_name(core_.filter.accepted());
             if (host())
                 host()->collect();
         }
@@ -206,8 +204,8 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
     } catch (...) {
         return failed(kAudioUnitErr_InvalidPropertyValue);
     }
-    if (!faults.empty()) {
-        log_faults(faults);
+    if (faults) {
+        core_.write_log();
         notify_status();
     }
     // AU-7: AUBase writes the parameter values (Gain, Mix and Latency, and
@@ -240,7 +238,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
 // without allocating: memory may have run out (ROBUST-3), maybe before the
 // failure could be recorded (ROBUST-7).
 bool Effect::silence_failed_first_load() noexcept {
-    filter_.fail_request(host());
+    core_.filter.fail_request(host());
     return publish_timing();
 }
 
@@ -263,25 +261,20 @@ void Effect::fail_unrecorded() noexcept {
 
 void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& request,
                     const Configuration* carried) {
-    std::string faults, line;
     bool latency = false;
     {
         const Locked lock(*this);
-        faults = observe_faults(); // Explained under the filter that played.
-        filter_.reject(kind, why, request, carried);
-        latency = silence_failed_first_load();
+        observe_faults(); // Explained under the filter that played.
+        core_.filter.reject(kind, why, request, carried);
+        // ROBUST-14: the line under the same lock as the rejection, so a load
+        // or restore on another thread cannot change the failure it explains.
+        core_.refuse(bypass_.load());
+        latency = publish_timing();
         update_status();
-        // ROBUST-14: under the same lock as the rejection, so a load or restore
-        // on another thread cannot change the failure the line explains.
-        try {
-            line = rejected_line(filter_, host() != nullptr, bypass_.load());
-        } catch (...) { // Out of memory for the line: it is dropped.
-        }
     }
     if (latency)
         tell_listeners(notice_latency);
-    log_faults(faults);
-    log(line);
+    core_.write_log();
     notify_status();
 }
 
@@ -290,17 +283,12 @@ void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& 
 // `saved`: the settings from a restored state, applied if it is accepted.
 bool Effect::install(HostState next, const HostRequest& request, const SavedSettings* saved,
                      bool settings_unreadable) {
-    bool accepted = false, problem = true, latency = false;
-    auto check = HostLoadCheck::keep_until_suited;
-    std::string message, faults;
+    bool accepted = false, latency = false;
     {
         const Locked lock(*this);
         if (const auto hook = load_started_for_tests)
             hook();
-        faults = observe_faults(); // Explained under the filter that played; a load clears them.
-        // Initialized, a prepared replacement is published to the audio thread;
-        // uninitialized, the next initialization installs the filter.
-        const auto known = known_layout();
+        observe_faults(); // Explained under the filter that played; a load clears them.
         // A bypass flag in the state (from another format's preset) is
         // ignored: the host owns bypass, as SaveState explains. Restored
         // parameters are settings like a chosen preset's. Restored state's settings are its
@@ -308,55 +296,41 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         // they always were. A chosen preset brings its own in `next`.
         if (request.kind != HostRequestKind::chosen_file)
             next.settings = saved ? saved_settings(*saved) : std::nullopt;
-        std::optional<HostSettings> applied;
+        // Initialized, a prepared replacement is published to the audio
+        // thread; uninitialized, the next initialization installs the filter.
+        // PLUG-38: state holding the filter that plays keeps it and its
+        // history; the restored settings ramp to theirs.
+        const auto now = layout();
+        std::optional<HostInstance::Installed> installed;
         try {
-            // PLUG-38: state holding the filter that plays keeps it and its
-            // history; the restored settings ramp to theirs.
-            check = settling_.check(request.kind);
-            const auto change = filter_.load(
-                std::move(next), known,
-                [&](const HostPlayback& c) {
-                    if (host())
-                        host()->play(c);
-                },
-                request, host(), check);
-            // Nothing from here on can throw: the request is accepted.
-            latency = publish_timing();
-            accepted = true;
-            if ((applied = change.settings)) {
+            installed.emplace(core_.install(std::move(next), request, now));
+        } catch (...) {
+            core_.refuse(bypass_.load()); // Why this request failed.
+        }
+        latency = publish_timing();
+        accepted = installed.has_value();
+        if (accepted) {
+            if (const auto& applied = installed->change.settings) {
                 store(*applied);
                 // The restored mode is in place: the "Restored settings"
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
             }
-        } catch (...) {
-            latency = silence_failed_first_load();
-        }
-        try {
-            // Why this request failed, or what was loaded (with the saved
-            // failure it restored); not an older failure found at initialization.
-            if (!accepted) {
-                message = rejected_line(filter_, host() != nullptr, bypass_.load());
-            } else {
-                problem = filter_.failure().has_value() || !filter_.notice().empty();
-                // PLUG-62: as every format says it. Hosts such as GarageBand
-                // restore a project after starting the unit, so the settings
-                // restored are listed.
-                message = accepted_line(filter_, known, layout(), request.kind, check,
-                                        applied.has_value(), settings(), bypass_.load());
-            }
-        } catch (...) { // Out of memory for the message: it is dropped.
+            // PLUG-62: as every format says it, with the saved failure it
+            // restored, not an older failure found at initialization. Hosts
+            // such as GarageBand restore a project after starting the unit,
+            // so the settings restored are listed.
+            core_.log_accepted(*installed, now, request.kind, settings(), bypass_.load());
         }
         update_status();
     }
     // Listeners may call back into the unit, so notify outside the lock; on
     // the main thread, as a restore may run on another (AU-17).
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
-    log_faults(faults);
-    log(message, problem); // A restored failed load says why it plays silence.
     if (accepted && settings_unreadable)
-        log("The preset's parameter values (its \"data\" entry) could not be read, so Gain, "
-            "Gain mode, Mix and Latency keep their values.");
+        core_.log("The preset's parameter values (its \"data\" entry) could not be read, so "
+                  "Gain, Gain mode, Mix and Latency keep their values.");
+    core_.write_log();
     notify_status();
     return accepted;
 }
@@ -381,7 +355,7 @@ OSStatus Effect::load_file(const std::string& path) {
     ChosenFileCheck check;
     {
         const Locked lock(*this);
-        check = chosen_file_check(filter_, settling_.check(HostRequestKind::chosen_file),
+        check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
     }
     // macOS's reader, not libsndfile, so the component needs nothing beyond

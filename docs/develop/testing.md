@@ -65,7 +65,7 @@ case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host`, `native.host_settings`, `native.host_settling`,
-`native.playing_processor`,
+`native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`,
@@ -510,6 +510,18 @@ cases.
   opens never refused. Audio Unit: an unrendered 44.1 kHz probe binds
   nothing; formats that rendered stay known while they match, and every
   request is then refused if it does not suit them.
+- `native.host_instance`: the instance core every plug-in format uses
+  (`HostInstance`, PLUG-90) and its log lines (`HostLines`, ROBUST-19).
+  Which lines are queued (a repeat left out, a problem also under another
+  request number, news each time and line by line, anything after an
+  accepted load); a line whose builder throws or that memory runs out for,
+  while it is built or queued, dropped without a throw, and logging going
+  on after; the lines written to the Convolver log in order under the tag; a
+  start that offers a processor and logs what plays, and a stop that frees
+  it and binds the configuration audio played; an accepted request's line
+  each time and a refused one's as a problem; a start that cannot build its
+  processor recorded as failed; a fault explained once, and the window's
+  look held to every ten seconds unless asked now.
 - `native.host_report`: PERF-64's `report_count`: `HostReportCount` stays
   the same, building no report, over the reads an open window makes
   (confirming the same host, observing no new faults, no list to read

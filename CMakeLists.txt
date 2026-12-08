@@ -512,6 +512,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-39 step 2: when the host has settled its rate and channels.
         convolver_native_test(native.host_settling convolver_host_settling_tests
             SOURCES tests/native/host_settling_tests.cpp LIBRARIES Convolver::host)
+        # PLUG-90, ROBUST-19: the instance core every plug-in format uses, and its log lines.
+        convolver_native_test(native.host_instance convolver_host_instance_tests
+            SOURCES tests/native/host_instance_tests.cpp LIBRARIES Convolver::host)
         # PLUG-10: gain and mix.
         convolver_native_test(native.host_settings convolver_host_settings_tests
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)

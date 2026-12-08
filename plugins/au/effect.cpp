@@ -185,9 +185,8 @@ struct Effect::MainNotices {
 };
 
 Effect::Effect(AudioComponentInstance instance)
-    : AUBase(instance, 1, 1),
-      diagnostics_(std::make_shared<const Diagnostics>(Diagnostics{filter_, std::nullopt})),
-      tag_(next_tag()) {
+    : AUBase(instance, 1, 1), core_(static_cast<int>(max_channels), next_tag()),
+      diagnostics_(std::make_shared<const Diagnostics>(Diagnostics{core_.filter, std::nullopt})) {
     set_host_log_sdk(CONVOLVER_SDK_DESCRIPTION); // The Convolver log names the SDK (CI-6).
     // Not UseIndexedParameters: that numbers parameters from 0, and Status is
     // 1001 (plugins/identities.json), so the parameter map is used instead.
@@ -221,63 +220,41 @@ HostLayout Effect::layout() {
 // may restore a project's state before setting its formats, and the default
 // format (44.1 kHz stereo) is not a choice the host has made.
 std::optional<HostLayout> Effect::known_layout() {
-    return settling_.known(layout());
+    return core_.settling.known(layout());
 }
 
 OSStatus Effect::Initialize() {
     const auto in = Input(0).GetStreamFormat(), out = Output(0).GetStreamFormat();
     if (in.mSampleRate != out.mSampleRate) {
-        log("The host set different input and output sample rates (" + hz(in.mSampleRate) +
-            " and " + hz(out.mSampleRate) +
-            " Hz). Convolver does not resample, so both must be the same.");
+        log([&] {
+            return "The host set different input and output sample rates (" + hz(in.mSampleRate) +
+                   " and " + hz(out.mSampleRate) +
+                   " Hz). Convolver does not resample, so both must be the same.";
+        });
         return kAudioUnitErr_FormatNotSupported;
     }
     if (!identity::unequal_counts && in.mChannelsPerFrame != out.mChannelsPerFrame)
         return kAudioUnitErr_FormatNotSupported;
-    std::string message, faults;
-    bool started = false, problem = true;
-    HostSettings current;
-    bool bypassed = false; // Read once, so the log says the bypass the processor starts with.
+    bool started = false;
     {
         const Locked lock(*this);
         // Before the processor that counted them goes; ROBUST-17: every
         // render while not initialized too, at each start and stop.
-        faults = observe_faults(true);
-        try {
-            const auto now = layout();
-            current = settings();
-            // A filter that does not suit the host plays silence, and is kept so
-            // that correcting the rate or channels brings it back. Gain and Mix
-            // apply from the first frame, and the Latency is the block size.
-            bypassed = bypass_.load();
-            // EDGE-1: a list's entry for this start first.
-            filter_.choose_entry(now);
-            playing_.offer(filter_.start(now, GetMaxFramesPerSlice(), current, bypassed));
-            (void)publish_timing(); // Notified below, with the tail.
-            settling_.started(now);
-            reset_requested_.store(false);
-            started = true;
-        } catch (const std::exception& e) {
-            message = activation_failed(&e);
-        } catch (...) {
-            message = activation_failed(nullptr);
-        }
+        observe_faults(true);
+        // A filter that does not suit the host plays silence, and is kept so
+        // that correcting the rate or channels brings it back. Gain and Mix
+        // apply from the first frame, and the Latency is the block size. The
+        // bypass is read once, so the log says the one the processor starts
+        // with. A rejected replacement's reason (the working filter plays)
+        // was logged when it happened.
+        started = core_.start(layout(), GetMaxFramesPerSlice(), settings(), bypass_.load());
         if (started) {
-            // What plays and why: a filter restored before the formats were
-            // known may not suit them. A rejected replacement's reason (the
-            // working filter plays) was logged when it happened.
-            try {
-                const auto& f = filter_.failure();
-                problem = (f && f->silent) || !filter_.notice().empty();
-                message = started_line(filter_, *settling_.last_start(), GetMaxFramesPerSlice(),
-                                       &current, bypassed);
-            } catch (...) { // Out of memory for the message: the unit still plays.
-            }
+            (void)publish_timing(); // Notified below, with the tail.
+            reset_requested_.store(false);
         }
         update_status();
     }
-    log_faults(faults);
-    log(message, problem);
+    core_.write_log();
     notify_status();
     if (!started)
         return kAudioUnitErr_FailedInitialization;
@@ -285,40 +262,29 @@ OSStatus Effect::Initialize() {
     return noErr;
 }
 
-std::string Effect::activation_failed(const std::exception* error) noexcept {
-    try {
-        filter_.fail_activation(error, host());
-        const auto& f = filter_.failure();
-        return f ? detail::advice_line(failure_message(*f)) : std::string();
-    } catch (...) { // Out of memory for the message: nothing more to keep.
-        return {};
-    }
-}
-
 // An initialization binds the formats only once audio has rendered with it.
 // JUCE hosts initialize and uninitialize at AUBase's default 44.1 kHz just to
 // try a channel layout, then restore the project before preparing to play;
 // counting that probe would turn a 48 kHz project's filter into a failed load.
 void Effect::Cleanup() {
-    std::string faults;
     {
         const Locked lock(*this);
-        faults = observe_faults(true); // Before the processor that counted them goes.
-        settling_.stopped();           // Binds the formats if audio rendered with them.
-        // The host does not render while it uninitializes the unit, so the
-        // processor is freed here; were Render still running, it would be
-        // freed by the next control call instead, without waiting under the
-        // lock for a render whose input callback may call into the unit.
-        // Such a render, which breaks the host's side of the contract, can
-        // still mark the formats as rendered or take a reset meant for the next
-        // initialization; it can no longer use a freed processor.
-        playing_.offer(nullptr);
+        observe_faults(true); // Before the processor that counted them goes.
+        // Binds the formats if audio rendered with them. The host does not
+        // render while it uninitializes the unit, so the processor is freed
+        // here; were Render still running, it would be freed by the next
+        // control call instead, without waiting under the lock for a render
+        // whose input callback may call into the unit. Such a render, which
+        // breaks the host's side of the contract, can still mark the formats
+        // as rendered or take a reset meant for the next initialization; it
+        // can no longer use a freed processor.
+        core_.stop(false);
         // Uninitialized: the chosen Latency, and the filter's tail; read when
         // the host next asks, with no notification while it tears down.
         (void)publish_timing();
         update_status(); // Read when the host next asks; no notification while it tears down.
     }
-    log_faults(faults);
+    core_.write_log();
 }
 
 // The host may call Reset from any thread, so the audio thread performs it at
@@ -369,7 +335,7 @@ UInt32 Effect::SupportedNumChannels(const AUChannelInfo** out) {
 
 bool Effect::publish_timing() noexcept {
     const auto* const p = host();
-    tail_.store(published_tail(p, filter_)); // PLUG-71: as VST3 publishes it.
+    tail_.store(published_tail(p, core_.filter)); // PLUG-71: as VST3 publishes it.
     const auto latency = p ? p->latency_frames() : settings().latency;
     return latency_.exchange(latency) != latency;
 }
@@ -400,8 +366,9 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         hook(GetComponentInstance());
     // Before the settings are read: the requests this run is sure to see.
     const auto seen = latency_requests_.load();
-    std::string message, faults, bypass_faults, mode_message;
-    bool changed = false, problem = false, bypass_shown = false, mode_problem = false;
+    // Whether the Latency or the Gain mode was applied (and logged), or the
+    // bypass shown, so the Status is told.
+    bool changed = false, latency_applied = false, mode_applied = false, bypass_shown = false;
     {
         const Locked lock(*this);
         // The settings are read once: what is built and what is reported
@@ -416,32 +383,26 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             // The parameter as it is now, which the next Initialize uses; a
             // later change wakes the queue again.
             changed = publish_timing();
-        } else if (const auto& started = settling_.last_start();
-                   host()->latency_frames() != chosen && started) {
-            const auto before = host()->latency_frames();
-            faults = observe_faults(); // Before the processor that counted them goes.
+        } else if (host()->latency_frames() != chosen && core_.settling.last_start()) {
+            observe_faults(); // Before the processor that counted them goes.
             // PLUG-71: the same change in every format, as Initialize starts
             // a processor. Render plays the new one from its next call.
-            auto change = change_latency(filter_, *started, GetMaxFramesPerSlice(), current,
-                                         bypass_.load(), before, latency_preparation_for_tests,
-                                         [this](std::unique_ptr<HostProcessor> next) noexcept {
-                                             playing_.offer(std::move(next));
-                                             (void)publish_timing();
-                                         });
-            changed = change.changed;
-            problem = change.problem;
-            message = std::move(change.line);
+            changed = core_.change_latency(GetMaxFramesPerSlice(), current, bypass_.load(),
+                                           latency_preparation_for_tests,
+                                           [this](std::unique_ptr<HostProcessor> next) noexcept {
+                                               core_.playing.offer(std::move(next));
+                                               (void)publish_timing();
+                                           });
+            latency_applied = true;
             update_status();
         }
         // PLUG-10: a new Gain mode, logged here; Render plays the
         // parameter's mode with the figure found when the filter was
         // accepted, ramping to it.
         if ((wakes & gain_mode_wake) && current.gain_mode != applied_gain_mode_) {
-            // PLUG-64: the same change in every format.
-            auto change = change_gain_mode(filter_, current);
+            core_.change_gain_mode(current); // PLUG-64: the same change in every format.
             applied_gain_mode_ = current.gain_mode;
-            mode_message = std::move(change.line);
-            mode_problem = change.problem;
+            mode_applied = true;
             update_status();
         }
         // AU-16: a bypass switched while another call held the lock
@@ -457,24 +418,21 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         // explains it.
         const auto status_for = [&](bool bypassed) {
             return static_cast<AudioUnitParameterValue>(
-                host_status_value(filter_, known_layout().has_value(), bypassed));
+                host_status_value(core_.filter, known_layout().has_value(), bypassed));
         };
         const auto shown = Globals()->GetParameter(status_parameter);
         const bool bypassed = bypass_.load();
         if ((wakes & status_wake) ||
             (shown != status_for(bypassed) && shown == status_for(!bypassed))) {
-            // Kept apart from any faults the old processor counted above.
-            bypass_faults = observe_faults();
+            // After any faults the old processor counted above.
+            observe_faults();
             update_status();
             bypass_shown = true;
         }
         if (const auto hook = latency_locked_for_tests)
             hook(GetComponentInstance());
     }
-    log_faults(faults);
-    log_faults(bypass_faults);
-    log(message, problem);
-    log(mode_message, mode_problem);
+    core_.write_log();
     if (changed) {
         try {
             timing_changed();
@@ -483,7 +441,7 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
     }
     // `changed`: uninitialized, the Latency the next initialization uses,
     // which the Status line and report show (AU-19).
-    if (!message.empty() || problem || bypass_shown || !mode_message.empty() || changed)
+    if (latency_applied || mode_applied || bypass_shown || changed)
         notify_status();
     // Finished: the tests' witness (AU-14).
     if (const auto hook = latency_progress_for_tests)
@@ -551,7 +509,7 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // call so that the control side does not free it (PlayingProcessor).
     // Atomic loads and stores only.
     render_reached_ = true; // ROBUST-17: refusals from here on are counted here.
-    const auto held = playing_.hold<0>();
+    const auto held = core_.playing.hold<0>();
     auto* const host = held.get();
     if (!host) { // No processor: logged by the next control call (ROBUST-17).
         if (frames)
@@ -605,7 +563,7 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // restored state is still kept until it suits (jrp's review, 21 November
     // 2026).
     if (frames)
-        settling_.played();
+        core_.settling.played();
     // Silent only once the output is: a filter's tail outlasts silent input.
     bool silent = silent_input;
     for (UInt32 c = 0; silent && c < outputs; ++c)
@@ -664,7 +622,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
     auto& e = *reinterpret_cast<Effect*>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         &static_cast<ausdk::AudioComponentPlugInInstance*>(self)->mInstanceStorage);
     if (!time || !data) { // The SDK's answer, counted as a refusal too.
-        e.refuse_render(e.playing_.hold<0>().get(), refused_incomplete, frames, 0, 0);
+        e.refuse_render(e.core_.playing.hold<0>().get(), refused_incomplete, frames, 0, 0);
         return kAudio_ParamError;
     }
     AudioUnitRenderActionFlags none{};
@@ -676,7 +634,7 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
     // frames than the slice, buffers that do not match the output format,
     // or a bus the unit does not have. Render did not run, so the processor
     // is free to hold here.
-    const auto held = e.playing_.hold<0>();
+    const auto held = e.core_.playing.hold<0>();
     auto* const host = held.get();
     // Told apart by DoRender's answer, which follows the order of its checks.
     const auto why = result == kAudioUnitErr_TooManyFramesToProcess ? refused_frames

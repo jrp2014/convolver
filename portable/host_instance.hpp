@@ -22,6 +22,21 @@
 // plug-ins; the rules are the adapter contract's
 // (docs/develop/plugin-contract.md).
 namespace convolver {
+namespace detail {
+// ROBUST-19: `line`, a string or a callable that returns one, which is called
+// here; empty when it cannot be built (memory ran out). Never throws, so a log
+// line never refuses a load or stops audio, and no caller needs a try block.
+template <class Text> std::string log_text(Text&& line) noexcept {
+    try {
+        if constexpr (std::is_invocable_v<Text>)
+            return std::string(std::forward<Text>(line)());
+        else
+            return std::string(std::forward<Text>(line));
+    } catch (...) {
+        return {};
+    }
+}
+} // namespace detail
 
 // ROBUST-19: the lines an instance has for the Convolver log, queued from any
 // thread and written by write() outside every other lock, so that writing the
@@ -39,19 +54,13 @@ class HostLines {
     // identical failures pushed the useful lines out of Copy diagnostics,
     // jrp's run of AU-6).
     template <class Text> void add(Text&& line, bool problem = true) noexcept {
-        try {
-            queue(text(std::forward<Text>(line)), problem, false);
-        } catch (...) { // Out of memory, or the lock failed: the line is dropped.
-        }
+        queue(detail::log_text(std::forward<Text>(line)), problem, false);
     }
     // The same for news that is logged each time it happens (faults and
     // calls that played no filter: the log counts them): queued even if it
     // repeats, one queued line for each line of `line` (ROBUST-17).
     template <class Text> void add_each(Text&& line, bool problem = true) noexcept {
-        try {
-            queue(text(std::forward<Text>(line)), problem, true);
-        } catch (...) {
-        }
+        queue(detail::log_text(std::forward<Text>(line)), problem, true);
     }
     // After an accepted load: the next line is queued even if it repeats an
     // earlier one, so a later failure is logged although it was seen before.
@@ -71,13 +80,8 @@ class HostLines {
     static inline void (*writing_for_tests)(int stage) = nullptr;
 
   private:
-    template <class Text> static std::string text(Text&& line) {
-        if constexpr (std::is_invocable_v<Text>)
-            return std::string(std::forward<Text>(line)());
-        else
-            return std::string(std::forward<Text>(line));
-    }
-    void queue(std::string line, bool problem, bool each);
+    // Out of memory, or the lock failed: the line is dropped.
+    void queue(std::string line, bool problem, bool each) noexcept;
 
     std::mutex lock_;    // lines_ and last_.
     std::mutex writing_; // CI-87: held from taking lines until they are written.
@@ -110,6 +114,23 @@ class HostInstance {
 
       private:
         std::lock_guard<std::mutex> lock_;
+    };
+
+    // The control lock if it is free now, freeing processors as Locked does:
+    // for calls that must not wait while another holds it preparing a filter
+    // (the Audio Unit's window and its bypass).
+    class TryLocked {
+      public:
+        explicit TryLocked(HostInstance& i) : lock_(i.control_, std::try_to_lock) {
+            if (lock_.owns_lock())
+                i.playing.reclaim();
+        }
+        bool owns() const noexcept {
+            return lock_.owns_lock();
+        }
+
+      private:
+        std::unique_lock<std::mutex> lock_;
     };
 
     // Under the control lock: the shared adapter contract's control side.
