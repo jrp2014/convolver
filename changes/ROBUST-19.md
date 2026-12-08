@@ -19,8 +19,8 @@
   drops a line that cannot be built because memory ran out. The adapters'
   call sites lose most of their own try blocks (VST3's processor from 23 to
   8, the Audio Unit's three sources from 28 to 19, LV2's from 35 to 25), and
-  new code cannot forget the guard. VST3 and the Audio Unit queue lines under a leaf lock
-  and write them after the control lock is released; CI-87's ordering
+  new code cannot forget the guard. VST3 and the Audio Unit queue lines
+  under a leaf lock and write them after the control lock is released; CI-87's ordering
   (a call that returns has its own lines in the file) moved with it.
 - Tests (ROBUST-19): `native.host_instance` fails every allocation while
   lines are built and queued, and checks that logging returns, drops the

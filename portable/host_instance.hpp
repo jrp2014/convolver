@@ -81,8 +81,8 @@ class HostLines {
     void queue(std::string line, bool problem, bool each) noexcept;
 
     // Declared before lock_, which is taken under it, as the control lock is
-    // declared before HostInstance's lines: every lock taken under another
-    // lies above it in memory, so ThreadSanitizer, which may take a stack
+    // declared before HostInstance's lines: every instance lock taken under
+    // another lies above it in memory, so ThreadSanitizer, which may take a stack
     // mutex at a reused address for another one, sees no cycle between two
     // instances' locks.
     std::mutex writing_; // CI-87: held from taking lines until they are written.

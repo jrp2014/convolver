@@ -14,8 +14,8 @@
   change to sound, saved state or identities. Small changes in order:
   in the Audio Unit's Latency work, faults found while showing a new bypass
   are now logged after the Latency and Gain-mode lines of the same run, not
-  before them, and the host is told of a new Latency even when its line ran
-  out of memory; a failed Audio Unit state save now writes the fault lines
+  before them, and a new Gain mode announces the status change even when
+  its line ran out of memory; a failed Audio Unit state save now writes the fault lines
   queued with it; VST3's deactivation records the stop before it drops the
   processor, and publishes latency and tail after a failed start too.
 - Tests (PLUG-90): `native.host_instance` drives the core in the order the
