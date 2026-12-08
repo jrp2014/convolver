@@ -211,6 +211,21 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
+      - id: mac-smoke-tests
+        name: Mac release smoke script without a Mac (HOST-15)
+        entry: python tests/mac_smoke_tests.py
+        language: python
+        pass_filenames: false
+        files: |
+          (?x)^(
+            scripts/mac_smoke\.sh|
+            tests/mac_smoke_tests\.py|
+            scripts/release/generate_examples\.py|
+            examples/first-use/|
+            examples/host-audio/|
+            portable/|
+            plugins/
+          )
       - id: compare-reaverb-tests
         name: Paired REAPER comparison controls and blocked-host handling (EDGE-5)
         entry: python tests/compare_reaverb_tests.py

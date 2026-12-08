@@ -37,6 +37,7 @@ not run it to try it out.
 | Script | What it does | Test |
 | --- | --- | --- |
 | [`reaper_check.py`](reaper_check.py) | Runs the REAPER checks on a Mac against an unzipped package ([host testing](../docs/develop/host-testing.md)) | `tests/reaper_check_tests.py` |
+| [`mac_smoke.sh`](mac_smoke.sh) | Guides the Mac smoke test of a signed release candidate: installers, REAPER, GarageBand and the Intel package under Rosetta ([smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)) | `tests/mac_smoke_tests.py` |
 | [`benchmarks/compare_reaverb.py`](benchmarks/compare_reaverb.py) | Compares the published macOS plug-in with bundled ReaVerb in a private REAPER session ([method](../docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)) | `tests/compare_reaverb_tests.py` |
 
 ## Releases

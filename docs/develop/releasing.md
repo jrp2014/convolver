@@ -245,7 +245,7 @@ whoever he names) qualifies it on a named machine (REL-6 in
    Unit), fetch that one with `--latest` and record its version. The timing tests
    build each adapter from that source into their own executables, as the
    candidate did, rather than loading the packaged files; the
-   [smoke test](host-testing.md#smoke-test-for-a-preview) covers
+   [smoke test](host-testing.md#smoke-test-for-a-release) covers
    those files.
 3. **The build.** Optimised, without sanitizers: in any other build the
    tests only report. On macOS:
@@ -420,7 +420,7 @@ full releases only. Its merge makes the tag.
    the `candidate-macos-arm64` or `candidate-macos-x86_64` artifact, or
    `complete-preview-candidate` (made by the `collect` job), whose
    `SHA256SUMS` lists every file.
-3. Run the [smoke test](host-testing.md#smoke-test-for-a-preview) in
+3. Run the [smoke test](host-testing.md#smoke-test-for-a-release) in
    at least one host, and the
    [responsiveness qualification](#responsiveness-qualification) on a named
    machine; the release notes give its result either way.
@@ -629,10 +629,11 @@ final file hashes:
   installs byte for byte (`macos_installer.py` checks that on every
   candidate; jrp, 6 December 2026): for 1.0 and the releases after it,
   until jrp decides otherwise, the short
-  [smoke test](host-testing.md#smoke-test-for-a-preview) on the files the
+  [smoke test](host-testing.md#smoke-test-for-a-release) on the files the
   installer installed, in REAPER (VST3) and GarageBand (the Audio Unit) on Apple
   silicon, with the Intel package under Rosetta, including a project saved
-  by the previous release reopened (the smoke test's step 5). The fuller
+  by the previous release reopened (parts B and E of the smoke test, which
+  [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) guides). The fuller
   [production qualification](host-testing.md#production-qualification)
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
