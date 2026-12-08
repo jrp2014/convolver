@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "convolver/host.hpp"
+#include "host_log.hpp"
+#include "host_settling.hpp"
+#include "playing_processor.hpp"
+#include <chrono>
+#include <cstddef>
+#include <exception>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+// PLUG-90 and ROBUST-19: the parts every plug-in instance holds around its
+// filter, and the steps each format takes with them, so that a format adapter
+// keeps only its SDK's calls, threads and notifications. Private to the
+// plug-ins; the rules are the adapter contract's
+// (docs/develop/plugin-contract.md).
+namespace convolver {
+
+// ROBUST-19: the lines an instance has for the Convolver log, queued from any
+// thread and written by write() outside every other lock, so that writing the
+// file never holds up the controls. A line that cannot be built or queued
+// (memory ran out) is dropped: a log line never refuses a load or stops audio,
+// so no caller needs its own try block. Its lock is a leaf: nothing else is
+// taken while it is held.
+class HostLines {
+  public:
+    using Line = std::pair<std::string, bool>; // The text, and whether it is a problem.
+    // Queues `line`, a string or a callable that returns one, which is called
+    // here. Left out: an empty line, the line queued last, and a problem
+    // that repeats the last line under another request number (GarageBand
+    // restored one preset five times in a second on a mono track, and five
+    // identical failures pushed the useful lines out of Copy diagnostics,
+    // jrp's run of AU-6).
+    template <class Text> void add(Text&& line, bool problem = true) noexcept {
+        try {
+            queue(text(std::forward<Text>(line)), problem, false);
+        } catch (...) { // Out of memory, or the lock failed: the line is dropped.
+        }
+    }
+    // The same for news that is logged each time it happens (faults and
+    // calls that played no filter: the log counts them): queued even if it
+    // repeats, one queued line for each line of `line` (ROBUST-17).
+    template <class Text> void add_each(Text&& line, bool problem = true) noexcept {
+        try {
+            queue(text(std::forward<Text>(line)), problem, true);
+        } catch (...) {
+        }
+    }
+    // After an accepted load: the next line is queued even if it repeats an
+    // earlier one, so a later failure is logged although it was seen before.
+    void forget_last() noexcept;
+    bool empty() noexcept;
+    // CI-87: writes every queued line to the Convolver log as `tag`, in the
+    // order queued. Lines queued by another thread while this one writes
+    // wait for this call to finish, so a caller that returns has seen its own
+    // lines written. Never throws: a lock that fails leaves the lines queued
+    // for the next call.
+    void write(const char* tag) noexcept;
+    // For LV2, whose host has its own log: the queued lines, oldest first.
+    std::vector<Line> take() noexcept;
+
+    // Tests: called with 0 before the writing lock is taken and with 1 once
+    // the lines are taken, before they are written (CI-87).
+    static inline void (*writing_for_tests)(int stage) = nullptr;
+
+  private:
+    template <class Text> static std::string text(Text&& line) {
+        if constexpr (std::is_invocable_v<Text>)
+            return std::string(std::forward<Text>(line)());
+        else
+            return std::string(std::forward<Text>(line));
+    }
+    void queue(std::string line, bool problem, bool each);
+
+    std::mutex lock_;    // lines_ and last_.
+    std::mutex writing_; // CI-87: held from taking lines until they are written.
+    std::vector<Line> lines_;
+    std::string last_;
+};
+
+// PLUG-90: one plug-in instance's filter, the processor it plays, what it
+// knows of the host's configuration and its log lines, with the steps every
+// format takes with them. The adapter owns the threads and the SDK: it holds
+// the control lock (Locked) around every step below except log() and
+// write_log(), publishes the latency and tail after each step that may change
+// them, and tells its host and window. Nothing here allocates on, locks for or
+// waits on the audio thread, which reads playing and settling's played() only.
+class HostInstance {
+  public:
+    // `max_channels`, the format's channel bound; `tag`, the instance in the
+    // Convolver log ("VST3 #2").
+    HostInstance(int max_channels, std::string tag);
+    HostInstance(const HostInstance&) = delete;
+    HostInstance& operator=(const HostInstance&) = delete;
+
+    // The control lock, which also frees processors no reader holds any more
+    // (PlayingProcessor::reclaim()).
+    class Locked {
+      public:
+        explicit Locked(HostInstance& i) : lock_(i.control_) {
+            i.playing.reclaim();
+        }
+
+      private:
+        std::lock_guard<std::mutex> lock_;
+    };
+
+    // Under the control lock: the shared adapter contract's control side.
+    HostFilter filter;
+    // The processor the audio thread plays, with one reader.
+    PlayingProcessor<HostProcessor, 1> playing;
+    // What the host's starts and stops say about its configuration. LV2,
+    // whose configuration is fixed, never starts it.
+    HostSettling settling;
+
+    HostProcessor* host() const noexcept {
+        return playing.newest();
+    }
+    const std::string& tag() const noexcept {
+        return tag_;
+    }
+
+    // ROBUST-19, from any thread: queues a line (HostLines::add()); a
+    // problem unless `problem` is false.
+    template <class Text> void log(Text&& line, bool problem = true) noexcept {
+        lines_.add(std::forward<Text>(line), problem);
+    }
+    template <class Text> void log_each(Text&& line, bool problem = true) noexcept {
+        lines_.add_each(std::forward<Text>(line), problem);
+    }
+    void log_again() noexcept {
+        lines_.forget_last();
+    }
+    bool log_queued() noexcept {
+        return !lines_.empty();
+    }
+    // Outside the control lock: writes the queued lines (HostLines::write()).
+    void write_log() noexcept {
+        lines_.write(tag_.c_str());
+    }
+    // LV2: the queued lines, for the host's log.
+    std::vector<HostLines::Line> take_log() noexcept {
+        return lines_.take();
+    }
+
+    // DIAG-1: explains the faults the newest processor counted that no earlier
+    // call explained, logging them each time (log_each()). Returns what was
+    // new; nothing without a processor.
+    HostFaultReport observe_faults() noexcept;
+    // Whether the faults are due a look: always unless `only_if_due`, then at
+    // most every ten seconds (an open window asks twice a second).
+    bool faults_due(bool only_if_due) noexcept;
+
+    // The host starts the instance for `now`: EDGE-1's list entry for it,
+    // a processor built for it and offered to the audio thread, the start
+    // recorded, and the line that says what plays logged (a problem when it
+    // plays a silent failure or has a notice). If no processor can be built,
+    // the failure is recorded and logged instead and false is returned.
+    bool start(const HostLayout& now, std::size_t max_frames, const HostSettings&,
+               bool bypassed) noexcept;
+    // The host stops it: no processor plays. `wait`: until the audio thread
+    // holds none, so every one is freed (VST3, LV2); otherwise the next
+    // control call frees one a call still holds (the Audio Unit: a render's
+    // input callback may call into the unit, so it is not waited for under
+    // the lock).
+    void stop(bool wait) noexcept;
+    // An exception building a processor (null: not a std::exception),
+    // recorded and logged; a failed first start plays silence.
+    void fail_activation(const std::exception* error) noexcept;
+
+    // A request, through HostFilter::load() with the check the host's state
+    // asks for (HostSettling::check()): a filter that plays is given the new
+    // playback in place. Throws if it is refused, changing nothing; the
+    // adapter then calls refuse().
+    struct Installed {
+        HostChange change;
+        HostLoadCheck check = HostLoadCheck::keep_until_suited;
+        std::optional<HostLayout> known; // The host's configuration, if known.
+    };
+    Installed install(HostState next, const HostRequest&, const HostLayout& now);
+    // After install() and the adapter's settings: the line that says what
+    // was loaded (accepted_line()), logged even if it repeats an earlier one.
+    void log_accepted(const Installed&, const HostLayout& now, HostRequestKind,
+                      const HostSettings& settings, bool bypassed) noexcept;
+    // A refused request: a failed first load plays silence rather than the
+    // unfiltered input, without allocating (ROBUST-3, ROBUST-7), and the line
+    // that says why is logged.
+    void refuse(bool bypassed) noexcept;
+
+    // PLUG-71: a new Latency while a processor plays (change_latency()), for
+    // the configuration of the last start; the adapter explains the faults
+    // the old processor counted first. `offer` hands the new processor to the
+    // audio thread and publishes the timing. The line is logged; returns
+    // whether the Latency changed. Nothing without a processor.
+    template <class Offer>
+    bool change_latency(std::size_t max_frames, const HostSettings& chosen, bool bypassed,
+                        void (*prepare)(), const Offer& offer) noexcept {
+        const auto& started = settling.last_start();
+        if (!host() || !started)
+            return false;
+        auto change = convolver::change_latency(filter, *started, max_frames, chosen, bypassed,
+                                                host()->latency_frames(), prepare, offer);
+        log(std::move(change.line), change.problem);
+        return change.changed;
+    }
+    // PLUG-64: a new Gain mode, logged (change_gain_mode()).
+    void change_gain_mode(const HostSettings& chosen) noexcept;
+
+  private:
+    std::mutex control_;
+    HostLines lines_;
+    const std::string tag_;
+    std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
+};
+
+} // namespace convolver

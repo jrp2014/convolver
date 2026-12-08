@@ -169,7 +169,7 @@ std::string next_tag() {
     return "VST3 #" + std::to_string(++instances);
 }
 } // namespace
-Processor::Processor() : tag_(next_tag()) {
+Processor::Processor() : core_(max_bus_channels, next_tag()) {
     set_host_log_sdk(CONVOLVER_SDK_DESCRIPTION); // The Convolver log names the SDK (CI-6).
     setControllerClass(controller_id);
 #ifdef __APPLE__
@@ -208,7 +208,7 @@ tresult PLUGIN_API Processor::terminate() {
     bool active = false;
     {
         const Locked lock(*this);
-        active = settling_.active() || host();
+        active = core_.settling.active() || host();
     }
     if (active)
         setActive(false);
@@ -240,26 +240,23 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
     // instance 64 channels each way first), so its line says what was offered
     // and that another may follow, not that something failed.
     const auto refuse = [&](auto&& why) noexcept {
-        try {
-            log("Refused the host's channel layout: " + why());
-        } catch (...) { // Out of memory for the message: refused all the same.
-        }
+        log([&] { return "Refused the host's channel layout: " + why(); });
         return kResultFalse;
     };
     const auto decline = [&](auto&& offer) noexcept {
-        try {
-            // An offer, not a problem (false), so macOS's log keeps it out of its errors.
-            if (!std::exchange(layout_refusal_logged_, true))
-                log(offer() +
-                        " Hosts often offer several layouts before one is taken; the next "
-                        "\"Started at\" line gives the one in use. Only the first declined layout "
-                        "is logged.",
-                    false);
-        } catch (...) { // Out of memory for the message: declined all the same.
-        }
+        // An offer, not a problem (false), so macOS's log keeps it out of its errors.
+        if (!std::exchange(layout_refusal_logged_, true))
+            log(
+                [&] {
+                    return offer() +
+                           " Hosts often offer several layouts before one is taken; the next "
+                           "\"Started at\" line gives the one in use. Only the first declined "
+                           "layout is logged.";
+                },
+                false);
         return kResultFalse;
     };
-    if (settling_.active())
+    if (core_.settling.active())
         return refuse(
             [] { return std::string("the host changed it while the plug-in was active."); });
     if (ni != 1 || no != 1 || !in || !out)
@@ -309,7 +306,7 @@ uint32 PLUGIN_API Processor::getTailSamples() {
 }
 void Processor::publish_timing() noexcept {
     const auto* const p = host();
-    tail_.store(published_tail(p, filter_)); // PLUG-71: as the Audio Unit publishes it.
+    tail_.store(published_tail(p, core_.filter)); // PLUG-71: as the Audio Unit publishes it.
     active_latency_.store(p ? p->latency_frames() : inactive);
 }
 HostSettings Processor::settings() const noexcept {
@@ -325,7 +322,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
         // DIAG-1: say why the host's settings were refused (log() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
-        if (settling_.active())
+        if (core_.settling.active())
             why = "the host changed them while the plug-in was active.";
         // VST3-9: a rate that is not a whole number of hertz (a pull-down
         // rate) is accepted; no filter suits it, so the plug-in plays
@@ -339,18 +336,17 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
         else if (canProcessSampleSize(setup.symbolicSampleSize) != kResultOk)
             why = "samples must be 32-bit or 64-bit floating point.";
         if (!why.empty()) {
-            try {
+            log([&] {
                 // Every digit the rate needs (VST3-9): 768000.4 Hz is not 768000 Hz.
                 std::array<char, 32> rate{};
                 const auto [end, error] =
                     std::to_chars(rate.data(), rate.data() + rate.size(), setup.sampleRate);
-                log(std::string("Refused the host's processing settings (") +
-                    std::string(rate.data(), error == std::errc() ? end : rate.data()) +
-                    " Hz, blocks of up to " + std::to_string(setup.maxSamplesPerBlock) +
-                    " samples): " + why +
-                    " The host may report the plug-in as unusable, or offer other settings.");
-            } catch (...) { // Out of memory for the message: refused all the same.
-            }
+                return std::string("Refused the host's processing settings (") +
+                       std::string(rate.data(), error == std::errc() ? end : rate.data()) +
+                       " Hz, blocks of up to " + std::to_string(setup.maxSamplesPerBlock) +
+                       " samples): " + why +
+                       " The host may report the plug-in as unusable, or offer other settings.";
+            });
         } else {
             result = AudioEffect::setupProcessing(setup);
             if (result == kResultOk)
@@ -376,7 +372,7 @@ HostLayout Processor::layout() const {
 // Restored state is always kept and judged at each activation (the shared
 // adapter contract's "state that arrives before the host is configured").
 std::optional<HostLayout> Processor::known_layout() const {
-    return settling_.known(layout());
+    return core_.settling.known(layout());
 }
 tresult PLUGIN_API Processor::setActive(TBool state) {
     const auto result = activate(state);
@@ -386,95 +382,48 @@ tresult PLUGIN_API Processor::setActive(TBool state) {
 }
 tresult Processor::activate(TBool state) {
     const Locked lock(*this);
-    try {
-        observe_skipped(true); // ROBUST-16: all of them, at each start and stop.
-        observe_faults();      // Before the processor that counted them goes.
-        if (state) {
-            // A filter that does not suit the host plays silence, and is kept so
-            // that correcting the rate or layout brings it back.
-            const auto chosen = settings();
-            const auto now = layout();
-            // Read once, so the log says the bypass the processor starts with.
-            const bool bypassed = bypass_.load();
-            // EDGE-1: a list's entry for this start first.
-            filter_.choose_entry(now);
-            reset_requested_.store(false); // A new processor starts reset.
-            // Not playing: the host does not process while it activates.
-            playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
-            publish_timing();
-            settling_.started(now);
-            // What plays and why: a filter restored before the host's rate
-            // and buses were known may not suit them.
-            try { // Started: nothing here may turn that into a failure.
-                const auto& f = filter_.failure();
-                log(started_line(filter_, now,
-                                 static_cast<std::size_t>(processSetup.maxSamplesPerBlock), &chosen,
-                                 bypassed),
-                    (f && f->silent) || !filter_.notice().empty());
-            } catch (...) { // Out of memory for the line: it is dropped.
-            }
-        } else {
-            // No audio runs while inactive: every processor is freed.
-            playing_.clear();
-            publish_timing();
-            settling_.stopped();
-        }
-        return AudioEffect::setActive(state);
-    } catch (const std::exception& e) {
-        record_activation_failure(&e);
-        return kResultFalse;
-    } catch (...) {
-        record_activation_failure(nullptr);
-        return kResultFalse;
+    observe_skipped(true); // ROBUST-16: all of them, at each start and stop.
+    observe_faults();      // Before the processor that counted them goes.
+    if (state) {
+        // A filter that does not suit the host plays silence, and is kept so
+        // that correcting the rate or layout brings it back. The bypass is
+        // read once, so the log says the one the processor starts with.
+        reset_requested_.store(false); // A new processor starts reset.
+        const bool started =
+            core_.start(layout(), static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+                        settings(), bypass_.load());
+        publish_timing();
+        if (!started)
+            return kResultFalse;
+    } else {
+        core_.stop(true); // No audio runs while inactive: every processor is freed.
+        publish_timing();
     }
-}
-void Processor::record_activation_failure(const std::exception* error) noexcept {
-    try {
-        filter_.fail_activation(error, host());
-        if (const auto& f = filter_.failure())
-            log(detail::advice_line(failure_message(*f)));
-    } catch (...) { // Out of memory for the message: nothing more to keep.
-    }
-}
-void Processor::log(const std::string& message, bool problem) noexcept {
-    try {
-        if (message.empty() || message == logged_)
-            return;
-        unlogged_.emplace_back(message, problem);
-        logged_ = message;
-    } catch (...) { // Out of memory: the line is dropped.
-    }
+    return AudioEffect::setActive(state);
 }
 bool Processor::observe_faults() noexcept {
     observe_skipped(false);
-    if (!host())
-        return false;
-    const auto fresh = filter_.observe(host()->faults());
-    if (!fresh.any())
-        return false;
-    try {
-        logged_.clear(); // A repeat episode is logged too: the log counts them.
-        log(fault_message(fresh));
-        // ROBUST-16: what the last refused call held, which the shared
-        // explanation cannot know.
-        constexpr auto relaxed = std::memory_order_relaxed;
-        const auto why = refusal_.load(std::memory_order_acquire);
-        if (fresh.faults.invalid_call && why)
-            log(why == refused_channels
-                    ? "The last call it refused had " +
-                          std::to_string(refused_inputs_.load(relaxed)) + " input and " +
-                          std::to_string(refused_outputs_.load(relaxed)) +
-                          " output channels; the host had arranged " + std::to_string(inputs_) +
-                          " and " + std::to_string(outputs_) + "."
-                    : "The last call it refused had " +
-                          std::to_string(refused_frames_.load(relaxed)) +
-                          " frames; the host had set up blocks of up to " +
-                          std::to_string(refused_largest_.load(relaxed)) +
-                          " (or the call had more than one input or output bus, or a sample "
-                          "size Convolver cannot take).");
-    } catch (...) { // Out of memory for the message: the status still shows it.
-    }
-    return true;
+    const auto fresh = core_.observe_faults();
+    // ROBUST-16: what the last refused call held, which the shared
+    // explanation cannot know.
+    const auto why = refusal_.load(std::memory_order_acquire);
+    if (fresh.faults.invalid_call && why)
+        core_.log_each([&] {
+            constexpr auto relaxed = std::memory_order_relaxed;
+            return why == refused_channels
+                       ? "The last call it refused had " +
+                             std::to_string(refused_inputs_.load(relaxed)) + " input and " +
+                             std::to_string(refused_outputs_.load(relaxed)) +
+                             " output channels; the host had arranged " + std::to_string(inputs_) +
+                             " and " + std::to_string(outputs_) + "."
+                       : "The last call it refused had " +
+                             std::to_string(refused_frames_.load(relaxed)) +
+                             " frames; the host had set up blocks of up to " +
+                             std::to_string(refused_largest_.load(relaxed)) +
+                             " (or the call had more than one input or output bus, or a sample "
+                             "size Convolver cannot take).";
+        });
+    return fresh.any();
 }
 void Processor::observe_skipped(bool now) noexcept {
     const auto due = skipped_.take(now);
@@ -482,45 +431,24 @@ void Processor::observe_skipped(bool now) noexcept {
         const auto n = due[kind];
         if (!n)
             continue;
-        try {
-            std::string line;
-            if (kind == skipped_inactive)
-                line = detail::not_running_line(n, false);
-            else if (kind == skipped_no_input)
-                line = "The host gave Convolver no input audio for " + detail::blocks(n) +
-                       " (its input bus was switched off or absent, or a channel had no "
-                       "buffer), so the filter heard silence there. If the track should have "
-                       "been heard, check its routing and Convolver's input pins in the host.";
-            else
-                line = "The host gave Convolver nowhere to write its output for " +
+        // A note, not a problem, where the host may have meant it. A repeat
+        // is logged too: the log counts them.
+        core_.log_each(
+            [&]() -> std::string {
+                if (kind == skipped_inactive)
+                    return detail::not_running_line(n, false);
+                if (kind == skipped_no_input)
+                    return "The host gave Convolver no input audio for " + detail::blocks(n) +
+                           " (its input bus was switched off or absent, or a channel had no "
+                           "buffer), so the filter heard silence there. If the track should "
+                           "have been heard, check its routing and Convolver's input pins in the "
+                           "host.";
+                return "The host gave Convolver nowhere to write its output for " +
                        detail::blocks(n) +
                        " (its output bus was switched off or absent, or a channel had no "
                        "buffer), so what Convolver played there did not reach the host.";
-            logged_.clear(); // A repeat is logged too: the log counts them.
-            // A note, not a problem, where the host may have meant it.
-            log(line, kind == skipped_inactive);
-        } catch (...) { // Out of memory for the line: the counts move on.
-        }
-    }
-}
-void Processor::write_log() noexcept {
-    try {
-        // CI-87: until the lines taken are written. Otherwise another
-        // thread could take a line setActive() queued, and setActive()'s own
-        // call, finding the queue empty, return before the line was written.
-        if (writing_log_for_tests)
-            writing_log_for_tests(0);
-        const std::lock_guard writing(log_writing_);
-        std::vector<std::pair<std::string, bool>> lines;
-        {
-            const Locked lock(*this);
-            lines.swap(unlogged_);
-        }
-        if (writing_log_for_tests)
-            writing_log_for_tests(1);
-        for (const auto& [line, problem] : lines)
-            host_log(tag_.c_str(), line, problem);
-    } catch (...) { // A lock failed: the lines stay queued for the next call.
+            },
+            kind == skipped_inactive);
     }
 }
 bool Processor::chooses_files() const noexcept {
@@ -528,17 +456,17 @@ bool Processor::chooses_files() const noexcept {
 }
 HostStatusLine Processor::status_locked() const {
     // DIAG-10: the latency that plays, as report_facts() gives it.
-    return host_status(filter_, known_layout(), host_log_written(), settings(),
+    return host_status(core_.filter, known_layout(), host_log_written(), settings(),
                        shown_bypass_.load(), chooses_files(),
                        host() ? host()->latency_frames() : settings().latency);
 }
 void Processor::confirm_playing() {
-    if (!settling_.playing()) // PLUG-27: the host plays the filter.
+    if (!core_.settling.playing()) // PLUG-27: the host plays the filter.
         return;
     // ROBUST-14 (the independent review): confirming can show a kept
     // filter's wait for settings that suit it (Mismatch), which comes before
     // Audio fault, so the processor's fault signal is held to match.
-    filter_.confirm(host());
+    core_.filter.confirm(host());
 }
 HostStatusLine Processor::status() {
     const Locked lock(*this);
@@ -547,7 +475,7 @@ HostStatusLine Processor::status() {
 }
 HostReportFacts Processor::report_facts() const {
     HostReportFacts facts;
-    facts.format = tag_;
+    facts.format = core_.tag();
     facts.host = known_layout();
     facts.max_frames = host() ? static_cast<std::size_t>(processSetup.maxSamplesPerBlock) : 0;
     facts.running = host() != nullptr; // setActive(false) frees every processor.
@@ -625,18 +553,12 @@ PairView Processor::view_locked(std::uint64_t report_shown) {
     // only when something in it may have changed since the one the
     // controller holds; an open window asks twice a second.
     auto facts = report_facts();
-    const auto count = report_count_(filter_, facts);
+    const auto count = report_count_(core_.filter, facts);
     std::optional<HostReport> report;
     if (count != report_shown)
-        report = host_report(filter_, facts);
-    return {std::move(report),
-            count,
-            tag_,
-            settings(),
-            shown_bypass_.load(),
-            generation_,
-            getLatencySamples(),
-            restored_at_.load()};
+        report = host_report(core_.filter, facts);
+    return {std::move(report),    count,       core_.tag(),         settings(),
+            shown_bypass_.load(), generation_, getLatencySamples(), restored_at_.load()};
 }
 void Processor::chosen_latency(std::size_t frames) {
     {
@@ -663,7 +585,7 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
         const Locked lock(*this);
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
-        if (!observe_faults_if_due(true) && unlogged_.empty())
+        if (!observe_faults_if_due(true) && !core_.log_queued())
             return view_locked(report_shown);
     }
     write_log(); // A processing fault or skipped blocks. The report says whether the log was
@@ -684,23 +606,19 @@ void Processor::offer_name(const std::string& name, const std::string& identity)
     if (const auto filter_identity = parse_filter_identity_text(identity))
         try {
             const Locked lock(*this);
-            filter_.offer_name(name, *filter_identity);
+            core_.filter.offer_name(name, *filter_identity);
         } catch (...) { // Out of memory: the report names no file.
         }
 }
 bool Processor::observe_faults_if_due(bool only_if_due) {
-    const auto now = std::chrono::steady_clock::now();
-    if (only_if_due && now - report_faults_at_ < report_fault_interval)
-        return false;
-    report_faults_at_ = now;
-    return observe_faults();
+    return core_.faults_due(only_if_due) && observe_faults();
 }
 void Processor::explain_faults(bool only_if_due) {
     bool queued = false;
     {
         const Locked lock(*this);
         const bool faulted = observe_faults_if_due(only_if_due);
-        queued = faulted || !unlogged_.empty(); // Skipped blocks too (ROBUST-16).
+        queued = faulted || core_.log_queued(); // Skipped blocks too (ROBUST-16).
     }
     if (queued)
         write_log();
@@ -718,35 +636,28 @@ void Processor::choose_latency(std::size_t frames) noexcept {
     // the Audio Unit does; while nothing plays it, the next activation
     // builds it anyway.
     if (latency_.exchange(frames) == frames &&
-        (!host() || host()->latency_frames() == frames || !settling_.last_start()))
+        (!host() || host()->latency_frames() == frames || !core_.settling.last_start()))
         return;
-    const auto before = host() ? host()->latency_frames() : frames;
-    const auto& started = settling_.last_start();
-    if (!host() || !started || before == frames) {
-        try {
-            log("Latency set to " + std::to_string(frames) + " frames.", false);
-        } catch (...) { // Out of memory for the line: the choice stands.
-        }
+    if (!host() || !core_.settling.last_start() || host()->latency_frames() == frames) {
+        log([&] { return "Latency set to " + std::to_string(frames) + " frames."; }, false);
         return;
     }
     observe_faults(); // Before the processor that counted them goes.
     // PLUG-71: the same change in every format. process() plays the new
     // processor from its next block.
-    const auto change = change_latency(
-        filter_, *started, processSetup.maxSamplesPerBlock, settings(), bypass_.load(), before,
-        latency_preparation_for_tests, [this](std::unique_ptr<HostProcessor> next) noexcept {
-            playing_.offer(std::move(next));
-            publish_timing();
-        });
-    log(change.line, change.problem); // An empty line (out of memory) logs nothing.
+    core_.change_latency(static_cast<std::size_t>(processSetup.maxSamplesPerBlock), settings(),
+                         bypass_.load(), latency_preparation_for_tests,
+                         [this](std::unique_ptr<HostProcessor> next) noexcept {
+                             core_.playing.offer(std::move(next));
+                             publish_timing();
+                         });
 }
 void Processor::choose_gain_mode(GainMode mode) noexcept {
     if (gain_mode_.exchange(mode) == mode)
         return;
     // Played from the next audio call, with the figure found when the
     // filter was accepted.
-    const auto change = change_gain_mode(filter_, settings());
-    log(change.line, change.problem); // An empty line (out of memory) logs nothing.
+    core_.change_gain_mode(settings());
 }
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
     // Hosts may call this on the audio thread or another one, even while
@@ -787,10 +698,10 @@ tresult Processor::load_state(IBStream* stream) {
             try {
                 return read_state(stream);
             } catch (const NewerHostState& e) {
-                filter_.reject(HostFailureKind::state_newer, state_read_message(e));
+                core_.filter.reject(HostFailureKind::state_newer, state_read_message(e));
                 throw;
             } catch (const std::exception& e) {
-                filter_.reject(HostFailureKind::state_unreadable, state_read_message(e));
+                core_.filter.reject(HostFailureKind::state_unreadable, state_read_message(e));
                 throw;
             }
         }();
@@ -801,40 +712,27 @@ tresult Processor::load_state(IBStream* stream) {
         HostRequest request;
         request.kind = project_state(stream) ? HostRequestKind::session : HostRequestKind::restore;
         install(std::move(next), request);
-        restored_at_.store(Bridges::stamp()); // Under control_, as view() reads it.
+        restored_at_.store(Bridges::stamp()); // Under the control lock, as view() reads it.
         return kResultOk;
     } catch (...) {
         refused();
         return kResultFalse;
     }
 }
-HostLoadCheck Processor::load_check(HostRequestKind kind) const noexcept {
-    // A file chosen in the window is refused for not suiting the host only
-    // while the host plays audio through the plug-in (PLUG-27); otherwise it
-    // is kept and checked at the next activation, as a preset is. PLUG-84:
-    // restored state is always kept, silent while it does not suit, and
-    // judged again at each activation (HostSettling::check()).
-    return settling_.check(kind);
-}
 std::optional<HostSettings> Processor::install(HostState next, const HostRequest& request) {
     // While active, a prepared replacement is published; inactive, the next
-    // activation installs it. load_check() says what a filter that does not
-    // suit the host means.
-    const auto check = load_check(request.kind);
-    const auto known = known_layout();
-    // PLUG-38: state or a preset holding the filter that plays keeps it and
-    // its history, and the settings below ramp to theirs; a project the host
-    // says it is opening starts clean (HostFilter::load() decides both).
-    const auto change = filter_.load(
-        std::move(next), known,
-        [&](const HostPlayback& c) {
-            if (host())
-                host()->play(c);
-        },
-        request, host(), check);
+    // activation installs it. A file chosen in the window is refused for not
+    // suiting the host only while the host plays audio through the plug-in
+    // (PLUG-27); otherwise it is kept and checked at the next activation, as
+    // a preset is. PLUG-84: restored state is always kept, silent while it
+    // does not suit, and judged again at each activation
+    // (HostSettling::check()).
+    const auto now = layout();
+    const auto installed = core_.install(std::move(next), request, now);
     // Nothing from here on can throw: the request is accepted, and load()
-    // has held the fault signal to match (`counting`).
+    // has held the fault signal to match.
     publish_timing();
+    const auto& change = installed.change;
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
         ++generation_;
@@ -846,33 +744,20 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
         if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
-            try {
-                log(gain_mode_line(settings(), filter_.gains(), filter_.filter() != nullptr),
-                    false);
-            } catch (...) { // Out of memory for the line: the mode stands.
-            }
+            log(
+                [&] {
+                    return gain_mode_line(settings(), core_.filter.gains(),
+                                          core_.filter.filter() != nullptr);
+                },
+                false);
         choose_latency(saved->latency);
     }
-    logged_.clear(); // A later failure is logged even if it repeats an earlier one.
-    try {            // Accepted: nothing here may turn that into a rejection.
-        // A restored failed load says why it plays silence (PLUG-62).
-        log(accepted_line(filter_, known, layout(), request.kind, check,
-                          change.settings.has_value(), settings(), bypass_.load()),
-            filter_.failure().has_value() || !filter_.notice().empty());
-    } catch (...) { // Out of memory for the line: it is dropped.
-    }
+    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
     return change.settings;
 }
 void Processor::refused() noexcept {
-    // A failed first load plays silence rather than the unfiltered input,
-    // without allocating: memory may have run out (ROBUST-3), maybe before
-    // the failure could be recorded (ROBUST-7).
-    filter_.fail_request(host()); // Holds the fault signal to match, too.
+    core_.refuse(bypass_.load());
     publish_timing();
-    try {
-        log(rejected_line(filter_, host() != nullptr, bypass_.load()));
-    } catch (...) { // Out of memory for the line: it is dropped.
-    }
 }
 bool Processor::load_file(std::string_view chosen, std::optional<HostSettings>& settings) {
     settings.reset();
@@ -904,18 +789,19 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     // nothing suiting
     // playing, a single filter that does not suit is kept as a preset would
     // be, not refused. PLUG-71: read as the Audio Unit reads it.
-    const auto check =
-        chosen_file_check(filter_, load_check(HostRequestKind::chosen_file), known_layout());
+    const auto check = chosen_file_check(
+        core_.filter, core_.settling.check(HostRequestKind::chosen_file), known_layout());
     const auto* reader = files_;
     if (!reader) {
-        filter_.reject(HostFailureKind::filter_file,
-                       {"this build of Convolver cannot read filter files in the plug-in, so " +
-                            path + " was not loaded",
-                        {},
-                        "Make a preset from it with convolver-preset, and load the preset "
-                        "instead.",
-                        {}},
-                       chosen_file_request(path));
+        core_.filter.reject(
+            HostFailureKind::filter_file,
+            {"this build of Convolver cannot read filter files in the plug-in, so " + path +
+                 " was not loaded",
+             {},
+             "Make a preset from it with convolver-preset, and load the preset "
+             "instead.",
+             {}},
+            chosen_file_request(path));
         return false;
     }
     // PLUG-26: a Convolver .vstpreset too. PLUG-53: a chosen .vstpreset's
@@ -924,7 +810,7 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     auto chosen = read_chosen_request(path, check, *reader);
     if (!chosen.state) {
         const auto& why = chosen.failure;
-        filter_.reject(why.kind, why.message, chosen.request, why.filter());
+        core_.filter.reject(why.kind, why.message, chosen.request, why.filter());
         return false;
     }
     settings = install(std::move(*chosen.state), chosen.request);
@@ -932,16 +818,16 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
 }
 Advice Processor::notice() {
     const Locked lock(*this);
-    return filter_.notice();
+    return core_.filter.notice();
 }
 std::optional<HostFailure> Processor::failure() {
     const Locked lock(*this);
-    return filter_.failure();
+    return core_.filter.failure();
 }
 // What getState() saves, taken with the lock held: the filter shared, not
 // copied (PERF-26).
 HostSnapshot Processor::saved_state() const {
-    auto state = filter_.snapshot();
+    auto state = core_.filter.snapshot();
     state.bypass = bypass_.load();
     state.settings = settings(); // Version 3, defaults included (PLUG-35).
     return state;
@@ -954,7 +840,7 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
         const Locked lock(*this);
         // Hosts save often (autosave too): faults are explained here as well.
         faulted = observe_faults();
-        queued = faulted || !unlogged_.empty(); // Skipped blocks too (ROBUST-16).
+        queued = faulted || core_.log_queued(); // Skipped blocks too (ROBUST-16).
         try {
             state = saved_state();
             if (host())
@@ -972,13 +858,8 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
             result = write_state(stream, state->view()) ? kResultOk : kResultFalse;
     } catch (...) {
     }
-    if (result != kResultOk) { // DIAG-1: the host may not say that saving failed.
-        const Locked lock(*this);
-        try {
-            log(save_failure_message);
-        } catch (...) { // Out of memory for the message.
-        }
-    }
+    if (result != kResultOk) // DIAG-1: the host may not say that saving failed.
+        log(save_failure_message);
     if (queued || result != kResultOk)
         write_log();
     if (faulted)
@@ -1041,7 +922,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     // replace on another thread meanwhile (choose_latency()). Held before
     // the call is checked, so that a refusal is counted as one while active
     // or not (ROBUST-16).
-    const auto held = playing_.hold<processing_reader>();
+    const auto held = core_.playing.hold<0>(); // process() is its one reader.
     auto* host = held.get();
     if (d.numSamples < 0 || d.numSamples > processSetup.maxSamplesPerBlock || d.numInputs < 0 ||
         d.numInputs > 1 || d.numOutputs < 0 || d.numOutputs > 1)
@@ -1051,7 +932,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
     if (d.numSamples && (!host || canProcessSampleSize(d.symbolicSampleSize) != kResultOk))
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (d.numSamples) // Restored state is now checked against the host (install()).
-        settling_.played();
+        core_.settling.played();
     if (host && reset_requested_.exchange(false)) // setProcessing(true).
         host->reset();
     if (d.numOutputs && d.outputs)
