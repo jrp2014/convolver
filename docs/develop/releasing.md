@@ -168,7 +168,7 @@ are in the README, every packaged guide that mentions VST, the VST3 bundle's
 `Contents/Resources/NOTICE.txt` and the macOS installer's text; their one
 source and the rules are in [trademarks](../../packaging/trademarks/README.md).
 
-What the candidates check automatically, on the runner that built each one:
+What the candidates check automatically, on the runner that built each one unless the row says otherwise:
 
 | Check | What it shows |
 | --- | --- |

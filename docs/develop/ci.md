@@ -651,7 +651,8 @@ Workflows use the latest major release of each GitHub-owned action
 newest release, with the release in a comment, as in
 `hendrikmuhs/ccache-action@<sha> # v1.2.24`, because a tag can be moved to
 other code and a SHA cannot (jrp, 1 November 2026). Dependabot
-(`.github/dependabot.yml`) checks weekly and opens one grouped pull request when
+(`.github/dependabot.yml`) checks the workflows and the composite actions in
+`.github/actions/` weekly and opens one grouped pull request when
 an action has a new release, moving major tags, SHAs and their comments; review
 its release notes for changed inputs before merging. Pin a third-party action to
 a release for the runner's current Node.js: `ccache-action`'s `v1` tag pointed

@@ -44,7 +44,7 @@ host test: nothing here plays audio through a DAW.
 With --validator, the VST3 SDK's validator built for the package's
 architecture (the candidate run keeps it) also loads the installed plug-in
 and processes audio through it, as a host of that architecture does. The
-"Release candidates" workflow runs that on the newest and an older Windows
+"Plug-in distribution candidates" workflow runs that on the newest and an older Windows
 image (CI-88), and --summary writes what each case ran on to the job
 summary: the image, the Microsoft C++ runtime installed, the files' SHA-256
 and the result.
@@ -377,7 +377,7 @@ def write_summary(platform_id, architecture, files, result):
     image = ' '.join(filter(None, names)) or 'unknown image'
     release, build = platform.win32_ver()[:2]
     runtime = windows_runtime(architecture) or 'none recorded'
-    digests = '; '.join(f'`{name}` {digest}' for name, digest in files.items())
+    digests = '; '.join(f'`{name}` {digest}' for name, digest in files.items()) or 'not read'
     line = f'| {platform_id} | {image} (Windows {release} build {build}) | {runtime} | {digests} | {result} |'
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:
@@ -403,7 +403,28 @@ def describe_machine(system):
     print(f'Machine: {detail}; Python {platform.python_version()} built for {sysconfig.get_platform()}', flush=True)
 
 
+def summarised_check(candidate_dir, platform_id, *, install=False, validator=None):
+    """CI-88: check(), and a job-summary row for the case whether it passes
+    or fails, even before the files' checksums are checked."""
+    architecture = platform_policy(load_policy(ROOT / 'packaging/release-policy.json'), platform_id)['architecture']
+    files = {}
+    try:
+        candidate = json.loads((candidate_dir / 'candidate.json').read_text(encoding='utf-8'))
+        record = {record['id']: record for record in candidate['platforms']}[platform_id]
+        for name in (record['artifact'], *record.get('installers', [])):
+            files[name] = sha256(candidate_dir / name)
+        check(candidate_dir, platform_id, install=install, validator=validator)
+    except BaseException:
+        write_summary(platform_id, architecture, files, 'failed')
+        raise
+    write_summary(platform_id, architecture, files, 'passed')
+
+
 def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False):
+    if summary:
+        assert platform.system() == 'Windows', '--summary records Windows cases (CI-88)'
+        summarised_check(candidate_dir, platform_id, install=install, validator=validator)
+        return
     system = platform.system()
     describe_machine(system)
     candidate = json.loads((candidate_dir / 'candidate.json').read_text(encoding='utf-8'))
@@ -419,16 +440,6 @@ def check(candidate_dir, platform_id, *, install=False, validator=None, summary=
     )
     installers = record.get('installers', [])
     check_sums(candidate_dir, [record['artifact'], *installers])
-    if summary:
-        assert system == 'Windows', '--summary records Windows cases (CI-88)'
-        files = {name: sha256(candidate_dir / name) for name in (record['artifact'], *installers)}
-        try:
-            check(candidate_dir, platform_id, install=install, validator=validator)
-        except BaseException:
-            write_summary(platform_id, architecture, files, 'failed')
-            raise
-        write_summary(platform_id, architecture, files, 'passed')
-        return
     from package_smoke import check as smoke
 
     with temporary_directory(prefix='convolver-clean-') as temporary:
