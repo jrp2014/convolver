@@ -4,7 +4,7 @@ name: Fuzz smoke tests
 
 'on':
   # Pull requests run on their own event; a branch push without a pull
-  # request can be tested with "Run workflow" (docs/develop/testing.md#ci-triggers).
+  # request can be tested with "Run workflow" (docs/develop/ci.md#ci-triggers).
   push:
     branches: [main]
   # Pull requests run the targets only when they change what the targets are
@@ -33,7 +33,7 @@ concurrency:
 jobs:
   # Pull requests that change nothing the fuzz targets are built from skip
   # them (CI-34, scripts/ci_scope.py,
-  # docs/develop/testing.md#when-pull-requests-run-the-fuzz-targets).
+  # docs/develop/ci.md#when-pull-requests-run-the-fuzz-targets).
   scope:
     runs-on: ubuntu-latest
     # Reads this workflow's earlier runs, and the main commit each tested
@@ -82,13 +82,11 @@ jobs:
         with:
           compiler: clang
       # Compiler cache: pull requests restore it; main, scheduled and manual
-      # runs also save it (docs/develop/testing.md#compiler-cache).
+      # runs also save it (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
-        uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168  # v1.2.26
+        uses: ./.github/actions/compiler-cache
         with:
           key: fuzz-ubuntu-latest
-          max-size: 1G
-          save: ${{ github.event_name != 'pull_request' }}
       - name: Configure Clang libFuzzer with ASan/UBSan
         run: >
           cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug

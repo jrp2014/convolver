@@ -6,7 +6,7 @@ description: >-
   summary and as a warning that it is a re-run, with a link to the earlier
   attempt, so a pass after a failure reads as "passed on retry, cause
   unresolved" rather than plain green
-  (CI-22, docs/develop/testing.md#intermittent-failures).
+  (CI-22, docs/develop/ci.md#intermittent-failures).
 runs:
   using: composite
   steps:
@@ -15,7 +15,7 @@ runs:
       run: |
         earlier=$((GITHUB_RUN_ATTEMPT - 1))
         url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$earlier"
-        docs=https://github.com/jrp2014/convolver/blob/main/docs/develop/testing.md#intermittent-failures
+        docs=https://github.com/jrp2014/convolver/blob/main/docs/develop/ci.md#intermittent-failures
         message="Passed on attempt $GITHUB_RUN_ATTEMPT, a re-run. If an earlier attempt failed"
         message+=" and that is not explained, its cause is unresolved: see $url"
         echo "::warning title=Passed on retry::$message"

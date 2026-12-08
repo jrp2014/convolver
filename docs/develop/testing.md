@@ -1067,30 +1067,3 @@ own build phase's work. In the dry run the clean-machine jobs use the pull reque
 scripts on the files an earlier tag built; jrp's run uses the tag's own. Only
 jrp's manual run from `main` creates a draft
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
-
-## Moved sections
-
-These sections moved to their own pages on 30 November 2026;
-the anchors below keep older links working.
-
-- <a id="plug-in-comparisons-plug-2"></a>[Plug-in comparisons (PLUG-2)](plugin-testing.md#plug-in-comparisons), in plug-in tests
-- <a id="lifecycle-sequences-plug-7"></a>[Lifecycle sequences (PLUG-7)](plugin-testing.md#lifecycle-sequences-plug-7), in plug-in tests
-- <a id="load-timing-perf-9"></a>[Load timing (PERF-9)](plugin-testing.md#load-timing-perf-9), in plug-in tests
-- <a id="plug-in-format-tests"></a>[Plug-in format tests](plugin-testing.md#plug-in-format-tests), in plug-in tests
-- <a id="vst3-tests"></a>[VST3 tests](plugin-testing.md#vst3-tests), in plug-in tests
-- <a id="pluginval"></a>[pluginval](plugin-testing.md#pluginval), in plug-in tests
-- <a id="audio-unit-tests"></a>[Audio Unit tests](plugin-testing.md#audio-unit-tests), in plug-in tests
-- <a id="avaudioengine-render"></a>[AVAudioEngine render](plugin-testing.md#avaudioengine-render), in plug-in tests
-- <a id="lv2-tests"></a>[LV2 tests](plugin-testing.md#lv2-tests), in plug-in tests
-- <a id="ardour-headless"></a>[Ardour, headless](plugin-testing.md#ardour-headless), in plug-in tests
-- <a id="evidence-from-failed-ci-runs"></a>[Evidence from failed CI runs](ci.md#evidence-from-failed-ci-runs), in CI
-- <a id="intermittent-failures"></a>[Intermittent failures](ci.md#intermittent-failures), in CI
-- <a id="ci-triggers"></a>[CI triggers](ci.md#ci-triggers), in CI
-- <a id="drafts-and-later-pushes"></a>[Drafts and later pushes](ci.md#drafts-and-later-pushes), in CI
-- <a id="documentation-only-pull-requests"></a>[Documentation-only pull requests](ci.md#documentation-only-pull-requests), in CI
-- <a id="pull-requests-for-one-plug-in-format"></a>[Pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format), in CI
-- <a id="when-pull-requests-build-the-candidates"></a>[When pull requests build the candidates](ci.md#when-pull-requests-build-the-candidates), in CI
-- <a id="when-pull-requests-run-the-fuzz-targets"></a>[When pull requests run the fuzz targets](ci.md#when-pull-requests-run-the-fuzz-targets), in CI
-- <a id="which-configurations-run-which-tests"></a>[Which configurations run which tests](ci.md#which-configurations-run-which-tests), in CI
-- <a id="build-targets-and-test-order"></a>[Build targets and test order](ci.md#build-targets-and-test-order), in CI
-- <a id="compiler-cache"></a>[Compiler cache](ci.md#compiler-cache), in CI

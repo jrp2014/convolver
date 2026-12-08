@@ -1,0 +1,41 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Fetch locked sources
+description: >-
+  Fetches and unpacks the dependencies a run's lock file names (CI-7: the
+  newest release, resolved once by the workflow's sdk job and uploaded as an
+  artifact), recording versions, commits and checksums in the job summary
+  (CI-6). Used by every job that builds an SDK (CI-79).
+inputs:
+  lock:
+    description: The lock artifact's name; the file in it is that name plus .json
+    required: true
+  sources:
+    description: The dependencies to fetch, separated by spaces
+    required: true
+outputs:
+  vst3sdk:
+    description: The VST3 SDK's folder, when vst3sdk is among the sources
+    value: ${{ steps.fetch.outputs.vst3sdk }}
+runs:
+  using: composite
+  steps:
+    - name: Download the lock file
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.lock }}
+        path: ${{ runner.temp }}/lock
+    - name: Fetch what it names
+      id: fetch
+      shell: bash
+      env:
+        LOCK: ${{ inputs.lock }}
+        SOURCES: ${{ inputs.sources }}
+      run: |
+        # Windows runners name the interpreter python.
+        python=$(command -v python3 || command -v python)
+        # Word splitting gives the names.
+        # shellcheck disable=SC2086
+        "$python" scripts/release/sources.py --lock "$RUNNER_TEMP/lock/$LOCK.json" --fetch \
+          --cache "$RUNNER_TEMP/downloads" --destination "$RUNNER_TEMP/sources" \
+          --github-output "$GITHUB_OUTPUT" $SOURCES

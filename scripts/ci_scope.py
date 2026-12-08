@@ -326,6 +326,7 @@ CANDIDATES = (
     'scripts/trademarks.py',  # tests/release/package_smoke.py
     'tests/au/bundle_tests.py',  # package_smoke.py and macos_installer.py
     'tests/vst3/package_probe.cpp',  # Built only with CONVOLVER_PACKAGE_PLUGINS.
+    'tests/vst3/validate_bundle.py',  # clean_machine.py on other Windows images (CI-88)
     # REL-31: the Windows installers carry the reader; windows_installer.py
     # seeds its per-user copies with the fixture.
     'plugins/vst3/moduleinfo_reader.cpp',

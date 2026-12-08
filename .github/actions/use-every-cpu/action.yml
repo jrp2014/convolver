@@ -4,7 +4,7 @@ name: Use every CPU
 description: >-
   Sets CMAKE_BUILD_PARALLEL_LEVEL and CTEST_PARALLEL_LEVEL to the runner's CPU
   count, so `cmake --build` and `ctest` without --parallel use every CPU
-  (docs/develop/testing.md#build-targets-and-test-order).
+  (docs/develop/ci.md#build-targets-and-test-order).
 runs:
   using: composite
   steps:

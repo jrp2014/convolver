@@ -1,10 +1,15 @@
 ---
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Keep the GitHub Actions used by the workflows on their latest releases.
+# Keep the GitHub Actions used by the workflows and by the repository's own
+# composite actions on their latest releases. `/` covers only the workflows;
+# the composite actions in .github/actions/ are listed too (CI-79 moved the
+# ccache pin into one of them).
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     groups:

@@ -189,7 +189,7 @@ def build(archive, identifier, work, cmake, jobs=None):
     run([cmake, '--build', build_dir, '--config', 'Release', *parallel(jobs)])
     ctest = str(Path(cmake).with_name('ctest')) if Path(cmake).is_absolute() else 'ctest'
     # The CMake development package is not shipped: its consumers run in the native
-    # workflow (docs/develop/testing.md#which-configurations-run-which-tests).
+    # workflow (docs/develop/ci.md#which-configurations-run-which-tests).
     # The load timings (label timing) judge a quiet machine, not one running
     # the other tests alongside: they run in the VST3 and Audio Unit workflows.
     # The versioning tests build disposable Git repositories, which nothing
