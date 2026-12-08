@@ -148,7 +148,8 @@ namespace {
 //   approximation of that sum's cumulant generating function,
 //   K(s) = sum_k log(sinh(h_k s) / (h_k s)). An output of at most eight taps
 //   has its exact distribution instead, the piecewise polynomial of a sum of
-//   uniforms, where the approximation is weakest.
+//   uniforms, where the approximation is weakest; a tap far narrower than
+//   the distance to the top of that sum counts at its mean (few_tail()).
 // - Samples near each other are not independent once the filter is
 //   narrowband (a subwoofer low-pass, a resonance): a peak then spans many
 //   samples, so a run holds fewer chances to peak. As Rice's formula for a
@@ -175,7 +176,8 @@ namespace {
 // 6000 samples and 2 dB for a pure tone, as the tails of their spectra
 // raise the rate of the envelope's crossings. One noise run alone moves by
 // up to 1.8 dB with its seed. It takes one pass over the taps for the histogram
-// and transforms of at most 65,536 points for the spectrum.
+// and transforms of at most 65,536 points, half of each zeros, for the
+// spectrum.
 constexpr int octaves = 64, steps = 64;
 constexpr std::size_t histogram_bins = octaves * steps + 1;
 constexpr std::size_t few_taps = 8;
@@ -234,14 +236,16 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
         s.count[bin] += 1;
         s.squares[bin] += r * r;
     }
-    // The power spectrum, of segments of at most 65,536 taps for a long
-    // filter; dropping their cross terms smooths it a little, which only
-    // raises the rates below.
+    // The power spectrum, of segments of at most half the transform (32,768
+    // taps for a long filter), so each keeps zeros after it: a segment that
+    // filled its transform would wrap around, and taps that are all equal
+    // would show only DC and no peaks at all. Dropping the segments' cross
+    // terms smooths the spectrum a little, which only raises the rates below.
     const auto size = std::clamp<std::size_t>(std::bit_ceil(2 * length), 512, largest_transform);
     auto& fft = transforms.of(size);
     const std::size_t half = size / 2;
-    for (std::size_t start = 0; start < length; start += size) {
-        const std::size_t used = std::min(size, length - start);
+    for (std::size_t start = 0; start < length; start += half) {
+        const std::size_t used = std::min(half, length - start);
         float* time = fft.time();
         for (std::size_t n = 0; n < used; ++n) {
             const auto r = static_cast<float>(tap(start + n) / s.largest);
@@ -295,25 +299,39 @@ double peak_share(const OutputShape& s, double z) {
     return std::min(1.0, density_ratio(z) * std::min(crossings, envelope));
 }
 
-// P(sum a_k U_k > x) exactly, for a few taps a_k > 0 and x >= 0: the lower
-// tail of the sum of uniforms on [0, 2 a_k] at total - x, so the terms do
-// not cancel where the figure needs them.
+// P(sum a_k U_k > x), for a few taps a_k > 0 and x >= 0: the lower tail
+// of the sum of uniforms on [0, 2 a_k] at t = total - x, so the terms do
+// not cancel where the figure needs them. A uniform far narrower than t
+// (narrow_tap) is taken at its mean, moving t by half its width: the
+// inclusion-exclusion terms would otherwise cancel to nothing beside its
+// tiny width (a loud tap with faint echoes came out 22 dB too quiet), and
+// leaving its spread out moves the figure by a share of (width / t)^2.
+constexpr double narrow_tap = 1e-2;
 double few_tail(const OutputShape& s, double x) {
-    const auto n = s.few_count;
-    double total = 0, scale = 1;
-    for (std::size_t k = 0; k < n; ++k) {
+    double total = 0;
+    for (std::size_t k = 0; k < s.few_count; ++k)
         total += s.few[k];
-        scale *= 2 * s.few[k] * static_cast<double>(k + 1);
-    }
-    const double t = total - x;
+    double t = total - x;
     if (t <= 0)
         return 0;
+    std::array<double, few_taps> wide{};
+    std::size_t n = 0;
+    const double edge = t;
+    for (std::size_t k = 0; k < s.few_count; ++k) {
+        if (2 * s.few[k] < narrow_tap * edge)
+            t -= s.few[k];
+        else
+            wide[n++] = s.few[k];
+    }
+    double scale = 1;
+    for (std::size_t k = 0; k < n; ++k)
+        scale *= 2 * wide[k] * static_cast<double>(k + 1);
     double cdf = 0;
     for (unsigned mask = 0; mask < (1U << n); ++mask) {
         double shift = 0;
         for (std::size_t k = 0; k < n; ++k)
             if (mask >> k & 1)
-                shift += 2 * s.few[k];
+                shift += 2 * wide[k];
         if (const double d = t - shift; d > 0)
             cdf += (std::popcount(mask) & 1 ? -1 : 1) * std::pow(d, static_cast<double>(n));
     }
@@ -374,7 +392,7 @@ class OutputTail {
     }
 
   private:
-    // P(Y > x): exact for a few taps, otherwise Lugannani and Rice at the
+    // P(Y > x): exact for a few taps (but for narrow ones), otherwise Lugannani and Rice at the
     // saddle point K'(s) = x, found by Newton's method on log s, kept
     // within a bisection's bracket, from the last one found.
     double tail(double x) {

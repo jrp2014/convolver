@@ -100,7 +100,7 @@ struct AttenuationEstimate {
 // (coefficients too large for single precision), which only a filter whose
 // worst_case_peak is beyond it too can reach: the same decision in every
 // build. Reads every tap twice and transforms the output responses in
-// blocks of at most 65536 points, so it costs a little more than
+// blocks of at most 65536 points, half of each zeros, so it costs more than
 // worst_case_peak() and far less than preparing an Engine; it allocates:
 // not for the audio thread.
 AttenuationEstimate estimate_attenuation(const Configuration&);
