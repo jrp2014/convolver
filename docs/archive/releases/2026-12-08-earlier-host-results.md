@@ -1,0 +1,146 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Earlier host and candidate results
+
+> **Archived 8 December 2026** (DOC-80). The [status page](../../project/status.md)
+> listed every package's result in its feature table, its checks left and its
+> performance notes. It now keeps the newest result for each, those of the
+> published 1.0.0's files, and the older results moved here unchanged apart
+> from relative links and the start of each sentence. Each names the build
+> it was run on; none stands for a later build.
+
+## VST3 in a named host
+
+From the "Named host" column of the status page's VST3 row, after the
+1.0.0 result:
+
+An unsigned 0.23.0 build rendered, saved and reopened the stereo example as
+its `expected.wav` has it, natively and under Rosetta, and reopened a
+project saved with 0.22.87; the signed 0.22.87 reopened a project saved with
+0.22.79 with its echo and Gain, and kept the working filter without a
+dropout when refusing a wrong-rate preset; the signed 0.22.79 rendered the
+echo and repeat examples as expected and reopened the project frame for
+frame (measured, not listened to), as the signed 0.22.68 did; the signed
+0.22.27 and 0.22.33 passed the same playback, render and reopen checks.
+
+## The Audio Unit in a named host
+
+From the "Named host" column of the status page's Audio Unit row, after
+the 1.0.0 result:
+
+An unsigned 0.23.0 build exported the echo, and none when bypassed, and
+`auval` passed it on both architectures; the signed 0.22.87's and 0.22.79's
+windows stayed responsive, their Gain, Mix and Latency matched GarageBand's
+own controls both ways and their exports held the echo, as 0.22.68's window
+and controls did ([check
+5](../../project/status.md#checks-left-before-publication)); exports were
+aligned at Latency 0 and 1024 on the 0.18.10 source build ([check
+8](../../project/status.md#checks-left-before-publication)). Earlier [window
+and preset tests](../reviews/2026-11-08-au4-garageband.md) used GarageBand
+10.4.14.
+
+## Signed Mac candidates
+
+From the status page's section on the independent walkthrough:
+
+The first approved [signed Mac candidate](../../develop/releasing.md#sign-a-macos-candidate)
+passed on 28 November 2026: run 46194402890, from `main` at `ae36bc29`,
+signed, notarized and stapled the Apple silicon and Intel downloads, and
+its separate verification jobs passed on both. jrp then checked its files
+on his Mac: every `SHA256SUMS` entry matched, Gatekeeper accepted both
+installers as notarized Developer ID, the installers and the four AU and
+VST3 bundles passed the stapled-ticket check, and the ZIPs' plug-ins and
+tools passed strict signature verification.
+
+On 29 November 2026, the [v0.22.27 candidate run](https://github.com/jrp2014/convolver/actions/runs/46306652260)
+signed and notarized the Mac installers and the plug-ins and tools in the ZIPs
+from commit `79591d33`. Separate [Apple silicon](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223050)
+and [Intel](https://github.com/jrp2014/convolver/actions/runs/46306652260/job/141491223087)
+jobs verified the signed downloads and exercised each installer.
+
+## Check 2: REAPER render, save and reopen
+
+From the "Latest result" column of check 2, after the 1.0.0 result. Step 9
+is the wrong host rate.
+
+With an unsigned 0.23.0 build and a local build of 0.23.2's source, 6
+December 2026 ([record](../reviews/2026-12-06-smoke-0.23.md)):
+`reaper_check.py`'s render, save, reopen and render passed 8 of 8 at 48 kHz,
+natively and with the Intel VST3 under Rosetta (within −135.52 dB of the
+example's `expected.wav`); a project saved with 0.22.87 reopened at its
+saved −3 dB; the refused preset and the wrong host rate not run. With the
+signed 0.22.87 candidate, 5 December 2026
+([record](../reviews/2026-12-05-smoke-0.22.87.md)): a project saved with
+0.22.79 reopened at its saved −3 dB with the stereo echo; choosing a 44.1
+kHz preset while the 48 kHz echo played was refused with no dropout in a
+live recording, the window and the log agreeing on cause and fix; an empty
+WAV as a first load stayed silent after saving and reopening (all 1,008,000
+frames), with the recovery message, until the echo preset restored the
+audio; the mono repeat came at 250 ms; Gain, Mix and bypass changed the
+rendered levels; a live change to 44.1 kHz showed Mismatch and the return to
+48 kHz Active, without a reload; measured, not listened to. With the signed
+0.22.79 candidate, installed over 0.22.68 from its installer, 4 December
+2026 ([record](../reviews/2026-12-04-smoke-0.22.79.md)): at 48 kHz the
+stereo repeat's quieter same-side tap came at 250 ms and the stereo echo's
+three repeats at 300 ms intervals, each half the last; the mono repeat
+passed; Gain, Mix and bypass changed the measured levels; after quitting and
+reopening, and after refusing a 44.1 kHz preset during playback, every
+rendered frame matched, and the log explained the refusal and its remedy;
+measured, not listened to; the wrong host rate not run. With the signed
+0.22.68 candidate installed from its installer, 2 December 2026
+([record](../reviews/2026-12-02-smoke-0.22.68.md)): the stereo echo and
+repeat renders and the mono repeat render held exactly the expected echoes;
+the reopened project and the refused 44.1 kHz preset each kept the echo
+sample for sample, and the log explained the refusal; measured, not listened
+to; the wrong host rate not run. With the signed Apple silicon VST3 from
+both v0.22.27 and v0.22.33, REAPER 7.86 passed all eight stereo playback,
+render and project-reopen checks. Identity, echo and repeat renders matched
+the packaged CLI. At 48 kHz, choosing a 44.1 kHz preset during playback
+showed `Load failed`; the log explained the mismatch and the render
+confirmed the previous filter kept playing. On a build of the v0.18.10 tag,
+22 November 2026 ([record](../reviews/2026-11-22-live-session-0.18.10.md)):
+the render, save and reopen passed (HOST-11's run); the refused preset was
+refused and kept playing, but the shown Latency changed to 0 (PLUG-48, fixed
+after); the wrong host rate not reported. The live rate change passed on
+0.22.87 (above); step 9 as written, after a refused preset, where Status
+shows Load failed rather than Mismatch, has not been run since. v0.12.8:
+passed
+
+## Check 5: GarageBand
+
+From the "Latest result" column of check 5, after the 1.0.0 result:
+
+On an unsigned 0.23.0 build and a local build of 0.23.2's source, 6 December
+2026 ([record](../reviews/2026-12-06-smoke-0.23.md)): exports held three
+echoes 0.3 s apart, each about half the last, and none with the header's
+bypass; GarageBand's own preset set the Mix box back from 42 to 100;
+listening, Latency and the recent files not checked. On the signed 0.22.87
+candidate, 5 December 2026
+([record](../reviews/2026-12-05-smoke-0.22.87.md)): the window responded
+after 33 s idle; Gain, Mix and Latency agreed both ways between the window
+and GarageBand's controls; the wet export held three echoes 300 ms apart and
+the bypassed one only the dry click; listening and the update interval not
+established (the two views were opened separately). On the signed 0.22.79
+candidate, 4 December 2026
+([record](../reviews/2026-12-04-smoke-0.22.79.md)): the window responded
+after 31 s idle; Gain, Mix and Latency matched both ways between the window
+and GarageBand's controls; bypass toggled during playback, and exports held
+all three echoes on both channels, and none when bypassed; listening and the
+update interval not established (the two views were opened separately). On
+the signed 0.22.68 candidate, 2 December 2026
+([record](../reviews/2026-12-02-smoke-0.22.68.md)): the window stayed
+responsive after 36 s idle, and Gain, Mix and Latency changes in the window
+and in GarageBand's own controls each showed in the other; listening, bypass
+by ear and the update interval not established.
+
+## Responsiveness qualification
+
+From the status page's performance notes, between REL-6's qualification
+of the 0.12.5 source and the run on the 0.22.68 source that later
+releases reused:
+
+On 29 November 2026 all 24 cold and warm VST3 and Audio Unit cases passed on
+the 0.22.27 source (Apple M5 Max, 128 GB, macOS 27.2.1). The longest
+measured host-thread hold was 52.2 ms. The machine reported battery power,
+outside the formal mains-power conditions. On 30 November the same Mac ran
+all 24 cases on the 0.22.33 source on mains power. All passed, with a
+longest host-thread hold of 58.3 ms.
