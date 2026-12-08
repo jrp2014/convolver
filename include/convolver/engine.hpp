@@ -99,10 +99,10 @@ struct AttenuationEstimate {
 // std::overflow_error when noise_peak is beyond the largest float
 // (coefficients too large for single precision), which only a filter whose
 // worst_case_peak is beyond it too can reach: the same decision in every
-// build. Reads every tap twice and transforms the output responses in
-// blocks of at most 65536 points, half of each zeros, so it costs more than
-// worst_case_peak() and far less than preparing an Engine; it allocates:
-// not for the audio thread.
+// build. Reads every tap twice and transforms the output responses whole
+// or in windowed blocks of at most 65536 points, each half over the last,
+// so it costs more than worst_case_peak() and far less than preparing an
+// Engine; it allocates: not for the audio thread.
 AttenuationEstimate estimate_attenuation(const Configuration&);
 
 // Backend selected when building the library; strings have static lifetime.

@@ -1328,6 +1328,33 @@ void attenuation() {
                 "equal taps filling the transform: " + std::to_string(filled) + " dB, " +
                     std::to_string(short_of) + " dB for one fewer, " + std::to_string(doubled) +
                     " dB for twice as many");
+        // The review of that fix: a long linear-phase low-pass, whose taps
+        // are largest in the middle, keeps its figure from one length to
+        // the next (each doubling lengthens the run, so its figure falls by
+        // about 0.4 dB), wherever the transforms' segments fall: an edge
+        // through the middle once made 65,535 taps 1.4 dB quieter (segments
+        // of half the transform), and 131,071 taps 1.7 dB quieter (whole
+        // transforms) than the trend.
+        const auto sinc = [&](std::size_t n) {
+            std::vector<float> taps(n);
+            const double centre = double(n - 1) / 2, f = 80 / 48000.0,
+                         two_pi = 2 * std::numbers::pi;
+            for (std::size_t k = 0; k < n; ++k) {
+                const double t = double(k) - centre, phase = double(k) / double(n - 1);
+                taps[k] = static_cast<float>(
+                    (t == 0 ? 2 * f : std::sin(two_pi * f * t) / (std::numbers::pi * t)) *
+                    (0.42 - 0.5 * std::cos(two_pi * phase) + 0.08 * std::cos(2 * two_pi * phase)));
+            }
+            return mono(std::move(taps)).noise_attenuation_db;
+        };
+        double previous = sinc(32767);
+        for (const std::size_t n : {65535, 65537, 131071}) {
+            const double now = sinc(n);
+            require(now < previous + 0.01 && now > previous - 0.7,
+                    "an 80 Hz low-pass of " + std::to_string(n) + " taps: " + std::to_string(now) +
+                        " dB after " + std::to_string(previous) + " dB");
+            previous = now;
+        }
     }
     rejects([&] { estimate_attenuation(Configuration{}); });
     // Finite but enormous coefficients whose noise would peak beyond the

@@ -176,8 +176,8 @@ namespace {
 // 6000 samples and 2 dB for a pure tone, as the tails of their spectra
 // raise the rate of the envelope's crossings. One noise run alone moves by
 // up to 1.8 dB with its seed. It takes one pass over the taps for the histogram
-// and transforms of at most 65,536 points, half of each zeros, for the
-// spectrum.
+// and, for the spectrum, transforms of at most 65,536 points: of the whole
+// response, or of windowed segments each half over the last.
 constexpr int octaves = 64, steps = 64;
 constexpr std::size_t histogram_bins = octaves * steps + 1;
 constexpr std::size_t few_taps = 8;
@@ -197,7 +197,8 @@ struct OutputShape {
     std::array<double, 3> moments{};
 };
 
-// The transforms the spectrum moments use, one per length.
+// The transforms the spectrum moments use, one per length, and the window
+// for the longest.
 class Transforms {
   public:
     detail::RealFft& of(std::size_t n) {
@@ -206,9 +207,21 @@ class Transforms {
                 return *fft;
         return *made_.emplace_back(n, std::make_unique<detail::RealFft>(n)).second;
     }
+    // sin(pi (k + 1/2) / n) for k < n: shifted by half its length, its
+    // squares add up to 1 at every tap.
+    const std::vector<float>& window(std::size_t n) {
+        if (window_.size() != n) {
+            window_.resize(n);
+            for (std::size_t k = 0; k < n; ++k)
+                window_[k] = static_cast<float>(
+                    std::sin(pi * (static_cast<double>(k) + 0.5) / static_cast<double>(n)));
+        }
+        return window_;
+    }
 
   private:
     std::vector<std::pair<std::size_t, std::unique_ptr<detail::RealFft>>> made_;
+    std::vector<float> window_;
 };
 
 template <class Tap>
@@ -236,22 +249,39 @@ void add_taps(OutputShape& s, std::size_t length, const Tap& tap, Transforms& tr
         s.count[bin] += 1;
         s.squares[bin] += r * r;
     }
-    // The power spectrum, of segments of at most half the transform (32,768
-    // taps for a long filter), so each keeps zeros after it: a segment that
-    // filled its transform would wrap around, and taps that are all equal
-    // would show only DC and no peaks at all. Dropping the segments' cross
-    // terms smooths the spectrum a little, which only raises the rates below.
+    // The power spectrum: of the whole response, with zeros after it, when
+    // it takes at most half the largest transform. A longer one is cut into
+    // segments of the largest transform's length, each half over the last,
+    // under a sine window whose squares add up to 1 at every tap (Welch's
+    // method), so that every tap counts once and no segment's edge cuts
+    // through the response: a cut adds the spectrum of a step, which made a
+    // narrow low-pass of 65,535 taps 1.4 dB too quiet, and a response that
+    // filled its transform unwindowed showed only DC for equal taps.
+    // Dropping the segments' cross terms smooths the spectrum a little,
+    // which only raises the rates below.
     const auto size = std::clamp<std::size_t>(std::bit_ceil(2 * length), 512, largest_transform);
     auto& fft = transforms.of(size);
     const std::size_t half = size / 2;
-    for (std::size_t start = 0; start < length; start += half) {
-        const std::size_t used = std::min(half, length - start);
+    const bool whole = length <= half;
+    const float* window = whole ? nullptr : transforms.window(size).data();
+    // Segment starts, from half a segment before the first tap.
+    for (std::ptrdiff_t start = whole ? 0 : -static_cast<std::ptrdiff_t>(half);
+         start < static_cast<std::ptrdiff_t>(length); start += static_cast<std::ptrdiff_t>(half)) {
+        // The taps this segment holds: time[first..last) from tap start + k.
+        const auto first = static_cast<std::size_t>(std::max<std::ptrdiff_t>(-start, 0));
+        const auto last = static_cast<std::size_t>(std::min<std::ptrdiff_t>(
+            static_cast<std::ptrdiff_t>(size), static_cast<std::ptrdiff_t>(length) - start));
         float* time = fft.time();
-        for (std::size_t n = 0; n < used; ++n) {
-            const auto r = static_cast<float>(tap(start + n) / s.largest);
-            time[n] = std::abs(r) < std::numeric_limits<float>::min() ? 0.f : r;
+        std::fill(time, time + first, 0.f);
+        std::fill(time + last, time + size, 0.f);
+        const double scale = 1 / s.largest;
+        for (std::size_t k = first; k < last; ++k) {
+            auto r = static_cast<float>(
+                tap(static_cast<std::size_t>(start + static_cast<std::ptrdiff_t>(k))) * scale);
+            if (window)
+                r *= window[k];
+            time[k] = std::abs(r) < std::numeric_limits<float>::min() ? 0.f : r;
         }
-        std::fill(time + used, time + size, 0.f);
         fft.forward();
         const float* f = fft.frequency();
         // DC and Nyquist count half, as the ends of 0..pi.

@@ -6,7 +6,7 @@
 - Gain mode Auto (Estimated) and `--gain-db auto` (PLUG-87): the noise
   estimate is worked out from the filter's taps and spectrum instead of by
   filtering one run of noise, so it takes milliseconds instead of seconds
-  (0.16 s for a 30-second true-stereo reverb, which took 1.7 s in stereo
+  (0.17 s for a 30-second true-stereo reverb, which took 1.7 s in stereo
   before) and comes out at the typical peak of many noise runs rather than
   one run's. Audible effect: a filter in Estimated, or rendered with
   `--gain-db auto`, plays at another level than before: reverbs within
@@ -51,8 +51,10 @@
   of the resonance and a two-in, two-out matrix (largest difference
   0.96 dB, the sharp resonance; one run alone moves by up to 1.8 dB with
   the seed), and `attenuation` checks that trailing zeros leave the figure
-  as it was, that a loud tap with faint echoes peaks near 1, and that
-  equal taps filling a whole transform still have a figure. Retired with the behaviour they tested: `native.host`'s
+  as it was, that a loud tap with faint echoes peaks near 1, that equal
+  taps filling a whole transform still have a figure, and that a long
+  linear-phase low-pass keeps its figure from one length to the next.
+  Retired with the behaviour they tested: `native.host`'s
   `estimate_searched` and `estimates_limited`, `native.engine`'s
   `offline_blocks` and the offline-engine half of `layouts`, and the
   estimate-search halves of `lv2.adapter`'s `pending_settings_stay_active`
