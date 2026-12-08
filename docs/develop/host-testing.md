@@ -648,8 +648,8 @@ project as exact zeros while Status read Filter loaded; that run overlapped
 [smoke test](#smoke-test-for-a-release) repeats the check three times, the
 first under that load. To repeat it on its own, with REAPER closed and its
 device at 48 kHz, run this from the unzipped package folder, giving the
-path of `reaper_check.py` (the smoke test leaves a copy in its work folder
-on the Desktop):
+path of `reaper_check.py` (the smoke test leaves a copy in the `work`
+folder inside its results folder):
 
 ```sh
 for run in 1 2 3 4; do auval -v aufx Conv CONV > /dev/null & python3 /path/to/reaper_check.py; wait; done

@@ -48,7 +48,7 @@ PREVIOUS=${3:-}
 mkdir -p "$DIR" || exit 1
 DIR=$(cd "$DIR" && pwd) || exit 1
 LOG="$DIR/smoke-log.txt"
-WORK="$HOME/Desktop/convolver-smoke"
+WORK="$DIR/work"
 SUPPORT="/Library/Application Support/Convolver"
 SYS_VST3=/Library/Audio/Plug-Ins/VST3/Convolver.vst3
 SYS_AU=/Library/Audio/Plug-Ins/Components/Convolver.component
@@ -211,6 +211,7 @@ done
 
 say ""
 say "== A2. The ZIPs (unzipped into $WORK, for the tools, examples and checker)"
+# Only this run's own work folder, inside FOLDER: earlier runs keep theirs.
 rm -rf "$WORK"
 mkdir -p "$WORK"
 unzip -q "$ARM_ZIP" -d "$WORK/arm64"
