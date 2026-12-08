@@ -488,13 +488,32 @@ struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
     // Numbers requests in order, so a later request's outcome is never
-    // mistaken for this one's. 0 asks HostFilter to number it. An adapter
-    // that numbers requests itself (LV2's generations, counted on the audio
-    // thread) numbers all of them, each larger than every earlier one. An
-    // adapter that needs one number before it calls load() takes it from
-    // HostFilter::next_request(), so numbers never repeat.
+    // mistaken for this one's, and the log can name them ("Request 3: ").
+    // 0 asks HostFilter to number it. An adapter that numbers requests
+    // itself (LV2's generations, counted on the audio thread) numbers all of
+    // them, each larger than every earlier one, so the generation and the
+    // request number are one counter there.
     // A failure at activation carries the accepted filter's request, which is
     // 0 for an instance that never loaded one.
+    //
+    // PLUG-85: the other counts that order events each order something this
+    // number cannot, and stay:
+    // - HostProcessor::publications() orders what was handed to the audio
+    //   thread, Latency rebuilds included, and is read there, where the
+    //   request number is not: a mute decided from a flag must never
+    //   silence a filter published after it (silence(), mute()).
+    // - SupersededRequest lets LV2's install callback abandon a request whose
+    //   generation a newer one has overtaken while it was prepared, leaving
+    //   nothing recorded, which numbering alone cannot undo.
+    // - LV2's `dropped` and `refused_here` records keep a generation, so the
+    //   control side records the right request's outcome after run() answered
+    //   it; `unfiltered` and `refused_mute` are what run() knows of the
+    //   playing processor, not an order.
+    // - VST3's PairView::generation counts changes to the settings and
+    //   bypass that did not come from process(), so the controller takes
+    //   them only when they moved; Bridges::stamp() orders what the
+    //   processor and the controller did before they paired. Both order
+    //   changes between two objects, not requests to one HostFilter.
     std::uint64_t number = 0;
     // VST3-11: every file an accepted file's filter was read from (the file
     // itself, then for a .cfg or list the lists and configurations visited
@@ -586,19 +605,24 @@ struct HostFaults {
 // What happened, why and what to change, for the log: one sentence per kind
 // of fault. Empty when there are none.
 std::string fault_message(const HostFaults&);
+enum class HostStatus;
 // What HostFilter::observe() found: the faults no earlier call returned.
 // `changed`: an accepted load came between the last call and this one, and
 // some of `faults` were counted before it, so they belong to the filter it
 // replaced and the status does not show them (DIAG-3: they are reported as
-// met around a filter change, not divided between the filters). `held`: the
-// status shows a load failure, or Mismatch, which come before Audio fault
-// (HostFilter::failure_shown()), so it shows none of them.
-//
-// `waits` (ROBUST-14): `held`, and the status shows Mismatch rather than Load
-// failed (HostFilter::waits_for_settings()).
+// met around a filter change, not divided between the filters).
 struct HostFaultReport {
     HostFaults faults;
-    bool changed = false, held = false, waits = false;
+    bool changed = false;
+    // PLUG-86: the status value when they were observed
+    // (host_status_value()), from which the rest follows.
+    HostStatus status{};
+    // The status shows a load failure, or Mismatch, which come before Audio
+    // fault (HostFilter::failure_shown()), so it shows none of them.
+    bool held() const noexcept;
+    // ROBUST-14: held(), and the status shows Mismatch rather than Load
+    // failed (HostFilter::waits_for_settings()).
+    bool waits() const noexcept;
     bool any() const noexcept {
         return faults.any();
     }
@@ -819,17 +843,17 @@ class HostFilter {
     bool waits_for_settings() const noexcept {
         return kept_unsuited() && !load_failure_;
     }
-    // DIAG-1: whether host_status() shows a load failure, or Waiting for a
+    // DIAG-1: whether host_status() shows a load failure, or Mismatch for a
     // kept filter that does not suit the host, either of which comes before
-    // Fault. Adapters pass it to HostProcessor::hold_fault_signal() after
-    // every load, rejection and confirm(), and start() after every
-    // activation, so the audio thread does not show Fault over it either.
-    // ROBUST-14: the same test as host_status_value(), so a chosen filter
-    // awaiting validation (waiting()) with no newer request refused, whose
-    // status can show Fault, does not hold the signal until confirm().
-    bool failure_shown() const noexcept {
-        return shown_failure().has_value() || failed();
-    }
+    // Fault. PLUG-86: read from host_status_value() itself, so it cannot
+    // disagree with the status (ROBUST-14: a chosen filter awaiting
+    // validation, waiting(), with no newer request refused, whose status can
+    // show Fault, does not hold the signal until confirm()). Every call that
+    // can change it and is given the processor that plays (load()'s
+    // `counting`, start(), fail_request(), confirm(), fail_activation())
+    // passes it to HostProcessor::hold_fault_signal(), so the audio thread
+    // does not show Fault over it either, and no adapter passes it by hand.
+    bool failure_shown() const noexcept;
     // Why the instance plays silence or rejected its last load (PLUG-8).
     // A failure found at activation comes first; it clears at the next
     // activation that suits the filter. A rejected request's failure stays
@@ -855,15 +879,11 @@ class HostFilter {
         return state_.awaiting() && state_.start() == State::Start::unsuited;
     }
     // The adapter saw the host playing audio through the plug-in
-    // (HostSettling::playing()) on a control call.
-    void confirm() noexcept {
-        // PERF-64: an open window confirms at every read; only a change
-        // raises revision().
-        if (!state_.awaiting())
-            return;
-        touch();
-        state_.confirm();
-    }
+    // (HostSettling::playing()) on a control call. `playing`, the processor
+    // that plays, if any, holds its fault signal to match (failure_shown()):
+    // confirming can show a kept filter's Mismatch, which comes before Audio
+    // fault (ROBUST-14).
+    void confirm(HostProcessor* playing = nullptr) noexcept;
     // failure() as the status and the window show it: without the failure a
     // filter that is waiting() found at a start.
     const std::optional<HostFailure>& shown_failure() const noexcept {
@@ -884,9 +904,6 @@ class HostFilter {
     const HostRequest& accepted() const noexcept {
         return accepted_;
     }
-    // Reserves the next request number, for a request numbered before load().
-    // The in-tree adapters do not use it (LV2 numbers every request itself).
-    std::uint64_t next_request() noexcept;
     // A possible problem that does not stop the accepted filter playing, from
     // the last check against the host (filter_notice()); empty if none. It
     // describes the host as of the last load() with a host or activate(); an
@@ -944,7 +961,9 @@ class HostFilter {
     // (memory ran out building the message): an instance with no accepted
     // filter then silences `playing` (HostProcessor::silence()), so a failed
     // first load plays silence rather than the unfiltered input. failure()
-    // may then be missing, or describe an earlier request.
+    // may then be missing, or describe an earlier request. PLUG-86: it also
+    // holds `playing`'s fault signal to match the refusal (failure_shown()),
+    // with an accepted filter too.
     void fail_request(HostProcessor* playing = nullptr) noexcept;
     // What to play under `host` at activation: the accepted filter when it
     // suits the host. Otherwise silence and an error, keeping the filter, so
@@ -981,13 +1000,15 @@ class HostFilter {
     // `why` is the reason as a phrase, shown after "could not be started
     // ...: ". ROBUST-9: never throws; out of memory, the failure is still
     // recorded (silent, with its request's source and number), without its
-    // message, as ROBUST-7 records a load failure.
-    void fail_activation(std::string why) noexcept;
+    // message, as ROBUST-7 records a load failure. `playing`: a processor
+    // still playing from an earlier start, if any, whose fault signal is held
+    // to match (failure_shown()).
+    void fail_activation(std::string why, HostProcessor* playing = nullptr) noexcept;
     // The same for the exception building the processor threw: its reason is
     // the problem of the advice it carries, without its cause or fix, so no
     // adapter picks that part; null, for one that is not a std::exception, a
     // reason that says the processor could not be built.
-    void fail_activation(const std::exception* error) noexcept;
+    void fail_activation(const std::exception* error, HostProcessor* playing = nullptr) noexcept;
     // DIAG-1: processing faults since the filter that plays was accepted or
     // the instance last started (activate()), whichever is later. host_status()
     // shows them as HostStatus::fault after any load failure.
@@ -1425,6 +1446,7 @@ class HostProcessor {
     HostFaults clear_faults() noexcept;
     // Control side: while the status shows a load failure, which comes first
     // (host_status()), the audio thread must not show Fault over it.
+    // HostFilter's calls that change it pass HostFilter::failure_shown().
     void hold_fault_signal(bool held) noexcept;
     // Any thread: faults counted since the last clear_faults() (all of them,
     // for a processor never cleared).

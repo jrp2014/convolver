@@ -172,22 +172,101 @@ void Effect::log(const std::string& message, bool problem) noexcept {
 void Effect::log_faults(const std::string& message) noexcept {
     try {
         std::lock_guard lock(logging_);
-        if (message.empty())
-            return;
-        host_log(tag_.c_str(), message);
-        logged_ = message; // Repeats are logged: the log counts each episode.
-    } catch (...) {        // Out of memory: the line is dropped.
+        // One log line for each line of the message (ROBUST-17).
+        for (std::size_t begin = 0; begin < message.size();) {
+            auto end = message.find('\n', begin);
+            if (end == std::string::npos)
+                end = message.size();
+            if (end > begin) {
+                logged_ = message.substr(begin, end - begin);
+                host_log(tag_.c_str(), logged_); // Repeats are logged: the log counts them.
+            }
+            begin = end + 1;
+        }
+    } catch (...) { // Out of memory: the line is dropped.
     }
 }
 
-std::string Effect::observe_faults() noexcept {
-    if (!host())
-        return {};
+namespace {
+void add_line(std::string& lines, const std::string& line) {
+    if (line.empty())
+        return;
+    if (!lines.empty())
+        lines += '\n';
+    lines += line;
+}
+} // namespace
+
+std::string Effect::observe_faults(bool now) noexcept {
+    std::string lines;
     try {
-        return fault_message(filter_.observe(host()->faults()));
-    } catch (...) { // Out of memory for the message: the status still shows it.
-        return {};
+        if (const auto n = skipped_.take(now)[0]) // ROBUST-17: renders while not running.
+            add_line(lines, detail::not_running_line(n, false));
+    } catch (...) { // Out of memory for the line: the count moves on.
     }
+    if (!host())
+        return lines;
+    try {
+        const auto fresh = filter_.observe(host()->faults());
+        add_line(lines, fault_message(fresh));
+        // ROBUST-17: what the last render refused before it played held,
+        // which the shared explanation cannot know. Read by its own count:
+        // the fault count is read without ordering against it, so a refusal
+        // may be explained one control call before the fault line counts it.
+        const auto refused = refused_renders_.load(std::memory_order_acquire);
+        if (refused != refused_logged_) {
+            refused_logged_ = refused;
+            constexpr auto relaxed = std::memory_order_relaxed;
+            const auto frames = std::to_string(refused_frames_.load(relaxed));
+            const auto outputs = std::to_string(refused_outputs_.load(relaxed));
+            switch (render_refusal_.load(relaxed)) {
+            case refused_unconnected:
+                add_line(lines, "The last render it refused had no input connected: connect "
+                                "Convolver's input in the host.");
+                break;
+            case refused_pull:
+                add_line(lines, "The last render it refused could not get its input: the "
+                                "host's source returned error " +
+                                    std::to_string(refused_status_.load(relaxed)) + ".");
+                break;
+            case refused_buffers: {
+                const auto inputs = refused_inputs_.load(relaxed);
+                add_line(lines, inputs == 0 || outputs == "0"
+                                    ? std::string("The last render it refused had no input or "
+                                                  "no output buffers from the host.")
+                                    : "The last render it refused had " + std::to_string(inputs) +
+                                          " input and " + outputs +
+                                          " output buffers; Convolver takes up to " +
+                                          std::to_string(max_channels) + " of each.");
+                break;
+            }
+            case refused_frames:
+                add_line(lines, "The last render it refused had " + frames +
+                                    " frames; the host had set up slices of up to " +
+                                    std::to_string(refused_largest_.load(relaxed)) + ".");
+                break;
+            case refused_format:
+                add_line(lines, "The last render it refused had " + outputs +
+                                    (outputs == "1" ? " output buffer" : " output buffers") +
+                                    ", or buffers too small for its " + frames +
+                                    " frames, for the output format the host had set.");
+                break;
+            case refused_bus:
+                add_line(lines, "The last render it refused asked for output bus " +
+                                    std::to_string(refused_bus_.load(relaxed)) +
+                                    "; Convolver has only bus 0.");
+                break;
+            case refused_incomplete:
+                add_line(lines, "The last render it refused came without its time stamp or "
+                                "buffer list.");
+                break;
+            default:
+                break;
+            }
+        }
+    } catch (...) { // Out of memory for the message: the status still shows it.
+    }
+    return lines;
 }
 
 void Effect::update_status() noexcept {
@@ -195,8 +274,8 @@ void Effect::update_status() noexcept {
         // PLUG-39 step 4a: one snapshot of the control side, built whole and
         // then published, so a reader never mixes two generations. Copying
         // the HostFilter shares the accepted filter rather than copying it.
-        if (settling_.playing()) // PLUG-27: the host renders the filter.
-            filter_.confirm();
+        if (settling_.playing())     // PLUG-27: the host renders the filter.
+            filter_.confirm(host()); // Holds Render's Fault signal to match.
         auto next = std::make_shared<const Diagnostics>(Diagnostics{
             filter_, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
@@ -207,8 +286,8 @@ void Effect::update_status() noexcept {
         }
         // `next` now holds the old snapshot, released here on this control
         // thread, or later by a reader still holding it, never by Render.
-        if (host()) // Render must not show Fault over a load failure.
-            host()->hold_fault_signal(filter_.failure_shown());
+        // PLUG-86: Render's Fault signal was held to match by the
+        // HostFilter call that changed the failure shown.
         Globals()->SetParameter(status_parameter, static_cast<AudioUnitParameterValue>(status),
                                 true);
     } catch (...) { // Out of memory: the previous snapshot and status stay.

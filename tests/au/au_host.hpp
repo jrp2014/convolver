@@ -39,7 +39,7 @@ inline AudioComponentDescription description() {
 inline AudioComponent component() {
     static const AudioComponent registered = [] {
         const auto d = description();
-        auto c = ausdk::AUBaseFactory<au::Effect>::Register(
+        auto c = au::EffectFactory<au::Effect>::Register(
             d.componentType, d.componentSubType, d.componentManufacturer,
             CFSTR("Convolver: Convolver (test)"), 0x00010000);
         if (!c)

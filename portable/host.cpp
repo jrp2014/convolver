@@ -655,11 +655,6 @@ std::string HostFilter::error() const {
     return f ? advice_text(f->message) : std::string();
 }
 
-std::uint64_t HostFilter::next_request() noexcept {
-    touch();
-    return ++requests_;
-}
-
 std::string filter_file_name(const HostRequest& r) {
     if (r.source == HostFilterSource::file && !r.path.empty())
         return r.preset.empty() ? detail::utf8_string(detail::utf8_path(r.path).filename())
@@ -746,12 +741,36 @@ HostRequest HostFilter::numbered(HostRequest request) {
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
     touch();
-    if (state_.holds() == State::Holds::filter)
+    if (state_.holds() != State::Holds::filter) {
+        state_.fail_request();
+        // Silencing again, after an earlier failed request, changes nothing.
+        if (playing)
+            playing->silence();
+    }
+    if (playing) // PLUG-86: the refusal now shown comes before Audio fault.
+        playing->hold_fault_signal(failure_shown());
+}
+
+void HostFilter::confirm(HostProcessor* playing) noexcept {
+    // PERF-64: an open window confirms at every read; only a change raises
+    // revision().
+    if (!state_.awaiting())
         return;
-    state_.fail_request();
-    // Silencing again, after an earlier failed request, changes nothing.
+    touch();
+    state_.confirm();
     if (playing)
-        playing->silence();
+        playing->hold_fault_signal(failure_shown());
+}
+
+namespace {
+// PLUG-86: the statuses that come before Audio fault.
+bool shows_failure(HostStatus s) noexcept {
+    return s == HostStatus::load_failed || s == HostStatus::mismatch;
+}
+} // namespace
+
+bool HostFilter::failure_shown() const noexcept {
+    return shows_failure(host_status_value(*this, true));
 }
 
 HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequest& request,
@@ -1303,11 +1322,13 @@ bool HostFilter::estimate_found(const HostEstimateFound& found,
     return take_estimate(gains, apply);
 }
 
-void HostFilter::fail_activation(const std::exception* error) noexcept {
+void HostFilter::fail_activation(const std::exception* error, HostProcessor* playing) noexcept {
     touch();
     // ROBUST-9: the record first, then its reason, which needs memory that
     // may have run out with the activation itself.
     fail_activation_unexplained();
+    if (playing)
+        playing->hold_fault_signal(failure_shown());
     try {
         explain_activation(error ? detail::advice_of(*error).problem
                                  : std::string("the processor could not be built."));
@@ -1315,9 +1336,11 @@ void HostFilter::fail_activation(const std::exception* error) noexcept {
     }
 }
 
-void HostFilter::fail_activation(std::string why) noexcept {
+void HostFilter::fail_activation(std::string why, HostProcessor* playing) noexcept {
     touch();
     fail_activation_unexplained();
+    if (playing)
+        playing->hold_fault_signal(failure_shown());
     try {
         explain_activation(std::move(why));
     } catch (...) { // Out of memory for the reason: the record stands.
@@ -1373,8 +1396,7 @@ std::string times(std::uint64_t n) {
 } // namespace
 
 HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
-    HostFaultReport report{since(totals, observed_), changed_, failure_shown(),
-                           waits_for_settings()};
+    HostFaultReport report{since(totals, observed_), changed_, host_status_value(*this, true)};
     observed_ = totals;
     const auto faults = since(totals, cleared_);
     if (faults != faults_) // PERF-64: an open window observes every ten seconds.
@@ -1473,12 +1495,20 @@ std::string fault_message(const HostFaults& f) {
     return "While audio played: " + fault_lines(f) + " " + fault_clears;
 }
 
+bool HostFaultReport::held() const noexcept {
+    return shows_failure(status);
+}
+
+bool HostFaultReport::waits() const noexcept {
+    return status == HostStatus::mismatch;
+}
+
 std::string fault_message(const HostFaultReport& r) {
     if (!r.any())
         return {};
-    if (r.held)
+    if (r.held())
         return "While audio played: " + fault_lines(r.faults) + " " +
-               (r.waits ? fault_waits : fault_held);
+               (r.waits() ? fault_waits : fault_held);
     if (r.changed)
         return "While audio played around a filter change: " + fault_lines(r.faults) +
                " The new filter started afresh, so the status shows only those met after it took "

@@ -2615,6 +2615,35 @@ void activation_names_estimate(host::World& world) {
           "activation names estimate: the log does not say \"" + ready + "\"");
 }
 
+// ROBUST-17: blocks a host runs before activating Convolver or after
+// deactivating it play silence with no processor and no fault, so the log
+// says so, with how many, at the next start and stop; a run() with no
+// frames (hosts read output ports that way) is not counted.
+void skipped_runs_logged(host::World& world) {
+    host::Plugin p(world, world.plugin(2, 2), 48000);
+    check(p.instantiated(), "skipped runs: instantiation");
+    const std::vector<float> ones(2 * 64, 1.f);
+    const auto out = render(p, ones, 128, 64); // Two blocks before activation.
+    check(std::all_of(out.begin(), out.end(), [](float v) { return v == 0.f; }),
+          "skipped runs: blocks before activation did not play silence");
+    p.run_empty();
+    p.activate();
+    const auto first = "The host asked Convolver to process 2 blocks while it was not running "
+                       "(not started, or starting it failed), and Convolver played silence "
+                       "there.";
+    check(p.log.contains(LV2_LOG__Error, first),
+          std::string("skipped runs: the log does not say \"") + first + "\"");
+    render(p, ones, 64, 64); // Played: not counted.
+    p.deactivate();
+    check(!p.log.contains(LV2_LOG__Error, "process 1 block while"),
+          "skipped runs: a block played while active was counted");
+    render(p, ones, 64, 64);
+    p.activate();
+    check(p.log.contains(LV2_LOG__Error, "process 1 block while it was not running"),
+          "skipped runs: a block after deactivation was not logged at the next start");
+    p.deactivate();
+}
+
 int main(int argc, char** argv) {
     if (argc != 5) {
         std::cerr << "usage: " << argv[0]
@@ -2640,6 +2669,7 @@ int main(int argc, char** argv) {
         estimate_offline(world, work);
         pending_settings_stay_active(world, work);
         activation_names_estimate(world);
+        skipped_runs_logged(world);
         oversized_files(world, work);
         path_state(world, work);
         refused_first_loads(world, work);

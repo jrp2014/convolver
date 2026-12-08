@@ -63,6 +63,7 @@
 #include "filter_file.hpp"
 #include "host_estimator.hpp"
 #include "host_log.hpp"
+#include "host_skipped.hpp"
 #include "playing_processor.hpp"
 #include "presets.hpp"
 #include <algorithm>
@@ -112,6 +113,19 @@ std::size_t nearest_latency(float frames) noexcept {
             best = l;
     return best;
 }
+
+// PLUG-89: a setting run() reads from its port and the worker applies, one
+// request at a time, the newest value winning (the Latency and the Gain
+// mode). While a request waits, a newer value needs none of its own: work()
+// applies the newest, and one chosen after it read the value asks again once
+// it has finished, as work() clears `queued` only after `settled`.
+template <class T> struct WorkerSetting {
+    static_assert(std::atomic<T>::is_always_lock_free);
+    explicit WorkerSetting(T first) noexcept : wanted(first), settled(first) {}
+    std::atomic<T> wanted;           // Last seen on its port.
+    std::atomic<T> settled;          // Last applied: not asked for again unless chosen again.
+    std::atomic<bool> queued{false}; // A request waits for the worker.
+};
 
 // What run() hands the worker; the host copies it. A file request's path
 // follows, `length` bytes without a NUL.
@@ -181,7 +195,6 @@ struct Instance {
     std::uint64_t installed = 0;
     std::string installed_path;
     std::uint64_t handled = 0; // The newest request whose outcome is recorded.
-    bool closing = false;
     void* pause_context = nullptr;
     void (*pause)(void*, WorkerPoint) = nullptr;
 
@@ -191,27 +204,27 @@ struct Instance {
     // LV2-7: the settings last seen on their ports, which a new processor
     // starts with. The latency is the chosen one, which may not play yet.
     std::atomic<double> gain_db{0}, mix{1};
-    std::atomic<std::size_t> latency_wanted{default_host_latency};
-    // The Latency the newest processor was built with, or last failed to be
-    // (not asked for again unless chosen again), and whether a Latency
-    // request waits for the worker (one at a time). work() sets the first
-    // before it clears the second.
-    std::atomic<std::size_t> latency_settled{default_host_latency};
-    std::atomic<bool> latency_queued{false};
-    // PLUG-10: the Gain mode last seen on its port, which run() plays; the
-    // mode the control side last applied (found Estimated's figure for, and
-    // logged); and whether a Gain mode request waits for the worker (one at
-    // a time), as for the Latency.
-    std::atomic<GainMode> gain_mode{GainMode::set}, gain_mode_settled{GainMode::set};
-    static_assert(std::atomic<GainMode>::is_always_lock_free);
-    std::atomic<bool> gain_mode_queued{false};
-    std::atomic<int> working{0}; // work() calls in progress.
+    // LV2-7: the Latency, which may not play yet. The settled value is the
+    // one the newest processor was built with, or last failed to be.
+    WorkerSetting<std::size_t> latency_setting{default_host_latency};
+    // PLUG-10: the Gain mode, which run() plays as it is wanted; the settled
+    // value is the mode the control side last applied (found Estimated's
+    // figure for, and logged).
+    WorkerSetting<GainMode> gain_mode_setting{GainMode::set};
+    // work() calls in progress, which cleanup() waits for before the
+    // instance goes (LV2-9): file requests, unlike the requests above, can
+    // queue several at a time, so no flag says when they are done.
+    std::atomic<int> working{0};
     // The newest request: run() (patch:Set) and restore() count it.
     std::atomic<std::uint64_t> requested{0};
     // A request run() could not hand to the worker, for the next control
     // call to record: its generation times two, plus one without a worker.
     std::atomic<std::uint64_t> dropped{0};
-    std::atomic<bool> stopping{false}; // Set at cleanup: later answers do nothing.
+    // Set at cleanup, under the control lock: later answers do nothing, and
+    // work() and the estimate return at once (LV2-9: JUCE's host still works
+    // what it queued). Read without the lock only by work_response(), which
+    // runs on the audio thread (PLUG-89: one flag where there were two).
+    std::atomic<bool> stopping{false};
     // True while the processor plays what an instance without a filter plays
     // (identity for equal counts), so a first load that run() refuses must
     // mute it at once (HostProcessor::mute) rather than wait for the next
@@ -228,6 +241,12 @@ struct Instance {
     // one and by work() when it has logged, never both at once (one report at
     // a time); reset with the processor.
     std::atomic<std::uint64_t> faults_reported{0};
+    // ROBUST-17: blocks run() played with no processor, writing silence:
+    // before activation, after deactivation, or when activation could not
+    // build even the unfiltered processor. No fault counts them, so they are
+    // counted here (run()) and logged by the next control call (log_faults(),
+    // under `control`).
+    detail::SkippedCalls<1> skipped;
 
     // Audio side: run() and work_response(), and restore(), which never
     // runs at the same time as them.
@@ -258,8 +277,8 @@ struct Instance {
         HostSettings s;
         s.gain_db = gain_db.load(std::memory_order_relaxed);
         s.mix = mix.load(std::memory_order_relaxed);
-        s.latency = latency_wanted.load(std::memory_order_relaxed);
-        s.gain_mode = gain_mode.load(std::memory_order_relaxed);
+        s.latency = latency_setting.wanted.load(std::memory_order_relaxed);
+        s.gain_mode = gain_mode_setting.wanted.load(std::memory_order_relaxed);
         return s;
     }
     // Control side: the newest processor, null while inactive.
@@ -295,6 +314,7 @@ struct Instance {
     // earlier call explained.
     // Returns the processor's fault total it explained up to.
     std::uint64_t log_faults() noexcept {
+        log_skipped(false);
         const auto* const newest = host();
         if (!newest)
             return 0;
@@ -305,6 +325,17 @@ struct Instance {
         } catch (...) { // Out of memory for the message: the status port still shows it.
         }
         return totals.total();
+    }
+    // ROBUST-17, control side: the blocks run() played with no processor
+    // that skipped.take() says are due (`now`, at activation, deactivation
+    // and cleanup: every one not yet logged).
+    void log_skipped(bool now) noexcept {
+        if (const auto n = skipped.take(now)[0]) {
+            try {
+                log_error(detail::not_running_line(n, true));
+            } catch (...) { // Out of memory for the line: the count moves on.
+            }
+        }
     }
     // Why the newest request failed, or the saved failure it restored.
     void log_rejection() noexcept {
@@ -376,7 +407,7 @@ struct Instance {
     void estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept {
         try {
             const std::lock_guard lock(control);
-            if (closing)
+            if (stopping.load(std::memory_order_relaxed))
                 return;
             const auto change = convolver::estimate_ready(filter, settings(), found, why,
                                                           [this] { return host(); });
@@ -574,12 +605,12 @@ void read_settings(Instance& p) noexcept {
         p.mix.store(std::clamp(static_cast<double>(*p.mix_in), 0.0, 100.0) / 100,
                     std::memory_order_relaxed);
     if (p.latency_in && std::isfinite(*p.latency_in))
-        p.latency_wanted.store(nearest_latency(*p.latency_in), std::memory_order_relaxed);
+        p.latency_setting.wanted.store(nearest_latency(*p.latency_in), std::memory_order_relaxed);
     if (p.gain_mode_in && std::isfinite(*p.gain_mode_in)) {
         const auto last = static_cast<float>(gain_mode_count - 1);
-        p.gain_mode.store(static_cast<GainMode>(
-                              static_cast<int>(std::clamp(std::round(*p.gain_mode_in), 0.f, last))),
-                          std::memory_order_relaxed);
+        p.gain_mode_setting.wanted.store(static_cast<GainMode>(static_cast<int>(
+                                             std::clamp(std::round(*p.gain_mode_in), 0.f, last))),
+                                         std::memory_order_relaxed);
     }
 }
 
@@ -599,9 +630,10 @@ void pause_at(const Instance& p, WorkerPoint point) noexcept;
 // search for an estimate still wanted (Instance::search_estimate()). Never
 // throws.
 GainModeChange choose_gain_mode(Instance& p) noexcept {
-    const auto mode = p.gain_mode.load(std::memory_order_relaxed);
+    const auto mode = p.gain_mode_setting.wanted.load(std::memory_order_relaxed);
     const bool estimate = mode == GainMode::estimate;
-    const bool changed = p.gain_mode_settled.exchange(mode, std::memory_order_relaxed) != mode;
+    const bool changed =
+        p.gain_mode_setting.settled.exchange(mode, std::memory_order_relaxed) != mode;
     if (!changed && p.filter.estimating() == estimate)
         return {};
     // DIAG-10 (jrp, 21 November 2026): the status port stays at Active while
@@ -662,7 +694,7 @@ void activate_gain_mode(Instance& p) noexcept {
     if (waits && !awaited()) {
         try { // Best effort: out of memory for the line changes nothing else.
             auto chosen = p.settings();
-            chosen.gain_mode = p.gain_mode_settled.load(std::memory_order_relaxed);
+            chosen.gain_mode = p.gain_mode_setting.settled.load(std::memory_order_relaxed);
             const auto& gains = p.filter.gains();
             change.problem = !applied_gain_db(chosen, gains);
             change.line =
@@ -678,7 +710,8 @@ void activate_gain_mode(Instance& p) noexcept {
 
 void activate_locked(Instance& p) {
     p.record_dropped();
-    p.log_faults(); // Before the processor that counted them goes.
+    p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
+    p.log_faults();      // Before the processor that counted them goes.
     p.drop_processors();
     read_settings(p);
     const auto settings = p.settings();
@@ -720,13 +753,13 @@ void activate_locked(Instance& p) {
     p.played = p.host() ? p.host()->serial() : 0;
     p.refused_mute = false;
     // Not asked for again unless chosen again, even if it could not be built.
-    p.latency_settled.store(settings.latency, std::memory_order_relaxed);
+    p.latency_setting.settled.store(settings.latency, std::memory_order_relaxed);
     p.unfiltered.store(!p.filter.filter(), std::memory_order_release);
     // A report the host dropped (some flush queued work on deactivation)
     // must not block later ones.
     p.fault_report_queued.store(false, std::memory_order_release);
-    p.latency_queued.store(false, std::memory_order_release);
-    p.gain_mode_queued.store(false, std::memory_order_release);
+    p.latency_setting.queued.store(false, std::memory_order_release);
+    p.gain_mode_setting.queued.store(false, std::memory_order_release);
     p.faults_reported.store(0, std::memory_order_relaxed);
     p.update_status();
 }
@@ -871,10 +904,10 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
 // other formats.
 void apply_latency(Instance& p) noexcept {
     p.record_dropped();
-    const auto frames = p.latency_wanted.load(std::memory_order_relaxed);
+    const auto frames = p.latency_setting.wanted.load(std::memory_order_relaxed);
     if (!p.host()) // Inactive: the next activation builds it.
         return;
-    p.latency_settled.store(frames, std::memory_order_relaxed);
+    p.latency_setting.settled.store(frames, std::memory_order_relaxed);
     const auto before = p.host()->latency_frames();
     if (before == frames)
         return;
@@ -949,7 +982,8 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
         try {
             std::lock_guard lock(p.control);
             p.retire();
-            if (!p.closing) // Faults counted since run() asked are covered too.
+            // Faults counted since run() asked are covered too.
+            if (!p.stopping.load(std::memory_order_relaxed))
                 p.faults_reported.store(p.log_faults(), std::memory_order_relaxed);
         } catch (...) {
         }
@@ -961,24 +995,24 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
             std::lock_guard lock(p.control);
             const EstimatesInPlace in_place(p);
             p.retire();
-            if (!p.closing)
+            if (!p.stopping.load(std::memory_order_relaxed))
                 apply_gain_mode(p);
         } catch (...) {
         }
-        // After `gain_mode_settled`: a mode chosen meanwhile asks again.
-        p.gain_mode_queued.store(false, std::memory_order_release);
+        // After `gain_mode_setting.settled`: a mode chosen meanwhile asks again.
+        p.gain_mode_setting.queued.store(false, std::memory_order_release);
         return LV2_WORKER_SUCCESS;
     }
     if (r.kind == RequestKind::latency) { // LV2-7; no answer.
         try {
             std::lock_guard lock(p.control);
             p.retire();
-            if (!p.closing)
+            if (!p.stopping.load(std::memory_order_relaxed))
                 apply_latency(p);
         } catch (...) {
         }
-        // After `latency_settled`: a Latency chosen meanwhile asks again.
-        p.latency_queued.store(false, std::memory_order_release);
+        // After `latency_setting.settled`: a Latency chosen meanwhile asks again.
+        p.latency_setting.queued.store(false, std::memory_order_release);
         return LV2_WORKER_SUCCESS;
     }
     if (r.kind != RequestKind::file || r.generation == 0)
@@ -992,7 +1026,7 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
     std::vector<std::byte> reply;
     try {
         std::lock_guard lock(p.control);
-        if (p.closing)
+        if (p.stopping.load(std::memory_order_relaxed))
             return LV2_WORKER_SUCCESS;
         const EstimatesInPlace in_place(p);
         p.retire();
@@ -1198,38 +1232,21 @@ void report_faults(Instance& p) {
         p.fault_report_queued.store(false, std::memory_order_release);
 }
 
-// LV2-7: asks the worker for a processor with a newly chosen Latency. Without
-// a worker, the next activation builds it; a full queue is tried again in the
-// next call. While a request waits, a newer Latency needs none of its own:
-// work() builds the newest, and one chosen after it read the control asks
-// once it has finished.
-void request_latency(Instance& p) {
-    if (!p.schedule || !p.playing || p.latency_queued.load(std::memory_order_acquire))
+// Asks the worker to apply a newly chosen setting (WorkerSetting): LV2-7, a
+// processor with the new Latency; PLUG-10, the new Gain mode. Without a
+// worker, the next activation applies it (Estimated plays Clip-safe's figure
+// until then); a full queue is tried again in the next call.
+template <class T> void request_setting(Instance& p, WorkerSetting<T>& setting, RequestKind kind) {
+    if (!p.schedule || !p.playing || setting.queued.load(std::memory_order_acquire))
         return;
-    if (p.latency_wanted.load(std::memory_order_relaxed) ==
-        p.latency_settled.load(std::memory_order_relaxed))
+    if (setting.wanted.load(std::memory_order_relaxed) ==
+        setting.settled.load(std::memory_order_relaxed))
         return;
-    p.latency_queued.store(true, std::memory_order_relaxed);
+    setting.queued.store(true, std::memory_order_relaxed);
     Request r;
-    r.kind = RequestKind::latency;
+    r.kind = kind;
     if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS)
-        p.latency_queued.store(false, std::memory_order_relaxed);
-}
-
-// PLUG-10: asks the worker to apply a newly chosen Gain mode, as for the
-// Latency. Without a worker, Estimated finds its figure at the next
-// activation and plays Clip-safe's until then.
-void request_gain_mode(Instance& p) {
-    if (!p.schedule || !p.playing || p.gain_mode_queued.load(std::memory_order_acquire))
-        return;
-    if (p.gain_mode.load(std::memory_order_relaxed) ==
-        p.gain_mode_settled.load(std::memory_order_relaxed))
-        return;
-    p.gain_mode_queued.store(true, std::memory_order_relaxed);
-    Request r;
-    r.kind = RequestKind::gain_mode;
-    if (p.schedule->schedule_work(p.schedule->handle, sizeof r, &r) != LV2_WORKER_SUCCESS)
-        p.gain_mode_queued.store(false, std::memory_order_relaxed);
+        setting.queued.store(false, std::memory_order_relaxed);
 }
 
 void run(LV2_Handle handle, std::uint32_t frames) {
@@ -1257,8 +1274,8 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     p.playing = held.get();
     read_messages(p);
     read_settings(p);
-    request_latency(p);
-    request_gain_mode(p);
+    request_setting(p, p.latency_setting, RequestKind::latency);
+    request_setting(p, p.gain_mode_setting, RequestKind::gain_mode);
     auto* host = p.playing;
     if (p.latency)
         *p.latency = static_cast<float>(host ? host->latency_frames() : default_host_latency);
@@ -1266,13 +1283,17 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     const bool bypass = p.enabled && *p.enabled < .5f;
     p.bypass.store(bypass, std::memory_order_relaxed);
     if (!host) {
+        // ROBUST-17: logged by the next control call. Hosts run() with no
+        // frames to read output ports, which is not counted.
+        if (frames)
+            p.skipped.count(0);
         for (std::size_t c = 0; c < no; ++c)
             if (p.out[c])
                 std::fill_n(p.out[c], frames, 0.f);
     } else {
         host->set_bypass(bypass);
         host->set_gain_db(p.gain_db.load(std::memory_order_relaxed));
-        host->set_gain_mode(p.gain_mode.load(std::memory_order_relaxed));
+        host->set_gain_mode(p.gain_mode_setting.wanted.load(std::memory_order_relaxed));
         host->set_mix(p.mix.load(std::memory_order_relaxed));
         std::array<const float*, max_channels> in{};
         std::array<float*, max_channels> out{};
@@ -1306,6 +1327,7 @@ void deactivate(LV2_Handle handle) {
             lock.lock();
         }
         p.record_dropped();
+        p.log_skipped(true); // ROBUST-17: all of them, at each start and stop.
         p.log_faults();
         p.drop_processors();
     } catch (...) {
@@ -1324,8 +1346,8 @@ void wait_for_queued_requests(const Instance& p) noexcept {
     auto since = clock::now();
     for (;;) {
         // The flags first: work() counts itself before it clears one.
-        const bool queued = p.latency_queued.load(std::memory_order_acquire) ||
-                            p.gain_mode_queued.load(std::memory_order_acquire) ||
+        const bool queued = p.latency_setting.queued.load(std::memory_order_acquire) ||
+                            p.gain_mode_setting.queued.load(std::memory_order_acquire) ||
                             p.fault_report_queued.load(std::memory_order_acquire);
         if (p.working.load(std::memory_order_acquire) > 0)
             since = clock::now();
@@ -1341,13 +1363,13 @@ void cleanup(LV2_Handle handle) {
         {
             // Lets a save() or work() already in progress finish first.
             std::lock_guard lock(p->control);
-            p->closing = true;
             p->stopping.store(true, std::memory_order_relaxed);
+            p->log_skipped(true); // ROBUST-17: run() after deactivation.
             p->drop_processors();
         }
         // LV2 requires the host to stop calling work() before cleanup(), but
         // JUCE's host still works what it queued, on the freed instance.
-        // With `closing` set, such a call returns at once.
+        // With `stopping` set, such a call returns at once.
         wait_for_queued_requests(*p);
         p->estimator.stop(); // PLUG-74: without the lock its search takes.
     } catch (...) {

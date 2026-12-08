@@ -365,13 +365,14 @@ format.
   keeps playing. A host start whose processor cannot be built records that
   failure instead (`fail_activation()`), with the count started again, as
   no processor plays on.
-  While one is shown, the report says so (`held`), and its log text says
-  that the status shows Load failed instead of Audio fault, or Mismatch
-  while a kept filter waits for audio settings that suit it (`waits`). A
-  chosen filter awaiting validation (PLUG-27) shows no failure from its
-  start, so that start holds nothing: `failure_shown()` makes the same test
-  as `host_status_value()`, and the adapters hold the signal again after
-  `confirm()`, which can show the wait.
+  The report keeps the status value when it was observed (PLUG-86), so
+  while one is shown it says so (`held()`), and its log text says that the
+  status shows Load failed instead of Audio fault, or Mismatch while a kept
+  filter waits for audio settings that suit it (`waits()`). A chosen filter
+  awaiting validation (PLUG-27) shows no failure from its start, so that
+  start holds nothing: `failure_shown()` reads `host_status_value()`
+  itself, and `confirm()`, given the processor, holds the signal again, as
+  confirming can show the wait.
   One baseline serves both sides (jrp's review of 0.4.43): an adapter passes
   its `HostProcessor` to `HostFilter::load()`, which, when it accepts the
   filter, takes one snapshot of the counts (`HostProcessor::clear_faults()`)
@@ -384,10 +385,12 @@ format.
   5 November 2026: exact attribution near a replacement does not change the
   audio), and the audio thread signals only faults after it
   (`faults_since_clear()`, `fault_to_signal()`, `fault_signalled()`, once per
-  baseline). The audio thread never publishes Audio fault over Load failed: an
-  accepted load sets `hold_fault_signal(failure_shown())` before the
-  snapshot, and VST3 and the Audio Unit set it again after every rejection
-  and activation; LV2's status port puts Load failed first itself. When an
+  baseline). The audio thread never publishes Audio fault over Load failed:
+  each `HostFilter` call that can change what is shown and is given the
+  processor that plays sets `hold_fault_signal(failure_shown())` itself (an
+  accepted load before the snapshot, `start()`, `fail_request()` after any
+  refusal, `confirm()` and `fail_activation()`), so no adapter passes it by
+  hand (PLUG-86); LV2's status port puts Load failed first itself. When an
   empty instance's first load fails, the processor that plays is silenced
   with `HostProcessor::silence()` (ROBUST-3), by
   `HostFilter::fail_request()`, which every adapter calls with that

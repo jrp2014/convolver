@@ -2624,6 +2624,71 @@ void report_while_latency_work_holds_lock() {
     require(latency_settled(*unit), "the Latency work did not finish");
 }
 
+// ROBUST-17: renders answered without playing the filter are logged, with
+// how many and why. One before initialization, which the SDK refuses with
+// no processor to count a fault, is logged at the next start. One with more
+// frames than the slice, which the SDK refuses before Render and the unit
+// sees through Effect::render_entry() even before any render was accepted,
+// shows Audio fault, and the next save logs it with its frames; one whose
+// buffers do not match the output format, likewise, with its buffers; and
+// one Render refuses itself, as its input could not be pulled, with the
+// source's error.
+void refused_renders_logged() {
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "refused renders: formats");
+    Buffers b(2, 2, 1024);
+    bool silent = false;
+    const au_test::LogSince log(process_log);
+    const auto contains = [](const std::string& text, const std::string& part) {
+        return text.find(part) != std::string::npos;
+    };
+    require(render(unit, b, 64, false, silent) == kAudioUnitErr_Uninitialized,
+            "refused renders: rendered without initialization");
+    check(unit.initialize(), "refused renders: initialization");
+    require(contains(log.text(),
+                     "The host asked Convolver to process 1 block while it was not running (not "
+                     "started, or starting it failed), and Convolver refused them, writing no "
+                     "output."),
+            "refused renders: a render before initialization was not logged: " + log.text());
+    check(unit.load(state_of(stereo(48000))), "refused renders: filter");
+    // Before any render the SDK accepted, as with a host whose every render
+    // is refused.
+    require(render(unit, b, 1024, false, silent) == kAudioUnitErr_TooManyFramesToProcess,
+            "refused renders: a render of more frames than the slice was not refused");
+    require(parameter(unit, au::status_parameter) ==
+                static_cast<AudioUnitParameterValue>(HostStatus::fault),
+            "refused renders: a refused render did not show Audio fault");
+    static_cast<void>(unit.saved()); // SaveState explains the faults.
+    require(contains(log.text(), "audio that does not match its setup") &&
+                contains(log.text(), "The last render it refused had 1024 frames; the host had "
+                                     "set up slices of up to 512."),
+            "refused renders: the oversized render was not logged with its frames: " + log.text());
+    {
+        const au_test::LogSince after(process_log);
+        check(render(unit, b, 512, false, silent), "refused renders: a good render");
+        static_cast<void>(unit.saved());
+        require(!contains(after.text(), "The last render it refused"),
+                "refused renders: a good render was logged as refused: " + after.text());
+    }
+    const std::array<float*, 1> one{b.outs[0]};
+    require(unit.render(b.ins, one, 512, false, silent) != noErr,
+            "refused renders: a render with one output buffer for two channels was played");
+    static_cast<void>(unit.saved());
+    require(contains(log.text(), "The last render it refused had 1 output buffer, or buffers "
+                                 "too small for its 512 frames"),
+            "refused renders: the render with too few buffers was not logged: " + log.text());
+    // Render's own refusal: the test host's source fails a pull for one
+    // input buffer where the format has two.
+    const std::array<const float*, 1> one_in{b.ins[0]};
+    require(unit.render(one_in, b.outs, 512, false, silent) == kAudio_ParamError,
+            "refused renders: a render whose input could not be pulled was played");
+    static_cast<void>(unit.saved());
+    require(contains(log.text(), "The last render it refused could not get its input: the "
+                                 "host's source returned error -50."),
+            "refused renders: the render without its input was not logged: " + log.text());
+    unit.uninitialize();
+}
+
 int main(int argc, char** argv) {
     process_log = au_test::use_test_log("convolver-adapter-tests.log");
     au::latency_progress_for_tests = record_progress;
@@ -2652,6 +2717,7 @@ int main(int argc, char** argv) {
             {"no_allocation_while_rendering", no_allocation_while_rendering},
             {"layout_probe_before_restore", layout_probe_before_restore},
             {"render_requires_initialization", render_requires_initialization},
+            {"refused_renders_logged", refused_renders_logged},
             {"failed_initialization", failed_initialization},
             {"status_parameter", status_parameter},
             {"settings_parameters", settings_parameters},

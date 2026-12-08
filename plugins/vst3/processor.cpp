@@ -252,7 +252,7 @@ tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement*
         }
         return kResultFalse;
     };
-    if (active_)
+    if (settling_.active())
         return refuse(
             [] { return std::string("the host changed it while the plug-in was active."); });
     if (ni != 1 || no != 1 || !in || !out)
@@ -318,7 +318,7 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
         // DIAG-1: say why the host's settings were refused (log() skips a
         // repeat of the same line, as hosts retry).
         std::string why;
-        if (active_)
+        if (settling_.active())
             why = "the host changed them while the plug-in was active.";
         // VST3-9: a rate that is not a whole number of hertz (a pull-down
         // rate) is accepted; no filter suits it, so the plug-in plays
@@ -413,7 +413,6 @@ tresult Processor::activate(TBool state) {
             publish_timing();
             settling_.stopped();
         }
-        active_ = state != 0;
         return AudioEffect::setActive(state);
     } catch (const std::exception& e) {
         record_activation_failure(&e);
@@ -425,8 +424,7 @@ tresult Processor::activate(TBool state) {
 }
 void Processor::record_activation_failure(const std::exception* error) noexcept {
     try {
-        filter_.fail_activation(error);
-        hold_fault_signal();
+        filter_.fail_activation(error, host());
         if (const auto& f = filter_.failure())
             log(detail::advice_line(failure_message(*f)));
     } catch (...) { // Out of memory for the message: nothing more to keep.
@@ -472,55 +470,32 @@ bool Processor::observe_faults() noexcept {
     }
     return true;
 }
-namespace {
-std::string blocks(std::uint64_t n) {
-    return n == 1 ? "1 block" : std::to_string(n) + " blocks";
-}
-} // namespace
 void Processor::observe_skipped(bool now) noexcept {
-    constexpr auto relaxed = std::memory_order_relaxed;
-    const std::array<std::uint64_t, 3> counts{skipped_.inactive.load(relaxed),
-                                              skipped_.no_input.load(relaxed),
-                                              skipped_.no_output.load(relaxed)};
-    const auto time = std::chrono::steady_clock::now();
-    for (std::size_t kind = 0; kind < counts.size(); ++kind) {
-        if (counts[kind] <= skipped_logged_[kind])
+    const auto due = skipped_.take(now);
+    for (std::size_t kind = 0; kind < due.size(); ++kind) {
+        const auto n = due[kind];
+        if (!n)
             continue;
-        // The first of a kind at once; later ones gathered, so that a
-        // lasting condition adds a line every few minutes at most.
-        if (!now && skipped_logged_[kind] != 0 &&
-            time - skipped_logged_at_[kind] < skipped_log_interval)
-            continue;
-        const auto n = counts[kind] - skipped_logged_[kind];
-        skipped_logged_[kind] = counts[kind];
-        skipped_logged_at_[kind] = time;
         try {
             std::string line;
-            if (kind == 0)
-                line = "The host asked Convolver to process " + blocks(n) +
-                       " while it was not running (not started, or starting it failed), and "
-                       "Convolver refused them, writing no output. If the host did not start "
-                       "Convolver first, this is a fault in the host: report it to its "
-                       "developers, with the diagnostics.";
-            else if (kind == 1)
-                line = "The host gave Convolver no input audio for " + blocks(n) +
+            if (kind == skipped_inactive)
+                line = detail::not_running_line(n, false);
+            else if (kind == skipped_no_input)
+                line = "The host gave Convolver no input audio for " + detail::blocks(n) +
                        " (its input bus was switched off or absent, or a channel had no "
                        "buffer), so the filter heard silence there. If the track should have "
                        "been heard, check its routing and Convolver's input pins in the host.";
             else
-                line = "The host gave Convolver nowhere to write its output for " + blocks(n) +
+                line = "The host gave Convolver nowhere to write its output for " +
+                       detail::blocks(n) +
                        " (its output bus was switched off or absent, or a channel had no "
                        "buffer), so what Convolver played there did not reach the host.";
             logged_.clear(); // A repeat is logged too: the log counts them.
             // A note, not a problem, where the host may have meant it.
-            log(line, kind == 0);
+            log(line, kind == skipped_inactive);
         } catch (...) { // Out of memory for the line: the counts move on.
         }
     }
-}
-void Processor::hold_fault_signal() const noexcept {
-    if (host())
-        host()->hold_fault_signal(filter_.failure_shown());
 }
 void Processor::write_log() noexcept {
     try {
@@ -554,11 +529,10 @@ HostStatusLine Processor::status_locked() const {
 void Processor::confirm_playing() {
     if (!settling_.playing()) // PLUG-27: the host plays the filter.
         return;
-    filter_.confirm();
     // ROBUST-14 (the independent review): confirming can show a kept
     // filter's wait for settings that suit it (Mismatch), which comes before
-    // Audio fault.
-    hold_fault_signal();
+    // Audio fault, so the processor's fault signal is held to match.
+    filter_.confirm(host());
 }
 HostStatusLine Processor::status() {
     const Locked lock(*this);
@@ -894,8 +868,8 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
                 host()->play(c);
         },
         request, host(), check);
-    // Nothing from here on can throw: the request is accepted.
-    hold_fault_signal();
+    // Nothing from here on can throw: the request is accepted, and load()
+    // has held the fault signal to match (`counting`).
     publish_timing();
     // VST3-26: the controller takes these settings and bypass.
     if (change.bypass || change.settings)
@@ -936,9 +910,8 @@ void Processor::refused() noexcept {
     // A failed first load plays silence rather than the unfiltered input,
     // without allocating: memory may have run out (ROBUST-3), maybe before
     // the failure could be recorded (ROBUST-7).
-    filter_.fail_request(host());
+    filter_.fail_request(host()); // Holds the fault signal to match, too.
     publish_timing();
-    hold_fault_signal();
     try {
         log(rejected_line(filter_, host() != nullptr, bypass_.load()));
     } catch (...) { // Out of memory for the line: it is dropped.
@@ -1186,7 +1159,7 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
 }
 void Processor::refuse_block(HostProcessor* host, const ProcessData& d, Refusal why) noexcept {
     if (!host) { // Not running (inactive or failed start): not a fault, a skipped block.
-        Skipped::count(skipped_.inactive);
+        skipped_.count(skipped_inactive);
         return;
     }
     constexpr auto relaxed = std::memory_order_relaxed;
@@ -1214,9 +1187,9 @@ void Processor::count_missing_buffers(const ProcessData& d) noexcept {
         return true;
     };
     if (!present(d.numInputs, d.inputs, getAudioInput(0), inputs_))
-        Skipped::count(skipped_.no_input);
+        skipped_.count(skipped_no_input);
     if (!present(d.numOutputs, d.outputs, getAudioOutput(0), outputs_))
-        Skipped::count(skipped_.no_output);
+        skipped_.count(skipped_no_output);
 }
 // VST3-10: flag each output channel that this call left all zero, so a host
 // can skip work downstream. Input flags are never copied: a filter's tail and

@@ -8,9 +8,11 @@
 #include "host_estimator.hpp"
 #include "host_report.hpp"
 #include "host_settling.hpp"
+#include "host_skipped.hpp"
 #include "playing_processor.hpp"
 #include "view_properties.hpp"
 #include <AudioUnitSDK/AUBase.h>
+#include <AudioUnitSDK/ComponentBase.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -198,6 +200,13 @@ class Effect final : public ausdk::AUBase {
 
     OSStatus Render(AudioUnitRenderActionFlags&, const AudioTimeStamp&,
                     UInt32) noexcept AUSDK_RTSAFE override;
+    // ROBUST-17: the component's Render method (EffectLookup), in place of
+    // the SDK's: it calls AUBase::DoRender as the SDK's does, and counts a
+    // render DoRender refuses before Render runs, which the unit sees nowhere
+    // else (its own render notification reaches it only once a render has
+    // passed those checks). `self` is the component instance.
+    static OSStatus render_entry(void* self, AudioUnitRenderActionFlags*, const AudioTimeStamp*,
+                                 UInt32 bus, UInt32 frames, AudioBufferList*) noexcept AUSDK_RTSAFE;
 
     // AU-7: the settings the parameters hold, within their ranges.
     HostSettings settings();
@@ -274,10 +283,10 @@ class Effect final : public ausdk::AUBase {
     // last line: each episode counts.
     void log_faults(const std::string&) noexcept;
     // Under `control_`, after the control side changes anything: publishes
-    // a new diagnostics snapshot and the Status value, and tells the
-    // processor whether a load failure holds Render's Fault signal (it
-    // comes first); notify_status() then tells listeners, outside the lock,
-    // as they may call back into the unit.
+    // a new diagnostics snapshot and the Status value (the HostFilter call
+    // that changed a failure has held Render's Fault signal to match);
+    // notify_status() then tells listeners, outside the lock, as they may
+    // call back into the unit.
     void update_status() noexcept;
     void notify_status() noexcept;
     // PLUG-39 step 4a: what the Status and the window's report show, taken
@@ -308,7 +317,10 @@ class Effect final : public ausdk::AUBase {
     std::uint64_t poll(HostReport* report);
     // DIAG-1, under `control_`: takes the processor's fault counts into
     // filter_ and returns their explanation, to log; empty if none are new.
-    std::string observe_faults() noexcept;
+    // ROBUST-17: with what the last refused render held, and a line for
+    // renders while not running that skipped_.take() says are due (`now`:
+    // at Initialize and Cleanup, every one not yet logged), one line each.
+    std::string observe_faults(bool now = false) noexcept;
     // AU-6, under `control_`: the snapshot the report is made from, as it
     // stands; `faults` receives the explanation of faults counted since the
     // last look, to log. The window reads it twice a second, so while faults
@@ -405,7 +417,49 @@ class Effect final : public ausdk::AUBase {
     // offer at its next call and holds it for that call; a later control
     // call (Locked) frees a replaced one Render no longer holds.
     PlayingProcessor<HostProcessor, 1> playing_;
+    // ROBUST-17: renders answered without playing the filter, counted on
+    // the audio thread (relaxed, never reset) and logged by the next control
+    // call (observe_faults()). A render refused while a processor exists
+    // is a fault (HostProcessor::refuse_call()), shown as Audio fault as in
+    // VST3 (jrp, 6 December 2026), and the last one's reason and figures are
+    // kept for the log: Render's own refusals (input not connected, input
+    // the host could not pull, no buffer list or more than max_channels
+    // buffers) and the Audio Unit SDK's, which it answers before Render
+    // (more frames than the slice, buffers that do not match the output
+    // format, a bus the unit does not have, or a call without its time
+    // stamp or buffer list), seen by render_entry(). A
+    // render with no processor (not initialized) has nothing to count it as
+    // a fault: `skipped_` counts it.
+    enum RenderRefusal : std::int32_t {
+        refused_unconnected = 1,
+        refused_pull,
+        refused_buffers,
+        refused_frames,
+        refused_format,
+        refused_bus,
+        refused_incomplete,
+    };
+    std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
+    std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
+        refused_outputs_{0}, refused_bus_{0};
+    std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
+    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control_.
+    detail::SkippedCalls<1> skipped_;
+    // Audio thread: Render ran in the render in progress (render_entry()),
+    // so an error from it is Render's own, already counted.
+    bool render_reached_ = false;
+    // Audio thread: counts a refused render as above, and shows Fault.
+    void refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
+                       UInt32 outputs, OSStatus status = noErr,
+                       UInt32 bus = 0) noexcept AUSDK_RTSAFE;
+    // Audio thread: writes Fault to Status for new faults, unless a load
+    // failure holds the signal (HostProcessor::fault_to_signal()).
+    void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;
     std::atomic<bool> bypass_{false};
+    // The host's Reset, which it may call from any thread, even while
+    // rendering: Render performs it before its next block, as it applies
+    // bypass (PLUG-89: VST3 resets in setProcessing, which no render runs
+    // beside, so it needs no such flag).
     std::atomic<bool> reset_requested_{false};
     // What GetLatency, GetTailTime and the report read without `control_`,
     // in frames, written only by publish_timing(): the newest processor's
@@ -417,7 +471,11 @@ class Effect final : public ausdk::AUBase {
     // frames); 0 while a processor plays, whose tail is at the host's rate.
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
-    // PLUG-10, under control_: the Gain mode the queue last applied and logged.
+    // PLUG-10, under control_: the Gain mode the queue last applied and
+    // logged. The parameter is the mode Render plays, so this record says
+    // whether the queue has caught up with it (PLUG-89: LV2 keeps the same
+    // record for its worker; VST3's processor is told of each change on the
+    // control side and needs none).
     GainMode applied_gain_mode_ = GainMode::set;
     // PLUG-39 step 2: when the host has settled its formats. An
     // initialization binds them only once audio has rendered with it; then,
@@ -458,4 +516,13 @@ class Effect final : public ausdk::AUBase {
         estimate_ready(found, why);
     }};
 };
+
+// ROBUST-17: the component's methods, as the SDK's AUBaseLookup gives them,
+// except Render, which goes through Effect::render_entry(). The bundle's
+// entry point and the tests' registration both use EffectFactory.
+struct EffectLookup {
+    static AudioComponentMethod Lookup(SInt16 selector);
+};
+template <class Implementor>
+class EffectFactory : public ausdk::APFactory<EffectLookup, Implementor> {};
 } // namespace convolver::au
