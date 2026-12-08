@@ -169,9 +169,12 @@ namespace {
 // (`native.engine`'s estimate_against_noise), it is within 0.4 dB for a
 // direct sound with faint reflections, decaying noise, low-pass and
 // band-pass filters as narrow as 80 Hz at 48 kHz, a resonance, a matrix
-// and four outputs of one resonance, and up to about 1.3 dB above (a
-// quieter gain) for a sharp resonance; one noise run alone moves by up to
-// 1.8 dB with its seed. It takes one pass over the taps for the histogram
+// and four outputs of one resonance, and 0.96 dB above (a quieter gain)
+// for a resonance decaying over 3000 samples (1.2 dB against 31 runs);
+// sharper resonances come out further above, about 1.5 dB for a decay of
+// 6000 samples and 2 dB for a pure tone, as the tails of their spectra
+// raise the rate of the envelope's crossings. One noise run alone moves by
+// up to 1.8 dB with its seed. It takes one pass over the taps for the histogram
 // and transforms of at most 65,536 points for the spectrum.
 constexpr int octaves = 64, steps = 64;
 constexpr std::size_t histogram_bins = octaves * steps + 1;

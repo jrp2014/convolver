@@ -11,7 +11,8 @@
   one run's. Audible effect: a filter in Estimated, or rendered with
   `--gain-db auto`, plays at another level than before: reverbs within
   about 0.4 dB, the first-use crossover example 0.02 dB louder, and narrow
-  filters from about 1.6 dB quieter (a 5 kHz resonance) to 2.3 dB louder
+  filters, among those measured, from about 1.6 dB quieter (a 5 kHz
+  resonance) to 2.3 dB louder
   (a 500 Hz low-pass; a 40 Hz band at 1 kHz 2.2 dB), where the old single
   run happened to peak low or high. Manual and
   Clip-safe are unchanged. See
@@ -74,7 +75,7 @@
   background search (jrp chose "Options 1-4 in order" on the code review's
   card, whose first option said the figure moves by up to about 1 dB).
   The measurements found narrow filters moving further than that, from
-  about 1.6 dB quieter to 2.3 dB louder, towards the median of many noise
+  about 1.6 dB quieter to 2.3 dB louder among those measured, towards the median of many noise
   runs; jrp accepted that on 8 December 2026 ("I'm fine with that"). Manual stays the default Gain mode. Projects saved
   in Estimated play at
   the new figure; the upgrade check compares them after taking out the

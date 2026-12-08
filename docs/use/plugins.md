@@ -1017,7 +1017,8 @@ differences and the one exception below:
   filter, so a project saved in Estimated can play at another level: for
   reverbs within about 0.4 dB, the first-use crossover example 0.02 dB,
   and narrow filters, such as a steep low-pass or a resonance, from about
-  1.6 dB quieter to 2.3 dB louder, where one run of noise happened to peak
+  1.6 dB quieter to 2.3 dB louder among those measured (a pure tone up to
+  about 2 dB quieter), where one run of noise happened to peak
   low or high. Manual and
   Clip-safe play as before.
 

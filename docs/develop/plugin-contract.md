@@ -702,9 +702,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   replaced took 1.7 s for a 30-second reverb, so the adapters searched on
   a thread of their own and played the bound until the search ended. Its
   figure is within 0.4 dB of the median of seven noise runs for the
-  test's filters (`native.engine`'s `estimate_against_noise`), and up to
-  about 1.3 dB above it (a quieter gain) for a sharp resonance, where the
-  seed alone moved a single run by up to 1.8 dB. The figures are kept with
+  test's filters (`native.engine`'s `estimate_against_noise`), 0.96 dB
+  above it (a quieter gain) for its sharp resonance, and more for sharper
+  ones (about 2 dB for a pure tone), where the seed alone moved a single
+  run by up to 1.8 dB. The figures are kept with
   the filter and with each entry of a list (`AcceptedFilter`), and the
   figure cache (PERF-47) keeps the last 64 filters' figures, so a filter
   loaded again, or a restore that changes only the settings, finds none

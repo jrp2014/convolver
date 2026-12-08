@@ -1320,8 +1320,9 @@ void attenuation() {
 // PLUG-87: the closed-form estimate against the method it replaces. Each
 // filter filters uniform white noise in [-1, 1) on every input for ten
 // filter lengths (at least 65,536 frames) and its tail, as the historical
-// engine did, for seven seeds; the estimate must be within 1.5 dB of their
-// median and never above the bound. The filters are those where the
+// engine did, for seven seeds; the estimate must be within 0.6 dB of their
+// median (1.5 dB for the sharp resonance, which it overestimates, giving a
+// quieter gain) and never above the bound. The filters are those where the
 // distribution of the output differs most from a normal one (a direct
 // sound with faint reflections), where samples are most dependent
 // (low-pass and band-pass filters as narrow as 80 Hz at 48 kHz, two
@@ -1355,6 +1356,7 @@ void estimate_against_noise() {
     struct Case {
         const char* name;
         Configuration c;
+        double tolerance = 0.6; // dB.
     };
     std::vector<Case> cases;
     auto direct = room(2000, 400);
@@ -1375,7 +1377,7 @@ void estimate_against_noise() {
     for (std::size_t n = 0; n < sharp.size(); ++n)
         sharp[n] = static_cast<float>(std::exp(-double(n) / 3000) *
                                       std::sin(2 * pi * 5000 / 48000.0 * double(n)));
-    cases.push_back({"sharp 5 kHz resonance", mono(sharp)});
+    cases.push_back({"sharp 5 kHz resonance", mono(sharp), 1.5});
     // Four outputs, each a chance to peak in the same run.
     Configuration four{48000, 4, 4, 0, {}, {}, {}};
     for (std::size_t k = 0; k < 4; ++k)
@@ -1388,7 +1390,7 @@ void estimate_against_noise() {
     matrix.paths.push_back({band(2048, 300 / 48000.0, 0), {{0, 1}}, {{1, 0.7f}, {0, -0.25f}}});
     cases.push_back({"two-in, two-out matrix", matrix});
     double worst = 0;
-    for (const auto& [name, c] : cases) {
+    for (const auto& [name, c, tolerance] : cases) {
         const auto e = estimate_attenuation(c);
         std::size_t longest = 0;
         for (const auto& p : c.paths)
@@ -1413,8 +1415,9 @@ void estimate_against_noise() {
                   << std::setprecision(2) << difference << " dB" << std::noshowpos
                   << std::defaultfloat << '\n';
         worst = std::max(worst, std::abs(difference));
-        require(std::abs(difference) < 1.5 && e.noise_peak <= e.worst_case_peak,
-                (std::string(name) + ": estimate more than 1.5 dB from noise runs").c_str());
+        require(std::abs(difference) < tolerance && e.noise_peak <= e.worst_case_peak,
+                std::string(name) + ": estimate more than " + std::to_string(tolerance) +
+                    " dB from noise runs");
     }
     std::cout << "estimate against noise runs: largest difference " << std::fixed
               << std::setprecision(2) << worst << " dB" << std::defaultfloat << '\n';

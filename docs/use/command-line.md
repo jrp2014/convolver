@@ -114,8 +114,9 @@ positive values amplify. Two offline estimates are also available:
   on every input, over ten filter lengths (at least 65,536 frames), from the
   filter's taps and spectrum, without filtering any noise. It applies
   `-20 log10(peak)`. The figure is within about half a decibel of the
-  typical peak of real noise runs for most filters, and up to about
-  1.3 dB above it (a quieter gain) for sharp resonances; a single run's
+  typical peak of real noise runs for most filters, and above it (a
+  quieter gain) for sharp resonances: about 1.2 dB for one that rings for
+  a quarter of a second, and up to 2 dB for a pure tone; a single run's
   own peak varies by up to about 2 dB from one run to the next. This estimates a useful level but does not
   bound peaks in arbitrary programme material.
 - `--gain-db no-clip` calculates a mathematical filter bound: for each output,
