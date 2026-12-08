@@ -275,7 +275,7 @@ if(CONVOLVER_BUILD_NATIVE)
         set_source_files_properties(portable/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2_options}")
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
-    portable/host_estimator.cpp portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
+    portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
@@ -385,22 +385,15 @@ if(CONVOLVER_BUILD_NATIVE)
         add_executable(convolver_kernel_benchmark tests/native/benchmarks/kernels.cpp)
         target_include_directories(convolver_kernel_benchmark PRIVATE portable)
         target_link_libraries(convolver_kernel_benchmark PRIVATE convolver_core)
-        # PERF-23: the noise estimate's time, through the public API only.
+        # PERF-23, PLUG-87: the noise estimate's time, through the public API only.
         add_executable(convolver_estimate_benchmark tests/native/benchmarks/estimate.cpp)
         target_link_libraries(convolver_estimate_benchmark PRIVATE convolver_core)
-        # PERF-54: many estimates at once, as a host opens a project.
-        add_executable(convolver_estimates_at_once_benchmark
-                       tests/native/benchmarks/estimates_at_once.cpp)
-        target_include_directories(convolver_estimates_at_once_benchmark PRIVATE portable)
-        target_link_libraries(convolver_estimates_at_once_benchmark PRIVATE Convolver::host
-                              Threads::Threads)
         # PERF-55: many instances on one host thread, staggered.
         add_executable(convolver_instances_benchmark tests/native/benchmarks/instances.cpp)
         target_link_libraries(convolver_instances_benchmark PRIVATE Convolver::host
                               Threads::Threads)
         list(APPEND native_targets convolver_benchmark convolver_kernel_benchmark
-             convolver_estimate_benchmark convolver_estimates_at_once_benchmark
-             convolver_instances_benchmark)
+             convolver_estimate_benchmark convolver_instances_benchmark)
         # PERF-2 experiment: non-uniform partitions and zero latency for long
         # reverbs. CONVOLVER_FFTCONVOLVER_DIR may name a checkout of
         # HiFi-LoFi/FFTConvolver (MIT, KlangFalter's engine) to compare it too;
@@ -603,12 +596,12 @@ if(CONVOLVER_BUILD_NATIVE)
             endif()
         endif()
         # Replay fuzz seeds and minimized regressions deterministically, without libFuzzer.
-        set(fuzz_harnesses config_text config_list host_state ir_file)
+        set(fuzz_harnesses config_text config_list host_state ir_file vst3_preset)
         if(CONVOLVER_BUILD_IO)
             foreach(harness IN LISTS fuzz_harnesses)
                 convolver_native_test(fuzz.replay.${harness} convolver_fuzz_replay_${harness}
                     SOURCES tests/fuzz/fuzz_${harness}.cpp tests/fuzz/replay_main.cpp
-                    LIBRARIES convolver_io Convolver::host
+                    LIBRARIES convolver_io convolver_presets Convolver::host
                     ARGS "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/seeds/${harness}"
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/regressions/${harness}"
                     LABELS fuzz replay)
@@ -620,10 +613,10 @@ if(CONVOLVER_BUILD_NATIVE)
         if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CONVOLVER_BUILD_IO)
             message(FATAL_ERROR "CONVOLVER_BUILD_FUZZERS needs Clang (with libFuzzer) and CONVOLVER_BUILD_IO.")
         endif()
-        foreach(harness config_text config_list host_state ir_file)
+        foreach(harness config_text config_list host_state ir_file vst3_preset)
             add_executable(fuzz_${harness} tests/fuzz/fuzz_${harness}.cpp)
             target_include_directories(fuzz_${harness} PRIVATE portable)
-            target_link_libraries(fuzz_${harness} PRIVATE convolver_io Convolver::host)
+            target_link_libraries(fuzz_${harness} PRIVATE convolver_io convolver_presets Convolver::host)
             target_link_options(fuzz_${harness} PRIVATE -fsanitize=fuzzer)
             list(APPEND native_targets fuzz_${harness})
         endforeach()

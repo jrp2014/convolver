@@ -920,8 +920,8 @@ void settings_parameters() {
     require(std::abs(steady_output(unit, 2) - (.5 * .25 * gain + .25)) < 1e-5, "Mix not applied");
     // PLUG-10: Gain mode, a non-real-time menu. Clip-safe and Estimated
     // play the filter's own figure (6 dB for one tap of 0.5, so the wet
-    // share is .5), Estimated once the unit's queue has found it; Set plays
-    // Gain again.
+    // share is .5; PLUG-87: Estimated's comes with the filter, so no search
+    // is waited for); Set plays Gain again.
     {
         AudioUnitParameterInfo info{};
         UInt32 size = sizeof info;
@@ -1680,6 +1680,31 @@ void chosen_file_notices() {
             "a file chosen on the main thread: ClassInfo, the present preset and the chosen file "
             "not told at once");
     std::filesystem::remove_all(folder);
+}
+
+// ROBUST-18: ClassInfo restored off the main thread, as a host may restore a
+// project from a loading thread, tells listeners of the present preset
+// (AUBase::RestoreState's notice) on the main thread, as the unit's other
+// notices are.
+void restored_state_notices() {
+    Unit unit;
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_PresentPreset,
+                                       &Notifications::listener, &seen),
+          "present preset listener");
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    drain_main();
+    const auto off_main_before = seen.called_off_main();
+    seen.clear();
+    const auto saved = au_test::class_info(state_of(stereo(48000, 50)));
+    OSStatus status = -1;
+    std::thread([&] { status = unit.restore(saved); }).join();
+    CFRelease(saved);
+    check(status, "ClassInfo restored off the main thread");
+    require(eventually([&] { return seen.of(kAudioUnitProperty_PresentPreset) > 0; }),
+            "ClassInfo restored off the main thread: the present preset not told");
+    require(seen.called_off_main() == off_main_before,
+            "ClassInfo restored off the main thread told listeners off the main thread");
 }
 
 // PLUG-26: a Convolver .vstpreset chosen in the window (load_property) loads
@@ -2738,6 +2763,7 @@ int main(int argc, char** argv) {
             {"save_overlapping_replacement", save_overlapping_replacement},
             {"chosen_file_kept", chosen_file_kept},
             {"chosen_file_notices", chosen_file_notices},
+            {"restored_state_notices", restored_state_notices},
         },
         [] {
             counting = false;

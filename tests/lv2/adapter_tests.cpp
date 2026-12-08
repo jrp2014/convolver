@@ -669,19 +669,14 @@ bool near(const std::vector<float>& a, const std::vector<float>& b) {
 
 // --- Callback sizes -----------------------------------------------------------------
 // PLUG-39 step 1b: an LV2 instance's settings are its ports, which the host
-// restores, so settings a restored state carries (a VST3 state's) neither
-// apply nor decide whether the filter gets its estimate: in Estimated, state
-// whose settings say Set plays exactly as state without settings.
-//
-// CI-77: a restore while active searches for the estimate on the estimator's
-// thread (PLUG-74, as the adapter contract says), so with this filter's
-// estimate not yet cached each render took it at a block that depended on the
-// scheduler: under load the two renders parted at frame 256 or 1792. The
-// instance restored before its activation plays first instead: its
-// activation waits for the search (finish_estimate()), which caches the
-// estimate (PERF-47), so the restores while active take it at once and play it from
-// the first frame. It stays alive until they have played, as the cache lives
-// in the plug-in's library, which lilv unloads with the last instance.
+// restores, so settings a restored state carries (a VST3 state's) do not
+// apply: in Estimated, state whose settings say Set plays exactly as state
+// without settings, also when restored while active. CI-77: when the
+// estimate was searched for on a thread of its own, the renders parted at a
+// block that depended on the scheduler; every figure is now found as the
+// filter loads (PLUG-87). The first instance stays alive until the others
+// have played, as the figure cache lives in the plug-in's library, which
+// lilv unloads with the last instance.
 void foreign_settings(host::World& world, const Fixture& f) {
     const auto frames = f.input.size() / f.filter.input_channels;
     const auto restore = [&](host::Plugin& p, const std::optional<HostSettings>& settings) {
@@ -693,7 +688,7 @@ void foreign_settings(host::World& world, const Fixture& f) {
     };
     const auto estimated = [&] {
         auto p = instance(world, f.filter);
-        p->gain_mode = 1; // Estimated, so the activation finds it.
+        p->gain_mode = 1; // Estimated.
         return p;
     };
     // Where two renders first part, for the failure message.
@@ -1646,6 +1641,96 @@ void oversized_files(host::World& world, const fs::path& work) {
     fs::remove(folder / "long.wav");
 }
 
+// ROBUST-18: control messages whose sizes claim more than the host's buffer
+// holds, each the last bytes of a buffer of exactly their size, so that a
+// read beyond what they declare reads beyond the allocation (AddressSanitizer
+// stops the test). None loads a file; the filter that plays plays on, and a
+// well-formed message afterwards still works.
+void damaged_messages(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    auto& u = world.urids();
+    const auto put = [](std::vector<std::uint8_t>& out, std::uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    };
+    // A sequence of one event whose body is an atom of `type` that claims
+    // `size` bytes and holds `contents`, which may be fewer.
+    const auto sequence = [&](LV2_URID type, std::uint32_t size,
+                              const std::vector<std::uint8_t>& contents) {
+        std::vector<std::uint8_t> out;
+        const auto events = static_cast<std::uint32_t>(sizeof(LV2_Atom_Sequence_Body) + 8 +
+                                                       sizeof(LV2_Atom) + contents.size());
+        put(out, events);
+        put(out, u.map(LV2_ATOM__Sequence));
+        put(out, 0); // unit
+        put(out, 0); // pad
+        put(out, 0); // frames, low
+        put(out, 0); // frames, high
+        put(out, size);
+        put(out, type);
+        out.insert(out.end(), contents.begin(), contents.end());
+        return out;
+    };
+    const LV2_URID object = u.map(LV2_ATOM__Object), set = u.map(LV2_PATCH__Set),
+                   property = u.map(LV2_PATCH__property), value = u.map(LV2_PATCH__value),
+                   urid = u.map(LV2_ATOM__URID), path = u.map(LV2_ATOM__Path),
+                   key = u.map(host::filter_uri().c_str());
+    std::vector<std::vector<std::uint8_t>> damaged;
+    // An object too short to hold its own type.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0); // id, and no otype
+        damaged.push_back(sequence(object, 4, c));
+    }
+    // patch:Set whose path claims 4,096 bytes and holds 8 with no NUL; the
+    // object's own size ends where the bytes do.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0);
+        put(c, set);
+        put(c, property);
+        put(c, 0);
+        put(c, 4);
+        put(c, urid);
+        put(c, key);
+        put(c, 0); // pad to 8
+        put(c, value);
+        put(c, 0);
+        put(c, 4096);
+        put(c, path);
+        for (const char ch : std::string("abcdefgh"))
+            c.push_back(static_cast<std::uint8_t>(ch));
+        damaged.push_back(sequence(object, static_cast<std::uint32_t>(c.size()), c));
+    }
+    // patch:Set whose property is a URID atom of no bytes, at the very end.
+    {
+        std::vector<std::uint8_t> c;
+        put(c, 0);
+        put(c, set);
+        put(c, property);
+        put(c, 0);
+        put(c, 0);
+        put(c, urid);
+        damaged.push_back(sequence(object, static_cast<std::uint32_t>(c.size()), c));
+    }
+    auto p = worker_instance(world, host::Worker::threaded);
+    p->activate();
+    p->set_filter(files.original.string());
+    settle(*p);
+    for (std::size_t i = 0; i < damaged.size(); ++i) {
+        p->log.messages.clear();
+        p->send_raw(damaged[i]);
+        settle(*p);
+        check(near(play_constant(*p, 1024).back(), .5f) &&
+                  reported(*p) == files.original.string() && p->log.messages.empty(),
+              "damaged message " + std::to_string(i + 1) + " changed the filter or was logged");
+    }
+    p->set_filter(files.a.string());
+    settle(*p);
+    check(near(play_constant(*p, 1024).back(), .25f) && reported(*p) == files.a.string(),
+          "a well-formed message after damaged ones did not load");
+}
+
 // --- Expectations from the shared contract and the LV2 specification -------------
 // Found in jrp's review of 0.4.30, where tests had followed the implementation.
 
@@ -2451,12 +2536,11 @@ void settings_ports(host::World& world, const fs::path& work) {
 }
 // PLUG-74 (john's audit of pull request 395): Estimated chosen while the
 // host renders offline plays the same audio whether or not the plug-in has
-// found this filter's estimate before (the figure cache, PERF-47). The
-// worker runs inside run(), as hosts run it while free-wheeling, and finds
-// the estimate there, so the render has it from the next block. The filter,
+// found this filter's figures before (the figure cache, PERF-47). The
+// worker runs inside run(), as hosts run it while free-wheeling. The filter,
 // new to this process, is 64 taps of 1/64 and two seconds of faint noise,
-// so the estimate (well above Clip-safe's figure) takes time to find; the
-// first render finds it, the second takes it from the cache.
+// so the estimate is well above Clip-safe's figure; the first render finds
+// it at the load (PLUG-87), the second takes it from the cache.
 void estimate_offline(host::World& world, const fs::path& work) {
     const auto path = work / "worker" / "estimate-offline.wav";
     fs::create_directories(path.parent_path());
@@ -2492,9 +2576,9 @@ void estimate_offline(host::World& world, const fs::path& work) {
 }
 
 // DIAG-10 (jrp, 21 November 2026): the status port keeps its five values.
-// With a filter playing, a Latency being applied and an estimate being found
-// leave it at Active, as the filter plays on, and the host's log says what
-// is happening. The worker pauses in each, after logging.
+// With a filter playing, a Latency being applied leaves it at Active, as the
+// filter plays on, and the host's log says what is happening. The worker
+// pauses there, after logging. A new Gain mode plays at once (PLUG-87).
 void pending_settings_stay_active(host::World& world, const fs::path& work) {
     const auto files = worker_files(work);
     auto p = worker_instance(world, host::Worker::threaded);
@@ -2520,43 +2604,18 @@ void pending_settings_stay_active(host::World& world, const fs::path& work) {
     check(p->status == as_float(lv2::Status::running) && p->latency == 256,
           "pending: Active at 256 frames once it plays");
 
-    p->pause_at(lv2::WorkerPoint::estimating);
     p->gain_mode = 1;
     p->run_empty();
-    p->wait_until_paused();
-    const auto estimate_out = play_constant(*p, 1024);
-    check(p->status == as_float(lv2::Status::running) && close_to(estimate_out.back(), 1),
-          "pending: Active, at Clip-safe's gain, while the estimate is found");
-    check(p->log.contains(LV2_LOG__Note,
-                          "Finding the filter's estimate for Estimated; the filter plays at "
-                          "the Clip-safe gain until it is found."),
-          "pending: the log says the estimate is being found");
-    p->resume();
     settle(*p);
     check(p->status == as_float(lv2::Status::running) &&
               p->log.contains(LV2_LOG__Note, "Gain mode set to Estimated"),
           "pending: Active once Estimated plays its figure");
-
-    // Chosen while inactive (as a reopened session restores the port): the
-    // activation finds the estimate before anything plays, so the log does
-    // not say Clip-safe's gain plays meanwhile.
-    auto q = worker_instance(world, host::Worker::threaded);
-    q->activate();
-    q->set_filter(files.original.string());
-    settle(*q);
-    q->deactivate();
-    q->gain_mode = 1;
-    q->activate();
-    check(close_to(play_constant(*q, 4096).back(), 1) &&
-              !q->log.contains(LV2_LOG__Note, "Finding the filter's estimate"),
-          "pending: an activation in Estimated does not say the estimate is being found");
 }
 
-// DIAG-23: an activation in Estimated waits for the estimate (PLUG-74) and
-// plays it from the first frame, so the log names that figure and never
-// says Clip-safe's plays until the estimate is found. Each filter is 64 taps
-// of 1/64 followed by two seconds of faint noise, seeded afresh so that no
-// instance has cached its estimate (PERF-47) and the search takes time.
+// DIAG-23: an activation in Estimated plays the estimate from the first
+// frame, and the log names that figure. Each filter is 64 taps of 1/64
+// followed by two seconds of faint noise, seeded afresh so that no instance
+// has cached its figures (PERF-47).
 Configuration slow_estimate_filter(std::uint32_t seed) {
     std::vector<float> impulse(96000);
     std::fill_n(impulse.begin(), 64, 1.f / 64);
@@ -2577,7 +2636,7 @@ void activation_names_estimate(host::World& world) {
         return gains;
     };
     // Estimated chosen before the first activation, after a restore: the
-    // activation chooses the mode and waits for the estimate it searches for.
+    // activation chooses the mode and logs it.
     const auto first = slow_estimate_filter(23), second = slow_estimate_filter(2323);
     const auto first_gains = expect(first), second_gains = expect(second);
     auto p = instance(world, first);
@@ -2593,13 +2652,8 @@ void activation_names_estimate(host::World& world) {
     const auto line = "Gain mode set to Estimated: " + gain_words(estimated, &first_gains) + ".";
     check(p->log.contains(LV2_LOG__Note, line),
           "activation names estimate: the log does not say \"" + line + "\"");
-    check(!p->log.contains(LV2_LOG__Note, "until the filter's estimate is found"),
-          "activation names estimate: the log says Clip-safe plays until the estimate is found");
-    // Restored while inactive in Estimated: the restore starts the search,
-    // and the activation, whose mode has not changed, waits for it. The
-    // line is the one the estimator's thread logs when it finishes first, so
-    // this half catches a silent activation only when the activation wins
-    // (as it does with a two-second filter in the sanitizer build).
+    // Restored while inactive in Estimated: the restore found the new
+    // filter's figures, so the activation plays its estimate at once.
     p->deactivate();
     check(p->restore(state_of(second), chunk(world)) == LV2_STATE_SUCCESS,
           "activation names estimate: restore while inactive");
@@ -2609,10 +2663,6 @@ void activation_names_estimate(host::World& world) {
           "activation names estimate: a restored filter plays its estimate from the first "
           "frame, " +
               std::to_string(again[256]));
-    const auto ready =
-        "The filter's estimate is ready: " + gain_words(estimated, &second_gains) + ".";
-    check(p->log.contains(LV2_LOG__Note, ready),
-          "activation names estimate: the log does not say \"" + ready + "\"");
 }
 
 // ROBUST-17: blocks a host runs before activating Convolver or after
@@ -2671,6 +2721,7 @@ int main(int argc, char** argv) {
         activation_names_estimate(world);
         skipped_runs_logged(world);
         oversized_files(world, work);
+        damaged_messages(world, work);
         path_state(world, work);
         refused_first_loads(world, work);
         preset_name_state(world, work);

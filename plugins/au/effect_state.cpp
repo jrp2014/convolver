@@ -292,7 +292,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                      bool settings_unreadable) {
     bool accepted = false, problem = true, latency = false;
     auto check = HostLoadCheck::keep_until_suited;
-    std::string message, faults, estimate_line;
+    std::string message, faults;
     {
         const Locked lock(*this);
         if (const auto hook = load_started_for_tests)
@@ -303,11 +303,9 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         const auto known = known_layout();
         // A bypass flag in the state (from another format's preset) is
         // ignored: the host owns bypass, as SaveState explains. Restored
-        // parameters are settings like a chosen preset's, so HostFilter
-        // finds the estimate their Gain mode needs as the filter loads.
-        // Restored state's settings are its parameters only: any its
-        // Convolver state carries (from a VST3 preset) are ignored, as they
-        // always were. A chosen preset brings its own in `next`.
+        // parameters are settings like a chosen preset's. Restored state's settings are its
+        // parameters only: any its Convolver state carries (from a VST3 preset) are ignored, as
+        // they always were. A chosen preset brings its own in `next`.
         if (request.kind != HostRequestKind::chosen_file)
             next.settings = saved ? saved_settings(*saved) : std::nullopt;
         std::optional<HostSettings> applied;
@@ -327,9 +325,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             accepted = true;
             if ((applied = change.settings)) {
                 store(*applied);
-                // The restored mode is in place, with its estimate from the
-                // figure cache or searched for below (PLUG-74): the
-                // "Restored settings" below say so, not the Latency queue.
+                // The restored mode is in place: the "Restored settings"
+                // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
             }
         } catch (...) {
@@ -350,10 +347,6 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             }
         } catch (...) { // Out of memory for the message: it is dropped.
         }
-        // PLUG-74: in Estimated, the estimate on estimator_'s thread, so the
-        // host's restore does not wait for it.
-        if (accepted)
-            estimate_line = search_estimate();
         update_status();
     }
     // Listeners may call back into the unit, so notify outside the lock; on
@@ -361,7 +354,6 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
     log_faults(faults);
     log(message, problem); // A restored failed load says why it plays silence.
-    log(estimate_line);
     if (accepted && settings_unreadable)
         log("The preset's parameter values (its \"data\" entry) could not be read, so Gain, "
             "Gain mode, Mix and Latency keep their values.");

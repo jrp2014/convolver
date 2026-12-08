@@ -613,7 +613,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // PLUG-52: a long reverb's bound is far above what music makes
         // through it (bound_far_above_music()), so following the bound alone
         // leaves it almost silent. The note then names Estimated first, with
-        // its figure once found.
+        // its figure.
         const bool far = filter.gains().bound_far_above_music;
         const auto estimate = filter.gains().estimate_db;
         const std::string rarely =
@@ -1059,14 +1059,14 @@ class ReportReader {
     }
     bool texts(std::vector<std::string>& list) {
         std::uint64_t n = 0;
-        if (!count(n))
+        if (!count(n, 8)) // Its length.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
         return std::all_of(list.begin(), list.end(), [&](std::string& t) { return text(t); });
     }
     bool facts(std::vector<HostFact>& list) {
         std::uint64_t n = 0;
-        if (!count(n))
+        if (!count(n, 5 * 8)) // Four lengths and a flag.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
         return std::all_of(list.begin(), list.end(), [&](HostFact& f) {
@@ -1076,7 +1076,7 @@ class ReportReader {
     }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
-        if (!count(n))
+        if (!count(n, 2 * 8)) // Two lengths.
             return false;
         list.assign(static_cast<std::size_t>(n), {});
         return std::all_of(list.begin(), list.end(),
@@ -1087,10 +1087,11 @@ class ReportReader {
     }
 
   private:
-    // A count no larger than the bytes left could hold (every item takes at
-    // least 8), so a damaged count cannot ask for a huge allocation.
-    bool count(std::uint64_t& n) {
-        return number(n) && n <= rest_.size() / 8;
+    // A count no larger than the bytes left could hold, each item taking at
+    // least `least` bytes (ROBUST-18: a fact takes 40), so a damaged count
+    // cannot ask for more items than its bytes could describe.
+    bool count(std::uint64_t& n, std::size_t least) {
+        return number(n) && n <= rest_.size() / least;
     }
     std::string_view rest_;
 };

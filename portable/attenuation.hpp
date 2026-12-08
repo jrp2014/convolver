@@ -4,10 +4,7 @@
 // shared with HostFilter so a newly accepted filter is analysed once
 // (PERF-27, jrp's review of 7bd024f). Private to Convolver.
 #include "convolver/engine.hpp"
-#include <atomic>
 #include <cstddef>
-#include <cstdint>
-#include <exception>
 
 namespace convolver::detail {
 // Both figures of one pass over each output's kernels (for each input, the
@@ -33,28 +30,8 @@ std::size_t configuration_tail_frames(const Configuration& c, std::size_t nonfin
 // reading them. kernel_sums() and the noise estimate read such taps as zero
 // too, so such a filter's figures are those of a silent one.
 bool plays_silence(const Configuration&) noexcept;
-// Thrown by estimate_attenuation() when `stop` was set while it ran.
-struct EstimateStopped : std::exception {
-    const char* what() const noexcept override {
-        return "the estimate was stopped";
-    }
-};
 // estimate_attenuation() with worst_case_peak(c) already found, as
 // HostFilter has it, so the bound is not computed again. Validates `c` as
 // estimate_attenuation() does; `worst_case_peak` must be worst_case_peak(c).
-// PLUG-74, PLUG-75: `stop`, when given, set ends the estimate with
-// EstimateStopped; it changes nothing else, so an estimate that runs to its
-// end is the same. A host search (search_estimate() in figure_cache.hpp)
-// reads it first in claim_estimate(), before anything is copied, and again
-// after each wait behind another instance's search. Here it is read before
-// each stage of preparation and between blocks of noise (4,096 frames):
-// before validating `c`; before scaling a copy of it to unit level; before
-// preparing the offline engine from that copy; before the first block; and
-// after each block. Each stage, once begun, runs to its end: validating the
-// taps, scaling the copy, and above all preparing the engine (allocating
-// and transforming every partition of the filter), the longest of them for
-// a long filter.
-AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak,
-                                         std::uint64_t seed = 0, std::size_t lengths = 10,
-                                         const std::atomic<bool>* stop = nullptr);
+AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak);
 } // namespace convolver::detail

@@ -5,7 +5,6 @@
 #pragma once
 #include "convolver/host.hpp"
 #include "convolver_identities.hpp"
-#include "host_estimator.hpp"
 #include "host_report.hpp"
 #include "host_settling.hpp"
 #include "host_skipped.hpp"
@@ -45,9 +44,8 @@ inline constexpr AudioUnitParameterID gain_parameter = identity::au_gain_paramet
 inline constexpr AudioUnitParameterID mix_parameter = identity::au_mix_parameter_id;
 inline constexpr AudioUnitParameterID latency_parameter = identity::au_latency_parameter_id;
 // PLUG-10: Gain mode, an index of GainMode (Manual, Estimated, Clip-safe), ID
-// 1002 (jrp, 12 November 2026). Applied on the Latency queue, as Latency is
-// (request_gain_mode()), since Estimated may need time to find the filter's
-// figure; Render plays the mode it holds.
+// 1002 (jrp, 12 November 2026). Logged on the Latency queue, as Latency is
+// (request_gain_mode()); Render plays the mode it holds.
 inline constexpr AudioUnitParameterID gain_mode_parameter = identity::au_gain_mode_parameter_id;
 inline constexpr AudioUnitParameterValue default_latency_index = 0;
 // A Gain mode value (an index) as a GainMode: rounded, within range, and Set
@@ -358,9 +356,7 @@ class Effect final : public ausdk::AUBase {
     // only shows the bypass in the Status: it does not touch the Latency
     // (AU-16).
     // PLUG-10: a new Gain mode wakes the queue with its own bit
-    // (gain_mode_wake): the run finds the filter's estimate if Estimated
-    // needs it (HostFilter::estimate), gives it to the playing filter in
-    // place (HostProcessor::update_gains) and logs the mode.
+    // (gain_mode_wake): the run logs the mode and updates the Status.
     static constexpr std::uintptr_t latency_wake = 1, status_wake = 2, gain_mode_wake = 4;
     void request_latency() noexcept {
         wake(latency_wake);
@@ -373,15 +369,6 @@ class Effect final : public ausdk::AUBase {
     }
     void wake(std::uintptr_t why) noexcept;
     void apply_latency(std::uintptr_t wakes) noexcept; // The wakes' bits, ORed.
-    // PLUG-74, under control_: starts estimator_'s search the accepted
-    // filter wants, if any; returns the line to log when no thread could
-    // start and finding the estimate in place failed too, else empty.
-    std::string search_estimate() noexcept;
-    // PLUG-74, on estimator_'s thread: the estimate it found (or why not)
-    // for the filter `found` names, given to the playing filter in place if
-    // that filter still waits for it in Estimated; logged, and the host and
-    // the window told, as a Gain-mode change is.
-    void estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept;
     // The newest processor (null while uninitialized), which control calls
     // use under `control_`; Render may still play the one it replaced until
     // its next call (`playing_`).
@@ -458,8 +445,7 @@ class Effect final : public ausdk::AUBase {
     std::atomic<bool> bypass_{false};
     // The host's Reset, which it may call from any thread, even while
     // rendering: Render performs it before its next block, as it applies
-    // bypass (PLUG-89: VST3 resets in setProcessing, which no render runs
-    // beside, so it needs no such flag).
+    // bypass (VST3's setProcessing does the same since ROBUST-18).
     std::atomic<bool> reset_requested_{false};
     // What GetLatency, GetTailTime and the report read without `control_`,
     // in frames, written only by publish_timing(): the newest processor's
@@ -507,14 +493,6 @@ class Effect final : public ausdk::AUBase {
     struct LatencyQueue;
     std::unique_ptr<LatencyQueue> latency_queue_;
     std::atomic<std::uint64_t> latency_requests_{0}; // Numbers the requests (AU-14).
-    // PLUG-74: Estimated's noise estimate, found on a thread of its own after
-    // a restore or a Gain-mode change (search_estimate()), so neither the
-    // host's restore nor the Latency queue waits for it; estimate_ready()
-    // takes it. Stopped first in the destructor, while everything it uses
-    // is still there.
-    HostEstimator estimator_{[this](const HostEstimateFound& found, const std::string& why) {
-        estimate_ready(found, why);
-    }};
 };
 
 // ROBUST-17: the component's methods, as the SDK's AUBaseLookup gives them,

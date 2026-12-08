@@ -19,6 +19,9 @@
 
 namespace convolver::detail {
 namespace {
+// ROBUST-2: the entries or rates a message names at most. A list can hold
+// thousands, and the message reaches a plug-in's log and window.
+constexpr std::size_t shown_entries = 10;
 void check_ir_channel(std::size_t selected, std::size_t channels, const SourceLocation& where) {
     if (selected >= channels)
         throw ConfigurationError(
@@ -587,7 +590,7 @@ Advice explain_no_match(const std::filesystem::path& filter, bool list,
                                         : "")
                   : std::string()) +
         ". Entries checked, in order:";
-    constexpr std::size_t shown = 10;
+    constexpr auto shown = shown_entries;
     for (std::size_t i = 0; i < candidates.size() && i < shown; ++i) {
         const auto& c = candidates[i];
         a.cause += "\n  " + utf8_string(c.path) + " (" + candidate_text(c) +
@@ -604,8 +607,7 @@ Advice explain_no_match(const std::filesystem::path& filter, bool list,
         for (const auto& c : candidates)
             if (std::find(rates.begin(), rates.end(), c.sample_rate) == rates.end())
                 rates.push_back(c.sample_rate);
-        // As with the entries, at most `shown` rates (ROBUST-2): a list can hold
-        // thousands, and the message reaches a plug-in's log and window.
+        // As with the entries, at most `shown` rates (ROBUST-2).
         const auto named = std::min(rates.size(), shown);
         std::string available;
         for (std::size_t i = 0; i < named; ++i)
@@ -1289,10 +1291,14 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
                 if (const auto pick = pick_entry(entries, rate, in, out))
                     kept[pick->index] = true;
     if (std::find(kept.begin(), kept.end(), true) == kept.end()) {
+        // At most shown_entries of them (ROBUST-18: as ROBUST-2 limits the
+        // other messages; a list can hold 4096 entries).
         std::string named;
-        for (const auto& c : checked)
-            named += (named.empty() ? "" : "; ") + utf8_string(c.path.filename()) + " (" +
-                     candidate_text(c) + ")";
+        for (std::size_t i = 0; i < checked.size() && i < shown_entries; ++i)
+            named += (named.empty() ? "" : "; ") + utf8_string(checked[i].path.filename()) + " (" +
+                     candidate_text(checked[i]) + ")";
+        if (checked.size() > shown_entries)
+            named += "; and " + std::to_string(checked.size() - shown_entries) + " more";
         Advice explanation{utf8_string(path) + ": no entry plays with 1 to " +
                                std::to_string(channels) + " inputs and outputs",
                            "A plug-in plays an entry with at most " + std::to_string(channels) +

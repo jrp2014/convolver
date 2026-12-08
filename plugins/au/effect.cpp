@@ -203,13 +203,10 @@ Effect::Effect(AudioComponentInstance instance)
                             static_cast<AudioUnitParameterValue>(defaults.gain_mode));
     main_notices_ = std::make_unique<MainNotices>(*this);
     latency_queue_ = std::make_unique<LatencyQueue>(*this);
-    filter_.find_estimates_later(true); // PLUG-74: estimator_ finds them.
 }
 
 Effect::~Effect() {
-    estimator_.stop();      // PLUG-74: first, as its answer logs and notifies.
     latency_queue_.reset(); // Waits for Latency work already running.
-    estimator_.stop();      // Again: that work may have started a search.
     main_notices_.reset();  // After it: that work may have posted notices.
 }
 
@@ -253,10 +250,8 @@ OSStatus Effect::Initialize() {
             // that correcting the rate or channels brings it back. Gain and Mix
             // apply from the first frame, and the Latency is the block size.
             bypassed = bypass_.load();
-            // EDGE-1: a list's entry for this start first, then PLUG-74: a
-            // render never depends on how long the search took.
+            // EDGE-1: a list's entry for this start first.
             filter_.choose_entry(now);
-            finish_estimate(estimator_, filter_);
             playing_.offer(filter_.start(now, GetMaxFramesPerSlice(), current, bypassed));
             (void)publish_timing(); // Notified below, with the tail.
             settling_.started(now);
@@ -438,24 +433,15 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             message = std::move(change.line);
             update_status();
         }
-        // PLUG-10: a new Gain mode. Estimated's figure is found here, off the
-        // audio thread, and given to the playing filter in place, which keeps
-        // its history: Render, which plays the parameter's mode, ramps to it.
-        // Until then Estimated plays the no-clipping figure.
-        const bool estimate = current.gain_mode == GainMode::estimate;
-        if ((wakes & gain_mode_wake) &&
-            (current.gain_mode != applied_gain_mode_ || filter_.estimating() != estimate)) {
+        // PLUG-10: a new Gain mode, logged here; Render plays the
+        // parameter's mode with the figure found when the filter was
+        // accepted, ramping to it.
+        if ((wakes & gain_mode_wake) && current.gain_mode != applied_gain_mode_) {
             // PLUG-64: the same change in every format.
-            auto change = change_gain_mode(filter_, current, [this] { return host(); });
+            auto change = change_gain_mode(filter_, current);
             applied_gain_mode_ = current.gain_mode;
             mode_message = std::move(change.line);
             mode_problem = change.problem;
-            // PLUG-74: unless the figure cache had it, on estimator_'s
-            // thread, so this queue (a new Latency) does not wait for it.
-            if (auto why = search_estimate(); !why.empty()) {
-                mode_message = std::move(why);
-                mode_problem = true;
-            }
             update_status();
         }
         // AU-16: a bypass switched while another call held the lock
@@ -504,31 +490,6 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         hook(GetComponentInstance(), 0, seen);
 }
 
-std::string Effect::search_estimate() noexcept {
-    const auto why = convolver::search_estimate(estimator_, filter_, [this] { return host(); });
-    if (why.empty())
-        return {};
-    try {
-        return estimate_not_found_line(why);
-    } catch (...) { // Out of memory for the line: the mode stands.
-        return {};
-    }
-}
-
-void Effect::estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept {
-    GainModeChange change;
-    {
-        const Locked lock(*this);
-        change =
-            convolver::estimate_ready(filter_, settings(), found, why, [this] { return host(); });
-        if (change.line.empty())
-            return; // Nothing waited for it.
-        update_status();
-    }
-    log(change.line, change.problem);
-    notify_status(); // The Status and the window's report, as a Gain-mode change does.
-}
-
 void Effect::timing_changed() {
     tell_listeners(notice_latency | notice_tail);
 }
@@ -558,11 +519,25 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                              AudioUnitElement element) {
-    // AU-21: AUBase::DispatchSetProperty tells listeners of a custom property
-    // it has set, walking their unlocked vector on the calling thread. The
-    // window sets load_property on the main thread; a host that passes it on
-    // from another is told on the main thread, in the global scope the
-    // property belongs to.
+    // AU-21: AUBase tells listeners on the calling thread, walking their
+    // unlocked vector: DispatchSetProperty of a custom property it has set,
+    // and (ROBUST-18) RestoreState of the present preset, which a host may
+    // restore from any thread. Each property this unit tells of on the main
+    // thread (AU-17) is told there, in the global scope they belong to.
+    if (!pthread_main_np() && scope == kAudioUnitScope_Global && element == 0) {
+        const std::uintptr_t notice = id == kAudioUnitProperty_Latency     ? notice_latency
+                                      : id == kAudioUnitProperty_TailTime  ? notice_tail
+                                      : id == report_property              ? notice_report
+                                      : id == kAudioUnitProperty_ClassInfo ? notice_class_info
+                                      : id == kAudioUnitProperty_PresentPreset
+                                          ? notice_present_preset
+                                      : id == load_property ? notice_load
+                                                            : 0;
+        if (notice) {
+            tell_listeners(notice);
+            return;
+        }
+    }
     if (id == load_property && !pthread_main_np()) {
         tell_listeners(notice_load);
         return;

@@ -463,8 +463,7 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         info.flags = settable;
         return noErr;
     case gain_mode_parameter:
-        // PLUG-10: a menu, not automated, as Latency; Estimated may need time
-        // to find the filter's figure.
+        // PLUG-10: a menu, not automated, as Latency.
         FillInParameterName(info, CFSTR("Gain mode"), false);
         info.unit = kAudioUnitParameterUnit_Indexed;
         info.minValue = 0;

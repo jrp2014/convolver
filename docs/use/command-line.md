@@ -110,10 +110,15 @@ leave headroom for quantization.
 `--gain-db NUMBER` applies a fixed decibel gain. Negative values attenuate;
 positive values amplify. Two offline estimates are also available:
 
-- `--gain-db auto` measures the peak response to seeded uniform noise in [-1, 1)
-  on every input, for ten filter lengths (at least 65,536 frames). It applies
-  `-20 log10(peak)`. This estimates a useful level but does not bound peaks in
-  arbitrary programme material.
+- `--gain-db auto` estimates the peak response to uniform noise in [-1, 1)
+  on every input, over ten filter lengths (at least 65,536 frames), from the
+  filter's taps and spectrum, without filtering any noise. It applies
+  `-20 log10(peak)`. The figure is within about half a decibel of the
+  typical peak of real noise runs for most filters, and above it (a
+  quieter gain) for sharp resonances: about 1.2 dB for one that rings for
+  a quarter of a second, and up to 2 dB for a pure tone; a single run's
+  own peak varies by up to about 2 dB from one run to the next. This estimates a useful level but does not
+  bound peaks in arbitrary programme material.
 - `--gain-db no-clip` calculates a mathematical filter bound: for each output,
   combine the paths from each input, sum the absolute values of their taps,
   then take the largest output sum. The gain is `-20 log10(bound)`, or 0 dB for
@@ -129,14 +134,16 @@ Manual is a fixed `--gain-db`.
 Both report the chosen gain on stderr, as `no-clip gain` or `optimum gain`
 (the noise estimate) in decibels, with every digit needed to give the same
 figure back to `--gain-db` and get the same samples. A negative figure
-attenuates and a positive one amplifies, as for `--gain-db`. `auto` may take time
-before rendering, as it filters the noise; `no-clip` only adds up the taps. Both stop with an
+attenuates and a positive one amplifies, as for `--gain-db`. `auto` takes
+under a second before rendering, even for a two-minute true-stereo
+filter; `no-clip` only adds up the taps. Both stop with an
 error, before rendering, when the filter's coefficients are too large for
 single precision (the noise or the bound peaks beyond the largest float);
 check how the IR files are scaled. `auto` decides that from the
 filter's level alone, the same with every FFT library and plan, and never
-refuses a filter that `no-clip` accepts. The noise estimate is
-the old Windows Convolver's "optimum attenuation" method.
+refuses a filter that `no-clip` accepts. The noise estimate follows
+the old Windows Convolver's "optimum attenuation" method, which filtered
+the noise itself.
 
 A filter that plays as silence, because every tap of its IRs is zero or
 below the smallest normal float (about 1.2e-38, which processing reads as

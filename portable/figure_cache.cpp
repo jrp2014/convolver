@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "figure_cache.hpp"
-#include "attenuation.hpp"
 #include "denormals.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
-#include <condition_variable>
 #include <mutex>
 #include <random>
 
@@ -42,11 +40,6 @@ struct Cache {
     std::array<Entry, figure_cache_size> entries{};
     std::uint64_t clock = 0;
     FigureCacheCounts counts;
-    // PLUG-74: the filters whose estimate a search is finding now, so a
-    // second instance of the same filter waits for it instead of filtering
-    // the same noise again; `released` when one ends.
-    std::array<std::optional<FilterKey>, figure_cache_size> claimed{};
-    std::condition_variable released;
 };
 Cache& cache() noexcept {
     static Cache c;
@@ -161,15 +154,8 @@ void cache_figures(const FilterKey& key, const FilterFigures& figures) noexcept 
                 slot = &e;
                 break;
             }
-        if (slot) {
-            // The same filter: its figures are the same, so only an estimate
-            // found since adds anything; one already cached stays.
-            if (figures.estimated && !slot->figures.estimated) {
-                slot->figures.gains.estimate_db = figures.gains.estimate_db;
-                slot->figures.gains.estimate_failed = figures.gains.estimate_failed;
-                slot->figures.estimated = true;
-            }
-        } else {
+        // The same filter has the same figures, so one already cached stays.
+        if (!slot) {
             slot = &c.entries.front();
             for (auto& e : c.entries)
                 if (e.used < slot->used)
@@ -179,74 +165,6 @@ void cache_figures(const FilterKey& key, const FilterFigures& figures) noexcept 
         }
         slot->used = ++c.clock;
     } catch (...) { // The lock failed: nothing is kept, which costs only time.
-    }
-}
-
-EstimateClaim claim_estimate(const FilterKey& key, const std::atomic<bool>* stop,
-                             FilterGains& found, SlotWhileWaiting* slot) {
-    auto& c = cache();
-    std::unique_lock lock(c.mutex);
-    bool given = false; // The slot, given back while another search ran.
-    for (;;) {
-        // PLUG-75: before anything else, so a search stopped in advance ends
-        // here, and after each wait for another instance's search.
-        if (stop && stop->load(std::memory_order_relaxed))
-            throw EstimateStopped();
-        for (const auto& e : c.entries)
-            if (e.used && e.key == key && e.figures.estimated) {
-                found.estimate_db = e.figures.gains.estimate_db;
-                found.estimate_failed = e.figures.gains.estimate_failed;
-                return EstimateClaim::cached;
-            }
-        const auto mine = std::find(c.claimed.begin(), c.claimed.end(), key);
-        if (mine == c.claimed.end() && given) {
-            // PERF-54: a slot again before claiming, so that no claim waits
-            // for a slot (an activation running the same filter's search in
-            // place would wait for it too); then look again.
-            lock.unlock();
-            slot->take();
-            lock.lock();
-            given = false;
-            continue;
-        }
-        if (mine == c.claimed.end()) {
-            const auto free = std::find(c.claimed.begin(), c.claimed.end(), std::nullopt);
-            if (free == c.claimed.end())
-                return EstimateClaim::unclaimed;
-            *free = key;
-            return EstimateClaim::claimed;
-        }
-        if (slot && !given) { // PERF-54: another filter's search may use it meanwhile.
-            lock.unlock();
-            slot->give();
-            lock.lock();
-            given = true;
-            continue;
-        }
-        c.released.wait_for(lock, std::chrono::milliseconds(20));
-    }
-}
-
-void release_estimate(const FilterKey& key) noexcept {
-    auto& c = cache();
-    try {
-        {
-            const std::lock_guard lock(c.mutex);
-            if (const auto mine = std::find(c.claimed.begin(), c.claimed.end(), key);
-                mine != c.claimed.end())
-                mine->reset();
-        }
-        c.released.notify_all();
-    } catch (...) { // The lock failed (see the header): the claim stays.
-    }
-}
-
-void count_estimate() noexcept {
-    auto& c = cache();
-    try {
-        const std::lock_guard lock(c.mutex);
-        ++c.counts.estimates;
-    } catch (...) {
     }
 }
 
@@ -260,16 +178,6 @@ FigureCacheCounts figure_cache_counts() noexcept {
     }
 }
 
-bool estimate_claimed(const FilterKey& key) noexcept {
-    auto& c = cache();
-    try {
-        const std::lock_guard lock(c.mutex);
-        return std::find(c.claimed.begin(), c.claimed.end(), key) != c.claimed.end();
-    } catch (...) {
-        return false;
-    }
-}
-
 void clear_figure_cache() noexcept {
     auto& c = cache();
     try {
@@ -277,7 +185,6 @@ void clear_figure_cache() noexcept {
         c.entries = {};
         c.clock = 0;
         c.counts = {};
-        c.claimed = {};
     } catch (...) {
     }
 }

@@ -77,10 +77,12 @@ double worst_case_peak(const Configuration&);
 // The historical engine's "optimum attenuation": the gain that keeps output
 // within full scale (|sample| <= 1) for input within full scale.
 struct AttenuationEstimate {
-    // Historical method: the largest |output| over the whole response to seeded
-    // uniform white noise in [-1, 1) on every input, lengths times the longest
-    // impulse long (at least 65536 frames), and -20 log10 of it. Typical
-    // programme peaks, not a bound.
+    // The historical method's figure: the largest |output| expected over the
+    // response to uniform white noise in [-1, 1) on every input, ten times
+    // the longest impulse long (at least 65536 frames), and -20 log10 of it.
+    // Found in closed form, from the distribution of the taps and the
+    // spectrum of each output, rather than by filtering noise (PLUG-87).
+    // Typical programme peaks, not a bound.
     double noise_peak = 0;
     double noise_attenuation_db = 0;
     // The largest |output| any input within full scale can produce: for each
@@ -91,18 +93,17 @@ struct AttenuationEstimate {
     double worst_case_peak = 0;
     double worst_case_attenuation_db = 0;
 };
-// Validates like the Engine. A zero peak (silent routing) gives 0 dB. The noise
-// is filtered through a copy of the filter scaled by powers of two to fixed
-// levels well inside the float range, which changes no figure beyond subnormal
-// rounding, so no FFT library or plan overflows inside the convolution (FFT-5);
-// noise_peak is at most worst_case_peak, and 0 below the smallest normal float
-// (such output is flushed to silence while processing). Throws
-// std::overflow_error when noise_peak is beyond the largest float (coefficients
-// too large for single precision), which only a filter whose worst_case_peak is
-// beyond it too can reach: the same decision in every build. Runs the
-// convolution offline with estimate planning: not for the audio thread.
-AttenuationEstimate estimate_attenuation(const Configuration&, std::uint64_t seed = 0,
-                                         std::size_t lengths = 10);
+// Validates like the Engine. A zero peak (silent routing) gives 0 dB;
+// noise_peak is at most worst_case_peak, and 0 below the smallest normal
+// float (such output is flushed to silence while processing). Throws
+// std::overflow_error when noise_peak is beyond the largest float
+// (coefficients too large for single precision), which only a filter whose
+// worst_case_peak is beyond it too can reach: the same decision in every
+// build. Reads every tap twice and transforms the output responses whole
+// or in windowed blocks of at most 65536 points, each half over the last,
+// so it costs more than worst_case_peak() and far less than preparing an
+// Engine; it allocates: not for the audio thread.
+AttenuationEstimate estimate_attenuation(const Configuration&);
 
 // Backend selected when building the library; strings have static lifetime.
 const char* fft_backend_name() noexcept;
@@ -137,7 +138,6 @@ void tune_fft(std::size_t block_frames, FftOptions);
 
 class Engine;
 namespace detail {
-struct OfflineEngine; // portable/offline_engine.hpp (PERF-23).
 // PERF-55, for HostProcessor: shift the engine's schedule of spread blocks by
 // a part of its largest block chosen from `instance`, and reset it. Output
 // stays aligned to input and changes only by float rounding; instances with
@@ -183,11 +183,7 @@ class Engine {
     void process(std::span<const float> input, std::span<float> output, std::size_t frames);
 
   private:
-    // PERF-23: offline work (the noise estimate) uses stages that grow to
-    // larger blocks than processing in real time does.
-    friend struct detail::OfflineEngine;
     friend std::size_t detail::stagger_schedule(Engine&, std::uint64_t) noexcept;
-    Engine(const Configuration&, std::size_t block_frames, FftOptions, std::size_t largest_block);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

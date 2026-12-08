@@ -171,7 +171,6 @@ std::string next_tag() {
 } // namespace
 Processor::Processor() : tag_(next_tag()) {
     set_host_log_sdk(CONVOLVER_SDK_DESCRIPTION); // The Convolver log names the SDK (CI-6).
-    filter_.find_estimates_later(true);          // PLUG-74: estimator_ finds them.
     setControllerClass(controller_id);
 #ifdef __APPLE__
     files_ = &detail::audio_toolbox_files(); // As the Audio Unit reads them.
@@ -180,14 +179,18 @@ Processor::Processor() : tag_(next_tag()) {
 #endif
 }
 Processor::~Processor() {
-    estimator_.stop(); // Early, so a long search ends while the Bridge detaches.
-    detach_bridge();   // If the host did not terminate first.
+    detach_bridge(); // If the host did not terminate first.
 }
 tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     auto result = AudioEffect::initialize(context);
     if (result == kResultOk) {
         addAudioInput(STR16("Input"), SpeakerArr::kStereo);
         addAudioOutput(STR16("Output"), SpeakerArr::kStereo);
+        { // ROBUST-18: the buses' own layout, also after terminate().
+            const Locked lock(*this);
+            inputs_ = outputs_ = 2;
+            input_arrangement_ = output_arrangement_ = SpeakerArr::kStereo;
+        }
         if (!bridge_)
             try {
                 bridge_ = std::make_shared<Bridge>(static_cast<ProcessorLink&>(*this));
@@ -200,7 +203,15 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
     return result;
 }
 tresult PLUGIN_API Processor::terminate() {
-    estimator_.stop(); // Early, as above; a later restore starts it again.
+    // ROBUST-18: a host that terminates without deactivating first stops
+    // here, so no processor outlives the buses terminate() removes.
+    bool active = false;
+    {
+        const Locked lock(*this);
+        active = settling_.active() || host();
+    }
+    if (active)
+        setActive(false);
     detach_bridge();
     return AudioEffect::terminate();
 }
@@ -210,10 +221,6 @@ void Processor::detach_bridge() noexcept {
         return;
     Bridges::remove(bridge_key_);
     bridge_->detach();
-    // PLUG-74: again, now that no controller call can start a search (a Gain
-    // mode or a file chosen while it detached may have), and before the
-    // Bridge goes, which estimate_ready() marks on the estimator's thread.
-    estimator_.stop();
     bridge_.reset();
 }
 tresult PLUGIN_API Processor::setBusArrangements(SpeakerArrangement* in, int32 ni,
@@ -389,10 +396,9 @@ tresult Processor::activate(TBool state) {
             const auto now = layout();
             // Read once, so the log says the bypass the processor starts with.
             const bool bypassed = bypass_.load();
-            // EDGE-1: a list's entry for this start first, then PLUG-74: a
-            // render never depends on how long the search took.
+            // EDGE-1: a list's entry for this start first.
             filter_.choose_entry(now);
-            finish_estimate(estimator_, filter_);
+            reset_requested_.store(false); // A new processor starts reset.
             // Not playing: the host does not process while it activates.
             playing_.offer(filter_.start(now, processSetup.maxSamplesPerBlock, chosen, bypassed));
             publish_timing();
@@ -499,7 +505,7 @@ void Processor::observe_skipped(bool now) noexcept {
 }
 void Processor::write_log() noexcept {
     try {
-        // CI-87: until the lines taken are written. Otherwise the estimator's
+        // CI-87: until the lines taken are written. Otherwise another
         // thread could take a line setActive() queued, and setActive()'s own
         // call, finding the queue empty, return before the line was written.
         if (writing_log_for_tests)
@@ -735,61 +741,19 @@ void Processor::choose_latency(std::size_t frames) noexcept {
     log(change.line, change.problem); // An empty line (out of memory) logs nothing.
 }
 void Processor::choose_gain_mode(GainMode mode) noexcept {
-    const bool estimate = mode == GainMode::estimate;
-    if (gain_mode_.load() == mode && filter_.estimating() == estimate)
+    if (gain_mode_.exchange(mode) == mode)
         return;
-    // Played from the next audio call: until the estimate below arrives,
-    // Estimated plays the no-clipping figure.
-    gain_mode_.store(mode);
-    // Off the audio thread: the filter's estimate when Estimated needs it,
-    // given to the playing filter in place (PLUG-64), from the figure cache
-    // or, PLUG-74, later from estimator_'s thread.
-    const auto change = change_gain_mode(filter_, settings(), [this] { return host(); });
+    // Played from the next audio call, with the figure found when the
+    // filter was accepted.
+    const auto change = change_gain_mode(filter_, settings());
     log(change.line, change.problem); // An empty line (out of memory) logs nothing.
-    // Not waited for even while the host renders offline: the choice comes
-    // from the controller's thread, and process() renders on meanwhile.
-    search_estimate();
-}
-void Processor::search_estimate() noexcept {
-    const auto why = convolver::search_estimate(estimator_, filter_, [this] { return host(); });
-    if (!why.empty())
-        try {
-            log(estimate_not_found_line(why));
-        } catch (...) { // Out of memory for the line: the mode stands.
-        }
-}
-void Processor::wait_for_estimate() noexcept {
-    const Locked lock(*this);
-    finish_estimate(estimator_, filter_, [this] { return host(); });
-}
-void Processor::estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept {
-    bool changed = false;
-    {
-        const Locked lock(*this);
-        const auto change =
-            convolver::estimate_ready(filter_, settings(), found, why, [this] { return host(); });
-        changed = !change.line.empty();
-        log(change.line, change.problem); // An empty line logs nothing.
-    }
-    // CI-87: only its own line; the control call that queued any other
-    // writes it.
-    if (changed)
-        write_log();
-    // Not signal_change(): a message sent from this thread could reach the
-    // controller off the UI thread. Marked, the Bridge is read again at the
-    // controller's next call there (the window asks twice a second).
-    if (changed && bridge_)
-        bridge_->changed();
 }
 tresult PLUGIN_API Processor::setProcessing(TBool state) {
-    // Not a place to explain faults: hosts may call this on the audio
-    // thread, where nothing may lock, allocate or write the log.
-    // VST3-16: a new Latency may replace it meanwhile.
-    const auto held = playing_.hold<starting_reader>();
-    if (state && held) {
-        held->set_bypass(bypass_.load());
-        held->reset();
-    }
+    // Hosts may call this on the audio thread or another one, even while
+    // process() runs (ROBUST-18), so it only asks: process() resets the
+    // processor it plays before its next block, as the Audio Unit does.
+    if (state)
+        reset_requested_.store(true);
     return kResultOk;
 }
 tresult PLUGIN_API Processor::setState(IBStream* stream) {
@@ -881,8 +845,6 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     if (const auto& saved = change.settings) {
         gain_db_.store(saved->gain_db);
         mix_.store(saved->mix);
-        // The estimate, if the mode needs it, came with the filter from the
-        // figure cache, or is searched for below (PLUG-74).
         if (gain_mode_.exchange(saved->gain_mode) != saved->gain_mode)
             try {
                 log(gain_mode_line(settings(), filter_.gains(), filter_.filter() != nullptr),
@@ -899,11 +861,6 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
             filter_.failure().has_value() || !filter_.notice().empty());
     } catch (...) { // Out of memory for the line: it is dropped.
     }
-    search_estimate(); // PLUG-74: Estimated's estimate, off the host's thread.
-    // Except while the host renders offline, which plays at once, as fast as
-    // it can: the render must not depend on how long the search takes.
-    if (host() && processSetup.processMode == kOffline)
-        finish_estimate(estimator_, filter_, [this] { return host(); });
     return change.settings;
 }
 void Processor::refused() noexcept {
@@ -1038,7 +995,11 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
         refuse_block(&host, d, refused_channels);
         return false;
     };
-    if (d.numInputs && d.inputs && getAudioInput(0)->isActive()) {
+    // ROBUST-18: no bus after terminate() (process() then holds no
+    // processor either, so this is a second guard).
+    const auto* const input_bus = getAudioInput(0);
+    const auto* const output_bus = getAudioOutput(0);
+    if (d.numInputs && d.inputs && input_bus && input_bus->isActive()) {
         auto& bus = d.inputs[0];
         if (bus.numChannels != inputs_)
             return wrong_channels();
@@ -1055,7 +1016,7 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
             }
         }
     }
-    if (d.numOutputs && d.outputs && getAudioOutput(0)->isActive()) {
+    if (d.numOutputs && d.outputs && output_bus && output_bus->isActive()) {
         auto& bus = d.outputs[0];
         if (bus.numChannels != outputs_)
             return wrong_channels();
@@ -1091,6 +1052,8 @@ tresult PLUGIN_API Processor::process(ProcessData& d) {
         return refuse_block(host, d), signal_faults(host, d), kInvalidArgument;
     if (d.numSamples) // Restored state is now checked against the host (install()).
         settling_.played();
+    if (host && reset_requested_.exchange(false)) // setProcessing(true).
+        host->reset();
     if (d.numOutputs && d.outputs)
         d.outputs[0].silenceFlags = 0; // Set again below once the output is known.
     auto render = [&](int32 first, int32 count) {
@@ -1200,7 +1163,8 @@ void Processor::mark_silence(ProcessData& d) noexcept {
     if (!d.numOutputs || !d.outputs)
         return;
     auto& bus = d.outputs[0];
-    if (!d.numSamples || bus.numChannels != outputs_ || !getAudioOutput(0)->isActive())
+    const auto* const output_bus = getAudioOutput(0); // None after terminate().
+    if (!d.numSamples || bus.numChannels != outputs_ || !output_bus || !output_bus->isActive())
         return;
     const auto silent = [&](const auto* channel) {
         return channel &&

@@ -677,9 +677,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [panel cancel:nil];
 }
 
+// The window closing need not remove the view, so what moving to another
+// window ends ends here too (ROBUST-18: a drag cut short by the host closing
+// the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
     static_cast<void>(notification);
     [self stopChoosing];
+    [settings_ endGesture];
 }
 
 // The timer runs while the view is in a window and reads only while that

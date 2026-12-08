@@ -336,11 +336,9 @@ format changes without being chosen again.
   one channel on each channel, a four-channel IR file as true stereo unless
   marked B-format); the first entry wins ties, and nothing plays at a rate
   that is not whole hertz. `HostFilter::load()` chooses for a known
-  configuration and `activation()` at each start; adapters call
-  `choose_entry()` before `finish_estimate()`, so the estimate the start
-  needs is the new entry's. Every entry's figures are found when the list
-  is accepted, and each estimate is kept with its entry
-  (`remember_gains()`), so returning to an entry needs no new search. A
+  configuration and `activation()` at each start. Every entry's figures
+  are found when the list is accepted and kept with it, so returning to an
+  entry finds none again. A
   list accepted again whose chosen entry is the filter playing, compared
   in full, plays on with its history (PLUG-38).
 - **No entry fits.** The list is kept or refused as a single filter that
@@ -692,110 +690,26 @@ the plan's Gain modes (12 November 2026); its meters follow later
   covers the change. Through the crossfade each filter has its own gain,
   which ramps to that filter's target when the mode or Gain changes: a host
   restoring a project may set the mode just after the filter, and neither
-  filter jumps. `HostFilter::load` finds the
-  bound for every accepted filter (it only sums taps); the noise estimate,
-  which filters noise for ten filter lengths (at least 65536 frames, under
-  half a second for a 10-second stereo filter and under two seconds for a
-  30-second one on the cloud machine, [offline
-  blocks](fft-measurements.md#offline-blocks)), only while an adapter has Estimated chosen
-  (`HostFilter::estimating()`). A request holding the accepted filter
-  again, equal in every stored value, keeps its bound and any estimate
-  already found, and finds an estimate only if Estimated is chosen and there
-  is none yet, so a restore that changes only the settings does not filter
-  the noise again (PLUG-39 step 1a). Choosing Estimated plays the bound at once.
-
-  PLUG-74: every adapter turns on `HostFilter::find_estimates_later()`, so
-  neither a load nor `HostFilter::estimate()` filters noise on the host's
-  thread: they take an estimate only from the figure cache (PERF-47), and
-  the adapter's `HostEstimator` (`portable/host_estimator.hpp`) searches for
-  the one `HostFilter::estimate_wanted()` names, after each accepted load
-  and Gain-mode change (`search_estimate()`). LV2's `work()` is the
-  exception: it turns the option off while it holds the lock
-  (`EstimatesInPlace`) and finds the estimate in place, as before PLUG-74,
-  since it already runs off the host's audio and main threads, and hosts
-  that run it inside `run()` while free-wheeling make an offline render
-  play the same audio whether or not the figure cache had the estimate
-  (john's audit found 0.25 against 0.749 at frame 768 without it; the LV2
-  adapter test `estimate_offline` renders it cold and warm). It takes no
-  claim, so a `restore()` search for the same filter running meanwhile
-  repeats the work, costing only time; a search and `finish_estimate()`
-  there instead would log the Clip-safe line first, then apply it silently. Each instance has one thread
-  for it, started at its first search and idle between searches until the
-  instance ends. PERF-54: across the instances of one plug-in format in a
-  host (each binary has its own limit, as its own figure cache), those
-  threads run no more searches at once than there are processors; a search beyond that stays
-  queued until a slot is free, and `finish_estimate()` still runs a queued
-  one in place, so an activation never waits for a slot. A newer search, Manual or
-  the instance's end stops a running one between blocks of noise; Manual
-  or the instance's end also ends a wait for a slot, while a newer search
-  replaces the queued one, which keeps waiting. A search that finds
-  another instance searching for the same filter gives its slot back while
-  it waits, and takes one again before it claims the filter itself, so no
-  claim waits for a slot (an activation running another instance's search
-  in place would wait behind it); if its own activation is waiting for it,
-  it runs without one. Instances of the same filter share
-  one search: the figure cache lets one search at a time claim a filter
-  (`detail::claim_estimate()`), and another waits for it and takes the
-  cached estimate, so opening a project with several instances of one
-  reverb costs one search, not one on each core.
-
-  The search caches the estimate and calls back on its own thread with
-  what it found (`HostEstimateFound`: the filter's identity, keyed hash and
-  estimate), where the adapter takes its control lock and
-  `estimate_ready()` applies it only if the filter it was found for still
-  waits for it in Estimated, and logs "The filter's estimate is ready" (or
-  why it could not be found). The estimate goes straight to the instance
-  that asked (`HostFilter::estimate_found(found)`), and `finish_estimate()`
-  takes the last one found from the estimator, never only from the cache,
-  which keeps 64 filters (eight before PERF-54): others loaded meanwhile could push it out,
-  leaving the instance on the bound (the second audit of pull request 395).
-  The new figures reach the playing filter through `change_gain_mode()`
-  (PLUG-64, the one step every adapter takes for a new Gain mode) or
-  `estimate_ready()`, with `HostProcessor::update_gains()`, which ramps to
-  them like a Gain change. The engine is not replaced, so it keeps its
-  history: a replacement would restart it, silent for the filter's own
-  delay (jrp's review found 245 ms of silence with a quarter-second
-  delay). VST3 only marks the `Bridge` from the search's thread, without
-  `ConvolverChanged`, so no message reaches the controller off the UI
-  thread; the window reads it at its next poll.
-
-  Before a processor starts (VST3 `setActive(true)`, the Audio Unit's
-  `Initialize`, LV2's `activate()`), `finish_estimate()` waits for the
-  search and takes its estimate, so a render never depends on how long the
-  search took; restores before the activation have searched meanwhile,
-  each instance on its own thread. The activation's log names the figure
-  it plays from the first frame (DIAG-23): VST3's and the Audio Unit's
-  "Started at" line comes after the wait, and LV2, which has no such
-  line, logs its Gain-mode line only after the wait, or "The filter's
-  estimate is ready" when the mode has not changed. Only an estimate that
-  could not be found leaves the line saying the Clip-safe figure plays.
-  VST3 also waits when it accepts a restore while the host renders
-  offline (`kOffline`), which makes the render exact when the host does not process during `setState()`, but not for a
-  Gain-mode choice, which comes from the controller's thread while
-  `process()` renders on, so waiting would only hold the controller. The
-  Audio Unit adapter does not read its host's offline signal
-  (`kAudioUnitProperty_OfflineRender`) and LV2's `restore()` searches on
-  the estimator's thread, so a restore during their render plays the bound
-  until the estimate is ready; LV2's `work()` is in place, as above, which
-  makes a render exact in hosts that run the worker inside `run()` while
-  free-wheeling (Ardour; the specification allows either). The wait holds the adapter's control lock,
-  which the callback for an earlier search may be waiting for, so it never
-  waits for that callback: it waits only for the search running, and runs
-  a search still queued on the waiting thread, which may itself wait for
-  another instance's search of the same filter
-  ([threads and locks](architecture.md#threads-and-locks)). The estimator stops at VST3's
-  `terminate()` and destructor (once early, and again after the `Bridge`
-  detaches, when no controller call can start a search, and before the
-  `Bridge` goes, which its callback marks), in the Audio Unit's destructor
-  (again after the Latency work ends, which may have started a search)
-  and in LV2's `cleanup()`, before anything its callback uses goes.
-
-  The estimate
-  is kept only once applied, so a failure leaves nothing shown that does
-  not play. A request that brings settings with Estimated chosen (restored
-  state, or a chosen preset that holds them) wants its estimate as it loads:
-  `HostFilter::load()` follows the settings' Gain mode, and a refused
-  request leaves `estimating()` as it was. A filter
+  filter jumps. `HostFilter::load` finds both figures for every accepted
+  filter, whichever mode is chosen, so choosing a mode plays its figure at
+  once and every render is the same however soon it starts. The bound only
+  sums taps. PLUG-87 (jrp, 8 December 2026): the noise estimate is found in
+  closed form from the taps and their spectrum
+  ([`attenuation.cpp`](../../portable/attenuation.cpp)), not by filtering
+  noise, in about 6 ms for a half-second true-stereo filter, 60 ms for a
+  10-second one, 0.17 s for a 30-second one and 0.8 s for a 120-second one
+  (Ooura, cloud machine, `convolver_estimate_benchmark`); the noise run it
+  replaced took 1.7 s for a 30-second reverb, so the adapters searched on
+  a thread of their own and played the bound until the search ended. Its
+  figure is within 0.4 dB of the median of seven noise runs for the
+  test's filters (`native.engine`'s `estimate_against_noise`), 0.96 dB
+  above it (a quieter gain) for its sharp resonance, and more for sharper
+  ones (about 2 dB for a pure tone), where the seed alone moved a single
+  run by up to 1.8 dB. The figures are kept with
+  the filter and with each entry of a list (`AcceptedFilter`), and the
+  figure cache (PERF-47) keeps the last 64 filters' figures, so a filter
+  loaded again, or a restore that changes only the settings, finds none
+  again (PLUG-39 step 1a). A filter
   whose noise peaks beyond the largest float has no estimate
   (`estimate_failed`); the noise peak is never above the bound, so such a
   filter has no bound either (FFT-5), and a filter with no finite bound
@@ -806,11 +720,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   slider and box are disabled, the box shows the report's `gain_played`
   (`gain_played()`) and the slider sits at its number, `gain_played_db`
   (PLUG-55: never parsed back from the text), and `gain_note` (`gain_note()`) says under the row
-  what the box cannot (no filter, no figure, Clip-safe until
-  estimated, or DIAG-31: Clip-safe for a filter whose bound is far above
+  what the box cannot (no filter, no figure, or DIAG-31: Clip-safe for a
+  filter whose bound is far above
   what music makes through it, `FilterGains::bound_far_above_music`).
-  Not automatable, like Latency, since Estimated may need time before it can
-  play.
+  Not automatable, like Latency.
 - **Mix** is the filtered share, 0 to 1, of the output before bypass; the
   rest is the latency-aligned dry signal that bypass uses. Without a dry
   signal ([bypass](#bypass): unequal counts, a load failed and no filter
@@ -864,9 +777,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   time at the output rate, "256 frames (5.3 ms)", PLUG-44; also
   non-real-time), listed before Status. Render
   plays the Gain mode parameter's value; a new one wakes the Latency queue
-  with its own bit, and the run gives the playing filter (`update_gains()`)
-  the estimate from the figure cache or starts its search (PLUG-74), and
-  logs the mode. `RestoreState` restores the mode with the other
+  with its own bit, and the run logs the mode; Render plays the figure the
+  filter brought (PLUG-87). `RestoreState` restores the mode with the other
   parameters, and state saved before the mode existed restores Manual. Values a host writes are stored within their ranges
   (Latency rounded to a whole index), and Render hands Gain and Mix to the
   processor on every call. `Initialize` builds the processor with the chosen
@@ -919,8 +831,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
   Mix, Latency, Bypass and Status (PLUG-44; DIAG-28 spelled out the two
   that read as abbreviations). A new Gain mode goes from the controller to the processor
   as a call (`chosen_gain_mode()`); the processor plays the new mode at
-  once, with the Clip-safe figure until its search finds the estimate
-  (PLUG-74), which it then gives the playing filter. The
+  once, with the figure the filter brought (PLUG-87), and logs it. The
   processor reads the last
   point of each parameter queue in `process()`, as the SDK examples do, and
   hands Gain and Mix to the processor on every call. A Gain within 1e-5 dB
@@ -1105,11 +1016,14 @@ audio side. Who may use a processor, and when a replaced one is freed
 format does it with `PlayingProcessor` (LV2 since LV2-10;
 [implementation map](architecture.md)):
 
-- **Every reader is protected.** Each call that uses the processor (VST3's
-  `process()` and `setProcessing()`, which hosts may call on different
-  threads; the Audio Unit's `Render`; LV2's `run()`) adopts the newest offer when it
-  starts and holds it, in a mark of its own, until it returns. Nothing a
-  mark holds is freed.
+- **Every reader is protected.** The one call in each format that uses the
+  processor (VST3's `process()`, the Audio Unit's `Render`, LV2's `run()`)
+  adopts the newest offer when it starts and holds it, in a mark of its
+  own, until it returns. Nothing a mark holds is freed. A reset the host
+  asks for on another thread (VST3's `setProcessing(true)`, which hosts may
+  call while `process()` runs; the Audio Unit's `Reset`) only stores a
+  request, which the reader carries out before its next block (ROBUST-18),
+  so nothing else uses the processor at the same time.
 - **The host reads the new latency at once.** The offered processor's
   latency is what `getLatencySamples()` and `GetLatency()` report from the
   moment it is offered, and the host is told in the same control call
@@ -1368,11 +1282,10 @@ How each adapter meets the contract where its format differs:
   atom ports so the earlier ports keep their numbers, then `gain_mode`
   (PLUG-10, an enumeration of the three modes, also not automatic and
   expensive). `run()` hands Gain, Mix and the Gain mode to the processor on
-  every call. A new Gain mode is a worker request, one queued at a time as
-  for Latency: `work()` finds the estimate and gives it to the playing
-  filter (`update_gains()`); `activate()` finds it for a mode chosen while inactive, so a
-  restored session plays the estimate from its first frame. Without a
-  worker, Estimated plays the bound until the next activation. A new Latency while active is a worker
+  every call, and `run()` plays the new mode at once with the figure the
+  filter brought (PLUG-87). A new Gain mode is also a worker request, one
+  queued at a time as for Latency, whose `work()` logs it; `activate()`
+  logs a mode chosen while inactive. A new Latency while active is a worker
   request: `work()` builds a processor with it under the lock, as activation
   does, and offers it through an atomic pointer that `run()` takes at the
   start of its next call; the control side keeps the processor `run()` may

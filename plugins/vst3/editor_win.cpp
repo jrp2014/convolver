@@ -610,13 +610,7 @@ tresult PLUGIN_API Editor::removed() {
 void Editor::close_window() {
     if (!hwnd_)
         return;
-    // The tooltips belong to the host's top-level window, not the view (a
-    // child window cannot own one), so closing the view leaves them unless
-    // destroyed here (PLUG-67). A host that destroys its window first takes
-    // them with it, before the view's WM_DESTROY forgets them.
-    if (tips_ && IsWindow(tips_))
-        DestroyWindow(tips_);
-    forget_controls();
+    forget_controls(); // The tooltips too (PLUG-67).
     HWND window = hwnd_;
     hwnd_ = nullptr; // What the closing controls send no longer reaches the view.
     DestroyWindow(window);
@@ -652,7 +646,15 @@ void Editor::forget_controls() {
     box_ = {};
     reference_shown_ = false;
     shown_.reset();
-    tips_ = nullptr; // Destroyed by close_window(), or with the host's window.
+    // The tooltips belong to the host's top-level window, not the view (a
+    // child window cannot own one), so the view going leaves them unless
+    // destroyed here (PLUG-67): when the view is removed, and (ROBUST-18)
+    // when the host destroys a window between its top level and the view,
+    // which reaches the view's WM_DESTROY. A host that destroys its top-level
+    // window has destroyed them first, its owned windows.
+    if (tips_ && IsWindow(tips_))
+        DestroyWindow(tips_);
+    tips_ = nullptr;
 }
 
 tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {

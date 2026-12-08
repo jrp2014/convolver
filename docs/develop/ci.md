@@ -112,16 +112,6 @@ These still apply to new work:
   work's locked part. A failure forced in AudioToolbox, which the work then
   calls and which allocates now and then, most likely ended `au.adapter`
   once with an uncaught `std::bad_alloc` (FFT-7).
-- A render that starts just after a restore while active, in Estimated,
-  with the estimate not yet cached, takes it whenever the plug-in's own
-  search finds it
-  ([PLUG-74](plugin-contract.md#settings)), so two such renders can part at a block
-  the scheduler chooses: `lv2.adapter` did under load (CI-77). Compare them
-  only once the estimate is cached: activate an instance restored before
-  its activation first, which waits for it, and keep that instance until
-  the renders are done, as the figure cache lives in the plug-in's library,
-  which the host may unload with its last instance (`foreign_settings` in
-  `tests/lv2/adapter_tests.cpp`).
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -504,9 +494,10 @@ changed files cannot be listed still builds everything.
 
 ### When pull requests run the fuzz targets
 
-The fuzz workflow builds four libFuzzer targets and runs each for 60
-seconds, about 3 minutes on one Linux runner. Many code pull requests change
-nothing the targets read (about a third of the runs measured below), so a
+The fuzz workflow builds five libFuzzer targets and runs each for 60
+seconds, about 4 minutes on one Linux runner. Many code pull requests change
+nothing the targets read (about a third of the runs measured below, before
+ROBUST-18 added the host code the preset reader brings in, so fewer now), so a
 pull request runs them only when it changes what they are built from (CI-34,
 chosen by jrp on 18 November 2026):
 
@@ -516,8 +507,11 @@ chosen by jrp on 18 November 2026):
 - the sources compiled into the targets: the configuration and list parsers
   (`config.cpp`, `config_parse.cpp`), the audio reader (`sound_files.cpp`,
   `io.cpp`), the state decoder (`state.cpp`) and the headers they include,
-  among them `convolver/host.hpp`, and the engine, kernels and FFTW backend,
-  which the state decoder's call to `validate_configuration()` brings in;
+  among them `convolver/host.hpp`, the engine, kernels and FFTW backend,
+  which the state decoder's call to `validate_configuration()` brings in, and
+  the `.vstpreset` reader (`presets.cpp`, with the plug-in identities it
+  includes and the host code its object file brings in: `host.cpp`,
+  `host_log.cpp`, `host_report.cpp`, `host_processor.cpp` and the figure cache);
 - the build configuration: the top-level `CMakeLists.txt` and `cmake/`;
 - the fuzz workflow itself.
 
@@ -526,7 +520,7 @@ against the targets themselves: `llvm-dwarfdump --show-sources` lists every
 file compiled into them, and `ci_scope.py --fuzz-sources` fails if a
 repository file among them is missing from `FUZZED`, if a file the build
 wrote (a generated header, made from files `FUZZED` may not name) is among
-them without its name in `FUZZED_GENERATED`, or if any of the four harnesses
+them without its name in `FUZZED_GENERATED`, or if any of the five harnesses
 is missing from the list. A new dependency has to be added in a file already
 compiled in, so the pull request that adds it runs the workflow and fails
 there. `tests/ci_scope_tests.py` (in pre-commit)

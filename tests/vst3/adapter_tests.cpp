@@ -285,6 +285,41 @@ void edge_cases() {
                 "silence flags cut the tail or dropped flagged audio");
     // Only the left output, all zero, is flagged (VST3-10); the right holds the tail.
     require(output.silenceFlags == 1, "tail marked silent, or silent output not marked");
+    // ROBUST-18: setProcessing(true), which hosts may call on any thread,
+    // asks for a reset that the next block performs: an impulse at a
+    // block's end leaves its echo for the next block, and a reset asked for
+    // from another thread in between drops it. Then asked for over and over
+    // while blocks play, it resets between blocks, never inside one.
+    {
+        input.silenceFlags = 0;
+        left.fill(0);
+        left[511] = 1;
+        require(p.process(d) == kResultOk, "impulse before a reset");
+        std::thread starter([&] { p.setProcessing(true); });
+        starter.join();
+        left[511] = 0;
+        require(p.process(d) == kResultOk, "block after a reset");
+        require(std::all_of(out_left.begin(), out_left.end(), [](float v) { return v == 0; }) &&
+                    std::all_of(out_right.begin(), out_right.end(), [](float v) { return v == 0; }),
+                "the echo played on after setProcessing(true)");
+        std::atomic<bool> playing{true};
+        std::thread restarting([&] {
+            while (playing.load())
+                p.setProcessing(true);
+        });
+        bool finite = true;
+        for (int block = 0; block < 200; ++block) {
+            left[0] = 1;
+            finite = p.process(d) == kResultOk &&
+                     std::all_of(out_right.begin(), out_right.end(),
+                                 [](float v) { return std::isfinite(v) && std::abs(v) <= 1; }) &&
+                     finite;
+        }
+        playing.store(false);
+        restarting.join();
+        require(finite, "blocks played wrongly while setProcessing(true) came from another thread");
+        left[0] = 1;
+    }
     auto mismatch = saved;
     mismatch.configuration->sample_rate = 44100;
     MemoryStream wrong;
@@ -406,6 +441,30 @@ void edge_cases() {
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk &&
                 p.setActive(false) == kResultOk && p.getTailSamples() == 2 + latency_samples,
             "after a start at 96 kHz the tail is not the 48 kHz filter's in host samples");
+    // ROBUST-18: a host that terminates an active processor without
+    // deactivating it first stops it there, so a stray block afterwards is
+    // refused instead of reaching buses terminate() removed; initializing
+    // again gives the buses' own stereo layout, not the mono one before.
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    setup.sampleRate = 48000;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk &&
+                p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "mono start before terminate()");
+    require(p.terminate() == kResultOk, "terminate() while active");
+    left.fill(0);
+    left[0] = 1;
+    require(p.process(d) == kInvalidArgument, "a block after terminate() was played");
+    require(p.initialize(&context) == kResultOk, "initialize() after terminate()");
+    activate_audio_buses(p);
+    SpeakerArrangement in_layout = 0, out_layout = 0;
+    require(p.getBusArrangement(kInput, 0, in_layout) == kResultOk &&
+                p.getBusArrangement(kOutput, 0, out_layout) == kResultOk &&
+                in_layout == SpeakerArr::kStereo && out_layout == SpeakerArr::kStereo,
+            "initialize() after terminate() kept the old layout");
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "stereo start after initialize()");
+    require(p.process(d) == kResultOk, "a stereo block refused after initialize()");
+    p.setActive(false);
     p.terminate();
 }
 void multichannel() {
@@ -1546,6 +1605,19 @@ void status_and_log() {
                             : "No filter loaded. Load a Convolver preset.") &&
                 status() == convolver::HostStatus::no_filter,
             "status before activation");
+    // ROBUST-18: the current value as a float-keeping host passes it back
+    // reads as the explanation too, not as the value's name.
+    {
+        String128 text{};
+        const auto as_float =
+            static_cast<ParamValue>(static_cast<float>(c.getParamNormalized(status_id)));
+        std::string ascii;
+        if (c.getParamStringByValue(status_id, as_float, text) == kResultOk)
+            for (int i = 0; text[i]; ++i)
+                ascii += static_cast<char>(text[i]);
+        require(as_float != c.getParamNormalized(status_id) && ascii == shown(),
+                "the current status, rounded to float, read as its name: " + ascii);
+    }
     // Other values read as their names (a host asking how a value would read).
     String128 name{};
     require(c.getParamStringByValue(status_id, 0, name) == kResultOk && name[0] == 'A' &&
@@ -2528,14 +2600,11 @@ void gain_modes() {
     {
         const convolver::test_log::LogSince log(process_log);
         require(choose(GainMode::estimate), "Estimated not chosen");
-        // PLUG-74: Clip-safe's figure plays until the estimate, found on the
-        // processor's own thread, is ready; then the filter ramps to it.
-        require(contains(log.text(), "Gain mode set to Estimated: gain 0 dB (Clip-safe, until "
-                                     "the filter's estimate is found)."),
-                "Estimated not logged");
-        require(convolver::test_log::wait_for(log, "The filter's estimate is ready: gain ") &&
+        // PLUG-87: the estimate was found as the filter loaded, so the
+        // filter ramps to it at once and the log names it.
+        require(contains(log.text(), "Gain mode set to Estimated: gain ") &&
                     contains(log.text(), " dB (Estimated)."),
-                "the estimate's arrival not logged");
+                "Estimated not logged");
         require(std::abs(settle() - level(*figures.estimate_db)) < 1e-4,
                 "Estimated does not play the filter's estimate");
     }
@@ -2610,7 +2679,7 @@ void gain_modes() {
         convolver::HostState loud;
         loud.configuration = convolver::Configuration{
             48000, 1, 1, 0, {}, {}, {{std::vector<float>(4096, 1.f / 8), {{0, 1}}, {{0, 1}}}}};
-        const auto loud_figures = convolver::filter_gains(*loud.configuration, false);
+        const auto loud_figures = convolver::filter_gains(*loud.configuration);
         const double cut_db = -20 * std::log10(512.0);
         require(loud_figures.no_clipping_db &&
                     std::abs(*loud_figures.no_clipping_db - cut_db) < 1e-9 &&
@@ -2661,12 +2730,12 @@ void gain_modes() {
     c.terminate();
     p.terminate();
 }
-// PLUG-74: an activation, and a restore while active in offline processing
-// (an export), wait for Estimated's estimate, so the first blocks played
-// never depend on how long the search takes. The filter is 64 taps of 1/64,
-// as in gain_modes, followed by two seconds of faint noise that makes its
-// estimate take time to find, and the figure cache is emptied first, so the
-// search has to run.
+// PLUG-74, PLUG-87: an activation, and a restore while active in offline
+// processing (an export), play Estimated's estimate from the first blocks,
+// as it is found with the filter's other figures as the filter loads. The
+// filter is 64 taps of 1/64, as in gain_modes, followed by two seconds of
+// faint noise, and the figure cache is emptied first, so the figures are
+// found afresh.
 void estimate_waits() {
     using convolver::GainMode;
     convolver::HostState slow;
@@ -2749,8 +2818,7 @@ void estimate_waits() {
     const auto settings_text =
         " Settings: " + convolver::gain_words(*slow.settings, &figures) + ",";
     require(contains(activation_log, "Started at 48000 Hz, 1 in, 1 out") &&
-                contains(activation_log, settings_text) &&
-                !contains(activation_log, "until the filter's estimate is found"),
+                contains(activation_log, settings_text),
             "an activation in Estimated does not name the estimate it plays (\"" + settings_text +
                 "\"): " + activation_log);
     const auto offline = run(kOffline, before, true);
@@ -2765,8 +2833,8 @@ void estimate_waits() {
 // another thread (a failed getState() logs, as hosts autosave off the main
 // thread), held after taking the queue (writing_log_for_tests) until
 // setActive()'s own write_log() has begun. Before the fix that call found
-// the queue empty and returned with the line unwritten, as the estimator's
-// thread once made estimate_waits read an empty log on Windows.
+// the queue empty and returned with the line unwritten, as the estimate
+// search's thread once made estimate_waits read an empty log on Windows.
 namespace log_race {
 std::atomic<Processor*> instance{nullptr};
 std::atomic<bool> taken{false};

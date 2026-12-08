@@ -61,7 +61,6 @@
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "filter_file.hpp"
-#include "host_estimator.hpp"
 #include "host_log.hpp"
 #include "host_skipped.hpp"
 #include "playing_processor.hpp"
@@ -133,7 +132,7 @@ enum class RequestKind : std::uint32_t {
     file = 0,      // Load a filter file (numbered from 1).
     faults = 1,    // DIAG-1: log the faults run() saw; not answered.
     latency = 2,   // LV2-7: build a processor with the newest Latency; not answered.
-    gain_mode = 3, // PLUG-10: apply the newest Gain mode (Estimated's figure); not answered.
+    gain_mode = 3, // PLUG-10: apply the newest Gain mode; not answered.
 };
 struct Request {
     std::uint64_t generation = 0;
@@ -208,8 +207,7 @@ struct Instance {
     // one the newest processor was built with, or last failed to be.
     WorkerSetting<std::size_t> latency_setting{default_host_latency};
     // PLUG-10: the Gain mode, which run() plays as it is wanted; the settled
-    // value is the mode the control side last applied (found Estimated's
-    // figure for, and logged).
+    // value is the mode the control side last applied (and logged).
     WorkerSetting<GainMode> gain_mode_setting{GainMode::set};
     // work() calls in progress, which cleanup() waits for before the
     // instance goes (LV2-9): file requests, unlike the requests above, can
@@ -221,7 +219,7 @@ struct Instance {
     // call to record: its generation times two, plus one without a worker.
     std::atomic<std::uint64_t> dropped{0};
     // Set at cleanup, under the control lock: later answers do nothing, and
-    // work() and the estimate return at once (LV2-9: JUCE's host still works
+    // work() returns at once (LV2-9: JUCE's host still works
     // what it queued). Read without the lock only by work_response(), which
     // runs on the audio thread (PLUG-89: one flag where there were two).
     std::atomic<bool> stopping{false};
@@ -264,15 +262,6 @@ struct Instance {
     // run() muted the processor for a first load it refused, so a processor
     // it takes later must be muted too while nothing is installed.
     bool refused_mute = false;
-    // PLUG-74: Estimated's noise estimate, found on a thread of its own
-    // rather than in restore() (work() finds it in place: EstimatesInPlace;
-    // activate() waits for it). Stopped at
-    // cleanup() before the instance goes; declared after everything
-    // estimate_ready() uses, so it would go first anyway.
-    HostEstimator estimator{[this](const HostEstimateFound& found, const std::string& why) {
-        estimate_ready(found, why);
-    }};
-
     HostSettings settings() const noexcept {
         HostSettings s;
         s.gain_db = gain_db.load(std::memory_order_relaxed);
@@ -390,37 +379,6 @@ struct Instance {
         } catch (...) {
         }
     }
-    // PLUG-74, under the lock: starts `estimator`'s search for the estimate
-    // the accepted filter wants in Estimated, if any; says why it could not
-    // be found when no thread could start and finding it in place failed.
-    void search_estimate() noexcept {
-        const auto why = convolver::search_estimate(estimator, filter, [this] { return host(); });
-        if (!why.empty())
-            try {
-                log_error(estimate_not_found_line(why));
-            } catch (...) {
-            }
-    }
-    // PLUG-74, on `estimator`'s thread: the estimate it found for the filter
-    // `found` names (or why not), given to the newest processor in place if
-    // that filter still waits for it in Estimated, and logged.
-    void estimate_ready(const HostEstimateFound& found, const std::string& why) noexcept {
-        try {
-            const std::lock_guard lock(control);
-            if (stopping.load(std::memory_order_relaxed))
-                return;
-            const auto change = convolver::estimate_ready(filter, settings(), found, why,
-                                                          [this] { return host(); });
-            if (change.line.empty())
-                return;
-            update_status();
-            if (change.problem)
-                log_error(change.line);
-            else
-                log_note(change.line);
-        } catch (...) { // The lock failed: the next Gain-mode choice searches again.
-        }
-    }
     // ROBUST-7: a request that failed before its failure could be recorded
     // (memory ran out building the message) still fails a first load, which
     // plays silence rather than the unfiltered input.
@@ -516,7 +474,6 @@ LV2_Handle instantiate(const LV2_Descriptor* descriptor, double rate, const char
         return refuse("the sample rate must be a whole number of hertz from 1 to 768000 Hz.");
     try {
         auto p = std::make_unique<Instance>();
-        p->filter.find_estimates_later(true); // PLUG-74: p->estimator finds them.
         const auto& layout = identity::fixed_layouts[index];
         p->layout = {static_cast<int>(rate), static_cast<std::size_t>(layout.inputs),
                      static_cast<std::size_t>(layout.outputs)};
@@ -619,93 +576,34 @@ void record_activation_failure(Instance& p, const std::exception* error) noexcep
     p.filter.fail_activation(error); // Recorded even out of memory (ROBUST-9).
 }
 
-void pause_at(const Instance& p, WorkerPoint point) noexcept;
-
-// PLUG-10, under the control lock: applies the newest Gain mode. Estimated
-// finds the filter's figure if it has none (HostFilter::estimate, which
-// filters noise for a long filter) and, while active, gives it to the playing
-// filter in place, which keeps its history: run(), which plays the port's
-// mode, ramps to it. Returns the line that says so when the mode changed,
-// empty otherwise; the caller logs it (log_gain_mode()), then starts the
-// search for an estimate still wanted (Instance::search_estimate()). Never
-// throws.
+// PLUG-10, under the control lock: applies the newest Gain mode, which
+// run() plays from its port with the figure found when the filter was
+// accepted, ramping to it. Returns the line that says so when the mode
+// changed, empty otherwise. Never throws.
 GainModeChange choose_gain_mode(Instance& p) noexcept {
     const auto mode = p.gain_mode_setting.wanted.load(std::memory_order_relaxed);
-    const bool estimate = mode == GainMode::estimate;
-    const bool changed =
-        p.gain_mode_setting.settled.exchange(mode, std::memory_order_relaxed) != mode;
-    if (!changed && p.filter.estimating() == estimate)
+    if (p.gain_mode_setting.settled.exchange(mode, std::memory_order_relaxed) == mode)
         return {};
-    // DIAG-10 (jrp, 21 November 2026): the status port stays at Active while
-    // the estimate is found, as the filter plays on; the log says what is
-    // happening, as the other formats' Status text does. Only while a
-    // processor plays (not in activate(), which finds it before building
-    // one) and when there is an estimate to look for.
-    if (estimate && p.host() && p.filter.filter() && !p.filter.gains().estimate_db &&
-        !p.filter.gains().estimate_failed) {
-        try { // Best effort: out of memory for the line changes nothing else.
-            p.log_note("Finding the filter's estimate for Estimated; the filter plays at "
-                       "the Clip-safe gain until it is found.");
-        } catch (...) {
-        }
-        pause_at(p, WorkerPoint::estimating);
-    }
     auto chosen = p.settings();
     chosen.gain_mode = mode;
     // PLUG-64: the same change in every format.
-    auto change = change_gain_mode(p.filter, chosen, [&p] { return p.host(); });
+    auto change = change_gain_mode(p.filter, chosen);
     p.update_status();
     return change;
 }
 
-void log_gain_mode(Instance& p, const GainModeChange& change) noexcept {
+// PLUG-10, under the control lock: applies the newest Gain mode
+// (choose_gain_mode()) and logs it when it changed; in activate(), DIAG-23,
+// before the processor is built, so the line names the figure it plays
+// from its first frame. Never throws.
+void apply_gain_mode(Instance& p) noexcept {
+    const auto change = choose_gain_mode(p);
     if (change.line.empty()) // Out of memory for the line changes nothing else.
         return;
     if (change.problem)
         p.log_error(change.line);
     else
         p.log_note(change.line);
-}
-
-// PLUG-10, under the control lock, while active: applies the newest Gain
-// mode (choose_gain_mode()) and logs it when it changed. Never throws.
-void apply_gain_mode(Instance& p) noexcept {
-    log_gain_mode(p, choose_gain_mode(p));
-    p.search_estimate(); // PLUG-74: work() found it in place.
-}
-
-// DIAG-23, in activate(): the newest Gain mode, with Estimated's estimate
-// waited for (PLUG-74: from the figure cache, or the search a restore or
-// this call started, which finish_estimate() waits for, so a render never
-// depends on its timing), and a line that names the figure the activation
-// plays from its first frame. Logged only after the wait: an estimate
-// found then plays from the first frame, so a line built before it would
-// say Clip-safe's figure plays, which nothing ever does; and an estimate
-// waited for without a change of mode is said too, as estimate_ready()
-// would have said it had it come first. Never throws.
-void activate_gain_mode(Instance& p) noexcept {
-    auto change = choose_gain_mode(p);
-    const auto awaited = [&p] {
-        return p.filter.estimating() && p.filter.filter() && !p.filter.gains().estimate_db;
-    };
-    const bool waits = awaited();
-    p.search_estimate();
-    finish_estimate(p.estimator, p.filter);
-    if (waits && !awaited()) {
-        try { // Best effort: out of memory for the line changes nothing else.
-            auto chosen = p.settings();
-            chosen.gain_mode = p.gain_mode_setting.settled.load(std::memory_order_relaxed);
-            const auto& gains = p.filter.gains();
-            change.problem = !applied_gain_db(chosen, gains);
-            change.line =
-                change.line.empty()
-                    ? "The filter's estimate is ready: " + gain_words(chosen, &gains) + "."
-                    : gain_mode_line(chosen, gains, true);
-        } catch (...) {
-            change = {};
-        }
-    }
-    log_gain_mode(p, change);
 }
 
 void activate_locked(Instance& p) {
@@ -715,9 +613,7 @@ void activate_locked(Instance& p) {
     p.drop_processors();
     read_settings(p);
     const auto settings = p.settings();
-    // PLUG-10: Estimated's figure before the processor is built, so a restored
-    // session plays it from the first frame (activate() is not real-time).
-    activate_gain_mode(p);
+    apply_gain_mode(p);
     std::unique_ptr<HostProcessor> next;
     try {
         // A fresh processor: the filter plays from the first frame, its tail
@@ -892,7 +788,6 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     p.handled = std::max(p.handled, r.generation);
     p.update_status();
     p.note_list_entry();
-    p.search_estimate(); // PLUG-74: none wanted: work() found it in place.
     return Outcome::installed;
 }
 
@@ -934,26 +829,6 @@ void apply_latency(Instance& p) noexcept {
         change.problem ? p.log_error(change.line) : p.log_note(change.line);
 }
 
-// PLUG-74, under the control lock in work(): Estimated's estimate is found
-// in place, as before PLUG-74, rather than on `estimator`'s thread. work()
-// already runs off the host's audio and main threads, and while the host
-// renders offline it runs inside run(), so a render plays the estimate from
-// the block after the request whatever the figure cache holds.
-class EstimatesInPlace {
-  public:
-    explicit EstimatesInPlace(Instance& p) noexcept : p_(p) {
-        p_.filter.find_estimates_later(false);
-    }
-    ~EstimatesInPlace() {
-        p_.filter.find_estimates_later(true);
-    }
-    EstimatesInPlace(const EstimatesInPlace&) = delete;
-    EstimatesInPlace& operator=(const EstimatesInPlace&) = delete;
-
-  private:
-    Instance& p_;
-};
-
 // Counts a work() call in progress, for cleanup().
 class WorkCall {
   public:
@@ -993,7 +868,6 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
     if (r.kind == RequestKind::gain_mode) { // PLUG-10; no answer.
         try {
             std::lock_guard lock(p.control);
-            const EstimatesInPlace in_place(p);
             p.retire();
             if (!p.stopping.load(std::memory_order_relaxed))
                 apply_gain_mode(p);
@@ -1028,7 +902,6 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
         std::lock_guard lock(p.control);
         if (p.stopping.load(std::memory_order_relaxed))
             return LV2_WORKER_SUCCESS;
-        const EstimatesInPlace in_place(p);
         p.retire();
         try {
             const std::string path =
@@ -1131,6 +1004,27 @@ void request_file(Instance& p, const LV2_Atom* value) {
         refuse_request(p, generation, false);
 }
 
+// ROBUST-18: the value of `key` among the properties of an object that lie
+// in `bytes` from offset `first` to `last` (the end of the object's body),
+// or null, read only where every property up to it lies wholly inside the
+// object, whatever sizes the host's bytes claim (lv2_atom_object_get()
+// checks only where each property starts). It walks the host's buffer, not
+// the object's struct, as read_messages() does.
+const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::size_t last,
+                             LV2_URID key) noexcept {
+    std::size_t at = first;
+    while (at + sizeof(LV2_Atom_Property_Body) <= last) {
+        const auto* property = reinterpret_cast<const LV2_Atom_Property_Body*>(bytes + at);
+        const std::size_t length = sizeof(LV2_Atom_Property_Body) + property->value.size;
+        if (length > last - at)
+            return nullptr;
+        if (property->key == key)
+            return &property->value;
+        at += lv2_atom_pad_size(static_cast<std::uint32_t>(length));
+    }
+    return nullptr;
+}
+
 void read_messages(Instance& p) {
     if (!p.control_in)
         return;
@@ -1142,17 +1036,21 @@ void read_messages(Instance& p) {
     std::size_t at = sizeof(LV2_Atom_Sequence);
     while (at + sizeof(LV2_Atom_Event) <= end) {
         const auto* event = reinterpret_cast<const LV2_Atom_Event*>(bytes + at);
-        const std::size_t body_end = at + sizeof(LV2_Atom_Event) + event->body.size;
+        const std::size_t body_start = at + sizeof(LV2_Atom_Event);
+        const std::size_t body_end = body_start + event->body.size;
         if (body_end > end)
             break;
         at += sizeof(LV2_Atom_Event) + lv2_atom_pad_size(event->body.size);
-        if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type))
+        // ROBUST-18: an object too short for its own type is not read.
+        if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type) ||
+            event->body.size < sizeof(LV2_Atom_Object_Body))
             continue;
         const auto* object = reinterpret_cast<const LV2_Atom_Object*>(&event->body);
-        const LV2_Atom* property = nullptr;
-        const LV2_Atom* value = nullptr;
-        lv2_atom_object_get(object, u.patch_property, &property, u.patch_value, &value, 0);
+        const auto first = body_start + sizeof(LV2_Atom_Object_Body);
+        const LV2_Atom* property = object_value(bytes, first, body_end, u.patch_property);
+        const LV2_Atom* value = object_value(bytes, first, body_end, u.patch_value);
         const bool ours = property && property->type == u.urid &&
+                          property->size == sizeof(LV2_URID) &&
                           reinterpret_cast<const LV2_Atom_URID*>(property)->body == u.filter_key;
         if (object->body.otype == u.patch_set && ours && value &&
             (value->type == u.path || value->type == u.string))
@@ -1234,8 +1132,8 @@ void report_faults(Instance& p) {
 
 // Asks the worker to apply a newly chosen setting (WorkerSetting): LV2-7, a
 // processor with the new Latency; PLUG-10, the new Gain mode. Without a
-// worker, the next activation applies it (Estimated plays Clip-safe's figure
-// until then); a full queue is tried again in the next call.
+// worker, the next activation logs it (run() plays the new mode at once);
+// a full queue is tried again in the next call.
 template <class T> void request_setting(Instance& p, WorkerSetting<T>& setting, RequestKind kind) {
     if (!p.schedule || !p.playing || setting.queued.load(std::memory_order_acquire))
         return;
@@ -1371,7 +1269,6 @@ void cleanup(LV2_Handle handle) {
         // JUCE's host still works what it queued, on the freed instance.
         // With `stopping` set, such a call returns at once.
         wait_for_queued_requests(*p);
-        p->estimator.stop(); // PLUG-74: without the lock its search takes.
     } catch (...) {
     }
     delete p;
@@ -1497,8 +1394,8 @@ std::optional<HostState> read_state(Instance& p, const void* value, std::size_t 
     try {
         auto state = decode_host_state(std::span(static_cast<const std::byte*>(value), size));
         // The host restores the ports, which hold the settings: any a state
-        // carries (another format's, VST3's) must not decide the estimate or
-        // be applied (HostChange::settings).
+        // carries (another format's, VST3's) must not be applied
+        // (HostChange::settings).
         state.settings.reset();
         return state;
     } catch (const NewerHostState& e) {
@@ -1658,7 +1555,6 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         p.unfiltered.store(!p.filter.filter(), std::memory_order_release);
         p.refused_mute = false; // What run() refused no longer counts.
         status = LV2_STATE_SUCCESS;
-        p.search_estimate(); // PLUG-74: in Estimated, off restore()'s thread.
     } else {
         p.filter.fail_request(p.host());
         if (status == LV2_STATE_SUCCESS)

@@ -340,6 +340,14 @@ std::size_t encoded_host_state_size(const HostState& state) noexcept {
 std::vector<std::byte> encode_host_state(const HostState& state) {
     return encode_host_state(view_of(state));
 }
+bool storable_host_list(const HostList& list) {
+    try {
+        check_host_list(list, false);
+        return true;
+    } catch (const std::logic_error&) { // Also the engine's limits (std::length_error).
+        return false;
+    }
+}
 Advice host_state_size_error(const HostState& whole) {
     const auto state = view_of(whole);
     // PLUG-13: a fixed room for the settings is kept whether or not the

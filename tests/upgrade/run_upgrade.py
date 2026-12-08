@@ -51,6 +51,10 @@ import fixtures  # noqa: E402  (tests/plugins/fixtures.py: WAV helpers)
 
 TOLERANCE = 1e-5
 EPSILON = 2.0**-23  # Single-precision machine epsilon, for the report.
+# Gain mode Estimated's figure changed on purpose in PLUG-87 (jrp, 8 December
+# 2026: it may move by up to about 1 dB), so a state saved in Estimated plays
+# its release's audio at another level. The level may differ by this much.
+ESTIMATED_LEVEL_DB = 1.0
 
 
 def bound(expected):
@@ -61,6 +65,36 @@ def bound(expected):
     it, the PLUG-2 oracle's absolute tolerance applies.
     """
     return TOLERANCE * max(1.0, max((abs(v) for channel in expected for v in channel), default=0.0))
+
+
+def estimated(case):
+    """True when the case's state was saved in Gain mode Estimated."""
+    return case.get('settings', {}).get('gain_mode') == 1.0
+
+
+def at_release_level(label, actual, expected):
+    """actual scaled to expected's level, and a line saying by how much, or a failure.
+
+    For a state saved in Gain mode Estimated, whose figure PLUG-87 changed:
+    one gain, the least-squares fit over every channel, must be within
+    ESTIMATED_LEVEL_DB, and the audio it scales must then meet the usual
+    bound, so anything but the level still fails.
+    """
+    across = sum(a * e for x, y in zip(actual, expected) for a, e in zip(x, y))
+    power = sum(e * e for y in expected for e in y)
+    if not math.isfinite(across):
+        return actual, None  # compare names the sample that is not finite.
+    if power == 0.0 or across <= 0.0:
+        return None, f'{label}: no level to compare in Gain mode Estimated'
+    ratio = across / power
+    level = 20.0 * math.log10(ratio)
+    if abs(level) > ESTIMATED_LEVEL_DB:
+        return (
+            None,
+            f'{label}: {level:+.2f} dB from the release in Gain mode Estimated, more than {ESTIMATED_LEVEL_DB} dB',
+        )
+    print(f'{label}: Gain mode Estimated, {level:+.2f} dB from the release; compared at its level')
+    return [[a / ratio for a in x] for x in actual], None
 
 
 def normal_flags(flags):
@@ -341,6 +375,11 @@ def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=Non
         # The latency port is what hosts compensate, so a change is audible
         # in a session even when the aligned audio matches.
         return f'{label}: reported {text.strip()!r}; the release reported latency {case["latency"]}'
+    if estimated(case):
+        actual, failure = at_release_level(label, actual, expected)
+        if failure:
+            return failure
+        exact = False
     return compare(label, actual, expected, exact, worst_seen)
 
 
@@ -391,7 +430,12 @@ def check_au(folder, case, render, block, work, worst_seen, renders=None):
     failure = check_prefix(label, rendered, latency, bound(expected))
     if failure:
         return failure
-    return compare(label, [channel[latency:] for channel in rendered], expected, exact=False, worst_seen=worst_seen)
+    actual = [channel[latency:] for channel in rendered]
+    if estimated(case):
+        actual, failure = at_release_level(label, actual, expected)
+        if failure:
+            return failure
+    return compare(label, actual, expected, exact=False, worst_seen=worst_seen)
 
 
 def check_prefix(label, rendered, latency, limit):

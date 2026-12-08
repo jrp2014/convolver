@@ -60,15 +60,13 @@ struct HostSettings {
 // filter: estimate_attenuation()'s noise_attenuation_db and
 // worst_case_attenuation_db, applied as they are (never clamped to the Gain
 // range). 0 dB for what plays without a filter (identity or silence).
-// The bound only adds up the taps, so it is always found; it is absent only
-// when it exceeds the largest float, as the CLI's --gain-db no-clip refuses.
-// The estimate filters noise for ten filter lengths, which takes time for a
-// long filter, so HostFilter finds it only while Estimated is chosen; it is
-// absent until then, and when the noise peaks beyond the largest float
+// HostFilter finds both when it accepts a filter (PLUG-87: the estimate in
+// closed form, so it takes about as long as the bound). The bound is absent
+// only when it exceeds the largest float, as the CLI's --gain-db no-clip
+// refuses; the estimate only when the noise peaks beyond the largest float
 // (estimate_failed), as --gain-db auto refuses. The noise peak is never above
-// the bound, so a filter whose estimate failed has no bound either (FFT-5).
-// Where the estimate is absent, Estimated plays the bound instead, which is
-// never louder; where the bound is absent too, the filter plays silence.
+// the bound, so a filter whose estimate failed has no bound either (FFT-5),
+// and plays silence in either mode.
 struct FilterGains {
     std::optional<double> estimate_db = 0.0;
     std::optional<double> no_clipping_db = 0.0;
@@ -81,19 +79,17 @@ struct FilterGains {
 };
 // PLUG-52, DIAG-31: whether a filter's bound (`peak`, the largest sum of
 // absolute taps) is more than 21 dB over its gain for steady noise (`noise`),
-// which one pass over the taps finds, unlike the estimate. The estimate's
+// which kernel_sums() finds in its pass over the taps. The estimate's
 // noise peaks about 9 dB over that gain, so this is about 12 dB between the
 // estimate and the bound. A 2 s reverb at unity energy: bound +42.5 dB,
 // Estimated -8.9 dB.
 bool bound_far_above_music(double peak, double noise) noexcept;
-// Control thread: the figures for this filter, the estimate only when
-// `estimate` is set. Never throws for a figure it cannot compute: that figure
-// is absent.
-FilterGains filter_gains(const Configuration&, bool estimate = true);
+// Control thread: the figures for this filter. Never throws for a figure it
+// cannot compute: that figure is absent.
+FilterGains filter_gains(const Configuration&);
 // The gain in decibels that plays under `settings` with these figures: the
 // Gain setting (clamped to its range) in Manual mode, the filter's figure
-// otherwise (the bound for an absent estimate); absent when the filter plays
-// silence.
+// otherwise; absent when the filter plays silence.
 std::optional<double> applied_gain_db(const HostSettings&, const FilterGains&) noexcept;
 const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-safe".
 // DIAG-28 (jrp, 4 December 2026): the Gain mode parameter's value names, as
@@ -253,6 +249,13 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
 Advice host_state_size_error(const HostState&);
+// ROBUST-18: whether `list` is one a saved state can hold, as
+// encode_host_state() checks it: 2 to max_list_entries entries with
+// increasing positions, a filter each, valid labels and configurations.
+// HostFilter::load refuses any other list before reading it. Throws only
+// what running out of memory throws: a configuration past the engine's
+// limits (std::length_error) is one a state cannot hold either.
+bool storable_host_list(const HostList&);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
 HostState decode_host_state(std::span<const std::byte>);
@@ -638,8 +641,7 @@ std::string fault_message(const HostFaultReport&);
 // (docs/develop/plugin-contract.md#scope-of-each-change).
 struct HostChange {
     // The settings to apply: the request's own when it holds them, none to
-    // leave them as they are. The load has already found the estimate their
-    // Gain mode needs. A format whose state always restores its settings
+    // leave them as they are. A format whose state always restores its settings
     // fills in its defaults before the load (VST3-4).
     std::optional<HostSettings> settings;
     // The state's bypass, for restored state; none for a chosen file. Only
@@ -661,28 +663,6 @@ struct HostActivation {
     // when nothing in the list fits or no list is kept.
     std::optional<std::size_t> entry;
     bool true_stereo = false;
-};
-
-// PLUG-74: what HostFilter::estimate_wanted() gives a background search for
-// a filter's noise estimate: the filter, shared and immutable, and the
-// figures already found for it, which the search caches with the estimate.
-struct HostEstimateSearch {
-    std::shared_ptr<const Configuration> filter;
-    std::uint64_t identity = 0, keyed = 0; // The figure cache's key (PERF-47).
-    double peak = 0, noise = 0;
-    std::size_t tail = 0;
-    bool silent = false;
-    FilterGains gains;
-};
-// PLUG-74: what a search found for one filter: the figure cache's key and
-// the estimate's figures (estimate_db, or estimate_failed). The search hands
-// it straight to the instance that asked (HostFilter::estimate_found()), so
-// delivery never depends on the cache still holding it: the cache keeps only
-// the last few filters, and others may push it out meanwhile.
-struct HostEstimateFound {
-    std::uint64_t identity = 0, keyed = 0;
-    std::optional<double> estimate_db;
-    bool estimate_failed = false;
 };
 
 // Control side of the shared adapter contract, for every plug-in format
@@ -753,55 +733,13 @@ class HostFilter {
     std::size_t filter_tail() const noexcept {
         return current_.tail;
     }
-    // PLUG-10: filter_gains() of filter(), found when it was accepted (the
-    // estimate once found while estimating()); 0 dB for both without one.
-    // Accepting the same filter again keeps them, finding only an estimate
-    // newly needed (PLUG-39).
+    // PLUG-10: filter_gains() of filter(), found when it was accepted; 0 dB
+    // for both without one. Accepting the same filter again keeps them
+    // (PLUG-39).
     // HostPlayback carries them to the processor.
     const FilterGains& gains() const noexcept {
         return current_.gains;
     }
-    // PLUG-10: whether load() finds the noise estimate, which Estimated needs
-    // and which takes time for a long filter. Adapters set it while their
-    // gain mode is Estimated, with estimate(); a load that brings settings
-    // sets it from their Gain mode as it is accepted. Turning it on
-    // also finds the estimate of the filter already accepted (control thread;
-    // filters noise, may throw std::bad_alloc) and then calls `apply` with
-    // the new figures, for the adapter to pass to the playing filter with
-    // HostProcessor::update_gains(), which keeps its engine and history (a
-    // replacement would restart it, silent for the filter's delay). gains()
-    // changes only after `apply` returns: if anything throws, the estimate is
-    // not kept, and choosing Estimated again finds it again. Returns whether
-    // it applied new figures: false when gains() did not change, or when no
-    // filter plays (none accepted, or it does not suit the host), and then
-    // `apply` is not called.
-    bool estimate(bool on, const std::function<void(const FilterGains&)>& apply = {});
-    bool estimating() const noexcept {
-        return estimating_;
-    }
-    // PLUG-74: with this on, load() and estimate() take an estimate not yet
-    // found only from the process's figure cache (PERF-47) and leave the
-    // search to the adapter's HostEstimator (portable/host_estimator.hpp),
-    // so the host's thread does not wait for it; meanwhile gains() has no
-    // estimate, so Estimated plays the Clip-safe figure. Off (the default),
-    // they find it in place. Every in-tree adapter turns it on.
-    void find_estimates_later(bool on) noexcept {
-        later_ = on; // Search policy alone changes no report field.
-    }
-    // PLUG-74: what a search for filter()'s estimate needs, while
-    // estimating() and filter() has neither an estimate nor a failed one;
-    // empty otherwise. May throw std::bad_alloc (it copies the figures).
-    std::optional<HostEstimateSearch> estimate_wanted() const;
-    // PLUG-74: after a search: estimate(true, apply) if estimating() and the
-    // estimate of filter() is now in the cache; false, changing nothing,
-    // otherwise (another filter was accepted meanwhile, Manual or Clip-safe
-    // was chosen, or the cache no longer holds it).
-    bool estimate_found(const std::function<void(const FilterGains&)>& apply = {});
-    // PLUG-74: the same with what a search found: taken as it is when it is
-    // filter()'s estimate (identity and keyed hash) and still wanted, and
-    // cached again; otherwise from the cache, as above.
-    bool estimate_found(const HostEstimateFound& found,
-                        const std::function<void(const FilterGains&)>& apply = {});
     // PLUG-22, PLUG-39 step 4: a name kept apart from the filter's state
     // (VST3's controller state), offered with the identity of the filter it
     // names (filter_identity()). A name shows only while its filter plays:
@@ -917,15 +855,13 @@ class HostFilter {
     // decided from `request.kind` and the
     // state; the install callback receives what to play, which for a
     // request holding the filter already playing says so
-    // (HostPlayback::playing), and passes it to HostProcessor::play(). A
-    // request bringing settings finds the estimate their Gain mode needs and
-    // sets estimating() from it as it is accepted. Checks on the state itself always run, including
-    // that it fits the saved-state limit (PLUG-12), so whatever is accepted can be saved. Checks
-    // against the host run when `host` is given (its configuration is known); `install` then
-    // receives what to play and may throw to reject, or throw SupersededRequest to abandon the
-    // request with nothing recorded or changed (a newer request has arrived). Without `host`,
-    // well-formed state is accepted and checked at activation. On rejection this records the error,
-    // keeps the accepted filter (a failed initial load if there was none) and throws
+    // (HostPlayback::playing), and passes it to HostProcessor::play(). Checks on the state itself
+    // always run, including that it fits the saved-state limit (PLUG-12), so whatever is accepted
+    // can be saved. Checks against the host run when `host` is given (its configuration is known);
+    // `install` then receives what to play and may throw to reject, or throw SupersededRequest to
+    // abandon the request with nothing recorded or changed (a newer request has arrived). Without
+    // `host`, well-formed state is accepted and checked at activation. On rejection this records
+    // the error, keeps the accepted filter (a failed initial load if there was none) and throws
     // std::invalid_argument with an explanation, or std::bad_alloc when memory runs out even for
     // that; failed() is set before anything is allocated for the record (ROBUST-7). A transaction:
     // everything kept is built before `install` is called and nothing after it throws, so `install`
@@ -979,11 +915,9 @@ class HostFilter {
     // Allocates nothing, so it cannot fail.
     void activate(HostActivation&&) noexcept;
     // EDGE-1: before a start, makes filter() the entry of list() that a start
-    // under `host` plays, with its figures (an estimate any instance found
-    // since taken from the cache), so that the adapter can finish that
-    // entry's estimate before the first block (finish_estimate()) and then
-    // start(), which chooses the same entry. Changes nothing without a list
-    // or when no entry fits. May throw std::bad_alloc, changing nothing.
+    // under `host` plays, with its figures, before start(), which chooses the
+    // same entry. Changes nothing without a list or when no entry fits. May
+    // throw std::bad_alloc, changing nothing.
     void choose_entry(const HostLayout& host);
     // PLUG-61: every adapter's processor start, for a host start or a new
     // Latency. Builds the processor for what activation(host) finds, sets
@@ -1057,30 +991,16 @@ class HostFilter {
         // PERF-47: the figure cache's keyed hash of `filter`, beside identity.
         std::uint64_t keyed = 0;
         bool silent = false; // filter_plays_silence()
-        // Every figure of `filter`, gains() with the estimate only when
-        // `estimating` (control thread; may throw std::bad_alloc). Taken from
-        // the process's figure cache when this filter has been accepted
-        // before, by any instance.
-        // PLUG-74: an estimate not in the cache is found only when `search`.
-        // PERF-61: `nonfinite_path` is the first path of `filter` holding a
-        // nonfinite tap, or its path count for none, as detail::filter_key()
-        // found it; validating `filter` then reads no taps again.
-        void find_figures(std::size_t nonfinite_path, bool estimating, bool search = true);
-        // The noise estimate's figures into `gains`, from the cache when any
-        // instance has found them (control thread; may throw std::bad_alloc).
-        // PLUG-74: found otherwise only when `search`; returns whether
-        // `gains` now has them.
-        bool find_estimate(FilterGains& gains, bool search = true) const;
+        // Every figure of `filter` (control thread; may throw
+        // std::bad_alloc). Taken from the process's figure cache when this
+        // filter has been accepted before, by any instance. PERF-61: `nonfinite_path` is the first
+        // path of `filter` holding a nonfinite tap, or its path count for none, as
+        // detail::filter_key() found it; validating `filter` then reads no taps again.
+        void find_figures(std::size_t nonfinite_path);
     };
-    // estimate()'s last step: `gains`, with the estimate, become current_'s,
-    // given to `apply` first unless the filter plays silence; whether it was.
-    bool take_estimate(const FilterGains& gains,
-                       const std::function<void(const FilterGains&)>& apply);
     std::size_t max_channels_;
     AcceptedFilter current_;
-    bool estimating_ = false; // estimating()
-    bool later_ = false;      // find_estimates_later()
-    HostRequest accepted_;    // The request that supplied current_.filter (or the saved failure).
+    HostRequest accepted_; // The request that supplied current_.filter (or the saved failure).
     // offer_name(): the name offered last, and the identity of its filter.
     struct OfferedName {
         std::string name;
@@ -1160,9 +1080,7 @@ class HostFilter {
     std::uint64_t list_identity_ = 0;
     // The figures for `filter`: those of a filter this instance holds
     // already when equal in full, else found (find_figures()).
-    AcceptedFilter figures_for(std::shared_ptr<const Configuration> filter, bool estimating) const;
-    // A new estimate for current_ kept for the same filter in entries_ too.
-    void remember_gains() noexcept;
+    AcceptedFilter figures_for(std::shared_ptr<const Configuration> filter) const;
     // The fault records, apart from the state: why the newest request was
     // refused (or the saved failure it restored), and why the last start
     // does not play, present exactly while state_.start() is not plays.
@@ -1230,9 +1148,8 @@ inline constexpr std::size_t max_status_text = 127; // VST3's String128, less it
 // with no filter the text names choosing one before a preset (PLUG-33).
 // `latency_in_use`: the latency the processor plays at, where the adapter
 // knows it; when it differs from settings.latency, the Latency chosen is not
-// in use yet, and the line says so (DIAG-10). The line also says when Estimated
-// is chosen and the filter has no estimate, so Clip-safe's gain plays, or
-// when the filter has no gain figure at all and plays silence.
+// in use yet, and the line says so (DIAG-10). The line also says when the
+// filter has no gain figure for the Gain mode and plays silence.
 // The status alone, in the order host_status() gives it (PLUG-39 step 4): a
 // load failure (Mismatch instead for a filter that waits for settings that
 // suit it, HostFilter::waits_for_settings()), then a fault (unless a failed
@@ -1368,10 +1285,9 @@ class HostProcessor {
     // plays at its own figure, so the crossfade covers the change.
     void set_gain_mode(GainMode) noexcept;
     // PLUG-10, control thread, serialized with replace() and publish(): new
-    // figures for the filter published last (or built with), such as its
-    // noise estimate found after it was published. Its engine keeps playing with its history, so
-    // nothing is interrupted; the gain ramps like a Gain change. Does not
-    // allocate or block.
+    // figures for the filter published last (or built with). Its engine keeps playing with its
+    // history, so nothing is interrupted; the gain ramps like a Gain change. Does not allocate or
+    // block.
     void update_gains(const FilterGains&) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // `playback` whose `playing` says HostFilter found its filter to be the
