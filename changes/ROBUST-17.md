@@ -6,9 +6,10 @@
 - Audio Unit (ROBUST-17): a render Convolver refuses while it runs (its
   input not connected or not fetched, missing or too many buffers, more
   frames than the host set up, buffers that do not match the output
-  format, or an output bus it does not have) now shows Audio fault, as VST3's refused calls do since
-  ROBUST-16, and the Convolver log says how often and what the last one
-  held; before, the render failed with Status and the log as in a good run.
+  format, or an output bus it does not have) now shows Audio fault, as
+  VST3's refused calls do since ROBUST-16, and the Convolver log says how
+  often and what the last one held; before, the render failed with Status
+  and the log as in a good run.
   See [Status and the Convolver log](../docs/use/plugins.md#status-and-the-convolver-log).
 - Audio Unit and LV2 (ROBUST-17): the Convolver log says, with how often,
   when the host sent audio while the plug-in was not running (the Audio

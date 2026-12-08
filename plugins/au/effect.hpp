@@ -426,7 +426,8 @@ class Effect final : public ausdk::AUBase {
     // the host could not pull, no buffer list or more than max_channels
     // buffers) and the Audio Unit SDK's, which it answers before Render
     // (more frames than the slice, buffers that do not match the output
-    // format, or a bus the unit does not have), seen by render_entry(). A
+    // format, a bus the unit does not have, or a call without its time
+    // stamp or buffer list), seen by render_entry(). A
     // render with no processor (not initialized) has nothing to count it as
     // a fault: `skipped_` counts it.
     enum RenderRefusal : std::int32_t {
@@ -436,6 +437,7 @@ class Effect final : public ausdk::AUBase {
         refused_frames,
         refused_format,
         refused_bus,
+        refused_incomplete,
     };
     std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},

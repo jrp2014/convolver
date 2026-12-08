@@ -256,6 +256,10 @@ std::string Effect::observe_faults(bool now) noexcept {
                                     std::to_string(refused_bus_.load(relaxed)) +
                                     "; Convolver has only bus 0.");
                 break;
+            case refused_incomplete:
+                add_line(lines, "The last render it refused came without its time stamp or "
+                                "buffer list.");
+                break;
             default:
                 break;
             }

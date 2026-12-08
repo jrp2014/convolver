@@ -683,11 +683,13 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
 OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
                               const AudioTimeStamp* time, UInt32 bus, UInt32 frames,
                               AudioBufferList* data) noexcept AUSDK_RTSAFE {
-    // As the SDK's AUBase dispatch finds its instance (ComponentBase.h).
+    // As AudioUnitSDK 1.4.0's AUMethodRender (AUPlugInDispatch.cpp) does,
+    // which a newer SDK may change: compare when updating it. The instance
+    // as its AUInstance() finds it (ComponentBase.h).
     auto& e = *reinterpret_cast<Effect*>( // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         &static_cast<ausdk::AudioComponentPlugInInstance*>(self)->mInstanceStorage);
-    if (!time || !data) { // The SDK's answer, counted as a render with no buffers.
-        e.refuse_render(e.playing_.hold<0>().get(), refused_buffers, frames, 0, 0);
+    if (!time || !data) { // The SDK's answer, counted as a refusal too.
+        e.refuse_render(e.playing_.hold<0>().get(), refused_incomplete, frames, 0, 0);
         return kAudio_ParamError;
     }
     AudioUnitRenderActionFlags none{};
@@ -701,12 +703,11 @@ OSStatus Effect::render_entry(void* self, AudioUnitRenderActionFlags* flags,
     // is free to hold here.
     const auto held = e.playing_.hold<0>();
     auto* const host = held.get();
-    if (host && bus != 0)
-        e.refuse_render(host, refused_bus, frames, 0, data->mNumberBuffers, result, bus);
-    else if (host && frames > e.GetMaxFramesPerSlice())
-        e.refuse_render(host, refused_frames, frames, 0, data->mNumberBuffers, result);
-    else
-        e.refuse_render(host, refused_format, frames, 0, data->mNumberBuffers, result);
+    // Told apart by DoRender's answer, which follows the order of its checks.
+    const auto why = result == kAudioUnitErr_TooManyFramesToProcess ? refused_frames
+                     : result == kAudioUnitErr_InvalidElement       ? refused_bus
+                                                                    : refused_format;
+    e.refuse_render(host, why, frames, 0, data->mNumberBuffers, result, bus);
     return result;
 }
 
