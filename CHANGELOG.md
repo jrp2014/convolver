@@ -52,6 +52,39 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Changed
 
+- Plug-ins and command line (PERF-8): Apple's FFT and the built-in Ooura
+  FFT hand their spectra straight to the convolution engine in the layout
+  it uses, instead of rearranging them twice on every transform. Output is
+  bit-identical. On a GitHub macOS runner the Mac plug-ins' engine took
+  about 4.5% less time per frame (7.4% with the other audio path change in
+  this release, PERF-7); Linux and Windows plug-ins, which use PFFFT, are
+  unchanged.
+- Plug-ins (PERF-7): the audio path checks the host's samples once instead
+  of twice, keeps them in one buffer for each channel all the way through
+  the engine, works out its Gain, Mix and bypass shares once per callback
+  when nothing is ramping, and notes which outputs it left silent while
+  writing them, so the VST3 and Audio Unit plug-ins no longer read their
+  whole output again to tell the host. Output is bit-identical. On a Linux
+  machine (FFTW, AVX2), a stereo 65,536-tap filter at 64-frame callbacks
+  took about 8% less time per frame, a 4,096-tap one at 256 frames about
+  10% less, and a 6-in, 6-out 65,536-tap matrix at 512 frames about 7% less.
+- Diagnostics (PERF-7): the "filter failed while processing" fault is gone.
+  The engine could only fail on input the plug-in had already checked, so
+  it never happened; the other three kinds of Audio fault are unchanged.
+- Plug-ins (PERF-50): a filter replaced while audio plays (a new choice or
+  a reload) is freed within about 25 ms of its crossfade's end, in every
+  format and with the window closed. Before, it stayed allocated
+  until the host saved the project or another filter loaded: about 45 MiB
+  for a 30-second stereo reverb. Closing the plug-in waits for it only
+  when it is the last instance and a filter is being freed at that moment.
+- VST3 (ROBUST-19): a problem line that repeats the last line logged under
+  another request number, such as the same refusal or the same restored
+  failed load, is left out of the Convolver log, as the Audio Unit already
+  did, so a host that retries the same preset does not push the useful
+  lines out of Copy diagnostics. The line that says what a request loaded
+  is no longer logged when it repeats the last line exactly, which needs
+  the same request number; a note under a new number is still logged each
+  time.
 - Gain mode Auto (Estimated) and `--gain-db auto` (PLUG-87): the noise
   estimate is worked out from the filter's taps and spectrum instead of by
   filtering one run of noise, so it takes milliseconds instead of seconds
@@ -235,6 +268,137 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Host testing (HOST-15): the Mac smoke test of a release is one guided
+  script in the repository, [`scripts/mac_smoke.sh`](scripts/mac_smoke.sh),
+  run once per release with the candidate run's ID; it takes the previous
+  release from GitHub, so it no longer needs a new copy for each release.
+  It replaces the per-release smoke scripts and the 0.18 live-session
+  helper kept outside the repository, and covers the four installer host
+  results a release needs, the previous release's project reopened, a
+  configuration list following 48 and 96 kHz and a six-channel track
+  (EDGE-1), three REAPER runs from one command, the first while `auval`
+  runs in another process (ROBUST-16's load), and last Mismatch and a
+  refused file. It starts an empty
+  Convolver log, keeps it with the results and checks it for Audio fault.
+  `tests/mac_smoke_tests.py` checks in pre-commit that every example it
+  names exists and that the Status and window texts it asks about are
+  still the plug-ins' own. See
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
+- Host testing (HOST-15): the host-testing page leads with that smoke test,
+  then the steps in each first host, each host's common journey first and
+  its corner cases last. The REAPER steps add a list that follows the
+  host's format (step 8) and Auto (Estimated); the wrong host rate now comes
+  before the refused file, so it shows Mismatch. The Audacity and GarageBand
+  steps for a preset at another rate say that the host's preset menu keeps
+  it and plays silence (Mismatch, since PLUG-84), and GarageBand's adds a
+  file refused in the window. A short section gives the repeat runs for
+  ROBUST-16 on their own. The status page's checks left follow the new
+  step numbers. See [steps in each first host](docs/develop/host-testing.md#smoke-test-in-each-first-host).
+- PERF-8: `RealFft::forward_split(to, scale)` and `inverse_split(re, im)`
+  (`portable/fft.hpp`) read and write the engine's split spectra (all real
+  parts, then all imaginary parts), bit-identical to `forward()` then the
+  kernels' deinterleave and to interleaving into `sum()` then `inverse()`.
+  Accelerate serves them from `vDSP_fft_zrip`'s split halves, Ooura
+  transforms `time()` in place (the engine refills it before every
+  transform); PFFFT and FFTW split their interleaved output
+  (`split_spectrum`, `join_spectrum`), and FFTW keeps its plans so saved
+  wisdom still matches. `native.fft` checks every backend's split entry
+  points bit for bit. The evidence is in
+  [Accelerate by default](docs/develop/fft-backends.md#accelerate-by-default-on-macos):
+  compare Mac builds with `tests/native/benchmarks/compare_engines.py` in
+  one job, as two workload runs on different macOS runners differed by
+  far more than the change.
+- PERF-7: `detail::process_checked` (`include/convolver/engine.hpp`) runs
+  the engine on one buffer for each channel without `Engine::process`'s
+  checks; a null input channel, or no input at all, is silence, never
+  scanned. `HostProcessor` uses it, so its `try` and `HostFaults::processing_failure`
+  are gone, and `HostProcessor::silent_outputs()` gives the outputs the last
+  call wrote only zeros to, which the VST3 adapter's `mark_silence` and the
+  Audio Unit's `Render` now use. New checks: `native.engine`'s
+  `planar_entry` (bit for bit against `Engine::process`, in every oracle
+  layout) and the silent outputs in `native.host`'s `unequal_channels`.
+- PERF-50: `HostProcessor::Reclaimer` (`portable/host_processor.cpp`) is one
+  thread for the loaded library that frees the filters the processors'
+  audio threads retire. A publication that leaves a filter to retire wakes
+  it, only if audio plays (a filter published while none does is retired
+  at the first callback and freed by the next publication or `collect()`,
+  as before); it looks every 25 ms until that processor has nothing more
+  to retire (publications, less those replaced while pending, equal
+  retirements) or its host stops it (`reset()`), and returns when it
+  watches none. It takes retired filters under its lock and frees them
+  outside it, so a publication, or the destruction of any processor but
+  the last, never waits for the freeing (FFTW's planner lock included). The last living processor
+  joins it, so no thread outlives the library; at exit or unload it ends
+  for good even with processors alive (it lives in static storage and is
+  never destroyed, so a processor destroyed later still finds it). No
+  worker request is involved, so LV2's close cannot wait for one, which
+  reverted #424. If the thread cannot start, `collect()` frees them as
+  before. New: `HostProcessor::has_retired()`; `native.host`'s
+  `retired_filters_freed` checks that a replaced filter is freed without
+  `collect()`, also after a reset mid-crossfade, and that closing straight
+  after a replacement, with audio stopped, does not wait; `native.host.exit`
+  quits with a processor alive and a filter still to free. Cost:
+  `lv2.lifecycle`, which loads the plug-in library about 24,000 times and
+  starts the thread in about 6,000 of them, took 12.8–13.2 s in a Release
+  build on the Linux cloud VM against 11.0–11.6 s without the thread (start
+  and join about 40 and 65 µs each). The test's old "about as long as
+  before" goal is not met, and needs jrp's acceptance.
+- Plug-ins (ROBUST-19): log lines are built by the logging call itself,
+  from a string or a callable (`detail::log_text()`, `HostLines`), which
+  drops a line that cannot be built because memory ran out. The adapters'
+  call sites lose most of their own try blocks (VST3's processor from 23 to
+  8, the Audio Unit's three sources from 28 to 19, LV2's from 35 to 25), and
+  new code cannot forget the guard. VST3 and the Audio Unit queue lines
+  under a leaf lock and write them after the control lock is released; CI-87's ordering
+  (a call that returns has its own lines in the file) moved with it.
+- Tests (ROBUST-19): `native.host_instance` fails every allocation while
+  lines are built and queued, and checks that logging returns, drops the
+  line and goes on.
+- Plug-ins (PLUG-90): one instance core for VST3 and the Audio Unit,
+  `HostInstance` in `portable/host_instance.hpp`. It holds the filter, the
+  playing processor, the host settling and the log lines, and takes the
+  steps each adapter wrote out by hand: a start and stop, a request
+  installed or refused, faults explained, and a new Latency or Gain mode.
+  The adapters keep only their SDK's calls, threads and notifications, so a
+  fix to one of those steps lands once. LV2, whose configuration is fixed
+  and whose host has its own log, shares the log-line builder only. No
+  change to sound, saved state or identities. Small changes in order:
+  in the Audio Unit's Latency work, faults found while showing a new bypass
+  are now logged after the Latency and Gain-mode lines of the same run, not
+  before them, and a new Gain mode announces the status change even when
+  its line ran out of memory; a failed Audio Unit state save now writes the fault lines
+  queued with it; VST3's deactivation records the stop before it drops the
+  processor, and publishes latency and tail after a failed start too.
+- Tests (PLUG-90): `native.host_instance` drives the core in the order the
+  formats call it: a start and stop, an accepted and a refused request, a
+  start that cannot build its processor, and faults explained once. Of
+  the formats' own suites, only `vst3.adapter`'s log-race test changed: it
+  holds the shared queue's writing step (`HostLines::writing_for_tests`)
+  instead of the processor's own. A start that fails with an exception
+  other than running out of memory has no case here yet.
+- Decisions log (DOC-80): the 54 entries that were carried out or wholly
+  replaced by 1.0 (the version steps and preview cuts before it, the
+  runtime freeze and its lifting, the first preview's scope and gates,
+  PLUG-39's step decisions and the order of work leading to 1.0) moved
+  unchanged to the [superseded decisions](docs/archive/releases/2026-11-20-superseded-decisions.md#carried-out-or-replaced-by-10),
+  and the log says such entries move there. See
+  [decisions](docs/project/decisions.md).
+- TODO (DOC-80): the 48 items finished from 5 to 8 December 2026 moved
+  to the [archive](docs/archive/todo/2026-12-08-done-items.md), and the
+  summary and execution priorities describe the work after 1.0. See
+  [TODO](TODO.md#execution-priorities).
+- Status page (DOC-80): each host check and feature row keeps the
+  published 1.0.0's result, or the newest where 1.0.0 did not run a step;
+  the older packages' results, the signed Mac candidate runs and the
+  earlier responsiveness runs moved unchanged to a
+  [dated record](docs/archive/releases/2026-12-08-earlier-host-results.md).
+  See [status](docs/project/status.md).
+- Guides (DOC-80): the index, the README, the user and developer guides,
+  `AGENTS.md` and the scripts index say package and release where they
+  still said preview package or spoke of work before 1.0, and the
+  releasing guide says the short smoke test stands for releases after 1.0
+  until jrp decides otherwise. See
+  [production gates](docs/develop/releasing.md#production-gates).
 - Plug-ins (ROBUST-18): `PlayingProcessor` now has one reader in every
   format; VST3's `starting_reader` is gone. `HostFilter::load()` refuses a
   list that a saved state could not hold (`storable_host_list()`, the same

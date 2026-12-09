@@ -818,3 +818,28 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
+
+- [x] **HOST-15 — The live-session helper in the repository.** 8 December
+  2026: as the guided release smoke test, `scripts/mac_smoke.sh`, with
+  `tests/mac_smoke_tests.py`
+  ([host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **PERF-8 — Split spectra straight from the FFT.** 8 December 2026,
+  #589: split forward and inverse entry points on `RealFft`, used by the
+  engine; bit-identical; 4.5% less time per frame with Accelerate on a
+  GitHub macOS runner, 2–7% with Ooura on Linux
+  ([FFT contract](docs/develop/fft-backends.md#selection-and-contract)).
+- [x] **PERF-7 — One input check on the plug-in audio path.** 8 December
+  2026, #589: one check of the host's samples, planar buffers through the
+  engine, steady-state shares computed once, silent outputs noted while
+  mixing; bit-identical, 7–10% less time per frame in the callback benchmark
+  ([processing data flow](docs/develop/architecture.md#processing-data-flow)).
+- [x] **PERF-50 — Free a replaced filter's engine soon after its crossfade.**
+  8 December 2026, #589: one shared thread frees retired filters within
+  about 25 ms of each crossfade's end, in every format, without making a
+  close wait ([architecture](docs/develop/architecture.md#invariants-to-preserve)).
+- [x] **ROBUST-19 — One never-throwing log path.** 8 December 2026, PR #591
+  ([plug-in diagnostics](docs/develop/plugin-diagnostics.md#status-and-log)).
+- [x] **PLUG-90 — One instance core for the plug-in formats.** 8 December
+  2026, PR #591 ([architecture](docs/develop/architecture.md#components-and-source-of-truth)).
+- [x] **DOC-80 — Audit and tighten the project documentation.**
+  8 December 2026 ([documentation guide](docs/develop/documentation.md)).
