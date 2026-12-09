@@ -66,16 +66,22 @@ pre-commit runs it whenever the file changes.
   how often it happened. In VST3 and the Audio Unit, a call that does not
   match the host's own setup shows Audio fault ([a plug-in plays
   silence]({docs}/troubleshooting.md#a-plug-in-plays-silence)).
-- A mono filter on several channels is prepared once and shared, which
-  loads a 30-second mono reverb on a 7.1 track in about half the time with
-  43% less memory (on a Linux machine). Many instances playing at small buffers spread their
-  costliest moments apart, cutting the slowest callbacks by a third to a
-  half.
+- Faster and leaner: the audio path does each step once per callback,
+  which cut the time per frame by 7 to 10% on a Linux machine and by
+  about 7% in the Mac plug-ins, with bit-identical output. A mono filter
+  on several channels is prepared once and shared, which loads a
+  30-second mono reverb on a 7.1 track in about half the time with 43%
+  less memory (on a Linux machine). A filter replaced while audio plays is
+  freed within about 25 ms of its crossfade instead of at the next save
+  (about 45 MiB for a 30-second stereo reverb). Many instances playing at
+  small buffers spread their costliest moments apart, cutting the slowest
+  callbacks by a third to a half.
 - Fixes: a VST3 reset from another thread during playback, a VST3 crash
   when a host shut the plug-in down without stopping it and then sent
   audio, VST3's Status showing a generic word in hosts that keep
   parameters as 32-bit floats (such as Ardour), LV2 reading past a damaged host message, a Windows window's
-  tooltip left behind, closing the Mac window during a slider drag breaking
+  tooltip left behind, the same VST3 problem line repeated in the
+  Convolver log when a host retried a preset, closing the Mac window during a slider drag breaking
   the host's undo, and the command line spoiling an existing output file,
   or leaving a new one behind, when libsndfile refused its speaker map.
 - The guides say where the Windows installer puts each file, and how to
