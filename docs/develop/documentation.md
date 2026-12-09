@@ -106,6 +106,8 @@ On pages in `docs/use/`:
   not match" belongs here; which test checks it belongs in [testing](testing.md).
   A quantitative performance, accuracy or comparative claim is the exception:
   it links its evidence ([current claims](#current-claims-and-dated-evidence)).
+- Lead with what a capable reader needs, and keep elementary steps short or
+  in a part they can skip, so nobody has to wade through basics to reach it.
 - End each how-to with how to tell it worked and where to look if it did not.
 - Aim for fewer than about 150 lines; a longer page is usually two tasks.
 - Name another program only where Convolver works with it, such as the

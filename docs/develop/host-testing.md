@@ -209,6 +209,13 @@ copies it): each line names the version, format, instance and host, and says
 what was loaded, how the host started the plug-in and why anything failed.
 Keep private audio out of reports. Use the supplied synthetic examples.
 
+Commands for jrp go in blocks he can paste into an interactive zsh: no `#`
+comments and no unbalanced quotes, because zsh treats a `#` as text and an
+apostrophe in a comment leaves it waiting for the closing quote. Put the
+explanation in the prose around the block. Where a command-line run or an
+automated test shows the same thing as a step in a host's window, give that
+instead ([while working](workflow.md#while-working)).
+
 <a id="smoke-test-for-an-unsigned-preview"></a>
 <a id="smoke-test-for-a-preview"></a>
 

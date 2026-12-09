@@ -40,9 +40,10 @@ Follow `docs/develop/workflow.md`. In short:
   read-only: no branch, commit or GitHub post unless the person asks, except
   the independent review of an open pull request. Host testing records what
   was observed. Only a change gets a branch and the rules below.
-- One TODO item (or a tightly coupled group) per branch. Open a **draft pull
-  request titled with the ID** as soon as you start; that is the claim. Check
-  open pull requests for the ID first.
+- One TODO item (or a tightly coupled group) per branch, and fewer, larger
+  pull requests rather than many small ones, since each full CI run takes
+  long. Open a **draft pull request titled with the ID** as soon as you
+  start; that is the claim. Check open pull requests for the ID first.
 - Keep the **handoff note** in the pull request description current, and push
   at every stopping point: cloud sessions are discarded without warning.
   Push the final commit while still a draft and mark it ready once, and
@@ -58,12 +59,16 @@ Follow `docs/develop/workflow.md`. In short:
   **independent review** by someone who did not write the change
   ([which changes](docs/develop/workflow.md#which-changes-need-one)). Wording
   findings never block or start another round.
+- Call a pull request green only after listing its jobs by name on the
+  latest commit ([merging](docs/develop/workflow.md#merging-and-afterwards)).
 - jrp merges. Never merge, approve, push to `main` or move tags.
 
 The procedures, for any agent, are these sections of the workflow guide.
-Claude Code sessions reach the same sections through two repository skills,
-`todo-item` (start, resume, hand over or finish an item) and `review-change`
-(the independent review), which only link to them; the link check covers
+Claude Code sessions reach the same sections through three repository
+skills, `todo-item` (start, resume, hand over or finish an item),
+`review-change` (the independent review) and `release` (the
+[releasing guide](docs/develop/releasing.md)'s steps for a release), which
+only link to them; the link check covers
 `.claude/skills/`, so a renamed section fails in pre-commit.
 
 | Task | Section |
@@ -98,7 +103,7 @@ whole.
 | Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md). For unattended REAPER comparisons, reuse the [private profile and batched jobs](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb) |
 | Candidates and release packages | [Releasing](docs/develop/releasing.md#candidates) |
 | Change documentation | [One home for each topic](docs/develop/documentation.md#one-home-for-each-topic), [writing rules](docs/develop/documentation.md#writing-rules) |
-| What jrp has decided | [Decisions](docs/project/decisions.md), and any **Decisions:** section in `changes/` not yet folded in |
+| What jrp has decided | Search [decisions](docs/project/decisions.md) for the topic (it is long: read the entries you find, not the whole page), and any **Decisions:** section in `changes/` not yet folded in |
 
 ## Build and test
 
