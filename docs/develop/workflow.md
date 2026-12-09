@@ -89,6 +89,10 @@ repository; recording a review's or a host test's results in it is a change.
   Later pushes run only what changed since the last full run that passed
   ([CI-53](ci.md#drafts-and-later-pushes)), so a prose fix to a code
   pull request no longer rebuilds everything.
+- **Check that each push started its runs,** and report any failure where
+  the work is discussed when you first see it, naming the commit and whether
+  a later one fixes it. No runs usually means the pull request conflicts
+  with `main`.
 - **Run `pre-commit run --all-files` before every push,** draft commits
   included; stage any files it changed and run it again until it passes. jrp
   sees every red CI run. Never bypass the Git hook with `--no-verify`.
@@ -143,45 +147,31 @@ repository; recording a review's or a host test's results in it is a change.
 
 ## Full CI runs
 
-A full run, on every platform, is what a pull request waits for: GitHub runs
+A full run, on every platform, is what a pull request waits for. GitHub runs
 at most five macOS jobs at once across the account
-([CI triggers](ci.md#ci-triggers)), and a full run cancelled part-way
-has spent its minutes for nothing. These five rules (DOC-32, CI-90) aim at
-one full run on the commit you intend to merge, and at keeping the runners
-busy while work waits.
+([CI triggers](ci.md#ci-triggers)), and a full run cancelled part-way has
+spent its minutes for nothing. These five rules (DOC-32, CI-90) aim at one
+full run on the commit you intend to merge, with the runners kept busy.
 
-1. **Push the final commit while the pull request is still a draft.** Then
-   mark it ready once (rule 2). Don't mark it ready first and push a known
-   follow-up a minute later. Pushing and marking ready are separate
-   workflow triggers (`synchronize` and `ready_for_review`), so doing them
-   close together isn't atomic: the push cancels the full run that marking
-   ready started. Marking ready seconds after a push can go wrong the other
-   way too: on 6 December 2026 the draft's run cancelled the full one
-   (pull request #562). So wait until the push's runs have started before
-   marking ready, and if the full runs were cancelled all the same, re-run
-   them; they are the latest commit's. The aim is one full run on the
-   intended commit, not zero cancelled draft jobs.
+1. **Push the final commit while the pull request is still a draft, then
+   mark it ready once.** Pushing and marking ready are separate workflow
+   triggers (`synchronize` and `ready_for_review`), so a push just after
+   marking ready cancels the full run, and marking ready seconds after a
+   push can let the draft's run cancel it (pull request #562). Wait until
+   the push's runs have started before marking ready; if the full runs
+   were cancelled all the same, re-run them.
 2. **Mark a pull request ready as soon as its final commit is pushed and
-   reviewed; don't count pull requests.** GitHub queues every job and
-   starts it when a runner frees up, so a finished pull request held back
-   as a draft leaves runners idle that it could have used, and the work
-   still has to run later. Only the five macOS runners queue for long: in
-   22 hours of 5 and 6 December 2026, with 25 merges and three tags' runs,
-   all five were busy for 35% of the minutes that had any job queued or
-   running, while Windows jobs waited at most 5.5 minutes, and most of the macOS queue built up with two or fewer
-   pull requests in full CI
+   reviewed; don't count pull requests.** GitHub queues every job, so a
+   finished pull request held back as a draft only leaves runners idle
    ([the measurement](../archive/reviews/2026-12-06-ci-throughput.md)).
-   **The one exception is a release or tag run.** While its macOS jobs are
-   queued, jrp is waiting for its candidates: hold back a pull request that
-   needs more than one Mac until those jobs have started. A pull request
-   asks, for example, for none when it runs only Lint, one when it changes
-   only portable code (the Apple silicon VST3 job) or only one plug-in
-   format's files, two when only the candidates build, three when it
-   changes other code, such as the build configuration or a core file one
-   platform alone builds, and five with the candidates
-   ([CI triggers](ci.md#ci-triggers) has the full list). To list this
-   repository's macOS jobs waiting or running, with the branch each is for
-   (jobs in the account's other repositories take slots too):
+   **The exception is a release or tag run:** while its macOS jobs are
+   queued, hold back a pull request that needs more than one Mac until they
+   have started. A pull request needs no Mac when it runs only Lint, one
+   when it changes only portable code or one plug-in format's files, two
+   when only the candidates build, three for other code, and five with the
+   candidates ([CI triggers](ci.md#ci-triggers) has the full list). To list
+   this repository's macOS jobs waiting or running (jobs in the account's
+   other repositories take slots too):
 
    ```sh
    for s in queued in_progress; do
@@ -192,46 +182,38 @@ busy while work waits.
    done
    ```
 
-3. **Group fixes when they belong in the same review**, as a
-   [tightly coupled group](#kinds-of-task). A shared code path or regression
-   test is a good reason to group; a shared deadline alone isn't.
-   Keep one commit and one [change fragment](#change-fragments) for each TODO
-   item, and name every ID in the pull request.
+3. **Prefer fewer, larger pull requests, grouped by what belongs in the same
+   review.** Each full run takes long, so don't split work into many small
+   pull requests; weigh the risk of what you group. A shared code path or
+   regression test is a good reason to group; a shared deadline alone
+   isn't. Keep one commit and one [change fragment](#change-fragments) for
+   each TODO item, and name every ID in the pull request.
 4. **Retry the failed job once, on the current commit, for a recognised
-   flake.** Check the failure signature first. If it differs or recurs,
-   investigate rather than retrying to green. Keep the failed attempt linked,
-   as the [retry policy](ci.md#intermittent-failures) already provides.
+   flake:** one whose signature an open TODO item or upstream issue names
+   as unfixed. Check the signature first; if it differs or recurs,
+   investigate rather than retrying to green. Keep the failed attempt
+   linked ([retry policy](ci.md#intermittent-failures)).
 5. **Keep scope-based CI.** Changes to documentation only, or to scripts jrp
-   runs by hand, take the Lint-only path when they are eligible
+   runs by hand, take the Lint-only path when eligible
    ([documentation-only pull requests](ci.md#documentation-only-pull-requests),
-   [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format)).
-   For a script, that path should still run its focused tests: give a new
-   hand-run script's tests a hook in Lint's pre-commit. A ready pull request
-   that changes only portable code runs the Linux jobs and one Mac, the
-   Apple silicon VST3 job; `main`'s post-merge run tests the other platforms
-   ([portable code](ci.md#portable-code-on-a-ready-pull-request)). Its local
-   sanitizer run stands in for them, so **record that run in the pull
-   request**: the command, the CTest result and, for a DSP change, the worst
-   oracle error. The scope is decided file by file, so a change inside a
-   platform branch of a portable file (`#ifdef _WIN32`, `__APPLE__` or
+   [pull requests for one plug-in format](ci.md#pull-requests-for-one-plug-in-format));
+   give a new hand-run script's tests a hook in Lint's pre-commit. A ready
+   pull request that changes only portable code runs the Linux jobs and the
+   Apple silicon VST3 job, and `main`'s post-merge run tests the other
+   platforms ([portable code](ci.md#portable-code-on-a-ready-pull-request)).
+   Its local sanitizer run stands in for them, so **record that run in the
+   pull request**: the command, the CTest result and, for a DSP change, the
+   worst oracle error. The scope is decided file by file, so a change inside
+   a platform branch of a portable file (`#ifdef _WIN32`, `__APPLE__` or
    `_MSC_VER`) is not seen: before marking such a pull request ready, start
-   that platform's workflows by hand on the branch and link the runs in the
-   pull request.
+   that platform's workflows by hand on the branch and link the runs.
 
-The project keeps the free runners: the Pro plan keeps the same five-macOS
-limit ([CI triggers](ci.md#ci-triggers)). It aims to spend fewer
-macOS runner-minutes instead (CI-82;
-[the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
-
-Most macOS time goes to `main`'s post-merge runs, not to pull requests (53%
-against 34% in that measurement). A merge of documentation alone that lands
-while the previous merge's run is still going runs every workflow again
-(CI-91), so it helps to merge documentation once that run has finished.
-
-CI-59 checks whether the rules help by the macOS runner-minutes spent on
-cancelled full runs, not by the number of red or cancelled entries: a
-superseded draft and a nearly finished macOS matrix are very different
-costs.
+Most macOS time goes to `main`'s post-merge runs (53% against 34% for pull
+requests in that measurement), so merging documentation after the previous
+merge's run has finished saves a full re-run (CI-91). CI-59 judges these
+rules by the macOS runner-minutes spent on cancelled full runs, and CI-82
+aims to spend fewer macOS minutes
+([the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
 
 ## Handoff note
 
@@ -402,7 +384,10 @@ Report only problems you can point to in the diff, with file and line.
   invariant, and a failure names what broke. Exact audio reproduction
   qualifies ([how to compare audio](ci.md#intermittent-failures));
   incidental metadata, such as a time stamp a library writes into a file,
-  does not.
+  does not. A retired test names the surviving case that catches the
+  same defect through the same interface at the same point of failure; for
+  a tricky regression, that case has been run once against the old faulty
+  revision.
 - [ ] **Claims:** commands and results in the description match what was run;
   "passes" means it was run, on the stated platform. Check affected product
   claims against their source evidence and current behaviour, including the
@@ -448,6 +433,14 @@ approve or merge; jrp does that.
 
 - jrp reviews and merges. Agents never merge, approve, push to `main`, or
   move tags.
+- Before calling a pull request green, list its jobs by name on the head
+  commit: a draft's runs show success while the macOS, Windows and Audio
+  Unit jobs were skipped.
+
+  ```sh
+  gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.conclusion) \(.name)"'
+  ```
+
 - CI must be green on the final commit. A workflow that carried an earlier
   commit's passed result forward
   ([CI-53](ci.md#drafts-and-later-pushes)) counts as green: its `scope`
