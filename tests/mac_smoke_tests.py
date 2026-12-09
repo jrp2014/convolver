@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Tests for scripts/mac_smoke.sh (HOST-15) without a Mac.
+
+The script runs only on jrp's Mac, once per release, and a wrong file name
+or a stale Status text costs him a run, so these check in pre-commit what
+can be checked anywhere: that every packaged example and first-use file it
+names exists, that the Status and window texts it asks about are still the
+plug-ins' own, and how it starts against stand-ins for the Mac tools.
+"""
+
+import os
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / 'scripts' / 'mac_smoke.sh'
+TEXT = SCRIPT.read_text(encoding='utf-8')
+
+# Texts the script asks jrp to read in Status or Convolver's window, each as
+# the plug-in sources spell it (the window's ellipsis written as three dots).
+PLUGIN_TEXTS = (
+    'No filter loaded',
+    'Active',
+    'Mismatch',
+    'Audio fault',
+    'Sample rate',
+    'Channels',
+    'Could not load',
+    'and the host runs at ',
+    'List entry',
+    'Technical details',
+    'Choose Filter',
+    'Choose File...',
+    'Copy Diagnostics',
+    'Auto (Estimated)',
+)
+
+
+def plugin_sources():
+    text = [
+        path.read_text(encoding='utf-8', errors='replace')
+        for folder in ('portable', 'plugins', 'include')
+        for path in (ROOT / folder).rglob('*')
+        if path.suffix in {'.cpp', '.hpp', '.h', '.mm'}
+    ]
+    return '\n'.join(text).replace('…', '...')
+
+
+class ScriptText(unittest.TestCase):
+    def test_bash_parses_it(self):
+        subprocess.run(['bash', '-n', str(SCRIPT)], check=True)
+
+    def test_packaged_examples_it_names_are_generated(self):
+        generator = (ROOT / 'scripts' / 'release' / 'generate_examples.py').read_text(encoding='utf-8')
+        rates = re.search(r'for rate in \(([^)]*)\)', generator).group(1)
+        kinds = re.search(r'for kind in \(([^)]*)\)', generator).group(1)
+        generated = {
+            f'{kind}-{rate}-{layout}'
+            for rate in re.findall(r'\d+', rates)
+            for kind in re.findall(r"'(\w+)'", kinds)
+            for layout in ('mono', 'stereo')
+        }
+        named = set(re.findall(r'\b(?:identity|echo|repeat)-\d+-(?:mono|stereo)\b', TEXT))
+        self.assertTrue(named, 'the script names no packaged example')
+        self.assertLessEqual(named, generated, f'not generated: {sorted(named - generated)}')
+
+    def test_first_use_files_it_names_exist(self):
+        for relative in (
+            'first-use/stereo/filter.cfg',
+            'first-use/stereo/input.wav',
+            'first-use/stereo/expected.wav',
+            'first-use/formats/formats.txt',
+            'first-use/formats/input.wav',
+            'first-use/formats/expected.wav',
+            'host-audio/transients-48000-stereo.wav',
+            'host-audio/generate.py',  # Makes the package's 44.1 kHz copy.
+        ):
+            name = relative.split('/')[-1]
+            if relative.startswith('host-audio/'):
+                name = 'transients-'
+            self.assertIn(name, TEXT)
+            self.assertTrue((ROOT / 'examples' / relative).is_file(), relative)
+
+    def test_list_entries_it_asks_about_are_in_formats_txt(self):
+        entries = (ROOT / 'examples/first-use/formats/formats.txt').read_text(encoding='utf-8').split()
+        for asked in ('stereo/filter.cfg', 'stereo-96000.cfg', 'crossover/filter.cfg'):
+            self.assertIn(asked, TEXT)
+            self.assertTrue(any(entry.endswith(asked) for entry in entries), asked)
+
+    def test_status_and_window_texts_are_the_plugins_own(self):
+        sources = plugin_sources()
+        for text in PLUGIN_TEXTS:
+            self.assertTrue(text.strip() in TEXT, f'the script no longer asks about {text!r}')
+            self.assertTrue(text in sources, f'the plug-ins no longer say {text!r}')
+
+    def test_parts_run_in_the_order_the_header_gives(self):
+        parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)
+        self.assertEqual(sorted(set(parts)), list('ABCDEFGHIJ'))
+        first = [parts.index(letter) for letter in 'ABCDEFGHIJ']
+        self.assertEqual(first, sorted(first))
+
+
+class StartWithStandIns(unittest.TestCase):
+    """Runs the script's start with stand-ins for the Mac's own tools."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin = self.tmp / 'bin'
+        self.bin.mkdir()
+        self.home = self.tmp / 'home'
+        self.home.mkdir()
+        self.stand_in('sw_vers', 'echo 26.0')
+        self.stand_in('defaults', 'exit 1')
+        self.stand_in('sysctl', 'echo stand-in')
+        self.stand_in('gh', 'echo v1.2.2')
+
+    def stand_in(self, name, body):
+        path = self.bin / name
+        path.write_text(f'#!/bin/sh\n{body}\n', encoding='utf-8')
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+    def run_script(self, *arguments):
+        environment = dict(os.environ, HOME=str(self.home), PATH=f'{self.bin}{os.pathsep}{os.environ["PATH"]}')
+        return subprocess.run(
+            ['bash', str(SCRIPT), *arguments],
+            check=False,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def candidates(self, version):
+        folder = self.tmp / 'run'
+        for machine in ('arm64', 'x86_64'):
+            (folder / f'candidate-macos-{machine}').mkdir(parents=True)
+            base = folder / f'candidate-macos-{machine}'
+            (base / f'macos-{machine}-candidate.json').write_text(
+                f'{{"version": "{version}", "source_commit": "abc123", "assets": [], "platform": {{}}}}',
+                encoding='utf-8',
+            )
+            for suffix in ('pkg', 'zip'):
+                (base / f'Convolver-{version}-macos-{machine}.{suffix}').write_bytes(b'')
+        return folder
+
+    def test_refuses_a_folder_without_both_candidates(self):
+        result = self.run_script(str(self.tmp / 'empty'))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Both Mac candidates are needed', result.stdout)
+
+    @unittest.skipUnless(pathlib.Path('/usr/bin/python3').exists(), 'the script reads receipts with /usr/bin/python3')
+    def test_asks_for_previous_when_the_candidate_is_already_the_latest_release(self):
+        result = self.run_script(str(self.candidates('1.2.2')))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Give the published release before 1.2.2 as the third argument (PREVIOUS)', result.stdout)
+        self.assertIn("the latest published release is '1.2.2'", result.stdout)
+
+    @unittest.skipUnless(pathlib.Path('/usr/bin/python3').exists(), 'the script reads receipts with /usr/bin/python3')
+    def test_takes_the_latest_release_as_previous_by_default(self):
+        # The run goes on to the Mac-only checks, which fail here without
+        # pausing (no terminal); only what it chose as PREVIOUS matters.
+        for name in (
+            'pkgutil',
+            'xcrun',
+            'xattr',
+            'spctl',
+            'unzip',
+            'curl',
+            'arch',
+            'sudo',
+            'installer',
+            'killall',
+            'open',
+            'auval',
+            'pkill',
+            'lipo',
+            'codesign',
+        ):
+            self.stand_in(name, 'exit 1')
+        log = self.tmp / 'run' / 'smoke-log.txt'
+        self.run_script(str(self.candidates('1.3.0')), '')
+        self.assertIn('Candidate 1.3.0, commit abc123; previous release 1.2.2', log.read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

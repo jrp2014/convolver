@@ -250,6 +250,8 @@ ARDOUR_WORKFLOWS = {'vst3', 'lv2'}
 MANUAL = (
     'scripts/reaper_check.py',
     'tests/reaper_check_tests.py',
+    'scripts/mac_smoke.sh',
+    'tests/mac_smoke_tests.py',
     'scripts/benchmarks/compare_reaverb.py',
     'scripts/benchmarks/reaverb.lua',
     'tests/compare_reaverb_tests.py',

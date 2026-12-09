@@ -111,7 +111,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
-| **HOST-15** | The live-session helper as a script in `scripts/` | The next Mac live session that uses it |
 | **CI-59** | Whether the [full CI rules](docs/develop/workflow.md#full-ci-runs) helped | The fortnight to 12 December 2026 |
 | **CI-85** | Whether running only Linux and one Mac on ready portable pull requests (CI-84) costs more than it saves | A few weeks of pull requests under it, from 6 December 2026 |
 | **PLUG-83** | Its follow-ups, PLUG-84 to PLUG-89 | Each of them done or decided |
@@ -175,7 +174,7 @@ Media Foundation items are parked by owner decision instead.
   as out of scope until users ask.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
-  4) on the published 1.0.0's files, with REAPER step 11's check that a file
+  4) on the published 1.0.0's files, with REAPER step 9's check that a file
   chosen in the window adds no undo entry (from VST3-17), then Windows hosts. **Done when**
   each check passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
@@ -204,15 +203,6 @@ Media Foundation items are parked by owner decision instead.
   REAPER finding comes from one of these, as the refused preset that reset
   Latency to 0 in jrp's live session of 22 November 2026 did, or before a
   release whose changes touch them; one addition per run on jrp's Mac.
-- [ ] **HOST-15 — The live-session helper in the repository.** The Mac
-  live sessions use a shell helper kept outside the repository: it installs
-  a build, makes test audio and filters plain on the level meters, compares
-  host exports and bundles the evidence. **Worth doing when** the next live
-  session uses it and shows which steps still earn their place (jrp,
-  28 November 2026). **Done when** those steps are a script in `scripts/`
-  with a test, without the installer for the old 0.14.0 baseline, reusing
-  the repository's audio generators where they fit; the kit used in earlier
-  sessions stays as it was.
 - [ ] **HOST-17 — Host checks from what reverb users report.** Five
   difficulties that user reports and vendor guidance repeat (jrp's review of
   0.22.17, 29 November 2026; the sources are in the pull request that added
@@ -614,7 +604,8 @@ and the owner's decision its row names, and keeps its
   and adds the first-use example, `examples/first-use/formats/`.
   **Remains:** jrp's REAPER check of a list on his Mac, as the
   [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10)
-  describes. The main feature after 1.0
+  describes: part F of the [smoke test](docs/develop/host-testing.md#smoke-test-for-a-release),
+  or step 8 of the [REAPER steps](docs/develop/host-testing.md#reaper-vst3). The main feature after 1.0
   (jrp, 6 December 2026), in step 1 of the
   [order after 1.0](#order-after-10), for native-rate playlists and tracks
   whose input or output counts change.
