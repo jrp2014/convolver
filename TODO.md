@@ -69,6 +69,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
+| **ROBUST-20** | Stop the shared freeing thread from hanging a Windows host that unloads the library with an instance left alive, with a Windows test | A hang PERF-50 introduced, though only with a host that leaks an instance; small, and Windows CI can test it |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -382,6 +383,20 @@ upstream, or state support in FFmpeg's `lv2` filter
   block size, and on reopening whether Convolver is enabled or offline,
   whether the track or item is muted, and the item's source. A repeat
   should show which, if any, applied.
+- [ ] **ROBUST-20 — Unloading the Windows library with an instance left
+  alive could hang.** Since PERF-50 (#589) one shared thread frees replaced
+  filters, and the last processor to close joins it. When a host unloads
+  the library (`FreeLibrary`) while it has leaked an instance with a replaced
+  filter still waiting to be freed, the static closer joins that thread from
+  `DLL_PROCESS_DETACH`, under the loader lock, and the thread cannot end
+  without that lock, so the host hangs (found in an outside review of
+  v1.2.7, 9 December 2026). At process exit Windows has already ended the
+  thread, and hosts that close every instance first are not affected.
+  One way: the thread holds a reference to its own module and ends with
+  `FreeLibraryAndExitThread`, so the library stays loaded until the thread
+  runs out of work, and the closer stops waiting for it on Windows.
+  **Done when** a Windows test loads the plug-in, leaks an instance during
+  a filter change and unloads the library without hanging.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
