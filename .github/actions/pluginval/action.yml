@@ -58,7 +58,15 @@ runs:
         fi
         archive=$(sed -n 's/^archive=//p' "$record")
         version=$(sed -n 's/^version=//p' "$record")
-        (cd "$directory" && unzip -q -o "$archive")
+        # CI-94: the Windows image of 7 December 2026 (20261207) has no
+        # unzip in Git Bash; Python's zipfile unpacks there, where no
+        # executable bit is needed. Linux and macOS keep unzip, which keeps
+        # the bit.
+        if command -v unzip > /dev/null; then
+          (cd "$directory" && unzip -q -o "$archive")
+        else
+          (cd "$directory" && "$python" -m zipfile -e "$archive" .)
+        fi
         test -x "$directory/$executable"
         {
           echo 'available=true'
