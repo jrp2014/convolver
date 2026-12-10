@@ -69,6 +69,9 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
+| **AU-22** | Find why GarageBand's sandbox refuses a filter chosen from Downloads, and make it load | A common journey that fails today; needs a GarageBand check |
+| **REL-43** | Find why the 1.2.7 installer's notice named 0.23.2 for installed 1.0.0 copies | The notice tells a user what is installed; reproduce in the signed installer check first |
+| **PLUG-91** | Name the folder beside a generic file name such as `filter.cfg` in the window | Small; tells list entries apart |
 | **ROBUST-20** | Stop the shared freeing thread from hanging a Windows host that unloads the library with an instance left alive, with a Windows test | A hang PERF-50 introduced, though only with a host that leaks an instance; small, and Windows CI can test it |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
@@ -148,6 +151,17 @@ Media Foundation items are parked by owner decision instead.
 
 ## User experience and distribution
 
+- [ ] **REL-43 — The installer named the wrong installed version.** In
+  jrp's smoke test of the signed 1.2.7 (10 December 2026,
+  [record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)),
+  the Apple silicon installer's Existing Convolver installations notice
+  listed the VST3 plug-in, the Audio Unit and the tools as 0.23.2, though
+  the published 1.0.0 installer had just installed them and both bundles'
+  `Info.plist` read 1.0.0 (the 1.0.0 installer's packages also say 1.0.0).
+  The notice reads each bundle's `CFBundleShortVersionString` and the tools'
+  receipt (`packaging/macos/Distribution.xml`). **Done when** the cause is
+  found and the notice names the installed versions, with the signed
+  installer check covering it.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
   wrote neither the code nor the guides follows the REL-2 journeys on their own
   machine with the newest package published when they start, using only its
@@ -326,6 +340,24 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
+- [ ] **AU-22 — A filter chosen from Downloads refused in GarageBand.** In
+  jrp's smoke test of the signed 1.2.7 (10 December 2026,
+  [record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)),
+  GarageBand's Audio Unit refused `echo-44100-stereo/filter.cfg` chosen in
+  the window from a folder in Downloads ("filter.cfg: cannot read this
+  file"), though the file dialog had granted it, while a byte-identical
+  copy of the folder in `/private/tmp` loaded. Users keep downloaded
+  filters there; the guides and the notes now say so. **Done when** the
+  cause is known (which process reads the file, and what the sandbox
+  grants it), and a filter chosen from Downloads loads in GarageBand, or
+  the window offers what does, checked there.
+- [ ] **PLUG-91 — Name the folder of a generic filter file in the
+  window.** In the same smoke test the window showed `filter.cfg` for the
+  entries of `formats.txt`, so its stereo and crossover entries looked the
+  same (Recent Filters already adds the folder's name). **Done when** the
+  window names the folder too where the file name alone does not tell
+  entries apart, in the macOS and Windows windows, with the window model's
+  tests.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

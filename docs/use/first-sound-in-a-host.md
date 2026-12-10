@@ -63,8 +63,9 @@ paste the folder's path and press Return.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
 macOS only in the packages, [FLAC and Ogg](command-line.md#flac-and-ogg)), a
-`.cfg` or a configuration list, from any folder: nothing needs installing or
-converting first. It also opens a Convolver `.vstpreset`, in the VST3
+`.cfg` or a configuration list, from any folder (in GarageBand, not
+from Downloads: [its sandbox](plugin-window.md#what-the-window-shows)
+refuses it there): nothing needs installing or converting first. It also opens a Convolver `.vstpreset`, in the VST3
 plug-in and the Audio Unit alike
 ([a preset in the window](plugins.md#a-preset-in-the-window)); the host's
 preset menu is the other route for presets

@@ -126,7 +126,7 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
   project; listening in any host; the loading-responsiveness qualification;
-  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
+  VoiceOver on macOS and a screen reader on Windows; Audacity;
   and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
 - <!-- generated -->
@@ -148,8 +148,14 @@ pre-commit runs it whenever the file changes.
   ([Ardour]({docs}/plugins.md#ardour)).
 - Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
   the VST3 plug-in rendered silence although its window said the filter was
-  loaded; three later tries rendered correctly. If it happens to you,
+  loaded; three later tries rendered correctly, and so did three tries
+  with 1.2.7, the first under the same load. If it happens to you,
   please report it with Copy Diagnostics.
+- In GarageBand, a filter chosen in the window from the Downloads folder
+  may not load: the window says Convolver cannot read the file, because
+  GarageBand's sandbox does not let the plug-in read it there. A copy of
+  the filter's folder elsewhere loaded in the same test, and a preset
+  carries the filter with it ([plug-in presets]({docs}/presets.md)).
 
 ## Checks and earlier versions
 
