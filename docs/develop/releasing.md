@@ -538,17 +538,17 @@ full releases only. Its merge makes the tag.
    that ZIP: the package's Audio Unit saves each case's `ClassInfo`, into
    the same folder. Without a Mac, a temporary job in the pull request's
    Audio Unit workflow can run it on a macOS runner, print the files'
-   SHA-256 and push the files to a scratch branch, from which a cloud
-   session fetches them (0.19.21's and 0.22.10's: job `capture` in `au.yml`
+   SHA-256 and hand the files back, either pushed to a scratch branch, from
+   which a cloud session fetches them, or printed in the log as a base64
+   archive, which a cloud session reads through the API (0.19.21's and 0.22.10's: job `capture` in `au.yml`
    at commit 33f9e2b, #404; 0.22.27's to 0.22.41's at commit 24fedf47, #468,
    run 46613911730; 0.22.68's at commit ca977d06, #506, run 47224824832;
    0.22.79's at commit aed67550, #515, run 47429736385; 0.22.87's at commit
    89aa2016, #539, run 47553061810; 0.23.2's at commit 7efc11b4, #564,
-   run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048; a
-   base64 archive printed in the log, as for 0.18.29, can be too long to
-   copy back from it). On a draft, start the
+   run 47640702187; 1.0.0's at commit 51713259, #571, run 47693191048;
+   1.2.7's, printed in the log, at commit b8814a00, #600, run 48661645320). On a draft, start the
    workflow by hand ("Run workflow" on the branch), remove the job before
-   the pull request is marked ready, and leave the scratch branches for the
+   the pull request is marked ready, and leave any scratch branches for the
    fortnightly deletion of merged branches.
    Open a pull request with that folder. Then save a REAPER project with the
    released plug-in for the same folder (COMPAT-1 in [TODO](../../TODO.md)).

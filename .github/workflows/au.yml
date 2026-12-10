@@ -65,66 +65,6 @@ jobs:
         if: steps.scope.outputs.proving == 'true'
         run: echo "Every job of this workflow runs, on every platform (CI-53)."
 
-  # TEMPORARY (COMPAT-1): captures the Audio Unit state of the published
-  # 1.2.7 for tests/upgrade/, as #571 did for 1.0.0; removed before the
-  # pull request is marked ready.
-  capture:
-    needs: sdk
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - version: 1.2.7
-            sha256: 2e037b1ffe8b43ed1fc0ecb61d9e2d82177b03270541a62a56db0c0a20584888
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - name: Download and check the release ZIP
-        env:
-          VERSION: ${{ matrix.version }}
-          SHA256: ${{ matrix.sha256 }}
-        run: |
-          zip="Convolver-$VERSION-macos-arm64.zip"
-          curl -sSfLo "$RUNNER_TEMP/$zip" \
-            "https://github.com/jrp2014/convolver/releases/download/v$VERSION/$zip"
-          echo "$SHA256  $RUNNER_TEMP/$zip" | shasum -a 256 -c
-          mkdir "$RUNNER_TEMP/package"
-          ditto -x -k "$RUNNER_TEMP/$zip" "$RUNNER_TEMP/package"
-      - name: Install the release's unit for this user
-        run: |
-          sw_vers
-          components="$HOME/Library/Audio/Plug-Ins/Components"
-          mkdir -p "$components"
-          ditto "$RUNNER_TEMP/package/Components/Convolver.component" "$components/Convolver.component"
-          killall -9 AudioComponentRegistrar 2>/dev/null || true
-          auval -v aufx Conv CONV | tail -5
-      - name: Capture
-        env:
-          VERSION: ${{ matrix.version }}
-        run: |
-          xcrun swiftc -O -o "$RUNNER_TEMP/avaudioengine_render" tests/au/avaudioengine_render.swift
-          python tests/upgrade/capture_au.py --package "$RUNNER_TEMP/package" \
-            --renderer "$RUNNER_TEMP/avaudioengine_render" --version "$VERSION" \
-            --zip "$RUNNER_TEMP/Convolver-$VERSION-macos-arm64.zip"
-      - name: Print the captured files as a base64 archive
-        # The cloud session that runs this cannot download artifacts, so the
-        # files are printed whole (about 11 kB for 1.0.0's) and decoded from
-        # the job log; the SHA-256 lines check the decoded files.
-        env:
-          VERSION: ${{ matrix.version }}
-        run: |
-          cd "tests/upgrade/$VERSION"
-          shasum -a 256 au.json au-state/*
-          echo '--- begin au-capture.tar.xz base64 ---'
-          COPYFILE_DISABLE=1 tar -cJf - au.json au-state | base64 | fold -w 76
-          echo '--- end au-capture.tar.xz base64 ---'
-
   # CI-7: the newest SDK release is resolved once per run, here, and every
   # job below builds exactly that release from this lock file, so the jobs
   # of one run cannot build against different releases.
