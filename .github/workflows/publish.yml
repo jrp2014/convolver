@@ -189,7 +189,6 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ steps.run.outputs.tag }}
         run: |
-          cat build/release/SHA256SUMS || true
           python scripts/release/prepare_release.py --run build/run.json --root build/candidate \
             --tagged tagged --tag "$TAG" --repository "$REPO" --qualification 'Dry run: no qualification result.' \
             --output build/production --production --evidence "packaging/evidence/${TAG#v}.json" --dry-run \
