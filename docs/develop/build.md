@@ -95,7 +95,7 @@ What to change, and why you might:
 
 - **FFTW on macOS:** `brew install fftw`, then configure with
   `-DCONVOLVER_FFT_BACKEND=FFTW`. The command-line tool then offers tuned FFT
-  plans and saved wisdom ([FFTW plan tuning](../use/command-line.md#fftw-plan-tuning)),
+  plans and saved wisdom ([FFTW plan tuning](../use/command-line-fft-tuning.md)),
   which only FFTW has; an FFTW built for your CPU can also be faster for long
   filters ([measurements](fft-backends.md#accelerate-by-default-on-macos)).
 - **No FFT library at all,** anywhere: `-DCONVOLVER_FFT_BACKEND=PFFFT`, the

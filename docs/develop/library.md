@@ -184,7 +184,7 @@ outside the audio callback.
 
 `convolver::inspect_configuration` in `convolver/inspection.hpp`
 (`Convolver::io`) returns the same report as `convolver --inspect`
-([inspection](../use/command-line.md#inspecting-and-validating-configurations)),
+([inspection](../use/command-line-checks.md#inspecting-and-validating-configurations)),
 and the core's `convolver::analyze_configuration` returns latency, tail, FFT
 length, accounted storage and partitions for an in-memory `Configuration`.
 Set `InspectionOptions::latency_frames` to inspect a specific engine latency.
@@ -192,7 +192,7 @@ Set `InspectionOptions::latency_frames` to inspect a specific engine latency.
 ### Writing files
 
 `AudioWriter` takes an `OutputEncoding`, a `Container` and a `SampleType`
-such as `{Container::flac, SampleType::pcm24}`; `supported()` says which pairs exist ([output formats](../use/command-line.md#output-formats)),
+such as `{Container::flac, SampleType::pcm24}`; `supported()` says which pairs exist ([output formats](../use/command-line-formats.md#output-formats)),
 and `available()` whether the libsndfile in use can write a container (only
 FLAC can be missing; the writer then throws `std::runtime_error`).
 `AudioReader` takes an optional `RawSpec` and a `RawEncoding` for headerless
@@ -209,13 +209,13 @@ same choice in `InspectionOptions` and reports it per path.
 
 `AudioWriter` defaults to plain rounding for integer formats; pass
 `QuantizationOptions` to enable dither, noise shaping or valid bits. The
-command line's [integer output](../use/command-line.md#integer-formats-dither-and-noise-shaping)
+command line's [integer output](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping)
 describes what each does and when it can be heard. Unlike the library, the
 command line adds triangular dither by default below 20 bits and no longer
 offers `rectangular`, `second_order` or `sony_sbm`, which the library keeps for
 compatibility and comparison with the historical engine. The noise-shaping
 coefficients are in [io.hpp](../../include/convolver/io.hpp). `AudioWriter(path, info, format, {}, OutputMetadata{mask})`
-writes [speaker labels](../use/command-line.md#speaker-labels); the default
+writes [speaker labels](../use/command-line-formats.md#speaker-labels); the default
 `OutputMetadata{}` keeps the plain header. `estimate_attenuation` in
 [engine.hpp](../../include/convolver/engine.hpp) is the calculation behind
 `--gain-db auto` and `no-clip` ([attenuation.cpp](../../portable/attenuation.cpp)).

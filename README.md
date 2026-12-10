@@ -235,7 +235,7 @@ Also:
   the command-line tool has `--gain-db auto` and `no-clip`
   ([gain](docs/use/command-line.md#gain-and-attenuation)).
 - **Dither defaults informed by measurement** for the command-line tool's
-  integer output ([dither](docs/use/command-line.md#integer-formats-dither-and-noise-shaping)).
+  integer output ([dither](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping)).
 - **Free, on macOS, Windows and Linux:** GPL source, no copy protection or
   account, and the same engine in every format.
 

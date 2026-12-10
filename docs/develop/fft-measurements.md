@@ -158,7 +158,7 @@ has its own plans. In PERF-2, preparation creates the stage plans and
 transforms; it does not choose Convolver's partition layout or scheduling,
 or accelerate the direct convolution at the start of a zero-latency filter.
 Measured planning and saved wisdom are explicit CLI options, not automatic
-plug-in tuning ([tuning instructions](../use/command-line.md#fftw-plan-tuning)).
+plug-in tuning ([tuning instructions](../use/command-line-fft-tuning.md)).
 
 For Mac distribution, Accelerate remains the default: it is part of macOS
 and avoids shipping FFTW and coordinating its shared planner with other
@@ -270,7 +270,7 @@ For ordinary Mac plug-in users, no wisdom step is required: the distributed
 plug-in uses Accelerate. A custom FFTW plug-in currently has no wisdom-file
 control and does not discover CLI-generated wisdom automatically. The
 measured tuning benefit is available through the
-[explicit FFTW CLI workflow](../use/command-line.md#fftw-plan-tuning), or
+[explicit FFTW CLI workflow](../use/command-line-fft-tuning.md), or
 through an application that integrates the core's wisdom API. Generating a
 file alone does not change a plug-in's performance.
 
@@ -2200,7 +2200,7 @@ NEON is not new in FFTW 3.3.11: earlier releases already support it. Version
 3.3.11 adds Apple ARM cycle counters and SVE support, among other changes; NEON
 is the SIMD backend enabled in this Mac's verified build. See the
 [official release notes](https://fftw.org/release-notes.html). Rendering defaults to
-`FFTW_ESTIMATE`; [offline measured planning and persisted wisdom](../use/command-line.md#fftw-plan-tuning)
+`FFTW_ESTIMATE`; [offline measured planning and persisted wisdom](../use/command-line-fft-tuning.md)
 are now available explicitly.
 
 The benchmark dependency was built from the official source archive with the

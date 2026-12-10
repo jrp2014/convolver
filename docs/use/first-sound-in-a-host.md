@@ -62,7 +62,7 @@ paste the folder's path and press Return.
    and layout.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
-macOS only in the packages, [FLAC and Ogg](command-line.md#flac-and-ogg)), a
+macOS only in the packages, [FLAC and Ogg](command-line-formats.md#flac-and-ogg)), a
 `.cfg` or a configuration list, from any folder (GarageBand's
 [sandbox](plugin-window.md#what-the-window-shows) may refuse one in
 Downloads): nothing needs installing or converting first. It also opens a Convolver `.vstpreset`, in the VST3

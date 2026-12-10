@@ -56,7 +56,7 @@ existing one. It takes no options besides `--help` (or `-h`) and
 `--version` on their own, and refuses a name that starts with `-`; write
 `./-name` for one. `convolver-equalizer-apo --help` shows how to use it, and
 `--version` prints its version. If anything fails, it removes the folder again and says so. It
-checks the input the way [`convolver --validate`](command-line.md#inspecting-and-validating-configurations) does and
+checks the input the way [`convolver --validate`](command-line-checks.md#inspecting-and-validating-configurations) does and
 lists every problem with its file and line.
 
 The tool prints each filter it exported, with the sample rate and channel count

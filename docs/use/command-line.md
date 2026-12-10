@@ -3,9 +3,10 @@
 
 [Using Convolver](README.md) · [Concepts](concepts.md) · [Configuration files](configuration.md)
 
-For anyone filtering files or streams with `convolver`: every option, output
-format and check. New to it? Start with [your first filter](first-filter.md).
-To build it, see [build from source](../develop/build.md).
+For anyone filtering files or streams with `convolver`: how to render, set
+the gain, read input and write to a pipe. New to it? Start with
+[your first filter](first-filter.md). To build it, see
+[build from source](../develop/build.md).
 
 **In short:**
 
@@ -19,28 +20,34 @@ To build it, see [build from source](../develop/build.md).
   8- to 32-bit integer or 32- and 64-bit float. Integer output below 20 bits (pcm8, pcm16) gets triangular dither
   unless you give `--dither none`; from 20 bits it is plainly rounded, because
   plain rounding is already inaudible there. Convolver says when a dither or
-  noise-shaping choice is pointless or clearly beaten at the sample rate.
+  noise-shaping choice is pointless or clearly beaten at the sample rate
+  ([output formats and dither](command-line-formats.md)).
 - `--gain-db` takes a fixed decibel value, `auto` (noise-based estimate) or
   `no-clip` (worst-case filter bound). Neither estimate is a limiter.
 - `--inspect` and `--validate` explain what a configuration resolves to without
-  rendering; `--json` gives a machine-readable report.
+  rendering; `--json` gives a machine-readable report
+  ([inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations)).
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
-  against the file it should match, and says why when it does not.
+  against the file it should match, and says why when it does not
+  ([comparing two files](command-line-checks.md#comparing-two-files)).
 - FFTW builds can save tuned FFT plans ("wisdom") with `--tune-fft` and reuse
   them with `--fft-wisdom`. On macOS the tool uses Apple's Accelerate unless it
-  was built with FFTW, and the Linux and Windows packages' tools use PFFFT.
+  was built with FFTW, and the Linux and Windows packages' tools use PFFFT
+  ([FFTW plan tuning](command-line-fft-tuning.md)).
 
-Contents:
+## Pages about the command line
 
-- [File rendering](#file-rendering): [gain](#gain-and-attenuation),
-  [output formats](#output-formats),
-  [integer output and dither](#integer-formats-dither-and-noise-shaping),
-  [speaker labels](#speaker-labels), [FLAC and Ogg](#flac-and-ogg),
-  [output safety](#output-safety), [input files](#input-files)
-- [RAW streams](#raw-streams) and [FFmpeg](#with-ffmpeg)
-- [Inspection and validation](#inspecting-and-validating-configurations)
-- [Comparing two files](#comparing-two-files)
-- [FFTW plan tuning](#fftw-plan-tuning)
+| Page | What it covers |
+| --- | --- |
+| This page | Rendering a file, gain, output safety, input files, RAW streams and FFmpeg, limits |
+| [Output formats and dither](command-line-formats.md) | Every container and sample type, FLAC and Ogg, integer output with dither and noise shaping, speaker labels |
+| [Inspecting and comparing files](command-line-checks.md) | `--inspect` and `--validate` for a configuration, `--compare` for a render |
+| [FFTW plan tuning](command-line-fft-tuning.md) | Saving and reusing tuned FFT plans in FFTW builds |
+
+Contents: [file rendering](#file-rendering) ·
+[gain](#gain-and-attenuation) · [output safety](#output-safety) ·
+[input files](#input-files) · [RAW streams](#raw-streams) and
+[FFmpeg](#with-ffmpeg) · [limits](#limits)
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
 `./build/convolver`. `convolver --version` names the FFT library it was built
@@ -100,7 +107,7 @@ need not mean the input went beyond full scale, and suggests 0.001 dB more
 attenuation; more than that is still put down to the input. Nothing is printed when every sample stayed within full scale, and the
 render's samples and exit status are the same either way. A sample of
 exactly +1.0 is above the largest representable positive integer sample, which
-is one step short of full scale (below). Without dither or noise shaping +1.0
+is one step short of full scale ([integer formats](command-line-formats.md#integer-formats-dither-and-noise-shaping)). Without dither or noise shaping +1.0
 always clips and −1.0 never does; dither and noise shaping can take some +1.0
 samples down within range and some −1.0 samples below the lowest value. So
 leave headroom for quantization.
@@ -124,7 +131,7 @@ positive values amplify. Two offline estimates are also available:
   then take the largest output sum. The gain is `-20 log10(bound)`, or 0 dB for
   silent routing. It assumes every input sample has magnitude at most 1. For
   integer output it is lowered a little further, so that rounding, dither and
-  noise shaping cannot clip either (below).
+  noise shaping cannot clip either ([integer formats](command-line-formats.md#integer-formats-dither-and-noise-shaping)).
 
 The plug-ins' Gain mode offers the same two figures:
 [Estimated](plugin-settings.md#settings) is `auto` and Clip-safe is `no-clip`
@@ -184,229 +191,6 @@ bound does not clip either. Without dither or shaping the exact limit is that
 half step: a sample from 1 − 2^−B up rounds to 2^(B−1) and clips by one step,
 since the largest positive integer is one step short of full scale, while −1
 does not clip.
-
-### Output formats
-
-`--output-format CONTAINER-TYPE` picks the file type and the sample type, for
-example `flac-pcm24` or `rf64-float`. Without it, the output's extension picks
-them:
-
-| Extension | Written as |
-| --- | --- |
-| `.wav`, `.wave` | `wav-float` |
-| `.rf64` | `rf64-float` |
-| `.w64` | `w64-float` |
-| `.aif`, `.aiff`, `.aifc` | `aiff-float` (written as AIFF-C) |
-| `.caf` | `caf-float` |
-| `.flac` | `flac-pcm24` (FLAC has no float type) |
-| `.raw`, `.pcm` | `raw-float` |
-| any other, or none | `wav-float` |
-
-Case does not matter. A `.flac` output is integer output, so unlike float it is
-rounded and clips samples beyond full scale, with a warning ([file rendering](#file-rendering));
-`--gain-db no-clip` allows for the rounding (see [gain](#gain-and-attenuation)).
-When `--output-format` names another file type than the extension, the file is
-written as `--output-format` says, with a warning; an RF64 file named `.wav` is
-not warned about, as RF64 files often are.
-
-| Container | Use it for | Sample types |
-| --- | --- | --- |
-| `wav` | Ordinary WAV, up to 4 GiB | `pcm8`, `pcm16`, `pcm24`, `pcm32`, `float`, `double` |
-| `rf64`, `w64` | WAV-style files larger than 4 GiB | the same |
-| `aiff` | Apple and older Mac software, up to 4 GiB | the same |
-| `caf` | Core Audio Format, no size limit | the same |
-| `flac` | Lossless compression, about half the size | `pcm8`, `pcm16`, `pcm24` |
-| `raw` | Headerless little-endian samples, for pipes | `pcm16`, `pcm24`, `pcm32`, `float`, `double` |
-
-`float` is 32-bit and `double` 64-bit IEEE floating point. 8-bit PCM is
-unsigned in `wav`, `rf64` and `w64`, as those formats define it, and signed in
-`aiff`, `caf` and `flac`. An unsupported pair, such as `flac-float`, is
-rejected before any file is created. Speaker labels (`--speaker-map`) need a
-`wav-` or `rf64-` format, and `--valid-bits` below the container size a
-`wav-` format, because only WAVE_FORMAT_EXTENSIBLE carries them here. Standard output (`--output -`)
-needs a `raw-` format, since no file header can be completed on a pipe.
-
-FLAC output needs a libsndfile built with FLAC; see [FLAC and Ogg](#flac-and-ogg).
-
-### FLAC and Ogg
-
-The [packages](install.md#what-a-package-contains) contain a libsndfile built
-without its optional codec libraries (libFLAC, libogg, libvorbis and libopus),
-and will stay that way, to keep the packages free of extra dependencies. So
-the tools in a package, `convolver` included, and the Linux and Windows
-plug-ins cannot read FLAC or Ogg files (as input or as IRs). The Mac
-plug-ins read the files chosen in their window with macOS's own
-AudioToolbox, which reads FLAC IR files. `convolver --version` says whether the libsndfile in use has FLAC
-(it ends with `(no FLAC output: built without FLAC)` otherwise), and without it a `flac-` output format, an output named `.flac`, or a FLAC
-input or IR, is refused with a message before any file is created.
-
-To work with FLAC anyway, do one of these:
-
-- **Convert at the edges.** Decode FLAC to WAV first and encode the result
-  afterwards, with the reference [`flac`](https://xiph.org/flac/) tool, SoX or
-  FFmpeg:
-
-  ```sh
-  flac --decode music.flac -o music.wav
-  convolver --filter room.cfg --input music.wav --output corrected.wav --output-format wav-pcm24
-  flac --best corrected.wav -o corrected.flac
-  ```
-
-  Or stream through a pipe, so no intermediate files are written (the `-ar`
-  and `-ac` values must match the configuration, as in
-  [RAW streams](#raw-streams)):
-
-  ```sh
-  ffmpeg -i music.flac -f f32le -ar 48000 -ac 2 - \
-    | convolver --filter room.cfg --input - --raw-input 48000 2 --output - --output-format raw-float \
-    | ffmpeg -f f32le -ar 48000 -ac 2 -i - -c:a flac -sample_fmt s32 corrected.flac
-  ```
-
-  FIR filters in FLAC are converted once with `flac --decode`, and the `.cfg`
-  then names the `.wav` instead of the `.flac`; the Linux and Windows
-  plug-ins need this too.
-- **Build Convolver against a libsndfile that has FLAC.** The libsndfile
-  packages of Linux distributions (`libsndfile1-dev` on Debian and Ubuntu),
-  Homebrew (`libsndfile`) and vcpkg (`libsndfile` with its default features)
-  include FLAC and Ogg. [Build from source](../develop/build.md) with one of
-  them (with vcpkg, install `libsndfile` rather than the `libsndfile[core]`
-  the Windows build commands use, which leaves the codecs out), then check that `convolver --version` no longer says `no FLAC output`.
-
-### Integer formats, dither and noise shaping
-
-Every integer sample type is quantized by Convolver in the same way, whatever
-the container; `wav-pcm8`, `wav-pcm16`, `wav-pcm24` and `wav-pcm32` are the
-examples below.
-
-Convolver converts to every integer format itself: with B significant bits,
-each sample is scaled by 2^(B-1), offset by the dither (in LSBs, least
-significant bits) and the noise-shaping feedback, rounded to the nearest
-integer (ties toward +infinity) and clipped to [-2^(B-1), 2^(B-1) - 1]. PCM24
-and PCM32 output before version 0.4 used libsndfile's conversion, which can
-differ by at most one LSB.
-
-Whether dither and noise shaping can be heard depends on the number of
-significant bits B (the container's, or `--valid-bits`):
-
-| Significant bits | Default | Why |
-| --- | --- | --- |
-| Fewer than 20 (pcm8, pcm16, `--valid-bits` 17 to 19) | `--dither triangular` | Without dither, fades, reverb tails and quiet passages are rounded into distortion that follows the signal. At 16 bits that distortion, or the hiss that replaces it, reaches the threshold of hearing with peaks at about 105 dB SPL |
-| 20 or more (pcm24, pcm32, `--valid-bits` 20 or more) | `--dither none` | Plain rounding stays about 8 dB or more below the threshold of hearing with peaks at 120 dB SPL (measured at 44.1 to 96 kHz), so dither and shaping only add noise. From float, 32-bit rounding is exact above -48 dBFS |
-
-`--dither` selects `triangular` (independent TPDF, error power 1/4 LSB² at
-every signal level), `triangular-highpass` (the historical engine's
-"Triangular": per-channel difference of successive uniform values, the same
-amplitude with a high-pass spectrum, so a little less audible) or `none`.
-`--dither none` below 20 bits draws a warning, and dither or shaping given
-from 20 bits draws a warning that it is pointless; both are still applied.
-`--dither-seed N` (default 0) seeds the generator, and says so when there is
-no dither to seed. The same seed, input and channel count give
-byte-identical samples regardless of buffering, on the same build and CPU,
-with the default FFT planning or the same FFTW wisdom file:
-`--fft-plan measure`, `patient` or `exhaustive` without wisdom can choose a
-different plan each run, whose rounding differs. On x86-64, CPUs with and without AVX2
-and FMA use different processing code, whose output differs at
-float-rounding level (below -120 dBFS), so a dithered or integer render can
-differ in its lowest bit between such machines
-([measurements](../develop/fft-backends.md#avx2-kernels-chosen-at-run-time)).
-Convolver does not promise identical metadata: float and double WAV and
-AIFF files record the time they were written, so two such files can differ
-in that field alone. Float and double formats reject dither, noise shaping
-and valid bits.
-
-`--noise-shaping` selects one of the historical engine's error-feedback
-shapers: `simple` (first order), `third-order`, `ninth-order` or `none`
-(default). Each subtracts a fixed combination of the channel's previous
-quantization errors before rounding, so the error spectrum is the rounding
-error filtered by 1 - Σ c_k z^-k. This moves noise to frequencies where
-hearing is less sensitive, at the cost of more total noise. Because the
-coefficients are fixed, the best shaper depends on the sample rate. The
-fed-back error is taken before clipping, so overload cannot make a shaper run
-away (the historical code could wrap). Shaping stays off by default because
-it raises the total and high-frequency noise, which matters if the file is
-processed further.
-
-Convolver compares your choice with the others at the output sample rate.
-When another choice keeps the noise at least 3 dB further below the
-threshold of hearing, it prints that choice; with the defaults it adds it to
-the note saying that dither was added. The best choices measured:
-
-| Sample rate | Best choice | Less audible than plain triangular dither |
-| --- | --- | --- |
-| 8 to 16 kHz | `--dither triangular` (the default) | 0 dB; shaping makes noise worse at these rates |
-| 22.05 kHz | `--dither triangular-highpass --noise-shaping third-order` | 3 dB, too little to be suggested |
-| 32 kHz | `--dither triangular --noise-shaping third-order` | 5 dB |
-| 44.1 and 48 kHz | `--dither triangular-highpass --noise-shaping ninth-order` | 17 to 18 dB |
-| 64 kHz | `--dither triangular-highpass --noise-shaping ninth-order` | 17 dB |
-| 88.2 kHz and above | `--dither triangular-highpass --noise-shaping simple` | 15 to 29 dB |
-
-Three of the historical engine's choices are no longer offered, because
-another always does better, and naming them is an error that says why:
-`rectangular` dither leaves noise that rises and falls with the signal (noise
-modulation), which triangular dither removes for 1.8 dB more noise;
-`second-order` shaping gives the same result as `third-order` (within 1 dB);
-and `sony-sbm` is at least 3 dB more audible than another choice. Both were
-measured with either dither at every rate in the table above, 8 to 384 kHz. The library's `Quantizer` keeps all of them.
-
-#### How the advice was measured
-
-Convolver's own quantizer was run on a busy test signal at 8 to 384 kHz, and
-its error was compared with the threshold of hearing in quiet (ISO 226:2003)
-in each auditory filter band from 25 Hz to 18 kHz. With full scale at 120 dB
-SPL, the margin in the worst band decides how audible a choice is; only the
-differences between choices are used, and they are the same at every bit
-depth. The model is strict: a silent room or headphones, no masking by the
-music. Fades were checked with a 4-LSB tone, and real sources were found to
-dither themselves once their own noise reaches about 0.4 LSB. These results
-agree with Lipshitz, Wannamaker and Vanderkooy, "Quantization and Dither: A
-Theoretical Survey" (J. Audio Eng. Soc. 40(5), 1992), and with Meyer and
-Moran, "Audibility of a CD-Standard A/D/A Loop Inserted into High-Resolution
-Audio Playback" (J. Audio Eng. Soc. 55(9), 2007), who heard 16-bit noise only
-at 10 to 20 dB above normal gain in quiet passages.
-
-`--valid-bits N` quantizes to N significant bits (8 up to the container size)
-and stores them left-justified with the low bits zero, in a
-WAVE_FORMAT_EXTENSIBLE header that declares N as `wValidBitsPerSample`, for
-example 20 valid bits in `wav-pcm24` or 24 in `wav-pcm32`, as the historical
-engine offered. Dither and shaping then act at that resolution.
-
-### Speaker labels
-
-WAV and RF64 output have no speaker labels unless requested. A valid-bit override may
-also require an extensible header, independently of labels.
-`--speaker-map cfg` labels the output channels with the configuration's hex
-channel mask (the fourth header value) by writing a WAVE_FORMAT_EXTENSIBLE header:
-
-```sh
-convolver --filter surround.cfg --input music.wav --output out.wav --speaker-map cfg
-```
-
-- The mask uses the WAVE speaker bits (`0x1` front left, `0x2` front right,
-  `0x4` centre, `0x8` LFE, `0x10`/`0x20` back left/right, `0x200`/`0x400` side
-  left/right, up to `0x20000` top back right). Output channel N takes the Nth set
-  bit counting from bit 0, as WAVE defines, so `3F` labels six channels as
-  FL FR FC LFE BL BR. Samples are never reordered: put the paths' outputs in that
-  order in the configuration.
-- The mask must name exactly as many speakers as there are output channels, and
-  only bits 0 to 17 are accepted. Convolver also checks that libsndfile accepts
-  the map for the chosen format. If either check fails, the render stops before
-  it creates an output file or overwrites an existing one.
-- A mask of 0 (and any IR file used directly, which has no mask) means unspecified:
-  the CLI says so on stderr and writes the plain header, which for `rf64-`
-  output is libsndfile's default (below).
-- Only `wav-` and `rf64-` formats carry the labels, both in a
-  WAVE_FORMAT_EXTENSIBLE header; any other container stops the render before
-  the output is created. libsndfile, which writes the files, cannot store
-  labels in W64 or FLAC. In CAF and AIFF it can store only Apple's channel
-  layouts, whose "surround" speakers are neither WAVE's back nor side
-  speakers (FFmpeg reads `3F` written there as 5.1 with side speakers), so
-  the labels would change meaning.
-- Unlabelled `rf64-` output with more than two channels still gets
-  libsndfile's default header, which may declare a mask of its own; use
-  `--speaker-map cfg` when the labels matter.
-- After writing, the CLI reads the finished header back and fails if the labels
-  are not exactly the requested mask, so a sound-file library that cannot write
-  them is reported rather than silently ignored.
 
 ### Output safety
 
@@ -531,7 +315,7 @@ sample type. It takes the names FFmpeg and SoX use: `f32le` (default), `f64le`,
 `s16le`, `s24le` and `s32le`, or the same ending in `be` for big-endian.
 Integers are scaled by 2^-(bits-1), so `s16le` 16384 is 0.5. On output, the
 `raw-` formats write little-endian `pcm16`, `pcm24`, `pcm32`, `float` or
-`double` (see [output formats](#output-formats)); integer output is quantized
+`double` (see [output formats](command-line-formats.md#output-formats)); integer output is quantized
 and can be dithered like any other integer format. For example, 16-bit
 samples from SoX:
 
@@ -583,227 +367,6 @@ The new audio keeps the filter tail, so it can run past the video; add
 `-shortest` to cut it. It starts at time zero, so check sync for files whose
 audio starts late. FFmpeg has no built-in Convolver filter; this pipe is the way
 to use the two together.
-
-## Inspecting and validating configurations
-
-`--inspect` shows what a configuration, IR file or list resolves to without
-rendering; `--validate` checks it and prints a one-line result. Both use the
-loader's own parser, list selection and limits, decode the selected IRs, and run
-the engine's validation and storage accounting. Neither plans FFTs, changes FFTW
-wisdom or writes files.
-
-```sh
-convolver --inspect room.cfg
-convolver --inspect filters.txt --sample-rate 48000 --input-channels 2 --json
-convolver --validate room.cfg --block-size 256
-convolver --validate filters.txt --all-configurations --json
-convolver --inspect room.cfg --syntax-only --json
-```
-
-- Selection matches rendering: the first list entry matching `--sample-rate`,
-  `--input-channels` and `--output-channels` (or the first entry with none);
-  only when none matches, the first entry that plays on each input channel
-  or as true stereo ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)).
-  The report lists each visited file and why it was skipped, for example
-  `rate-and-output-mismatch`, and names a default routing in its text and as
-  `layout` in JSON: `as-written`, `each-channel` or `true-stereo`.
-  Unselected entries' IR files are not opened.
-- `--all-configurations` validates every leaf of a list, continues after a failed
-  entry, and fails if any entry fails. It cannot be combined with selectors.
-  Each entry is decoded and prepared as a render would, so one check stops,
-  with a `limit` error saying the check is incomplete, before the next entry
-  once the entries checked have decoded 1 Gi IR samples in all (16 renders
-  at the largest filter), or before an entry that would take the filter
-  paths reported past 16,384 or their routes past 131,072. The sample limit
-  counts decoding work added up over the entries, not memory in use at
-  once, and the entry that crosses it is still checked in full. Check a list
-  that large in parts; a single configuration with more routes than that
-  can still be inspected without `--all-configurations`.
-- `--syntax-only` reads one configuration file's text, checks grammar, routes and
-  delays and resolves references lexically, without opening IRs. Coefficient,
-  latency, tail and storage fields are null, and the result says so.
-- `--profile portable-paths` adds warnings for references that work here but
-  will not survive copying to another machine; the default profile is
-  `convolver`. See [profiles](other-programs.md#check-that-a-configuration-will-travel).
-- `--json` prints one UTF-8 JSON document (report schema 1) on stdout, also when
-  validation fails. Diagnostics are also printed to stderr. New keys may be
-  added within schema 1; removing or changing the meaning of one raises it.
-- `convolver --inspect --help` lists every inspection option.
-- Exit status: 0 valid, 1 invalid or unreadable, 2 invalid usage.
-  `--warnings-as-errors` makes warnings fail.
-
-A report gives, per inspected configuration, the rate, channel counts and raw
-channel mask; declared delay tokens and milliseconds beside effective frames;
-ordered routes with their source tokens and effective channel/gain (`-0` is
-channel 0, gain -1); each IR's spelling, line, resolved path, channel, rate and
-decoded length, and for a headerless raw filter the sample type it was read as
-(`raw_format`, for example `f32le`; null for other IRs and for IRs that were
-not opened). Partitions per path and the largest FFT describe the stages the
-engine prepares after trimming trailing zero taps. The FIR/delay tail uses the
-declared IR length and is reported separately from latency.
-`accounted_buffer_bytes` gives the storage charged against the engine limit.
-It includes declared zero padding and counts shared input history, and the
-spectra of paths that use the same filter, once per path.
-It excludes FFT plan internals, allocator overhead and file decoding buffers. Diagnostics carry a `code`,
-severity, message, file, line, column and the chain of enclosing list entries.
-Resolved paths are machine-specific; source spellings are kept as written.
-
-A script should test the `code`, not the message, whose wording can change.
-The error codes are:
-
-| Code | The problem |
-| --- | --- |
-| `syntax` | The text is not a valid configuration or list, a file is neither text nor a sound file, or a plug-in preset (`.vstpreset` or `.aupreset`) was given as the filter |
-| `syntax-only-scope` | `--syntax-only` was given an IR file or a list, which it does not check |
-| `unreadable` | The filter given, or a list entry, is not there or cannot be read (permissions, a read error) |
-| `missing-asset` | An IR file named by a configuration is not there, or is `-` |
-| `unreadable-asset` | An IR file is there, and starts like a sound file or is named by a configuration, but cannot be read: damaged, in a format or layout this Convolver does not read, a folder, or a file the system does not let it read |
-| `damaged-asset` | An IR file opened but its samples could not be read: cut short, a sample that is not a number, or a raw filter that is not a whole number of samples |
-| `empty-ir` | An IR file holds no samples |
-| `ir-channel` | A path names a channel its IR file does not have |
-| `rate-mismatch` | An IR file's sample rate is not the configuration's |
-| `nonportable-path` | A Windows drive, UNC or `\`-rooted path on macOS or Linux |
-| `not-utf8` | A file name in a configuration or list is not UTF-8 text (saved in a Windows code page, most likely) and no file has exactly that name |
-| `cycle` | A list includes itself |
-| `no-match` | No entry suits the requested rate and channels |
-| `limit` | A size or count limit was reached |
-| `engine` | The audio engine refused the filter |
-
-A code can still be corrected to describe a case more accurately
-([decision](../project/decisions.md#diagnostics)); the release notes say when.
-
-[Other programs](other-programs.md) lists the `portable-paths` profile's
-warnings and what is known about other programs that read the format. The same
-report is available to C++ programs ([library guide](../develop/library.md#inspecting-configurations)).
-
-## Comparing two files
-
-`--compare` checks a rendered file against the file it should match, sample
-for sample. It is how the user guides check a plug-in host's render of an
-example's `input.wav` against its `expected.wav`
-([check a stereo filter in a host](check-a-stereo-filter.md)).
-
-```sh
-convolver --compare host-render.wav examples/first-use/stereo/expected.wav
-```
-
-- Both files must have the same sample rate and channel count; otherwise
-  Convolver says which differs and stops. Any format Convolver reads works,
-  so a 16-bit render can be compared with a float expected file.
-- It prints both files' rate, channels and length, then the largest sample
-  difference: its size, in decibels relative to the expected file's peak, and
-  the channel and frame where it is. Frames one file lacks count as silence,
-  so a render with a longer silent tail still matches.
-- The files match when no sample differs by more than 0.0001 times the
-  expected peak (-80 dB), or by two 16-bit steps (0.000061) when that is
-  larger. That allows for single-precision rounding and 16-bit dither; a
-  wrong filter, route or level differs by far more. A nonzero difference
-  within the limit is printed with the words "within the limit", and the
-  files match. When the difference is at least 120 dB below both full scale
-  and the expected peak, it is expected to be inaudible at normal playback
-  levels.
-- When they differ, a further line names the likely cause: silent or empty
-  output (often a filter that did not load), output that would match if it
-  started earlier (a host that did not make up for a plug-in's latency),
-  output that ends before the filter's tail does, output at another level
-  (with the difference in decibels), or output with its polarity reversed.
-  A verdict can name two causes: output that starts late, is at another
-  level or has its polarity reversed, and also ends before the expected
-  file's sound does, says both, since fixing only the first would still
-  leave the files different.
-- Convolver reads both files a block at a time to find the largest
-  difference, so files of any length can be compared, and for files on
-  disk a rate or channel mismatch is found from the headers before any
-  samples are read (the lengths it then shows are those the files declare,
-  or none for a file whose header gives no length). Silent or empty output is told so at any
-  length. For any other cause, it reads both files again whole, holding at
-  most 67,108,864 samples of each, counting every channel: about 11 minutes
-  39 seconds of stereo or 2 minutes 55 seconds of 8 channels at 48 kHz.
-  For longer files it says it cannot look for a cause; compare a shorter
-  excerpt of both to find one. A file from a pipe or device cannot be read
-  twice, so when either file is one, each is read whole in turn, the output
-  first, within that limit, before anything is compared, and the lengths
-  shown are those read; two pipes that one program writes in turn
-  therefore work.
-- Exit status: 0 the files match, 1 they differ or a file cannot be read,
-  2 invalid usage. `convolver --compare --help` summarises it.
-
-## FFTW plan tuning
-
-This is an optional command-line workflow, not a setup step for the
-distributed Mac plug-in, which uses Accelerate. A custom FFTW plug-in build
-does not automatically read wisdom files made by this tool.
-
-This applies only to builds that use FFTW (`convolver --version` says which).
-A build of only the command-line tools for Linux or Windows uses FFTW by
-default. The tools in the Linux and Windows packages use PFFFT, as
-the plug-ins built beside them do, and refuse `--tune-fft` and
-`--fft-wisdom`; so does a Linux or Windows source build that includes a plug-in. On macOS
-the default is Apple's Accelerate, which has no tuned plans; to use them
-there, build with `-DCONVOLVER_FFT_BACKEND=FFTW`
-([which libraries each build uses](../develop/build.md#which-libraries-each-build-uses)).
-An optimized FFTW build supplies SIMD routines; measured planning selects among
-them for the transform size actually used. Run this once on the target machine
-with a Release binary and little competing CPU activity:
-
-```sh
-convolver --tune-fft machine.fftw --block-size 0
-convolver --filter room.cfg --input music.wav --output corrected.wav \
-  --fft-wisdom machine.fftw
-```
-
-Tuning needs no input audio or IR. It prepares the forward and inverse
-transforms of every block size the engine uses (128 to 32768 points), so one
-file serves every `--block-size`, using `patient`
-planning by default; `--fft-plan measure` searches less extensively and
-`--fft-plan exhaustive` tries every algorithm FFTW has, which can take much
-longer for large blocks. `--fft-time-limit S` bounds each plan's search to S
-seconds and keeps the best plan found by then. For example,
-`--fft-plan patient --fft-time-limit 30` gives each plan a 30-second budget. A search the limit
-cuts short may not be stored as reusable wisdom for that mode; tune without a
-limit when the wisdom is for `--fft-wisdom`. The wisdom
-destination must be a **new file**; existing files and aliases are never replaced.
-Use a different filename when retuning, then replace an older cache deliberately.
-A wisdom file tuned by 0.22.41 or an earlier preview, or a source build
-before 0.22.62, lacks the
-32,768-point plans that filters longer than about 135,000 taps now use (all
-but those large enough to keep the smaller blocks), so a run with it refuses
-such a filter ("FFTW wisdom has no matching plans for
-this block size and planning mode"); run `--tune-fft` again.
-
-Normal rendering defaults to `estimate`, or accepts
-`--fft-plan measure|patient|exhaustive` (optionally with `--fft-time-limit`) to
-time plans during startup. `--fft-wisdom FILE` imports native single-precision
-FFTW wisdom and requires matching plans, with no silent measured fallback. A
-missing size or insufficient planning rigor fails before opening the audio
-output. Wisdom of one rigor satisfies requests of lower rigor (exhaustive covers
-patient, patient covers measure and estimate), not higher. CLI wisdom input is limited to 1 MiB.
-
-Convolver does not automatically save or discover a wisdom file. Use
-`--tune-fft FILE` to save one, then pass `--fft-wisdom FILE` on later renders.
-Measured planning without a wisdom file is repeated in a fresh CLI process.
-
-For a long-standing FFTW setup, where you regularly reuse the same filters
-and settings, tuning once may reduce processing CPU across many sessions.
-Wisdom describes transform plans, not the filter coefficients: another
-filter using the same transform sizes and execution settings can reuse it.
-Saving wisdom avoids repeating the measured search; it does not make a
-given measured plan execute faster than that same plan without saving it.
-Compare the gain with the one-off tuning time and preparation cost in the
-[backend measurements](../develop/fft-measurements.md#backend-and-wisdom-comparison).
-For example, in one measurement on an M5 Max, tuning took 1.72 seconds;
-saved patient wisdom reduced processing time by a median 3.7% over
-FFTW estimation across the tested cases, with little or no gain in some.
-Neither measured planning nor saved wisdom guarantees a speedup for every
-workload, so estimation remains a reasonable starting point.
-
-Keep wisdom with the CPU, FFTW build and precision it was tuned for.
-Retune after changing them; loading successfully is **not** proof that old wisdom
-is optimal for a different CPU. The native wisdom format performs FFTW's own
-compatibility checks; Convolver does not add a CPU fingerprint. Timing is noisy
-and does not guarantee a globally optimal plan. This step does not change the
-latency. Accelerate, PFFFT and Ooura reject measured planning, wisdom and time-limit options.
-See [FFTW's planning/wisdom explanation](https://fftw.org/fftw3_doc/Words-of-Wisdom_002dSaving-Plans.html).
 
 ## Limits
 

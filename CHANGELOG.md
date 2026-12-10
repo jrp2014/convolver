@@ -1169,7 +1169,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   A negative delay is told to be 0 or more, not "Use a smaller delay", and
   a delay over the limit is given the limit in milliseconds at the
   configuration's rate. See
-  [inspecting and validating configurations](docs/use/command-line.md#inspecting-and-validating-configurations).
+  [inspecting and validating configurations](docs/use/command-line-checks.md#inspecting-and-validating-configurations).
 - Plug-ins (DIAG-25): messages inside a host no longer name command-line
   options, files in the source repository or a libsndfile version. A raw
   (`.pcm` or `.raw`) filter that cannot be read says that plug-ins read raw
@@ -1351,7 +1351,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
 - Command line (DIAG-21): `--speaker-map config` is now `--speaker-map cfg`,
   naming the `.cfg` whose channel mask labels the output; `config` is
   refused with the new spelling as its fix. See
-  [speaker labels](docs/use/command-line.md#speaker-labels).
+  [speaker labels](docs/use/command-line-formats.md#speaker-labels).
 - Messages (DIAG-21): messages and labels use the
   [words Convolver uses](docs/use/concepts.md#words-convolver-uses). An
   IR file a `.cfg` names is called an IR file, not a filter
@@ -1689,7 +1689,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   past it, it says at once that it cannot look for one. Verdicts and
   explanations are otherwise unchanged. When either file comes from a pipe,
   each is still read whole in turn, within the old limit. See
-  [comparing two files](docs/use/command-line.md#comparing-two-files).
+  [comparing two files](docs/use/command-line-checks.md#comparing-two-files).
 - Loading (PERF-40): a WAV filter, whether chosen directly or named in a
   `.cfg` or list, is opened twice instead of four times, and a sound file
   given to `--input` or `--compare` twice instead of three times: once to
@@ -1709,14 +1709,14 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   nonzero difference that is within the limit, right before saying the
   files match. The line gives the difference and says "within the limit",
   then `Match:` follows. See
-  [comparing two files](docs/use/command-line.md#comparing-two-files).
+  [comparing two files](docs/use/command-line-checks.md#comparing-two-files).
 - Command line (DIAG-18): when `--compare` explains a difference as another
   level or reversed polarity and the output also ends while the expected
   file's sound goes on, it now says both. A 6.02 dB quieter render that was
   also cut short had been told only to change its level, which would still
   have failed. A short render whose missing samples are all within the
   limit still names only the level. See
-  [comparing two files](docs/use/command-line.md#comparing-two-files).
+  [comparing two files](docs/use/command-line-checks.md#comparing-two-files).
 - Plug-ins (PERF-53): saving and restoring a long filter's state holds it
   once. The VST3 plug-in writes its state to the host's stream as it
   encodes it, and decodes a restore from the stream as it reads it, instead
@@ -2442,8 +2442,8 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   table of which Gain mode suits which filter. The command-line guide says
   that the Mac plug-ins read FLAC IR files, and that the tools in the
   Linux and Windows packages use PFFFT and so cannot tune FFTW plans
-  ([FLAC and Ogg](docs/use/command-line.md#flac-and-ogg),
-  [FFTW plan tuning](docs/use/command-line.md#fftw-plan-tuning)). The
+  ([FLAC and Ogg](docs/use/command-line-formats.md#flac-and-ogg),
+  [FFTW plan tuning](docs/use/command-line-fft-tuning.md)). The
   PipeWire guide lists the `gain_mode` control
   ([PipeWire](docs/use/pipewire.md#choose-a-filter-for-each-rate)), and
   troubleshooting adds three causes of silence: a fractional host rate, a
@@ -2757,7 +2757,7 @@ library package
   before, with DIAG-14's warning; that warning now comes only when
   `--output-format` names another type than the name. A build without FLAC
   refuses an output named `.flac` before any file is created
-  ([output formats](docs/use/command-line.md#output-formats)).
+  ([output formats](docs/use/command-line-formats.md#output-formats)).
 - Command line (GAIN-4): `--gain-db no-clip` and `--gain-db auto` report
   `no-clip gain` and `optimum gain` instead of `no-clip attenuation` and
   `optimum attenuation`. The figure is a gain, as `--gain-db` takes it, so
@@ -2781,7 +2781,7 @@ library package
   host's ([plug-in presets](docs/use/presets.md)). The command-line
   guide gives `--compare`'s size limit: 67,108,864 samples per file,
   counting every channel, about 2 minutes 55 seconds of 8 channels at
-  48 kHz ([comparing two files](docs/use/command-line.md#comparing-two-files)).
+  48 kHz ([comparing two files](docs/use/command-line-checks.md#comparing-two-files)).
 - Command line and plug-ins (DIAG-14): when a filter is refused only for its
   sample rate, an IR file's explanation no longer describes how channels are
   routed (which, for a mono IR file and mono audio, read "it needs audio with
@@ -2791,7 +2791,7 @@ library package
 - Command line (DIAG-14): `convolver` warns when the output's name says one
   file type and `--output-format` (or the default, `wav-float`) writes
   another, such as a WAV file named `out.flac`; the file is still written
-  as before ([output formats](docs/use/command-line.md#output-formats)).
+  as before ([output formats](docs/use/command-line-formats.md#output-formats)).
 - Command line (DIAG-14): `convolver --validate` names an IR file or
   configuration once in a refusal for the requested rate or channels, not as
   "ir.wav: ir.wav cannot be used", and the note after a failure part way through standard output
@@ -5840,7 +5840,7 @@ checked in Audacity ([release](https://github.com/jrp2014/convolver/releases/tag
   A file refused as the filter itself used to get `syntax`, and an IR file
   named by a configuration used to get `missing-asset`, as if it were
   absent ([decision](docs/project/decisions.md#diagnostics)). The
-  [command-line guide](docs/use/command-line.md#inspecting-and-validating-configurations)
+  [command-line guide](docs/use/command-line-checks.md#inspecting-and-validating-configurations)
   now lists every code.
 
 ### Fixed

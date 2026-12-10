@@ -228,6 +228,6 @@ See [documentation maintenance](docs/develop/documentation.md#automated-checks) 
 
 Compatibility changes need fixtures for the affected config/path or file
 semantics. PCM8/16/24/32 quantization, optional dither, noise shaping and valid bits follow
-[the portable guide](docs/use/command-line.md#integer-formats-dither-and-noise-shaping).
+[the portable guide](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping).
 Do not change their audible or numerical behavior in a build-system or formatting
 patch; keep optional processing explicit and test exact samples as well as statistics.

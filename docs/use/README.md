@@ -77,7 +77,10 @@ you need that proof.
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
-| [Command-line reference](command-line.md) | Reference | Every option of `convolver` |
+| [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, and the map of the command-line pages |
+| [Output formats and dither](command-line-formats.md) | Reference | File and sample types, FLAC, dither and speaker labels |
+| [Inspecting and comparing files](command-line-checks.md) | Reference | Checking a configuration or a render without listening |
+| [FFTW plan tuning](command-line-fft-tuning.md) | Reference | Tuned FFT plans in FFTW builds |
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
 | [How the plug-ins behave](plugins.md) | Reference | The formats (VST® 3, Audio Unit and LV2), channels and audio, projects from earlier versions, and the map of the plug-in pages |
 | [Loading a filter in the plug-ins](plugin-filters.md) | Reference | What each way of loading reads, configuration lists, and what plays when a filter does not fit |

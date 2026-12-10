@@ -1171,7 +1171,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **6 November 2026.** `--speaker-map` keeps refusing CAF and AIFF output;
   support comes only when the intended speaker positions are preserved and the
   files are verified with independent readers (jrp's answer on PR #118, IO-5).
-  See [Speaker labels](../use/command-line.md#speaker-labels).
+  See [Speaker labels](../use/command-line-formats.md#speaker-labels).
 - **5 November 2026.** The Audio Unit's macOS installer receipt
   `io.github.jrp2014.convolver.pkg.au`, beside `….pkg.vst3` and `….pkg.tools`
   (approved on the decision card, PLUG-5 and AU-5). See [Plug-in
@@ -1243,12 +1243,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   container gets 32-bit float, as `wav-float` did, except FLAC, which has no
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
-  [output formats](../use/command-line.md#output-formats).
+  [output formats](../use/command-line-formats.md#output-formats).
 - **3 December 2026.** The command line's speaker-label option is spelled
   `--speaker-map cfg`, which "points directly to the `.cfg` file that
   supplies the speaker map" (jrp), replacing `--speaker-map config`; before
   1.0 the old spelling is not kept. See
-  [speaker labels](../use/command-line.md#speaker-labels).
+  [speaker labels](../use/command-line-formats.md#speaker-labels).
 - **5 December 2026.** Extend the existing versioned plug-in state for
   ordered portable filter lists. Retain backward compatibility and the
   existing 64 MiB limit, including the 4 KiB reservation for settings and
@@ -1272,7 +1272,7 @@ were recorded in the repository; this log is their first written record.
   dropped, and Convolver warns about a pointless or clearly beaten choice and
   points to a better one ("Drop options where there is clearly a better one").
   See [Integer
-  output](../use/command-line.md#integer-formats-dither-and-noise-shaping)
+  output](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping)
   (IO-7).
 - **18 October 2026.** `.cfg` paths are not translated or guessed between
   systems. Relative paths may use `\`; drive, UNC and `\`-rooted paths are
@@ -1296,7 +1296,7 @@ were recorded in the repository; this log is their first written record.
   by command rather than by ear or with Python (jrp chose "Build what it needs
   first" for REL-5, which named this option). The files match within 0.0001 of
   the expected peak (-80 dB), or two 16-bit steps when that is larger. See
-  [Comparing two files](../use/command-line.md#comparing-two-files).
+  [Comparing two files](../use/command-line-checks.md#comparing-two-files).
 - **5 November 2026.** Convolver flushes denormal numbers itself while
   processing: flush-to-zero (and denormals-are-zero on x86-64) for each
   processing call, the caller's mode restored on return, covering the CLI and
@@ -1316,7 +1316,7 @@ were recorded in the repository; this log is their first written record.
   clear `limit` error saying the inspection is incomplete. The sample limit is
   cumulative decoding work, not peak memory, and the entry that crosses it is
   checked in full (jrp's answer on PR #118, ROBUST-2). See [Inspecting
-  configurations](../use/command-line.md#inspecting-and-validating-configurations),
+  configurations](../use/command-line-checks.md#inspecting-and-validating-configurations),
   [resource limits](../develop/library.md#resource-limits).
 - **6 November 2026.** `--gain-db no-clip` is to reserve the headroom the
   chosen integer format, dither and noise shaping need, allowing for float
@@ -1332,7 +1332,7 @@ were recorded in the repository; this log is their first written record.
   default FFT planning or the same FFTW wisdom file; metadata, such as the
   time libsndfile records in float and double WAV and AIFF files, may differ.
   See
-  [Dither](../use/command-line.md#integer-formats-dither-and-noise-shaping),
+  [Dither](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping),
   [comparing renders in tests](../develop/ci.md#intermittent-failures).
 - **24 October 2026.** The 64 Mi limit on decoded filter samples counts a
   filter file once for every path that names it, although it is decoded only
@@ -1446,7 +1446,7 @@ were recorded in the repository; this log is their first written record.
   other tools to match"). So a sound file that is there but cannot be read
   gets its own code, `unreadable-asset`, in place of `syntax` (the file as the
   filter) or `missing-asset` (an IR a configuration names). See [Error
-  codes](../use/command-line.md#inspecting-and-validating-configurations).
+  codes](../use/command-line-checks.md#inspecting-and-validating-configurations).
 - **8 November 2026.** A refusal because the filter's rate differs from the
   host's adds one line to its Fix: the host may play at a different rate from
   the one it exports at (PLUG-25, from jrp's Audacity session). See [Plug-ins:
@@ -1540,7 +1540,7 @@ were recorded in the repository; this log is their first written record.
   libvorbis or libopus (IO-6), so they neither read FLAC or Ogg nor write
   FLAC; the limitation and the workarounds (convert, or build against a
   libsndfile that has them) are documented. See [FLAC and
-  Ogg](../use/command-line.md#flac-and-ogg).
+  Ogg](../use/command-line-formats.md#flac-and-ogg).
 - **30 October 2026.** The Audio Unit reads the filter files chosen in its
   window (AU-6) with macOS's own AudioToolbox, not libsndfile, so the
   component links nothing beyond macOS. Chosen over linking libsndfile into it
