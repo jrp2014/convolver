@@ -383,7 +383,7 @@ saved list and a selection at each start. jrp chose this order on
 
 1. **This plan** (PLUG-83), merged with no code change.
 2. **PLUG-84 inside EDGE-1 part 1.** EDGE-1's
-   [saved layout review](2026-12-05-edge-1-portable-filter-lists.md#saved-representation)
+   [saved layout review](../../archive/plans/2026-12-05-edge-1-portable-filter-lists.md#saved-representation)
    comes first anyway. The selection model is decided with it, for a single
    file as well as a list, so EDGE-1 removes PLUG-40's retry as it adds
    selection instead of building on it. This adds no pull request. jrp's

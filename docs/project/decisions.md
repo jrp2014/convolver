@@ -1085,7 +1085,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   user-facing settings or modes. Refuse incomplete or oversized lists as a
   whole with a clear explanation, keeping the previous filter; choosing an
   individual configuration remains an explicit recovery route. Implement
-  after 1.0. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+  after 1.0. See the [portable filter lists plan](../archive/plans/2026-12-05-edge-1-portable-filter-lists.md).
 - **5 December 2026.** When no entry in the accepted list fits the host
   and the list includes a crossover (a retained filter with unequal input
   and output counts), the plug-in stays silent, even with its bypass on
@@ -1253,7 +1253,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   ordered portable filter lists. Retain backward compatibility and the
   existing 64 MiB limit, including the 4 KiB reservation for settings and
   name. The exact wire layout remains to be specified and reviewed before
-  implementation. See the [portable filter lists plan](plans/2026-12-05-edge-1-portable-filter-lists.md).
+  implementation. See the [portable filter lists plan](../archive/plans/2026-12-05-edge-1-portable-filter-lists.md).
 - **7 December 2026.** Saved configuration lists use host state version 6,
   as proposed: written only for a list of two or more entries kept (a list
   that keeps one is saved as versions 1 to 5, which 1.0 reads), at most 256

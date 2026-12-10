@@ -154,8 +154,6 @@ guides and TODO.
   behaviour in shared code), the routes compared, and the chosen order
   (Windows first, Linux later). The Windows window shipped
   in 0.13.12; its host checks and the Linux window remain.
-- [Portable filter lists](project/plans/2026-12-05-edge-1-portable-filter-lists.md)
-  covers host rate and channel changes, project handoff and diagnostics for multiple formats.
 - [Check that each host and plug-in state is needed](project/plans/2026-12-06-plug-83-host-state-review.md):
   every state between the hosts and the adapters, why it exists, a first
   verdict, a comparison with open-source convolvers, and the follow-up
