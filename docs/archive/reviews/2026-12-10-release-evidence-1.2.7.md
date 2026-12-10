@@ -44,8 +44,9 @@ The published 1.0.0 Apple silicon installer, run by the script, installed
 kept. The 1.2.7 Apple silicon installer then upgraded VST3, Audio Unit and
 tools with no security warning, and `auval` passed. Its Existing Convolver
 installations notice named all three installed items as 0.23.2, though
-both bundles read 1.0.0 just before and the 1.0.0 installer's packages say
-1.0.0; the cause is not known
+both bundles read 1.0.0 just before, and the published 1.0.0 installer's
+title, choices and packages all say 1.0.0 (read from the release asset); the
+cause is not known
 ([REL-43](../../../TODO.md#user-experience-and-distribution)).
 
 ### Host results
@@ -54,7 +55,7 @@ both bundles read 1.0.0 just before and the 1.0.0 installer's packages say
   passed 8 of 8 three times, the first while `auval` ran in another
   process, the load under which 1.0.0's first run rendered a reopened
   project silent ([ROBUST-16](../../../TODO.md#compatibility-and-robustness));
-  renders were within −133.49 dB of `expected.wav`. The project saved with
+  every render within −135.52 dB of `expected.wav`. The project saved with
   1.0.0 reopened at −3 dB with its echo; Auto (Estimated) set +0.8 dB, and
   Bypass in the window left the dry click alone.
 - **REAPER 7.86, VST3, a list that follows the format (EDGE-1).** A list of

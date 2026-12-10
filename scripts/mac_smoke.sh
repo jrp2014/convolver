@@ -365,8 +365,8 @@ say ""
 say "== G. Audio Unit on Apple silicon: GarageBand (about 5 minutes)"
 pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
 ask "G1. Does the window say $VERSION and No filter loaded?"
-# The installed copy, as the user guide says: GarageBand's sandbox lets the
-# plug-in read the chosen file but not the files a .cfg names in Downloads
+# The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
+# refused filter.cfg itself, chosen in this script's folder in Downloads
 # (AU-22).
 pause "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
 ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
@@ -435,7 +435,7 @@ fi
 ask "J1. Did Convolver's window or Status show Audio fault (orange) at any point? If so, in which part."
 if [ -f "$CONVOLVER_LOG" ]; then
   cat "$CONVOLVER_LOG.old" "$CONVOLVER_LOG" >"$DIR/convolver-log.txt" 2>/dev/null
-  check "the Convolver log reports no Audio fault (REAPER's lines; auval's are left out, and GarageBand logs inside its own container)" no_audio_fault "$DIR/convolver-log.txt"
+  check "the Convolver log reports no Audio fault (the hosts' lines; auval's are left out)" no_audio_fault "$DIR/convolver-log.txt"
   say "The session's Convolver log is $DIR/convolver-log.txt; last 40 lines:"
   tail -n 40 "$CONVOLVER_LOG" | tee -a "$LOG"
 fi

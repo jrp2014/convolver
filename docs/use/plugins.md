@@ -532,7 +532,7 @@ which DebugView shows). On macOS they are in the system log either way.
 | Linux | `~/.local/state/convolver/convolver.log` (or under `$XDG_STATE_HOME`) |
 
 On macOS the same lines also go to the system log, which also works when a
-sandboxed host such as GarageBand keeps the file inside its own container
+sandboxed host such as GarageBand may keep the file inside its own container
 (`~/Library/Containers/<host>/Data/Library/Logs/Convolver/`).
 [Report a problem](report-a-problem.md#2-collect-convolvers-messages) gives
 each system's commands to copy the log, or the system log's recent lines,
@@ -831,8 +831,8 @@ has tried, and with which version, are on the
   filter on a stereo track; the window's refusal note says so
   ([Convolver's window](plugin-window.md)).
 - It runs plug-ins in Apple's separate plug-in process and in a sandbox,
-  so the log file is inside its own container; the system log has the same
-  lines ([status and the Convolver log](#status-and-the-convolver-log)).
+  so the log file may be inside its own container (GarageBand 10.4.15 on
+  macOS 27.2 wrote the usual file); the system log has the same lines ([status and the Convolver log](#status-and-the-convolver-log)).
 - It starts the plug-in before restoring the project, so the log lists the
   settings when the plug-in starts and again when they are restored
   ([settings](#settings)).

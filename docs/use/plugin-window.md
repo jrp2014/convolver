@@ -130,9 +130,9 @@ From the top, the window has:
   the dialog too, and nothing is loaded. GarageBand runs plug-ins in a
   sandbox, which may refuse a file chosen in the Downloads folder, or the
   files a `.cfg` names; where it refuses, the window says Convolver cannot
-  read the file, and Technical details that the file is there but this
-  program may not read it. Copy the filter's folder elsewhere, or use a
-  preset. A preset carries the filter inside it, so it does not depend on
+  read the file, and the explanation that the file is there but this
+  program may not read it. A copy of the filter's folder in another
+  folder, or a preset, may load instead. A preset carries the filter inside it, so it does not depend on
   the sandbox letting Convolver read the original files; its rate and
   channels must still fit.
 

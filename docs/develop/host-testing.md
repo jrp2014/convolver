@@ -271,8 +271,9 @@ What it takes care of, and what you do:
   details**. The host's Status parameter line is the `Status:` line of
   **Copy Diagnostics**.
 - **Audio fault.** If the window or Status ever shows Audio fault (orange),
-  note when; the script asks at the end, and checks REAPER's log for it
-  (GarageBand, being sandboxed, logs inside its own container).
+  note when; the script asks at the end, and checks the hosts' lines in
+  the Convolver log for it, leaving out `auval`'s, which come from calls
+  it makes on purpose.
 
 The parts, common journeys first and corner cases last:
 
@@ -438,7 +439,8 @@ Do this once. Run the commands in the extracted preview package folder.
    ```
 
    GarageBand is sandboxed, so its copy of the log may be inside its
-   container; the system log has the same lines either way:
+   container (with GarageBand 10.4.15 on macOS 27.2 it was in the usual
+   file, written by Apple's plug-in process); the system log has the same lines either way:
    `log show --last 1h --info --predicate 'eventMessage CONTAINS "Convolver"' --style compact | pbcopy`.
 
 Before each host's test, check what is installed with the

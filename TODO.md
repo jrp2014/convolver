@@ -151,17 +151,12 @@ Media Foundation items are parked by owner decision instead.
 
 ## User experience and distribution
 
-- [ ] **REL-43 — The installer named the wrong installed version.** In
-  jrp's smoke test of the signed 1.2.7 (10 December 2026,
-  [record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)),
-  the Apple silicon installer's Existing Convolver installations notice
-  listed the VST3 plug-in, the Audio Unit and the tools as 0.23.2, though
-  the published 1.0.0 installer had just installed them and both bundles'
-  `Info.plist` read 1.0.0 (the 1.0.0 installer's packages also say 1.0.0).
-  The notice reads each bundle's `CFBundleShortVersionString` and the tools'
-  receipt (`packaging/macos/Distribution.xml`). **Done when** the cause is
-  found and the notice names the installed versions, with the signed
-  installer check covering it.
+- [ ] **REL-43 — The installer named the wrong installed version.** The
+  1.2.7 installer's notice listed the installed 1.0.0 plug-ins and tools
+  as 0.23.2 in jrp's smoke test
+  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  **Done when** the cause is found and the notice names the installed
+  versions, with the signed installer check covering it.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
   wrote neither the code nor the guides follows the REL-2 journeys on their own
   machine with the newest package published when they start, using only its
@@ -341,23 +336,17 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
 - [ ] **AU-22 — A filter chosen from Downloads refused in GarageBand.** In
-  jrp's smoke test of the signed 1.2.7 (10 December 2026,
-  [record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)),
-  GarageBand's Audio Unit refused `echo-44100-stereo/filter.cfg` chosen in
-  the window from a folder in Downloads ("filter.cfg: cannot read this
-  file"), though the file dialog had granted it, while a byte-identical
-  copy of the folder in `/private/tmp` loaded. Users keep downloaded
-  filters there; the guides and the notes now say so. **Done when** the
-  cause is known (which process reads the file, and what the sandbox
-  grants it), and a filter chosen from Downloads loads in GarageBand, or
-  the window offers what does, checked there.
+  jrp's 1.2.7 smoke test GarageBand's Audio Unit could not read a
+  `filter.cfg` chosen in the window from Downloads, while a copy in
+  `/private/tmp` loaded
+  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  **Done when** the cause is known and such a filter loads, or the window
+  offers what does, checked in GarageBand.
 - [ ] **PLUG-91 — Name the folder of a generic filter file in the
-  window.** In the same smoke test the window showed `filter.cfg` for the
-  entries of `formats.txt`, so its stereo and crossover entries looked the
-  same (Recent Filters already adds the folder's name). **Done when** the
-  window names the folder too where the file name alone does not tell
-  entries apart, in the macOS and Windows windows, with the window model's
-  tests.
+  window.** List entries showed only `filter.cfg` in the 1.2.7 smoke test,
+  so the stereo and crossover entries looked the same. **Done when** the
+  macOS and Windows windows name the folder where the file name alone does
+  not tell entries apart, with the window model's tests.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

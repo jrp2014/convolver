@@ -17,5 +17,8 @@
   `packaging/evidence/1.2.7.json` and its
   [record](../docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md).
   The smoke test's check for Audio fault in the Convolver log leaves out
-  `auval`'s lines, which come from calls it makes on purpose, and its
-  GarageBand step chooses the installed example, as the guide does.
+  `auval`'s lines, which come from calls it makes on purpose (a new test in
+  `tests/mac_smoke_tests.py` covers it), and its GarageBand step chooses
+  the installed example, as the guide does. The guides no longer say that
+  GarageBand always keeps the Convolver log in its container: with
+  GarageBand 10.4.15 on macOS 27.2 it was in the usual file.
