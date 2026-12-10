@@ -69,7 +69,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **AU-22** | Find why GarageBand's sandbox refuses a filter chosen from Downloads, and make it load | A common journey that fails today; needs a GarageBand check |
+| **AU-22** | jrp's GarageBand check of a filter chosen from Downloads, now that the window uses the file's security scope | A common journey that fails today; needs a GarageBand check |
 | **REL-43** | Find why the 1.2.7 installer's notice named 0.23.2 for installed 1.0.0 copies | The notice tells a user what is installed; reproduce in the signed installer check first |
 | **ROBUST-20** | Stop the shared freeing thread from hanging a Windows host that unloads the library with an instance left alive, with a Windows test | A hang PERF-50 introduced, though only with a host that leaks an instance; small, and Windows CI can test it |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
@@ -339,6 +339,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `filter.cfg` chosen in the window from Downloads, while a copy in
   `/private/tmp` loaded
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  The window now uses a chosen or dropped file's security scope, which a
+  sandboxed process may need. **Remains:** jrp's GarageBand check of a
+  `filter.cfg` chosen in Downloads; if the `.cfg` then reads and its IR
+  files do not, the window asks for the folder next.
   **Done when** the cause is known and such a filter loads, or the window
   offers what does, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when

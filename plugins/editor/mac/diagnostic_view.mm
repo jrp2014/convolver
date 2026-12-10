@@ -200,6 +200,20 @@ NSAttributedString* message_text(NSString* problem, NSString* plays, NSString* c
     return text;
 }
 
+// AU-22: the file chosen in the dialog or dropped on the window, made
+// readable where the host runs plug-ins in a sandbox. In GarageBand's
+// plug-in process (AUHostingServiceXPC) a filter.cfg chosen in Downloads
+// could not be read (jrp's 1.2.7 smoke test). A URL from the dialog or a
+// drop may carry a security scope, which Apple's NSURL documentation says
+// startAccessingSecurityScopedResource makes usable; for a URL without one
+// the call does nothing and returns NO. Whether that process needs it is
+// for a GarageBand check to show. The access is kept while the process
+// runs, as Reload and Auto-Reload read the file again.
+NSString* readable_path(NSURL* url) {
+    [url startAccessingSecurityScopedResource];
+    return url.path;
+}
+
 // The first file dropped on the window, as if chosen.
 NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSArray<NSURL*>* urls =
@@ -1104,7 +1118,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     panel_ = nil;
     if (!url.fileURL || !self.window)
         return NO;
-    if ([self loadFile:url.path])
+    if ([self loadFile:readable_path(url)])
         return YES;
     NSBeep();
     return NO;
@@ -1151,7 +1165,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSURL* file = dropped_file(sender);
     if (!file)
         return NO;
-    if (![self loadFile:file.path])
+    if (![self loadFile:readable_path(file)])
         NSBeep();
     return YES; // Taken, even if refused: the window says why.
 }
