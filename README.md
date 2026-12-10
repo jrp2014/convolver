@@ -165,7 +165,7 @@ tried.
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the audio buffers in between, so no buffer has to carry a
   large block's work at once
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)). On the
+  ([latency and tail](docs/use/plugin-settings.md#latency-and-tail)). On the
   maintainer's Apple M5 Max a stereo room correction took 0.35% of one processor core
   and a 30-second stereo reverb 0.9%, and on every machine measured the
   slowest buffers stayed far inside their time
@@ -181,7 +181,7 @@ tried.
   Gain mode Estimated finds a filter's level in the background, never on
   the audio thread: on the M5 Max about 17 ms for a stereo room correction
   and 0.4 s for a 30-second reverb
-  ([settings](docs/use/plugins.md#settings)).
+  ([settings](docs/use/plugin-settings.md#settings)).
   In the maintainer's November 2026 measurements on an Apple silicon Mac, each at a
   Latency of 256 frames, the 0.13.0 engine used 15 to 17 times less
   processor time for 30-second filters than the first preview's
@@ -201,7 +201,7 @@ tried.
   2→6 crossover, Convolver's own bypass fades to silence instead of
   passing unfiltered audio; a host that takes the plug-in out of the signal
   path can still route audio around it, so check which kind of bypass your
-  host's button uses ([bypass](docs/use/plugins.md#bypass)). Example
+  host's button uses ([bypass](docs/use/plugin-settings.md#bypass)). Example
   presets and renders from published releases since 0.13.2 are kept, and
   every later build's command-line tool and VST3 plug-in must reproduce
   them within a stated tolerance ([upgrade tests](tests/upgrade/README.md)).
@@ -209,12 +209,12 @@ tried.
   for settings-only updates: Gain and Mix ramp over 1.3 ms, and a new
   filter crossfades in over 5.3 ms, starting with fresh history; a Latency
   change restarts processing and leaves a gap
-  ([replacing a filter](docs/use/plugins.md#replacing-a-filter)). The host
+  ([replacing a filter](docs/use/plugin-filters.md#replacing-a-filter)). The host
   is told the exact latency, and Mix delays the dry signal to line up with
-  the filtered one ([settings](docs/use/plugins.md#settings)). In VST3 and
+  the filtered one ([settings](docs/use/plugin-settings.md#settings)). In VST3 and
   the Audio Unit, a Status parameter and the Convolver log say why audio is
   silent and what to do
-  ([status and log](docs/use/plugins.md#status-and-the-convolver-log)).
+  ([status and log](docs/use/plugin-status.md)).
 
 Also:
 
@@ -231,7 +231,7 @@ Also:
   ([check a configuration](docs/use/other-programs.md#check-a-configuration)).
 - **A level that suits each filter.** The Gain mode plays your Gain, a
   noise-based estimate, or the gain at which no input within full scale can
-  clip, worked out from the filter's taps ([settings](docs/use/plugins.md#settings));
+  clip, worked out from the filter's taps ([settings](docs/use/plugin-settings.md#settings));
   the command-line tool has `--gain-db auto` and `no-clip`
   ([gain](docs/use/command-line.md#gain-and-attenuation)).
 - **Dither defaults informed by measurement** for the command-line tool's
@@ -298,7 +298,7 @@ playing for hours with the window closed. Convolver is built for that:
   not fit is refused and the working one keeps playing. Check your setup
   with a render ([check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)),
   and choose the Gain mode **Clip-safe** if the filter boosts
-  ([settings](docs/use/plugins.md#settings)).
+  ([settings](docs/use/plugin-settings.md#settings)).
 - **Music at each track's own sample rate.** Convolver never resamples, so
   make one filter per rate with your design tool and name them in a
   [configuration list](docs/use/configuration.md#paths-and-configuration-lists).
@@ -306,10 +306,10 @@ playing for hours with the window closed. Convolver is built for that:
   keeps the whole list in the project and plays the entry for the host's
   rate and channels each time the host starts it, so switching the
   project's rate needs no new choice
-  ([configuration lists](docs/use/plugins.md#configuration-lists)). At a
+  ([configuration lists](docs/use/plugin-filters.md#configuration-lists)). At a
   rate the list has no entry for, the plug-in plays silence and says why,
   rather than playing the wrong filter
-  ([another rate](docs/use/plugins.md#when-a-filter-does-not-fit)).
+  ([another rate](docs/use/plugin-filters.md#when-a-filter-does-not-fit)).
 - **Reverb on a send.** Choose the reverb's IR file and leave Mix at its
   fully wet default. A stereo file plays as it is on a stereo send, a mono
   file on each channel, and a four-channel file as true stereo (left to
@@ -321,11 +321,11 @@ playing for hours with the window closed. Convolver is built for that:
   costs 93 to 99% less
   ([idle after the tail](docs/develop/fft-measurements.md#idle-after-the-tail)).
   Choose the Gain mode **Estimated**: **Clip-safe** plays a long reverb far
-  more quietly than music needs ([settings](docs/use/plugins.md#settings)).
+  more quietly than music needs ([settings](docs/use/plugin-settings.md#settings)).
   Gain and Mix changes ramp smoothly and keep the decay that is sounding.
   VST3 and the Audio Unit tell the host how long the tail is, so an export
   can include it; with LV2, export with some silence after the audio
-  ([latency and tail](docs/use/plugins.md#latency-and-tail)).
+  ([latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
 
 <a id="preview-status"></a>
 

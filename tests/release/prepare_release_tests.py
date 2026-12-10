@@ -415,7 +415,7 @@ class PrepareReleaseTests(Fixture):
         # and some older projects open at the new default Latency (PERF-2).
         self.assertIn('nobody has listened to it in a host yet', text)
         self.assertIn('Some projects saved with 0.12.12', text)
-        self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugins.md#settings', text)
+        self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugin-settings.md#settings', text)
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/CHANGELOG.md', text)
         # What earlier previews refuse (PLUG-35, jrp's decision of 12 November 2026;
         # the Gain mode's state), and what they play instead in the Audio Unit and LV2.
@@ -442,7 +442,7 @@ class PrepareReleaseTests(Fixture):
         self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
         self.assertIn('with a 0.16.14 test build', text)
         # What a crossover or mono filter gets in Ardour (HOST-10).
-        self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugins.md#ardour', text)
+        self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugin-hosts.md#ardour', text)
         self.assertIn('new in 0.13.20, the Gain mode', text)
         # What changed since the previous preview, one line per change.
         words = prepare_release.notes_text()

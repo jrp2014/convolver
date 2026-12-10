@@ -100,7 +100,7 @@ show routing; they are not a crossover ready for real speakers.
    6 outputs. Check the track's channel count and the
    plug-in's routing (REAPER: the button at the top right of the effect
    window that shows the plug-in's inputs and outputs); the
-   [Convolver log](plugins.md#status-and-the-convolver-log) records each
+   [Convolver log](plugin-status.md#the-convolver-log) records each
    layout the host offered.
 5. Leave the track's volume, pan and the master at their defaults, and render
    the track offline to `host-crossover.wav` in your working folder: 48000 Hz,

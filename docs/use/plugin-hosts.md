@@ -1,0 +1,126 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Notes for particular hosts
+
+[Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
+
+For anyone using Convolver in Audacity, GarageBand, REAPER or Ardour: what
+sets each host apart, gathered from the other plug-in pages, which explain
+each point where it applies. Adding the plug-in to a track in each host is
+in [add Convolver to a track](add-to-a-track.md). The hosts the project has
+tried, and with which version, are on the
+[status page](../project/status.md).
+
+**In short:**
+
+- Audacity sets up the plug-in at 44.1 kHz until it first plays, and plays
+  real-time effects at its default sample rate, which can differ from the
+  rate it exports at.
+- GarageBand runs an effect on a mono track with one channel, and its
+  plug-in button opens Convolver's window.
+- REAPER gives the VST® 3 plug-in as many inputs as the track has channels;
+  a crossover reads the first inputs and ignores the rest.
+- In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
+  Linux, use the LV2 plug-in for a crossover.
+
+Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
+[REAPER](#reaper) · [Ardour](#ardour)
+
+## Audacity
+
+- Audacity sets up the plug-in at 44.1 kHz until it first plays, and
+  starts it briefly at 44.1 kHz after a parameter edit, whatever the
+  project's rate. A filter chosen before playback waits until the host
+  plays; a configuration list needs one playback first, and loads by
+  itself then if Convolver's window is open
+  ([loading a filter](plugin-filters.md#loading-a-filter)).
+- Audacity 4 plays real-time effects at its *Audio setup › Audio settings ›
+  Default sample rate* (44100 Hz unless changed), which can differ from the
+  rate it exports at: set it to the filter's rate
+  ([status and the Convolver log](plugin-status.md)).
+- Its real-time effects window shows a separate copy of the plug-in, which
+  can read Waiting for host or Mismatch while the copy that plays is fine. Trust the
+  log: the copy that plays logs `Started at` with its rate
+  ([status and the Convolver log](plugin-status.md)).
+- Audacity 4.0.2 cannot be told that the project has changed, so Convolver
+  shows it a change of Latency that keeps its value, and Audacity stores
+  the new filter ([Convolver's window](plugin-window.md#what-the-window-shows)).
+
+- Step by step: [use Convolver in Audacity](audacity.md).
+
+## GarageBand
+
+- GarageBand runs an effect on a mono track with one channel: put a stereo
+  filter on a stereo track; the window's refusal note says so
+  ([Convolver's window](plugin-window.md)).
+- It runs plug-ins in Apple's separate plug-in process and in a sandbox,
+  so the log file may be inside its own container (GarageBand 10.4.15 on
+  macOS 27.2 wrote the usual file); the system log has the same lines ([status and the Convolver log](plugin-status.md)).
+- It starts the plug-in before restoring the project, so the log lists the
+  settings when the plug-in starts and again when they are restored
+  ([settings](plugin-settings.md#settings)).
+- Its plug-in button opens Convolver's window, which replaces the generic
+  controls.
+
+## REAPER
+
+- REAPER gives the VST3 plug-in as many inputs as the track has channels:
+  a 2→6 crossover on a six-channel track reads inputs 1 and 2 and ignores
+  the rest ([channels](plugins.md#channels)).
+- It starts the plug-in on stereo buses before giving it the track's
+  channels, and offers every instance 64 channels each way first; the log
+  lists that offer as declined, not as a problem
+  ([status and the Convolver log](plugin-status.md)).
+
+## Ardour
+
+Tried with Ardour 8.4 and 9.0. What Convolver gets in Ardour depends on the
+track's **Pin Mode**. A track added in Ardour's window is **Strict-I/O**
+by default (the preference **Use 'Strict-I/O' for new tracks or busses**)
+unless you choose **Flexible-I/O** as its Pin Mode in the Add Track
+dialog, or untick **Strict I/O** in the menu of the track's name button in
+the mixer before adding Convolver. The Convolver log's `Started at` line
+names the channels Ardour gave it
+([Status and the Convolver log](plugin-status.md)).
+
+- **Strict-I/O track (Ardour's default).** Ardour keeps the track's channel
+  count through its plug-ins, so Convolver gets as many outputs as the
+  track has inputs. A mono filter on a mono track and a stereo filter on a
+  stereo track play, in the VST3 and the LV2 plug-in, and so does a mono
+  filter on a stereo track, on each channel. With the VST3 on a
+  mono track, Ardour 9's log first says `The host offered 0 input and
+  0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
+  the `Started at` line after it, ending `1 out`, is what plays. A filter with more
+  outputs than inputs, such as a 2→6 crossover, cannot play on such a
+  track: use a Flexible-I/O track and the LV2 plug-in.
+- **Flexible-I/O track, LV2 plug-in.** Add the
+  [layout](plugin-lv2.md#lv2-channel-layouts) that matches the filter, such as 1→1 for
+  mono or 2→6 for a crossover, and choose the filter with its
+  [Filter parameter](plugin-lv2.md#lv2-filter-files). The mono, stereo and 2→6 layouts
+  play as they do elsewhere.
+- **Flexible-I/O track, VST3 plug-in.** Ardour gives the VST3 plug-in 2
+  inputs and 2 outputs whatever the track has, feeding a mono track's
+  channel to both inputs. A mono filter plays on each of the two channels,
+  so it filters a mono track's audio too. On a mono track,
+  Ardour 9 first asks for one channel, but the request reaches Convolver as
+  a layout with no channels and the log says `The host offered 0 input
+  and 0 output channels; Convolver takes 1 to 8 of each, so it declined.`;
+  the `Started at` line after it names the channels that play. A filter with other outputs, such
+  as a 2→6 crossover, plays silence, because Convolver still gets only 2
+  outputs: use the LV2 plug-in for it.
+- **Settings.** Ardour leaves Gain mode and Latency out of its own controls
+  for the VST3 plug-in, because they cannot be automated; Gain and Mix are
+  there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
+  controls cannot change those two: they keep what the plug-in's saved
+  state or preset gives them, or their defaults. Ardour shows all four of
+  the LV2 plug-in's settings by name.
+- **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
+  reach every setting. Convolver's macOS and Windows packages have no LV2
+  plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
+
+<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
+
+<img src="images/VST_Compatible_Logo_Steinberg.png" alt="VST Compatible logo" width="120">
+
+Convolver supports VST® 3. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+<!-- End of the VST trademark notice -->

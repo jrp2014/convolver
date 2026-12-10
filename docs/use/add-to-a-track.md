@@ -43,7 +43,7 @@ December 2026, and menu names change between versions.
   Convolver › Convolver*; click the middle of the slot to open its window.
   GarageBand projects run at 44100 Hz, so use the `44100` examples, and
   give the track a stereo input for a stereo filter
-  ([GarageBand notes](plugins.md#garageband)).
+  ([GarageBand notes](plugin-hosts.md#garageband)).
 - **Logic Pro** (Audio Unit only): click an empty **Audio FX** slot on the
   track's channel strip and choose *Audio Units › Convolver › Convolver*.
   If it is not there, open *Logic Pro › Settings › Plug-in Manager*,
@@ -65,9 +65,9 @@ December 2026, and menu names change between versions.
   black processor box above the track's fader (or right-click it and
   choose *New Plugin › Plugin Selector…*). Double-click Convolver, or
   select it and click **Add**, then click **Insert Plugin(s)**. The LV2
-  plug-in is listed once per [layout](plugins.md#lv2-channel-layouts):
+  plug-in is listed once per [layout](plugin-lv2.md#lv2-channel-layouts):
   choose the one that matches the filter, such as *Convolver (2 in, 2 out)*
-  for stereo ([Ardour notes](plugins.md#ardour)).
+  for stereo ([Ardour notes](plugin-hosts.md#ardour)).
 
 Other hosts work the same way: a plug-in manager or scan setting that looks
 in the [plug-in folders](install.md#where-each-plug-in-goes), and effect

@@ -127,7 +127,7 @@ positive values amplify. Two offline estimates are also available:
   noise shaping cannot clip either (below).
 
 The plug-ins' Gain mode offers the same two figures:
-[Estimated](plugins.md#settings) is `auto` and Clip-safe is `no-clip`
+[Estimated](plugin-settings.md#settings) is `auto` and Clip-safe is `no-clip`
 (without the integer-output allowance, as a plug-in's output is float);
 Manual is a fixed `--gain-db`.
 

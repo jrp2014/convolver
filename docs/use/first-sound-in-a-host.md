@@ -67,11 +67,11 @@ macOS only in the packages, [FLAC and Ogg](command-line.md#flac-and-ogg)), a
 [sandbox](plugin-window.md#what-the-window-shows) may refuse one in
 Downloads): nothing needs installing or converting first. It also opens a Convolver `.vstpreset`, in the VST3
 plug-in and the Audio Unit alike
-([a preset in the window](plugins.md#a-preset-in-the-window)); the host's
+([a preset in the window](plugin-filters.md#a-preset-in-the-window)); the host's
 preset menu is the other route for presets
 ([optional route](#optional-load-a-preset)). Your own
 filter loads the same way; it must be made for the rate and channels your
-host runs at. [Loading a filter](plugins.md#loading-a-filter) lists what
+host runs at. [Loading a filter](plugin-filters.md#loading-a-filter) lists what
 each plug-in reads.
 
 ## 2. Check the rate and channels
@@ -121,7 +121,7 @@ At the default Gain mode, Manual, Convolver plays your Gain and does not
 lower the level for you. With your own filters, leave headroom, turn down
 **Gain**, or choose the Gain mode **Clip-safe** (room correction and
 crossovers) or **Estimated** (reverbs), which set the level for each filter
-([which Gain mode to choose](plugins.md#settings)).
+([which Gain mode to choose](plugin-settings.md#settings)).
 
 ## 4. Save the project
 
@@ -179,9 +179,9 @@ The VST3 plug-in has no window on Linux yet: load the example's
 [preset](#optional-load-a-preset) instead, and set Gain, Mix and Latency
 in the host's own controls. The LV2 plug-in works in hosts such as Ardour:
 add the Convolver layout that matches the track (2→2 for stereo,
-[LV2 layouts](plugins.md#lv2-channel-layouts)) and pick the same
+[LV2 layouts](plugin-lv2.md#lv2-channel-layouts)) and pick the same
 `filter.cfg` with the file chooser of its **Filter** parameter
-([LV2 filter files](plugins.md#lv2-filter-files)); its **Status** shows
+([LV2 filter files](plugin-lv2.md#lv2-filter-files)); its **Status** shows
 Active once the filter plays.
 
 ## What to expect
@@ -195,10 +195,10 @@ Active once the filter plays.
   you choose the file again.
 - Changing **Latency** during playback leaves a short gap and cuts off a
   tail that is still sounding; hosts differ in when they line the audio up
-  again ([latency and tail](plugins.md#latency-and-tail)).
+  again ([latency and tail](plugin-settings.md#latency-and-tail)).
 - A host's own switch that turns an effect off or offline can route audio
   around Convolver unfiltered, unlike Convolver's bypass. With a crossover
-  that can send full-range audio to a tweeter ([bypass](plugins.md#bypass)).
+  that can send full-range audio to a tweeter ([bypass](plugin-settings.md#bypass)).
 - Each side of a filter can have 1 to 8 channels.
 - Processing is single precision, including in hosts that use 64-bit buffers.
 - After the input stops, the filter's tail still plays out.

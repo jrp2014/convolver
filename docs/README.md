@@ -64,8 +64,13 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and feedback |
 | [Command-line reference](use/command-line.md) | Reference | Every `convolver` option, output formats, streams, inspection, FFTW tuning |
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
-| [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: channels, loading, failures, latency, bypass, LV2 ports, licence |
+| [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: formats, channels, audio, projects from earlier versions, identities, and the map of the plug-in pages |
+| [Loading a filter in the plug-ins](use/plugin-filters.md) | Reference | What each way of loading reads, configuration lists, filters that do not fit, replacing a filter |
+| [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, the tail, what bypass plays |
+| [Plug-in status and the Convolver log](use/plugin-status.md) | Reference | Each Status and what it means, the log's lines and where the file is |
 | [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
+| [Notes for particular hosts](use/plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
 
 ### For people building, embedding or changing Convolver (people and agents)

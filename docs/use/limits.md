@@ -25,14 +25,14 @@ Windows but not on the virtual Mac
 | Resample a filter, or adapt its channel count | Make the filter at your audio's sample rate, or keep one per rate in a [configuration list](configuration.md#paths-and-configuration-lists) ([a filter for another sample rate](configuration.md#a-filter-for-another-sample-rate)); a mono IR file plays on every channel and a four-channel one as true stereo on two ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)); a `.cfg` routes channels any other way |
 | Play to or record from an audio device | Use a plug-in host, a pipe between programs ([RAW streams](command-line.md#raw-streams)), on Windows [Equalizer APO](equalizer-apo.md) or, for playback on Linux, [PipeWire](pipewire.md) |
 | Filter everything a computer plays, by itself | On Windows, export to [Equalizer APO](equalizer-apo.md); on Linux, run the LV2 plug-in in [PipeWire](pipewire.md). Convolver has no such route on macOS: run the Audio Unit or VST® 3 plug-in in the program that plays the audio |
-| Show a window in the VST3 plug-in on Linux, or in LV2 (the VST3 plug-in has [one on macOS and Windows](plugins.md#convolvers-window), as has the Audio Unit) | Use the host's controls for the settings and Status. Load a [preset](presets.md) to choose a filter, or in LV2 use the host's file chooser where it shows one ([LV2 filter files](plugins.md#lv2-filter-files)) |
+| Show a window in the VST3 plug-in on Linux, or in LV2 (the VST3 plug-in has [one on macOS and Windows](plugin-window.md), as has the Audio Unit) | Use the host's controls for the settings and Status. Load a [preset](presets.md) to choose a filter, or in LV2 use the host's file chooser where it shows one ([LV2 filter files](plugin-lv2.md#lv2-filter-files)) |
 | Handle more than 8 channels in a plug-in, or more than one input and one output | Use the [command-line tool](command-line.md), which takes up to 256 channels |
-| Load a filter of more than about 16.8 million samples, counted over all its impulse responses, in a plug-in, which must save it in the project or preset (64 MiB: about 2.9 minutes of a stereo filter at 48 kHz) | Shorten the impulse responses, whose ends are usually near silence, or use the [command-line tool](command-line.md), which reads filters of up to 67,108,864 samples ([size limit](plugins.md#when-a-filter-does-not-fit)) |
-| Play at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz | Set the project or audio device to a whole-number rate: the VST3 plug-in plays silence at such a rate, and the Audio Unit and LV2 plug-ins refuse it ([rates that are not a whole number](plugins.md#when-a-filter-does-not-fit)) |
-| Turn a four-channel IR file into true stereo when it was chosen in VST3 or the Audio Unit before the host started the plug-in with two channels | Choose the file again once the host plays through the stereo track: until then it is read as four channels and plays silence, and the Convolver log says to choose it again ([when a filter does not fit](plugins.md#when-a-filter-does-not-fit), [true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)) |
-| Offer Gain mode or Latency for automation | Set them before playing; Gain and Mix can be automated without clicks. LV2 hosts built on JUCE automate Latency anyway, with a gap at each change ([settings](plugins.md#settings)) |
-| Report its tail to LV2 hosts | Render with a little silence after the audio: a host that stops processing at the end of a region may cut the tail off ([latency and tail](plugins.md#latency-and-tail)) |
-| Offer every channel layout in LV2 | Use one of the [LV2 layouts](plugins.md#lv2-channel-layouts), or the VST® 3 or Audio Unit plug-in |
+| Load a filter of more than about 16.8 million samples, counted over all its impulse responses, in a plug-in, which must save it in the project or preset (64 MiB: about 2.9 minutes of a stereo filter at 48 kHz) | Shorten the impulse responses, whose ends are usually near silence, or use the [command-line tool](command-line.md), which reads filters of up to 67,108,864 samples ([size limit](plugin-filters.md#when-a-filter-does-not-fit)) |
+| Play at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz | Set the project or audio device to a whole-number rate: the VST3 plug-in plays silence at such a rate, and the Audio Unit and LV2 plug-ins refuse it ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
+| Turn a four-channel IR file into true stereo when it was chosen in VST3 or the Audio Unit before the host started the plug-in with two channels | Choose the file again once the host plays through the stereo track: until then it is read as four channels and plays silence, and the Convolver log says to choose it again ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit), [true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)) |
+| Offer Gain mode or Latency for automation | Set them before playing; Gain and Mix can be automated without clicks. LV2 hosts built on JUCE automate Latency anyway, with a gap at each change ([settings](plugin-settings.md#settings)) |
+| Report its tail to LV2 hosts | Render with a little silence after the audio: a host that stops processing at the end of a region may cut the tail off ([latency and tail](plugin-settings.md#latency-and-tail)) |
+| Offer every channel layout in LV2 | Use one of the [LV2 layouts](plugin-lv2.md#lv2-channel-layouts), or the VST® 3 or Audio Unit plug-in |
 | Open projects saved with the old Windows VST 2 plug-in | Load a preset made from the same `.cfg` |
 | Limit peaks | Lower the [gain](command-line.md#gain-and-attenuation) yourself; float output can exceed full scale, and integer output clips |
 | Read FLAC or Ogg files in the tools in a package, or in the Linux and Windows plug-ins | Convert them to WAV first; the Mac plug-ins read FLAC IR files ([FLAC and Ogg](command-line.md#flac-and-ogg)) |
@@ -77,7 +77,7 @@ and crossovers use 1.4 s filters (65,536 taps at 48 kHz), one per output.
 | 30 s stereo reverb | 1.6% | 5.3% | 0.9% | 4% | 26 ms | 54 MiB (110 MiB) |
 | 30 s true-stereo reverb | 2.8% | 10% | 1.6% | 9% | 85 ms | 87 MiB (176 MiB) |
 | 60 s stereo reverb | 2.6% | 9.9% | 1.4% | 8% | 53 ms | 109 MiB (220 MiB) |
-| 60 s true-stereo reverb | 5.1% | Too large to save in a project ([size limit](plugins.md#when-a-filter-does-not-fit)): command line only | Not measured | 11% | 86 ms | 175 MiB (352 MiB) |
+| 60 s true-stereo reverb | 5.1% | Too large to save in a project ([size limit](plugin-filters.md#when-a-filter-does-not-fit)): command line only | Not measured | 11% | 86 ms | 175 MiB (352 MiB) |
 | 10 s 7.1 reverb | 3.1% | 9.4% | 2.0% | 5% | 42 ms | 74 MiB (150 MiB) |
 
 The reverb rows predate the larger blocks that Convolver uses for long
@@ -88,7 +88,7 @@ and Windows runners, with a 10 s reverb's slowest buffers a little slower
 At 96 kHz the slowest buffers took at most 20% of their time, preparation
 up to about 0.1 s and memory about twice as much, except the full matrix.
 While a filter is prepared the host can pause
-([loading a filter](plugins.md#loading-a-filter)). Your computer and host
+([loading a filter](plugin-filters.md#loading-a-filter)). Your computer and host
 differ from these machines, and the host and its other plug-ins share the
 processor.
 
@@ -107,7 +107,7 @@ cut the matrix's cost by a sixth to over a third at Latency 256.
 Latency 0 adds no delay. Latency 256 used about 20 to 40% less processor
 time for room correction and crossovers, and up to about 20% less for long
 reverbs, whose cost is mostly in their tail
-([latency and tail](plugins.md#latency-and-tail)).
+([latency and tail](plugin-settings.md#latency-and-tail)).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

@@ -135,7 +135,7 @@ Its bands only show the routing; they are not a crossover for real
 speakers. In a plug-in it needs a track with six output channels.
 Convolver's own Bypass then silences every output, but a host's own off or
 offline switch can send full-range audio to the tweeters
-([bypass](plugins.md#bypass)).
+([bypass](plugin-settings.md#bypass)).
 
 <a id="reverb-responses"></a>
 
@@ -385,7 +385,7 @@ that matches. The command line chooses the entry for each input file, so
 files in different formats need no other filter. A plug-in keeps the whole
 list and plays the entry for the host's rate and channels each time the host
 starts it, so a change of rate or channels needs no new choice
-([configuration lists in a plug-in](plugins.md#configuration-lists)).
+([configuration lists in a plug-in](plugin-filters.md#configuration-lists)).
 
 Rendering selects the first entry matching the input sample rate and channel
 count. `--output-channels N` adds an output-count constraint. Inspection and

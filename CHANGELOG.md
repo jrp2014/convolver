@@ -40,7 +40,7 @@ yet folded in are in [`changes/`](changes/README.md).
   for two inputs and six outputs. Its 96 kHz input and expected output, and
   the stereo and crossover examples' own, show which entry plays; packages
   ship it with `first-use-formats.vstpreset`, the whole list as a preset.
-  See [configuration lists](docs/use/plugins.md#configuration-lists).
+  See [configuration lists](docs/use/plugin-filters.md#configuration-lists).
 - Plug-ins (EDGE-1): a configuration list is kept whole. Choosing one, or
   loading a project or preset holding one, keeps every entry that some
   sample rate the list names and 1 to 8 inputs and outputs would play, and
@@ -50,7 +50,7 @@ yet folded in are in [`changes/`](changes/README.md).
   plays the matching filter without choosing the list again, also when
   reopened on a computer without the list's files. The Convolver log and
   the window's List entry line say which entry plays. See
-  [configuration lists](docs/use/plugins.md#configuration-lists).
+  [configuration lists](docs/use/plugin-filters.md#configuration-lists).
 
 ### Changed
 
@@ -108,7 +108,7 @@ yet folded in are in [`changes/`](changes/README.md).
   the host starts the plug-in, and the same render whether or not the
   filter was used before. Status no longer shows "No estimate yet", and
   the log no longer says the estimate is being found. See
-  [settings](docs/use/plugins.md#settings).
+  [settings](docs/use/plugin-settings.md#settings).
 - Audio Unit (ROBUST-17): a render Convolver refuses while it runs (its
   input not connected or not fetched, missing or too many buffers, more
   frames than the host set up, buffers that do not match the output
@@ -116,7 +116,7 @@ yet folded in are in [`changes/`](changes/README.md).
   VST3's refused calls do since ROBUST-16, and the Convolver log says how
   often and what the last one held; before, the render failed with Status
   and the log as in a good run.
-  See [Status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  See [Status and the Convolver log](docs/use/plugin-status.md).
 - Audio Unit and LV2 (ROBUST-17): the Convolver log says, with how often,
   when the host sent audio while the plug-in was not running (the Audio
   Unit refuses it; LV2 plays silence), at the next start or stop, save or
@@ -136,7 +136,7 @@ yet folded in are in [`changes/`](changes/README.md).
   user who chose Clip-safe to tame occasional overloads on a 7 s cathedral
   reverb heard silence: its bound of +37.9 dB turned the reverb down by
   37.9 dB, about 35 dB below Estimated, and only the figure in the Gain box
-  hinted why. See [settings](docs/use/plugins.md#settings).
+  hinted why. See [settings](docs/use/plugin-settings.md#settings).
 - Plug-ins (PLUG-84): every plug-in keeps a well-formed project or preset
   the host restores, whatever the host's sample rate and channels, and
   VST3 and the Audio Unit check it each time the host starts the plug-in.
@@ -151,14 +151,14 @@ yet folded in are in [`changes/`](changes/README.md).
   with more channels than the plug-in takes, are still refused at once, and
   so is a file chosen in Convolver's window (or given to LV2 through
   `patch:Set`) that does not suit the host while it plays another filter.
-  See [when a filter does not fit](docs/use/plugins.md#when-a-filter-does-not-fit).
+  See [when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit).
 - Plug-ins (PLUG-84): Mismatch, a kept filter that does not suit the host,
   now plays silence at any Mix and with Convolver's own bypass on, as Load
   failed does. Before, Mix's dry share and bypass passed the input where
   the host and the filter each had as many inputs as outputs. Status reads
   `Silent, waiting for …`, or `Silent, bypass too, waiting for …` while
   bypassed; the host's own effect bypass still passes the track. See
-  [bypass](docs/use/plugins.md#bypass).
+  [bypass](docs/use/plugin-settings.md#bypass).
 - Plug-ins (EDGE-1): when no entry of a list suits the host, the list is
   kept, plays silence and shows Mismatch, as a single filter that does not
   suit is kept; the message lists the entries and says which rate or
@@ -203,7 +203,7 @@ yet folded in are in [`changes/`](changes/README.md).
   shows Audio fault, as it does in the Audio Unit, and the log says how
   often and what the last such call held; before, the call was refused and
   Status and the log stayed as in a good run. See
-  [Status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  [Status and the Convolver log](docs/use/plugin-status.md).
 - VST3 (ROBUST-16): the Convolver log says, with how often, when the host
   sent audio while the plug-in was not running, or gave it no input or
   nowhere to write its output, which played no filter and left Status
@@ -262,7 +262,7 @@ yet folded in are in [`changes/`](changes/README.md).
   search, finishing at that moment, took the line to write it on its own
   thread. Each call now returns only once its lines are written, and the
   search writes only a line of its own. See
-  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  [status and the Convolver log](docs/use/plugin-status.md).
 - README (DOC-78): the download table gives macOS 15 or later for the
   linked 1.0.0, rather than macOS 14. See [the README](README.md).
 - Audio output (ROBUST-15): a speaker map refused by libsndfile leaves an
@@ -1050,7 +1050,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   plug-in's Technical details give libsndfile's version, as the Audio
   Unit's give the reader's. On Windows the file dialog is titled Choose
   Filter, and its file name box is labelled "IR file, .cfg, list or
-  .vstpreset:". See [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  .vstpreset:". See [status and the Convolver log](docs/use/plugin-status.md).
 - Plug-in window (DIAG-30): screen readers call the filter's facts "Filter
   sample rate" and so on, apart from the host's; the typed Gain and Mix
   values carry their unit ("Gain (dB)"); the status box is "Filter status
@@ -1070,7 +1070,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   window's and the log's advice to choose a Gain mode uses the same words
   (log lines that say which mode plays keep Estimated and Clip-safe); the VST3
   short titles are GainMode and Latency. See
-  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  [status and the Convolver log](docs/use/plugin-status.md).
 - Plug-in window (DIAG-28): a refused file's box gives the reason in bold,
   then what plays and the quickest fix, with the whole explanation under
   **Failed load details**. A project or preset saved after a failed load
@@ -1106,7 +1106,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   reopening a saved project or preset. The crossover example draws its six
   outputs side by side and names routes `2.5` and `5.5`; the true-stereo
   diagram draws each IR channel as a box, so no labels cross.
-- Guides (DOC-69): [how the plug-ins behave](docs/use/plugins.md#settings)
+- Guides (DOC-69): [how the plug-ins behave](docs/use/plugin-settings.md#settings)
   draws the order in which the filter, Gain, Mix and Bypass act on the
   sound, and says when there is no dry signal.
 
@@ -1192,7 +1192,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   Estimated while it is already chosen changes nothing in any format, so
   the advice did nothing. They now say "to try again, choose another Gain
   mode and then Auto (Estimated), or load the filter again." See
-  [settings](docs/use/plugins.md#settings).
+  [settings](docs/use/plugin-settings.md#settings).
 - Windows (DIAG-27): when the Convolver log cannot be written, the lines
   that go to the debugger output instead reach current debuggers with
   non-ASCII text intact, such as a file name with accents, rather than
@@ -1446,7 +1446,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   stopped gets "The filter's estimate is ready" whether the estimate
   arrives before or after the start. The VST3 plug-in and the Audio Unit
   already named it in their "Started at" line. See
-  [the Gain mode](docs/use/plugins.md#settings).
+  [the Gain mode](docs/use/plugin-settings.md#settings).
 
 ### For contributors
 
@@ -2095,11 +2095,11 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   projects from earlier previews into one section, and what sets Audacity,
   GarageBand, REAPER and Ardour apart into host notes
   ([projects from earlier previews](docs/use/plugins.md#projects-from-earlier-previews),
-  [host notes](docs/use/plugins.md#host-notes)).
+  [host notes](docs/use/plugin-hosts.md)).
 - Documentation (DOC-42): the plug-in guide explains how several tracks
   that share one room can feed one Convolver on an auxiliary bus with Mix
   at 100%, and when each track still needs its own instance
-  ([settings](docs/use/plugins.md#settings)).
+  ([settings](docs/use/plugin-settings.md#settings)).
 - Documentation (DOC-50): the limits page now lists the plug-ins' 64 MiB
   limit on a saved filter, rates that are not a whole number of hertz,
   FLAC and Ogg in preview packages, a four-channel IR file chosen before the
@@ -2242,7 +2242,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   past 200 points. Ordinary dry-path bypass no longer opens a message box
   (Status and Copy Diagnostics still say the input plays unfiltered), while
   crossover bypass and unknown-host bypass keep their visible explanation. See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 - Each Mac installer offers a one-account or all-users installation. It
   shows existing copies and their versions, selects both plug-ins by
   default and removes shipped files from the chosen Library when uninstalled.
@@ -2275,7 +2275,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.22.
   the macOS window when Mix's explanatory note is hidden, restoring the
   12-point form spacing used between Gain and Mix (and tightening to 4 points
   only when the Mix note is shown). See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 
 ### For contributors
 
@@ -2406,7 +2406,7 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   restoring a 30-second stereo filter in Estimated took 1.8 s every time
   on a Linux cloud machine, and now 49 ms after the first; a 120-second one
   took 20 s, now 0.3 s. Every figure is the same as before, bit for bit.
-  See [settings](docs/use/plugins.md#settings).
+  See [settings](docs/use/plugin-settings.md#settings).
 - Plug-ins on Linux and Windows (FFT-2): the FFT is now PFFFT, built in,
   instead of Ooura. Each instance needs 19–38% less CPU on a Linux x86-64
   machine (a stereo room-correction filter at 48 kHz falls from about 0.85%
@@ -2429,7 +2429,7 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   crossover, after a failed first load, or with a filter the plug-in could
   not start, the window said bypass let the audio through while Status and
   the log said the outputs were silent. They now say the outputs are
-  silent, and why. See [bypass](docs/use/plugins.md#bypass).
+  silent, and why. See [bypass](docs/use/plugin-settings.md#bypass).
 - Documentation (DOC-40): step 6 of
   [check a stereo filter in a host](docs/use/check-a-stereo-filter.md)
   now refuses the 2→6 first-use crossover; the mono echo it named plays on
@@ -2438,7 +2438,7 @@ installers and ZIPs for Apple silicon and Intel. Windows downloads remain unsign
   `.vstpreset` opened in the Audio Unit loses its settings (only presets
   `convolver-preset` converts to another format do), describes the Windows
   window's orange status ring and gives the eight filters whose gain
-  figures are kept ([plug-ins](docs/use/plugins.md#settings)); it adds a
+  figures are kept ([plug-ins](docs/use/plugin-settings.md#settings)); it adds a
   table of which Gain mode suits which filter. The command-line guide says
   that the Mac plug-ins read FLAC IR files, and that the tools in the
   Linux and Windows packages use PFFFT and so cannot tune FFTW plans
@@ -2817,7 +2817,7 @@ library package
   colour, as on macOS, with the colour on its dot, which is filled for
   Active, Load failed and Fault and a ring for Waiting, Bypassed and No
   filter, as macOS draws filled and outline symbols. See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 - VST3 and Audio Unit (PLUG-69): a filter that plays as silence, because
   every tap of its IRs is zero or below the smallest normal float, now gets
   the same warning as on the command line (ROBUST-11). The Status text says
@@ -2840,7 +2840,7 @@ library package
   "too large to save" explanation, which now says so, and the filter
   already playing is kept; it is never shortened. Every other project and
   preset from earlier previews opens as before
-  ([size limit](docs/use/plugins.md#when-a-filter-does-not-fit)).
+  ([size limit](docs/use/plugin-filters.md#when-a-filter-does-not-fit)).
 - Audacity: the guide now says that a long filter delays the start of
   playback. On an M5 Max with Audacity 4.0.2 and Convolver 0.19.21, a 30 s
   stereo filter added about 0.12 s from Play to first sound and a 120 s
@@ -3400,7 +3400,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   bypass, or, where there is a dry signal, its own input, only as Mix's dry
   share and in bypass. A filter that is not playing has each line marked
   `(not playing)`. See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 
 ### Changed
 
@@ -3410,13 +3410,13 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   signal, bypass, idle filters, the host's block size, the software and the
   log, is now three short entries, Files, Output routing and Host and
   software, with the worked `Out 3` example under routing. See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 - Plug-ins (DIAG-12): the Convolver log's start line for an instance with no
   filter reads `No filter. Audio passes unchanged.` (was `No filter, so
   audio passes unchanged.`): "No filter." and then the words the window
   shows under its None heading; likewise for a level set by Gain and Mix
   and for inputs and outputs that differ. The window's text is
-  unchanged. See [status and log](docs/use/plugins.md#status-and-the-convolver-log).
+  unchanged. See [status and log](docs/use/plugin-status.md).
 - Loading (PERF-27): when the plug-ins accept a new filter, they find its
   worst-case peak (the window's Worst-case peak and Clip-safe) and its gain
   for steady noise in one pass over the filter instead of two, and Gain
@@ -3485,7 +3485,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   about 1.3 s instead of 4.1 s for a 30-second stereo filter on a test
   machine, 2.0 s instead of 7.7 s for 30-second true stereo. The figure
   changes only by rounding (about a millionth of a decibel at most). See
-  [plug-in settings](docs/use/plugins.md#settings).
+  [plug-in settings](docs/use/plugin-settings.md#settings).
 - Release (REL-1): the release files no longer say "preview" in their names:
   each platform's ZIP is `Convolver-X.Y.Z-<platform>.zip`, from the next
   candidate on, and the installers drop it too. The `-unsigned` in the
@@ -3498,7 +3498,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   keeps the name, in every format. Choosing an IR file or `.cfg` directly
   shows that file's name, as before, and drops the preset's name. An older
   or unnamed preset still shows its filter file's name. See
-  [the window](docs/use/plugins.md#convolvers-window).
+  [the window](docs/use/plugin-window.md).
 - `convolver-preset` (PLUG-53): every preset it makes carries its own name,
   in all three formats: `--name`, or the first AU or LV2 output's file name,
   or with only `.vstpreset` outputs the first one's. Converting a preset
@@ -3521,12 +3521,12 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   hosts' own controls, Status and the log. Saved projects and presets store
   the choice by number, so they open unchanged. Estimated and Clip-safe are
   the command line's `--gain-db auto` and `no-clip`. See
-  [settings](docs/use/plugins.md#settings).
+  [settings](docs/use/plugin-settings.md#settings).
 - Plug-ins (PLUG-52): the window keeps its height, and its controls their
   places, when a message comes, goes or changes (Bypass, a refused file, a
   reload): the message's space stays, and keeps the height of the longest
   message shown since the window opened. See
-  [the window](docs/use/plugins.md#convolvers-window).
+  [the window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-52): Worst-case peak for a long reverb says the bound is
   rarely reached by music and names Gain mode Estimated, with its figure
   once found, instead of only a Gain tens of decibels lower.
@@ -3601,7 +3601,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
 - Audio Unit (VST3-31): a named preset with no filter file name, saved by
   the host as a user preset under another name, showed the host's name as
   its filter file and saved it so. Its file details now name no file.
-  See [a preset in the window](docs/use/plugins.md#a-preset-in-the-window).
+  See [a preset in the window](docs/use/plugin-filters.md#a-preset-in-the-window).
 - Command line (IO-17): a filter from a pipe named by a path, such as
   `--filter <(cat room.cfg)`, `/dev/stdin` fed by a pipe or a named pipe, is
   now read whole into a temporary file and loaded from there, so a
@@ -3673,7 +3673,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   the first blocks the new latency plays no longer shows Fault in its
   place, briefly or until the next status change; Load failed or Waiting
   stays, as it already did in VST3. See
-  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  [status and the Convolver log](docs/use/plugin-status.md).
 - macOS window (PLUG-56): Option-clicking a slider resets it to its default
   even when Option is let go before the mouse button, and the reset is one
   change, sent once. Before, letting go of Option first moved the setting
@@ -3681,7 +3681,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   mouse moves or comes up still resets when it carries Option, and an edit
   a drag left open is closed before the reset, so a host never sees it
   still open. See
-  [the window](docs/use/plugins.md#convolvers-window).
+  [the window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-55): numbers in the window, Status, the report, the log and
   messages always use a decimal point, whatever number format the host
   runs in. In a host whose process follows a German or French number
@@ -3690,7 +3690,7 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   and on macOS the
   dimmed Gain slider in Estimated or Clip-safe sat at the wrong place
   (`-12,5` was read as -12). See
-  [the window](docs/use/plugins.md#convolvers-window).
+  [the window](docs/use/plugin-window.md).
 - Documentation (DOC-27): the plug-in guide no longer says an instance with
   no filter passes its input "unchanged" whatever the settings: it plays at
   the level Gain and Mix give it, unchanged at their defaults or with
@@ -3702,8 +3702,8 @@ messages ([release](https://github.com/jrp2014/convolver/releases/tag/v0.19.21))
   rather than failed, while one too large to save is refused in every
   format. The quick-start says such a kept filter shows Waiting, not Load
   failed. See
-  [when a filter does not fit](docs/use/plugins.md#when-a-filter-does-not-fit)
-  and [bypass](docs/use/plugins.md#bypass).
+  [when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit)
+  and [bypass](docs/use/plugin-settings.md#bypass).
 - Filter files (EDGE-16): a four-channel file marked as Ambisonics B-format
   is refused on stereo audio wherever the marking is: in an RF64 or Wave64
   file, and in a WAV whose format chunk comes after 64 or more other
@@ -4250,10 +4250,10 @@ refusal ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.29)).
   On macOS the line goes to the unified log as information, no longer as an
   error. The command-line advice still appears only for a layout with more
   than 8 channels. See
-  [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  [status and the Convolver log](docs/use/plugin-status.md).
 - Plug-ins (EDGE-3): in Ardour, a mono filter on a Flexible-I/O track now
   plays with the VST3 plug-in as Ardour sets it up, without setting its
-  channels by hand. See [Ardour](docs/use/plugins.md#ardour).
+  channels by hand. See [Ardour](docs/use/plugin-hosts.md#ardour).
 - Documentation (DOC-25): the README no longer says that any mono or
   true-stereo reverb needs a `.cfg`, and the new
   [reverb responses](docs/use/configuration.md#reverb-responses) section
@@ -4691,7 +4691,7 @@ row ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.12)).
   Set. A note under the row appears only when the box cannot say what
   plays: no filter loaded, a filter with no figure, or No clipping playing
   until the filter is estimated. See [Convolver's
-  window](docs/use/plugins.md#convolvers-window).
+  window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-50): one **Choose Filter** menu replaces the Choose…,
   Recent and Reload buttons and the "Reload when the file changes" box. It
   holds Choose File…, Reload (named for the file, as `Reload room.cfg`),
@@ -4699,7 +4699,7 @@ row ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.12)).
   Windows it is a split button: its main part chooses a file and its arrow
   opens the menu. It is highlighted when choosing a filter is the fix, and
   dropping a file on the window still loads it. See [Convolver's
-  window](docs/use/plugins.md#convolvers-window).
+  window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-50): the Worst-case peak note says "(won't clip at this
   Gain and Mix)" instead of "(cannot clip …)".
 
@@ -4711,7 +4711,7 @@ row ([release](https://github.com/jrp2014/convolver/releases/tag/v0.18.12)).
   intended, and the export holds it. Before, Audacity handed the plug-in
   its own saved state back as playback started, which forgot the list:
   Status stayed Load failed and every export was silent until the list was
-  chosen again. See [loading a filter](docs/use/plugins.md#loading-a-filter).
+  chosen again. See [loading a filter](docs/use/plugin-filters.md#loading-a-filter).
 - VST3 (PLUG-48, jrp's live session of 22 November 2026): a preset the
   plug-in refuses, such as one for 44.1 kHz chosen from REAPER's preset
   menu while a 48 kHz filter plays, no longer changes the Gain, Gain mode,
@@ -4789,7 +4789,7 @@ audible echo examples
   request was refused or a filter could not start; after a refusal it stays
   until a load is accepted, as before. The window shows Waiting in plain
   grey rather than red. LV2's `status` port keeps Load failed for it. See
-  [status](docs/use/plugins.md#status-and-the-convolver-log).
+  [status](docs/use/plugin-status.md#the-status-parameter).
 - Plug-ins (PLUG-44): the window says each fact once. When the host's rate
   and channels suit the filter, the Audio section shows one line, `Host
   48000 Hz, 2 in → 2 out ✓ suits the filter`, instead of two; before the
@@ -4812,7 +4812,7 @@ audible echo examples
   which the Software line keeps. Loudest peak is renamed **Worst-case
   peak**, so that it cannot be confused with the level meters planned
   under PLUG-10. See [Convolver's
-  window](docs/use/plugins.md#convolvers-window).
+  window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-44): for hosts that show only their own controls, Status
   ends with the gain that Estimate or No clipping plays (`Estimate plays
   -7.3 dB.`); Latency values read `0 frames (none)` for 0 in every format
@@ -4821,7 +4821,7 @@ audible echo examples
   Latency must give one of the listed frame counts; the VST3 parameters
   have short names (Gain, Mode, Mix, Lat, Bypass, Status); and LV2's
   latency output is named Reported latency, so hosts no longer show two
-  controls called Latency. See [settings](docs/use/plugins.md#settings).
+  controls called Latency. See [settings](docs/use/plugin-settings.md#settings).
 - Packages (REL-10): the `echo` example presets and filters now sound like an
   echo: each sound comes back three times, 0.3 s apart, each repeat 6 dB
   quieter, where before a single copy 5 ms later only made the tone hollow.
@@ -4880,7 +4880,7 @@ audible echo examples
   Audacity's after a parameter edit, does not count. The window no longer
   suggests dropping a file beside any refusal. VST3 and the Audio Unit; the
   Audio Unit's part is checked only on macOS CI
-  ([when a chosen file is checked](docs/use/plugins.md#loading-a-filter)).
+  ([when a chosen file is checked](docs/use/plugin-filters.md#loading-a-filter)).
 - Documentation (VST3-17): in Audacity, Convolver's **Choose…** and
   **Recent** are now checked routes alongside Audacity's preset menu. jrp
   checked the 0.16.14 candidate in Audacity 4.0.2 on macOS on 21 November
@@ -5015,7 +5015,7 @@ audible echo examples
   window open (PLUG-40), now joins Recent when it loads, as a chosen file
   does, also when the window was closed and opened again meanwhile.
   Before, it was never added. See
-  [loading a filter](docs/use/plugins.md#loading-a-filter).
+  [loading a filter](docs/use/plugin-filters.md#loading-a-filter).
 - Plug-ins (PLUG-46, jrp's review of 21 November 2026): while the host has
   the plug-in stopped, the tail it reports and the window's Ring-out are the
   filter's own length when the filter's sample rate differs from the host's.
@@ -5033,7 +5033,7 @@ audible echo examples
   moment, the latency the host reads can still be the previous one. In
   both formats, the window's Latency row now says "selected for the next
   start" while the host has the plug-in stopped. See
-  [Convolver's window](docs/use/plugins.md#convolvers-window).
+  [Convolver's window](docs/use/plugin-window.md).
 - Plug-ins (PLUG-42, jrp's decision of 21 November 2026): in the VST3 and
   Audio Unit plug-ins, a filter that does not suit the host's sample rate or
   channels, as a preset, an IR file or a `.cfg`, is refused only while
@@ -5078,7 +5078,7 @@ audible echo examples
   the same step added to the advice while the host is not playing. While the
   host plays, a file that does not suit it is still refused and the working
   filter keeps playing. VST3 and the Audio Unit
-  ([when a chosen file is checked](docs/use/plugins.md#loading-a-filter));
+  ([when a chosen file is checked](docs/use/plugin-filters.md#loading-a-filter));
   checked in Audacity 4.0.2 on macOS with the 0.16.14 candidate (jrp, 21
   November 2026, [record](docs/archive/reviews/2026-11-21-vst3-17-audacity-pass.md)):
   Status said it was waiting, both exports had the filter, and a list
@@ -5668,7 +5668,7 @@ published before any of them was tried in a host
   filter, leaves them as they are. Another plug-in's preset or a damaged
   file is refused with a message saying what to choose instead. Not yet
   tried in a host
-  ([a preset in the window](docs/use/plugins.md#a-preset-in-the-window)).
+  ([a preset in the window](docs/use/plugin-filters.md#a-preset-in-the-window)).
 - Documentation: [system-wide filtering with PipeWire](docs/use/pipewire.md)
   sets up a Room correction device on Linux that runs the LV2 plug-in in
   PipeWire's `filter-chain`, with a filter per sample rate from a
@@ -6158,7 +6158,7 @@ last host checks ([release](https://github.com/jrp2014/convolver/releases/tag/v0
   `convolver-preset` are an optional section for plug-ins without a window
   and for preset libraries. It says that Choose… reads IR files, `.cfg`
   files and lists from any folder but not preset files. One table in [how
-  the plug-ins behave](docs/use/plugins.md#loading-a-filter) lists what each
+  the plug-ins behave](docs/use/plugin-filters.md#loading-a-filter) lists what each
   way of loading a filter reads, and one table in [plug-in
   presets](docs/use/presets.md#preset-folders) gives the host preset
   folders. The stereo and crossover checks choose `filter.cfg` in the
@@ -6509,7 +6509,7 @@ last host checks ([release](https://github.com/jrp2014/convolver/releases/tag/v0
   block size is built off the audio thread and replaces the running one
   before the host is asked, so the latency the host reads is always the one
   that plays. A change during playback leaves a gap in the sound, as
-  before ([latency and tail](docs/use/plugins.md#latency-and-tail)).
+  before ([latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
   If the new processor cannot be built, the old Latency keeps playing and
   the log and window say so. jrp's check in REAPER 7.85 with the candidate
   at `7d6a8b4` passed: stopped and while playing, 256 to 1024 frames and
@@ -7451,7 +7451,7 @@ automatically as 0.4.1 to 0.4.46.
   (`~/Library/Logs/Convolver/Convolver.log`, `%LOCALAPPDATA%\Convolver\Convolver.log`
   or `~/.local/state/convolver/convolver.log`; `CONVOLVER_LOG` overrides)
   records every load, start and failure with the full explanation, ready to
-  send with a report. See [status and the Convolver log](docs/use/plugins.md#status-and-the-convolver-log).
+  send with a report. See [status and the Convolver log](docs/use/plugin-status.md).
 
 - The plug-ins report problems met while playing (DIAG-1, jrp's review of
   24 October 2026): output too large to represent (extreme input or filter

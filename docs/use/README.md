@@ -47,9 +47,9 @@ own filter in place of the example.
 
 | Job | Your filter | In the host | Read |
 | --- | --- | --- | --- |
-| Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugins.md#settings) |
+| Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugin-settings.md#settings) |
 | Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Estimated** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
-| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugins.md#bypass), [channels](plugins.md#channels) |
+| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugin-settings.md#bypass), [channels](plugins.md#channels) |
 
 ## All pages for users
 
@@ -79,8 +79,13 @@ you need that proof.
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
 | [Command-line reference](command-line.md) | Reference | Every option of `convolver` |
 | [Configuration files](configuration.md) | Reference | The `.cfg` and list formats |
-| [How the plug-ins behave](plugins.md) | Reference | Channels, latency, bypass, loading and failures, for VST® 3, Audio Unit and LV2 |
+| [How the plug-ins behave](plugins.md) | Reference | The formats (VST® 3, Audio Unit and LV2), channels and audio, projects from earlier versions, and the map of the plug-in pages |
+| [Loading a filter in the plug-ins](plugin-filters.md) | Reference | What each way of loading reads, configuration lists, and what plays when a filter does not fit |
+| [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, which Gain mode to choose, and what bypass plays |
+| [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
+| [Notes for particular hosts](plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 
 To build Convolver yourself, see [build from source](../develop/build.md).

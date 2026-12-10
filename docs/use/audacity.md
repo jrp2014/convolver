@@ -63,7 +63,7 @@ compared with no effect ([measurements](../develop/load-timing.md#a-hosts-playba
 **Check it worked:** the export has the filter you chose, and after
 reopening the project the next export does too. If not, see
 [troubleshooting](troubleshooting.md) and what sets Audacity apart in
-[host notes](plugins.md#audacity).
+[host notes](plugin-hosts.md#audacity).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

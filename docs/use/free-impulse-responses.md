@@ -29,7 +29,7 @@ how to play each one.
   It is an estimate, not a guarantee: if the output still clips, lower the
   gain. **Clip-safe** (`--gain-db no-clip`) keeps any input within full
   scale from clipping, but leaves a long reverb very quiet
-  ([gain mode](plugins.md#settings)).
+  ([gain mode](plugin-settings.md#settings)).
 
 ## Choose a collection for music or sound design
 

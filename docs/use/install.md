@@ -202,7 +202,7 @@ rather than copying over it, so no files from the old version stay inside
 the bundle. Then open your host and let it rescan. `lv2ls` (in Debian's
 and Ubuntu's `lilv-utils`) lists the LV2 plug-ins a host will see;
 Convolver appears once per channel layout
-([LV2 layouts](plugins.md#lv2-channel-layouts)). To filter everything the
+([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)). To filter everything the
 computer plays, continue with [PipeWire](pipewire.md).
 
 <a id="where-each-plug-in-goes"></a>

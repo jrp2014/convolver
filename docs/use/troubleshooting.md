@@ -23,7 +23,7 @@ Contents: [reading Convolver's messages](#reading-convolvers-messages) ·
 
 Every message names the problem first, then its cause and the fix, each on
 its own line (the [plug-in window](plugin-window.md) shows the
-same parts, and the [Convolver log](plugins.md#status-and-the-convolver-log)
+same parts, and the [Convolver log](plugin-status.md#the-convolver-log)
 keeps them on one line):
 
 ```text
@@ -72,29 +72,29 @@ VST3 plug-ins, `Convolver.vst3`
 ## A plug-in plays silence
 
 A plug-in plays silence, rather than unfiltered audio, whenever its filter
-cannot be used ([when a filter does not fit](plugins.md#when-a-filter-does-not-fit)):
+cannot be used ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)):
 
 | Cause | Fix |
 | --- | --- |
 | The filter's sample rate differs from the host's | Set the host to the filter's rate, or choose a filter made for the host's rate; Convolver does not resample |
 | The track has fewer inputs than the filter, or a different number of outputs | Use a track or bus with at least the filter's inputs and exactly its outputs, or choose a filter that matches the track. A mono filter plays on each channel of a track with as many outputs as inputs, and a four-channel IR file as true stereo on a stereo one ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)) |
-| A project was opened at another rate or layout | Set the host back to the rate and layout the filter was made for, and the filter returns (LV2: reopen the session at them); saving in between keeps the filter ([details](plugins.md#when-a-filter-does-not-fit)) |
+| A project was opened at another rate or layout | Set the host back to the rate and layout the filter was made for, and the filter returns (LV2: reopen the session at them); saving in between keeps the filter ([details](plugin-filters.md#when-a-filter-does-not-fit)) |
 | No filter is loaded, and the input and output counts differ (a crossover, for example) | Choose a filter in Convolver's window, or load a preset |
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ | Switch bypass off |
-| Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugins.md#bypass)) |
-| The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugins.md#when-a-filter-does-not-fit)) |
+| Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
+| The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | Status says "The filter plays as silence" | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
-| A reverb is almost silent in Gain mode Clip-safe | Clip-safe turns a filter down by its worst case, which for a long reverb can be 30 to 40 dB below what music needs; the note under the Gain row says so. Choose Auto (Estimated), or Manual with a Gain a few decibels below Estimated's figure ([settings](plugins.md#settings)) |
-| Status says "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it. Check how the IR files were exported or scaled, and export them again at a sensible level ([settings](plugins.md#settings)) |
+| A reverb is almost silent in Gain mode Clip-safe | Clip-safe turns a filter down by its worst case, which for a long reverb can be 30 to 40 dB below what music needs; the note under the Gain row says so. Choose Auto (Estimated), or Manual with a Gain a few decibels below Estimated's figure ([settings](plugin-settings.md#settings)) |
+| Status says "Silent: no gain figure for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it. Check how the IR files were exported or scaled, and export them again at a sensible level ([settings](plugin-settings.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
-| Status says "Filter loaded" but the output is silent | The [Convolver log](plugins.md#status-and-the-convolver-log) (the host's log for LV2) says whether the host sent audio while Convolver was not running, and in VST3 whether it gave Convolver no input or nowhere to write its output, and how often, once the host saves the project or stops the plug-in, or while Convolver's VST3 or Audio Unit window is open. Check the track's routing and Convolver's pins; report audio sent while Convolver was not running to the host's developers |
+| Status says "Filter loaded" but the output is silent | The [Convolver log](plugin-status.md#the-convolver-log) (the host's log for LV2) says whether the host sent audio while Convolver was not running, and in VST3 whether it gave Convolver no input or nowhere to write its output, and how often, once the host saves the project or stops the plug-in, or while Convolver's VST3 or Audio Unit window is open. Check the track's routing and Convolver's pins; report audio sent while Convolver was not running to the host's developers |
 
 To see why, read the message in [Convolver's window](plugin-window.md)
 (macOS, and the VST3 plug-in on Windows) or the plug-in's **Status**
 parameter in the host's generic plug-in window or parameter list (VST3 and
 Audio Unit), then the
-[Convolver log](plugins.md#status-and-the-convolver-log), which says what
+[Convolver log](plugin-status.md#the-convolver-log), which says what
 differs and what to change. The LV2 plug-in shows Load failed on its `status`
 output and writes the reason to the host's log.
 
@@ -119,7 +119,7 @@ the plug-in, for example when the sample rate changes.
 | A Windows drive path fails on a Mac or Linux | Copy the IRs beside the configuration and replace the drive path with a relative path |
 | An old configuration is rejected for missing delays | Add input and output delay lines ([old Windows configurations](other-programs.md#configurations-from-the-old-windows-convolver)) |
 | The output is too loud | Check summed routes and lower the [gain](command-line.md#gain-and-attenuation); integer output clips |
-| Unsure which list entry was used | In a plug-in, read the List entry line under the window's Technical details, or the loaded line in the Convolver log ([configuration lists](plugins.md#configuration-lists)). On the command line, run `--inspect` with the same rate and channel options and read which entries it skipped and why |
+| Unsure which list entry was used | In a plug-in, read the List entry line under the window's Technical details, or the loaded line in the Convolver log ([configuration lists](plugin-filters.md#configuration-lists)). On the command line, run `--inspect` with the same rate and channel options and read which entries it skipped and why |
 
 ## A tool will not write its output
 

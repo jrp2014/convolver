@@ -37,7 +37,7 @@ window or for a host's preset library. You will make a preset from an IR or
   [channels](plugins.md#channels) has the rules for crossovers and other
   layouts. A plug-in that
   cannot use a preset as its first filter plays **silence** rather than passing
-  unfiltered audio to your speakers; [how the plug-ins behave](plugins.md#when-a-filter-does-not-fit)
+  unfiltered audio to your speakers; [when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
   says how each format reports it.
 - `convolver-vst3-preset`, the tool's older name, has been removed: use
   `convolver-preset` with the same arguments, naming the output `.vstpreset`
@@ -78,7 +78,7 @@ convolver-preset --name "Living room" impulse.wav living.aupreset
 
   A preset made this way holds one filter, so it plays only at its own
   rate. Choosing the list itself in the window keeps the whole list, which
-  follows the host's rate ([configuration lists](plugins.md#configuration-lists));
+  follows the host's rate ([configuration lists](plugin-filters.md#configuration-lists));
   a `.vstpreset` a host saved from it holds the whole list too, and converts
   to an `.aupreset` but not to an LV2 preset.
 - **Name:** `--name` sets the preset's name. Hosts show it for AU and LV2
@@ -167,11 +167,11 @@ ignores them there.
   ([in Audacity](audacity.md)). Audacity always runs Convolver with two channels, even on a
   mono track, so use a stereo (2-in, 2-out) or mono filter, and set its playback
   rate to the filter's
-  ([the rate a host plays at](plugins.md#status-and-the-convolver-log)).
+  ([the rate a host plays at](plugin-status.md)).
 - **VST3 or AU, from Convolver's window:** choose the `.vstpreset` with
   **Choose File…**, or drop it on the window, from any folder; no preset folder,
   import or administrator is needed, and the Audio Unit reads it too
-  ([a preset in the window](plugins.md#a-preset-in-the-window)). Its Gain,
+  ([a preset in the window](plugin-filters.md#a-preset-in-the-window)). Its Gain,
   Gain mode, Mix and Latency load with the filter, as from the host's preset menu.
   In Audacity 4 this avoids the preset folder, but it is not yet checked
   in Audacity, so export a few seconds and compare as
@@ -185,7 +185,7 @@ ignores them there.
   preset belongs to the plug-in whose counts match the filter; the tool
   prints that plug-in's URI. Hosts that show LV2 file parameters, such as
   Ardour and Jalv, can also choose the IR file or `.cfg` directly
-  ([LV2 filter files](plugins.md#lv2-filter-files)).
+  ([LV2 filter files](plugin-lv2.md#lv2-filter-files)).
 
 The preset holds the whole filter, and the host saves the same data in your
 project, so the project keeps working after the original WAV and `.cfg` files
@@ -242,7 +242,7 @@ give at least its inputs: a filter reads the first ones and ignores the rest
 ([channels](plugins.md#channels)). If the **first** filter of a
 plug-in does not fit, the plug-in plays **silence** rather than unfiltered
 audio. If a **new** filter does not fit while another is playing, the working
-filter keeps playing. [How the plug-ins behave](plugins.md#when-a-filter-does-not-fit)
+filter keeps playing. [When a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)
 gives every case and how each format reports it.
 
 Presets record channel *counts*, not speaker positions, so a 2-input, 6-output
@@ -258,8 +258,8 @@ The problems, with what lies behind them:
 | --- | --- |
 | `NAME: the preset format is not known from this name` | The format follows the name's ending: `.vstpreset`, `.aupreset` or `.preset.lv2` |
 | `NAME already exists` | The tool never replaces a preset: choose a new name, or remove the old one |
-| `no LV2 plug-in takes this filter's …` | LV2 has only the [listed layouts](plugins.md#lv2-channel-layouts). Use the VST3 or AU plug-in, or ask for the layout to be added |
-| `the filter is too large to save …` | Projects and presets hold at most 64 MiB of Convolver's data, just under 16,776,192 samples counting every impulse response together ([size limit](plugins.md#when-a-filter-does-not-fit)); a preset or project an earlier version (up to 0.19) saved within 960 samples of its own limit is refused too, and only then does the message say so. Shorten the impulse responses, or render with the CLI |
+| `no LV2 plug-in takes this filter's …` | LV2 has only the [listed layouts](plugin-lv2.md#lv2-channel-layouts). Use the VST3 or AU plug-in, or ask for the layout to be added |
+| `the filter is too large to save …` | Projects and presets hold at most 64 MiB of Convolver's data, just under 16,776,192 samples counting every impulse response together ([size limit](plugin-filters.md#when-a-filter-does-not-fit)); a preset or project an earlier version (up to 0.19) saved within 960 samples of its own limit is refused too, and only then does the message say so. Shorten the impulse responses, or render with the CLI |
 | `… presets support 1 to 8 input and output channels` | The plug-ins have at most 8 channels on each side; use the CLI for wider filters |
 | `this VST3 preset belongs to another plug-in` | Only Convolver's own presets can be converted |
 | `NAME: … saved by a newer version of Convolver` | The `.vstpreset` came from a later Convolver than this tool. Update Convolver, then convert it again |
@@ -285,7 +285,7 @@ give the same explanations as `convolver`; see
   and channel counts. The one exception: a preset or project an earlier
   version (up to 0.19) saved with a filter within 960 samples of the size
   limit is refused, as too large to save
-  ([size limit](plugins.md#when-a-filter-does-not-fit)). A recorded speaker
+  ([size limit](plugin-filters.md#when-a-filter-does-not-fit)). A recorded speaker
   layout only ever gives a note; it never makes a preset fail.
 - A preset made by a newer version that records something an older plug-in
   cannot read is refused by that older plug-in: a filter already playing keeps

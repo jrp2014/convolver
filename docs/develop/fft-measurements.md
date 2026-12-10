@@ -2058,7 +2058,7 @@ Mac rows ran 4.3, released six months later; the history between the tags
 particularly for shorter filters" and a newer FFTW, so the 39 times is not
 the hardware alone. The archived filter at tag `convolver2-19` is 65,536
 frames of stereo 32-bit float at 44.1 kHz. At 44.1 kHz, 186 milliseconds is about 8,192 frames and
-5.8 milliseconds is 256 frames, a [Latency](../use/plugins.md#latency-and-tail)
+5.8 milliseconds is 256 frames, a [Latency](../use/plugin-settings.md#latency-and-tail)
 of 256. The current engine is 0.18.8 (`9cbcb6b`); 0.18.9 changed no engine
 code. The harness compiled the historical DSP from the
 `convolver4-3` tag (`ee3323f2`), before the recovered fixes in

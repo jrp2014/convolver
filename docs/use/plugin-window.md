@@ -61,7 +61,7 @@ From the top, the window has:
   a small record of its own that the host keeps with the project and its
   presets), so both are still there after reopening the project, but not
   the file's folder: see
-  [loading a filter](plugins.md#loading-a-filter). A preset
+  [loading a filter](plugin-filters.md#loading-a-filter). A preset
   the host saves through its own preset menu keeps the name of the preset
   that was loaded, if any, not the name the host gives it. A project saved
   by an earlier Convolver, or a preset that holds no name (such as a VST3
@@ -99,7 +99,7 @@ From the top, the window has:
   screen readers).
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
-  ([a preset in the window](plugins.md#a-preset-in-the-window)); dropping the file anywhere on the
+  ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); dropping the file anywhere on the
   window does the same. The Audio Unit reads sound files with macOS's own reader, so
   it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
   the other formats macOS reads, and headerless `.pcm` or `.raw` filters
@@ -187,7 +187,7 @@ From the top, the window has:
   with a crossover, or before the host sends its audio settings; ordinary
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
-  [bypass](plugins.md#bypass)). A message longer than about a dozen lines scrolls. It
+  [bypass](plugin-settings.md#bypass)). A message longer than about a dozen lines scrolls. It
   explains as the log does, in parts:
 
   | Part | What it says |
@@ -238,7 +238,7 @@ From the top, the window has:
   (0 dB, 100% wet), as in Logic. Each slider and box says what it does
   when you hold the pointer over it.
   The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
-  or Clip-safe (Static), [settings](plugins.md#settings)). With Manual, the slider and box are Gain.
+  or Clip-safe (Static), [settings](plugin-settings.md#settings)). With Manual, the slider and box are Gain.
   With Estimated or Clip-safe, the slider and box are dimmed and show the
   gain that mode plays for the filter; Gain keeps its value and plays again
   when you choose Manual. A note under the row says what the box cannot: that
@@ -253,7 +253,7 @@ From the top, the window has:
   Leaving a box without changing it sets nothing, so the rounded value it
   shows does not replace a more exact one, or one the host has set since.
   Mix is labelled Dry and Wet at its ends. When there is no dry signal
-  (a crossover, say: see [bypass](plugins.md#bypass)) Mix has no effect, so its
+  (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
   label and slider are dimmed and a note under them says why. A host that shows
   Convolver's window shows it instead of its generic controls, so the
   settings are here. Moving a slider changes the setting and tells the
@@ -268,7 +268,7 @@ From the top, the window has:
   delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
   one keeps playing, the row says "pending: the previous latency still
   plays" (the message does not repeat it) and the Convolver log says why
-  ([settings](plugins.md#settings)). While the host has the plug-in stopped, the row
+  ([settings](plugin-settings.md#settings)). While the host has the plug-in stopped, the row
   says the choice "applies when the host next starts the plug-in". The host is told the
   delay, so it can delay
   other tracks to keep them in time.
@@ -295,12 +295,12 @@ From the top, the window has:
     whole explanation of a refused load (**Failed load details**), and, for
     a configuration list, the entry that plays, its place in the list and
     how many entries the list keeps (**List entry**;
-    [configuration lists](plugins.md#configuration-lists)).
+    [configuration lists](plugin-filters.md#configuration-lists)).
   - **Output routing:** a line for each output with what reaches it through
     the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
     frames (1.0 ms)`; several paths into one output are joined by `;`. An
     output that no path feeds says what plays there instead: `nothing:
-    silent, in bypass too`, or, where there is a [dry signal](plugins.md#bypass), its
+    silent, in bypass too`, or, where there is a [dry signal](plugin-settings.md#bypass), its
     own input, only as Mix's dry share and in bypass. A filter that is not
     playing (kept for another rate or channels, or one the host could not
     start) has each line marked `(not playing)`, and every output is then
