@@ -207,14 +207,32 @@ NSAttributedString* message_text(NSString* problem, NSString* plays, NSString* c
 // drop may carry a security scope, which Apple's NSURL documentation says
 // startAccessingSecurityScopedResource makes usable; for a URL without one
 // the call does nothing and returns NO. Whether that process needs it is
-// for a GarageBand check to show. Access to the newest such file is kept,
-// as Reload and Auto-Reload read it again, and the one before it let go,
-// since each access the system grants holds a resource until it is.
+// for a GarageBand check to show. Reload and Auto-Reload read a file again
+// by its path, in any window of any instance this library serves and after
+// the window that chose it has closed, so access is kept per file, for the
+// library's lifetime: choosing a file again replaces its access, and past
+// kept_scopes files the oldest is let go, since each access the system
+// grants holds a resource until it is.
+constexpr NSUInteger kept_scopes = 64;
+
 NSString* readable_path(NSURL* url) {
-    static NSURL* scoped = nil; // The main thread's, like every caller.
+    // The main thread's, like every caller; oldest first.
+    static NSMutableArray<NSURL*>* scoped = [NSMutableArray array];
     if ([url startAccessingSecurityScopedResource]) {
-        [scoped stopAccessingSecurityScopedResource];
-        scoped = url;
+        NSString* path = url.URLByStandardizingPath.path;
+        const auto let_go = [](NSUInteger i) {
+            [scoped[i] stopAccessingSecurityScopedResource];
+            [scoped removeObjectAtIndex:i];
+        };
+        for (NSUInteger i = 0; i < scoped.count; ++i) {
+            if ([scoped[i].URLByStandardizingPath.path isEqualToString:path]) {
+                let_go(i);
+                break;
+            }
+        }
+        if (scoped.count == kept_scopes)
+            let_go(0);
+        [scoped addObject:url];
     }
     return url.path;
 }
