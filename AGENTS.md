@@ -110,8 +110,8 @@ whole.
 Verify in proportion to the change: the
 [verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
 says what prose, executable examples, tooling, code, DSP and plug-in changes
-each need. A prose-only change needs `pre-commit run --all-files`, not a native
-build. Any change to C++, CMake or a test CTest runs uses the sanitizer build
+each need. A prose-only change needs `pre-commit run --all-files` and a check that the
+commands it adds or changes still work, not a native build. Any change to C++, CMake or a test CTest runs uses the sanitizer build
 (all builds, presets and plug-in SDKs are in `docs/develop/build.md`):
 
 ```sh
