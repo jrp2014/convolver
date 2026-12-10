@@ -293,8 +293,10 @@ From the top, the window has:
     or the project or preset, with the request number the log gives it), a
     refused file's or preset's (**Refused file**, **Refused preset**), the
     whole explanation of a refused load (**Failed load details**), and, for
-    a configuration list, the entry that plays, its place in the list and
-    how many entries the list keeps (**List entry**;
+    a configuration list, the entry that plays, by its file name and, when
+    another entry's file has the same name, the folders that tell them apart
+    (`stereo/filter.cfg`), its place in the list and how many entries the
+    list keeps (**List entry**;
     [configuration lists](plugins.md#configuration-lists)).
   - **Output routing:** a line for each output with what reaches it through
     the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
