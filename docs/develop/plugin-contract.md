@@ -300,7 +300,7 @@ before they set the sample rate and channel layout (VST3 `setState` before
 
 ### Configuration lists
 
-EDGE-1 (part 1; [plan](../project/plans/2026-12-05-edge-1-portable-filter-lists.md),
+EDGE-1 (part 1; [plan](../archive/plans/2026-12-05-edge-1-portable-filter-lists.md),
 jrp's decisions of 6 and 7 December 2026): a configuration list, chosen in
 the window, given through LV2's file parameter or restored, is kept whole
 (`HostState::list`), and each start plays the entry that suits the host's
