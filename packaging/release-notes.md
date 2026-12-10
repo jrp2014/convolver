@@ -148,8 +148,15 @@ pre-commit runs it whenever the file changes.
   ([Ardour]({docs}/plugins.md#ardour)).
 - Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
   the VST3 plug-in rendered silence although its window said the filter was
-  loaded; three later tries rendered correctly. If it happens to you,
+  loaded; three later tries rendered correctly, and so did three tries
+  with 1.2.7, the first while Apple's `auval` checked the Audio Unit in
+  another process, as in the silent one. If it happens to you,
   please report it with Copy Diagnostics.
+- In GarageBand, a filter chosen in the window from the Downloads folder
+  may not load: the window says Convolver cannot read the file, which is
+  there. A copy of the filter's folder in another folder (`/private/tmp`
+  in the test) loaded, and a preset carries the filter with it ([plug-in
+  presets]({docs}/presets.md)).
 
 ## Checks and earlier versions
 

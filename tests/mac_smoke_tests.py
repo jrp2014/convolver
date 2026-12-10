@@ -101,6 +101,27 @@ class ScriptText(unittest.TestCase):
             self.assertTrue(text.strip() in TEXT, f'the script no longer asks about {text!r}')
             self.assertTrue(text in sources, f'the plug-ins no longer say {text!r}')
 
+    def test_audio_fault_check_leaves_out_auval_only(self):
+        # jrp's 1.2.7 run failed on 39 lines that auval's deliberate calls
+        # make; a host's line, GarageBand's plug-in process included, still fails.
+        function = re.search(r'^no_audio_fault\(\) \{.*\}$', TEXT, re.MULTILINE).group(0)
+        prefix = '2026-12-10 20:12:49 Convolver 1.2.7 '
+        auval = prefix + 'Audio Unit #2 in auval (process 9334): Audio fault: more frames than its largest block.'
+        cases = {
+            (auval,): 0,
+            (auval, prefix + 'VST3 #1 in REAPER (process 3): Filter loaded.'): 0,
+            (auval, prefix + 'VST3 #1 in REAPER (process 3): Audio fault: no input.'): 1,
+            (prefix + 'Audio Unit #1 in AUHostingServiceXPC_arrow (process 7): Audio fault: no output.',): 1,
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            log = pathlib.Path(folder) / 'convolver-log.txt'
+            for lines, expected in cases.items():
+                log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+                result = subprocess.run(
+                    ['bash', '-c', f'{function}\nno_audio_fault "$1"', 'check', str(log)], check=False
+                )
+                self.assertEqual(result.returncode != 0, bool(expected), lines)
+
     def test_parts_run_in_the_order_the_header_gives(self):
         parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)
         self.assertEqual(sorted(set(parts)), list('ABCDEFGHIJ'))

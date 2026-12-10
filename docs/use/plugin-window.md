@@ -128,8 +128,11 @@ From the top, the window has:
   own process) and takes typing at once. Closing
   Convolver's window while the file dialog is open closes
   the dialog too, and nothing is loaded. GarageBand runs plug-ins in a
-  sandbox, which may refuse the files a `.cfg` names; where it refuses,
-  the explanation says permission was denied. A preset carries the filter inside it, so it does not depend on
+  sandbox, which may refuse a file chosen in the Downloads folder, or the
+  files a `.cfg` names; where it refuses, the window says Convolver cannot
+  read the file, and the explanation that the file is there but this
+  program may not read it. A copy of the filter's folder in another
+  folder, or a preset, may load instead. A preset carries the filter inside it, so it does not depend on
   the sandbox letting Convolver read the original files; its rate and
   channels must still fit.
 
@@ -149,8 +152,8 @@ From the top, the window has:
     **Clear Recent Filters** empties the list. The list is a small text file,
     `recent-filters.txt`, in the Convolver log's folder, never in the
     project. A sandboxed host may refuse to read a file from the list that
-    it allowed through the file dialog; the explanation then says
-    permission was denied, and Choose File… works.
+    it allowed through the file dialog; the explanation then says this
+    program may not read it, and Choose File… works.
 
   **Auto-Reload While Window Is Open** works even behind other windows:
   once a second it checks the file and, for a `.cfg` or list, the files it
