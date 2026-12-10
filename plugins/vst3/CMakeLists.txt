@@ -283,6 +283,14 @@ if(CONVOLVER_BUILD_TESTS)
             # As the package manifest records them; "=" keeps a leading "-" a value.
             "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
         set_tests_properties(vst3.upgrade PROPERTIES LABELS "vst3;real-libraries;upgrade" TIMEOUT 300)
+        # ROBUST-20: unloading the bundle while a leaked instance still has a
+        # replaced filter to free returns (it hung Windows hosts under the
+        # loader lock), with 1.0.0's packaged presets.
+        set(unload_presets "${PROJECT_SOURCE_DIR}/tests/upgrade/1.0.0/package/examples")
+        add_test(NAME vst3.unload COMMAND convolver_vst3_render --unload-leaked "${bundle}"
+            "${unload_presets}/identity-48000-stereo/identity-48000-stereo.vstpreset"
+            "${unload_presets}/echo-48000-stereo/echo-48000-stereo.vstpreset")
+        set_tests_properties(vst3.unload PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 120)
         add_dependencies(check convolver_vst3_render)
     else()
         message(STATUS "VST3 runtime validation and moduleinfo loading disabled: developer build only")
