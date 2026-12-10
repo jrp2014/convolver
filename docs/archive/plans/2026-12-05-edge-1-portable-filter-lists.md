@@ -2,7 +2,12 @@
 
 # EDGE-1 plan for portable filter lists
 
-5 December 2026. Planned after 1.0. [Open TODO item](../../../TODO.md#edges-over-other-convolvers).
+> **Archived 10 December 2026 as done.** EDGE-1 shipped in 1.2.7: part 1
+> (#580) and part 2 (#581), and jrp's REAPER check of a list passed in the
+> 1.2.7 smoke test ([record](../reviews/2026-12-10-release-evidence-1.2.7.md#host-results)).
+> The window naming only `filter.cfg` became PLUG-91.
+
+5 December 2026. Planned after 1.0.
 
 ## Choose a list once
 
@@ -29,8 +34,8 @@ one format that would work. A missing required file or an oversized list
 refuses the entire import. A working filter keeps playing. A failed first
 load is silent. Choosing an individual filter remains available.
 
-The recorded decisions on [plug-in behaviour](../decisions.md#plug-in-behaviour)
-and [file formats](../decisions.md#identities-and-file-formats) cover this
+The recorded decisions on [plug-in behaviour](../../project/decisions.md#plug-in-behaviour)
+and [file formats](../../project/decisions.md#identities-and-file-formats) cover this
 behaviour, the existing versioned project state and its size limit. They add no
 settings or modes. The exact saved representation still needs review.
 

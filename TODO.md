@@ -10,12 +10,14 @@ keep the evidence. The longer text the items had until 20 November 2026 is
 items are listed under [done](#done).
 
 **In short:** jrp published
-[1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) on
-6 December 2026, after eighteen developer previews, treated as a beta, with
-signed and notarized Mac downloads and a 32-bit Windows package. The
-[order after 1.0](#order-after-10) sets the work since; its main feature, a
+[1.2.7](https://github.com/jrp2014/convolver/releases/tag/v1.2.7) on
+10 December 2026, the first full release after
+[1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
+after eighteen developer previews), both treated as betas, with signed and
+notarized Mac downloads and a 32-bit Windows package. The
+[order after 1.0](#order-after-10) sets the work; its main feature, a
 configuration list that follows the host's sample rate and channels
-(EDGE-1), is merged and waits for jrp's check in REAPER. Significant
+(EDGE-1), shipped in 1.2.7. Significant
 features come before corner and edge cases
 ([decision](docs/project/decisions.md#releases)). The independent
 walkthrough (REL-3) and the checks left, which 1.0 shipped without (jrp,
@@ -91,7 +93,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Merged (#581): Auto-Reload of the whole list pinned by tests (the plan's step 5), the window's entry for a list at selection, after a rate change and after reopening in `native.journeys` and `vst3.adapter`, the [route for an IR at another rate](docs/use/configuration.md#a-filter-for-another-sample-rate), and jrp's first-use example (6 December 2026), `examples/first-use/formats/`. Left: jrp's REAPER check of a list on his Mac, from the [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10). Whether Convolver resamples stays jrp's decision | Finishes the feature, and the edges plan pairs EDGE-1 with IO-2's route |
+| 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Done: merged in #581, and jrp's REAPER check of a list passed in the 1.2.7 smoke test (10 December 2026). Whether Convolver resamples stays jrp's decision | Finished the feature, and the edges plan pairs EDGE-1 with IO-2's route |
 | 2 | **PERF-68** | A lone instance's costliest callbacks, if jrp accepts the rounding change (PERF-7, PERF-8 and PERF-50 done, PERF-34 measured and waiting for a CPU that gains from it) | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-93**; then **CI-82** | Script helpers written once; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
@@ -633,32 +635,6 @@ only after the plan's
 and the owner's decision its row names, and keeps its
 [non-negotiables](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#non-negotiables).
 
-- [ ] **EDGE-1 — Choose a filter list once for the host's rates and channels.**
-  Part 1 keeps the whole list and plays the entry for each host start
-  ([configuration lists](docs/develop/plugin-contract.md#configuration-lists));
-  part 2 pins Auto-Reload of the whole list and the window's entry in tests
-  and adds the first-use example, `examples/first-use/formats/`.
-  **Remains:** jrp's REAPER check of a list on his Mac, as the
-  [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md#how-to-verify-the-change-after-10)
-  describes: part F of the [smoke test](docs/develop/host-testing.md#smoke-test-for-a-release),
-  or step 8 of the [REAPER steps](docs/develop/host-testing.md#reaper-vst3). The main feature after 1.0
-  (jrp, 6 December 2026), in step 1 of the
-  [order after 1.0](#order-after-10), for native-rate playlists and tracks
-  whose input or output counts change.
-  **Done when** one saved project plays the matching entries after rate and
-  channel changes and after reopening without the source files, with the
-  window closed. A host rate restart begins with the matching entry. A live
-  replacement on compatible buses keeps the existing crossfade. The window
-  and Copy Diagnostics name what plays. When nothing fits, keep the list
-  and say what is audible and which format would work. A refused import
-  leaves the previous filter in place. The [plan](docs/project/plans/2026-12-05-edge-1-portable-filter-lists.md)
-  covers the current journey test and the saved format still to review.
-  With no match, even plug-in bypass stays silent (PLUG-84 made that so for
-  every kept filter). Explain why and give a matching rate and channel
-  setup. Selection at each start replaces PLUG-40's list retry. After
-  the rework, a first-use example shows one list holding filters for
-  several rates and channels, with its fixtures, expected output and guide
-  text (jrp, 6 December 2026). Effort M.
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
   decay, checked independently, and the macOS window plots them. Effort M.

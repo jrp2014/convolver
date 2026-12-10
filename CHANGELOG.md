@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-12-10
+
 ### Added
 
 - Documentation (IO-2): how to play a filter at a sample rate it was not
@@ -7970,7 +7972,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.2.7...HEAD
+[1.2.7]: https://github.com/jrp2014/convolver/compare/v1.0.0...v1.2.7
 [1.0.0]: https://github.com/jrp2014/convolver/compare/v0.23.2...v1.0.0
 [0.23.2]: https://github.com/jrp2014/convolver/compare/v0.22.87...v0.23.2
 [0.22.87]: https://github.com/jrp2014/convolver/compare/v0.22.79...v0.22.87

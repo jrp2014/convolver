@@ -1,17 +1,20 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Earlier host and candidate results
 
-> **Archived 8 December 2026** (DOC-80). The [status page](../../project/status.md)
+> **Archived 8 December 2026** (DOC-80); 1.0.0's results added 10 December
+> 2026, when 1.2.7's replaced them. The [status page](../../project/status.md)
 > listed every package's result in its feature table, its checks left and its
 > performance notes. It now keeps the newest result for each, those of the
-> published 1.0.0's files, and the older results moved here unchanged apart
+> newest published release's files, and the older results moved here unchanged apart
 > from relative links and the start of each sentence. Each names the build
 > it was run on; none stands for a later build.
 
 ## VST3 in a named host
 
 From the "Named host" column of the status page's VST3 row, after the
-1.0.0 result:
+1.2.7 result (moved 10 December 2026):
+
+In REAPER 7.86 on Apple silicon, the signed 1.0.0, installed from its installers, rendered, saved and reopened the stereo example as its `expected.wav` has it, natively and under Rosetta, once natively with a silent render after reopening (ROBUST-16), and reopened a project saved with 0.23.2 with a largest difference of 0 from 0.23.2's render ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)).
 
 An unsigned 0.23.0 build rendered, saved and reopened the stereo example as
 its `expected.wav` has it, natively and under Rosetta, and reopened a
@@ -25,7 +28,9 @@ frame (measured, not listened to), as the signed 0.22.68 did; the signed
 ## The Audio Unit in a named host
 
 From the "Named host" column of the status page's Audio Unit row, after
-the 1.0.0 result:
+the 1.2.7 result (moved 10 December 2026):
+
+In GarageBand 10.4.15, the signed 1.0.0 exported the 44.1 kHz echo, and none when bypassed, and its Intel package did the same at 48 kHz in REAPER 7.86 under Rosetta ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)).
 
 An unsigned 0.23.0 build exported the echo, and none when bypassed, and
 `auval` passed it on both architectures; the signed 0.22.87's and 0.22.79's
@@ -59,8 +64,10 @@ jobs verified the signed downloads and exercised each installer.
 
 ## Check 2: REAPER render, save and reopen
 
-From the "Latest result" column of check 2, after the 1.0.0 result. Step 9
-is the wrong host rate.
+From the "Latest result" column of check 2, after the 1.2.7 result
+(moved 10 December 2026). Step 9 is the wrong host rate.
+
+With the signed 1.0.0 installers, 6 December 2026 ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)): `reaper_check.py` passed 8 of 8 at 48 kHz with the Intel VST3 under Rosetta, and natively 7 of 8 on its first run, the render after reopening silent although Status showed the filter loaded (ROBUST-16), then 8 of 8 three times (within −135.52 dB of `expected.wav`); a project saved with 0.23.2 reopened at −3 dB and rendered with a largest difference of 0 from 0.23.2's render, also after Bypass was switched off and on during playback; the refused preset and the wrong host rate not run.
 
 With an unsigned 0.23.0 build and a local build of 0.23.2's source, 6
 December 2026 ([record](../reviews/2026-12-06-smoke-0.23.md)):
@@ -107,7 +114,10 @@ passed
 
 ## Check 5: GarageBand
 
-From the "Latest result" column of check 5, after the 1.0.0 result:
+From the "Latest result" column of check 5, after the 1.2.7 result
+(moved 10 December 2026):
+
+On the signed 1.0.0 installer, 6 December 2026 ([record](../reviews/2026-12-06-release-evidence-1.0.0.md#host-smoke-test)): a fresh window read 1.0.0 and "No filter loaded"; with the 44.1 kHz echo chosen in the window, exports held repeats at 0.3, 0.6 and 0.9 s on both channels, each half the one before, and none with the header's bypass; one System Overload alert while another host was starting, none in 14 s of bypassed playback alone; listening, Latency, save and reopen and the recent files not checked.
 
 On an unsigned 0.23.0 build and a local build of 0.23.2's source, 6 December
 2026 ([record](../reviews/2026-12-06-smoke-0.23.md)): exports held three
