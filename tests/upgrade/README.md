@@ -110,12 +110,12 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   47640702187, commit 7efc11b4, #564) likewise, matching 0.22.87's.
   1.0.0's were made the same way (run 47693191048, commit 51713259, #571),
   with the same largest difference and state matching 0.23.2's byte for
-  byte. 1.2.7's were made by a job like it (run 48661645320, commit b8814a00, #600), which
-  printed `au.json` and `au-state/` as a base64 `tar.xz` archive in its log
-  instead of pushing them to a scratch branch; every decoded file matched
-  the SHA-256 the runner printed, its unit fell at most 1.49e-7 (1.5% of
-  the bound) from the expected audio, and its state matches 1.0.0's byte
-  for byte.
+  byte. 1.2.7's were made by a similar temporary job (run 48661645320,
+  commit b8814a00, #600), which printed `au.json` and `au-state/` as a
+  base64 `tar.xz` archive in its log instead of pushing them to a scratch
+  branch; every decoded file matched the SHA-256 the runner printed, its
+  unit fell at most 1.49e-7 (1.5% of the bound) from the expected audio,
+  and its state matches 1.0.0's byte for byte.
 
 ## The checks
 
@@ -198,8 +198,8 @@ example's LV2 render with settings (`first-use-crossover-settings.lv2.wav`),
 which is saved in Gain mode Estimated: PLUG-87 changed that figure on
 purpose, so the render is 0.02 dB louder, and within 0.3% of the bound once
 scaled to 1.0.0's level. Its package adds the first-use `formats/` example.
-A GCC 13.3 Release build of `main` (1.2.8) with FFTW reproduced every
-version's files within 2.1% of the bound.
+A GCC 13.3 Release build of `main` at 2f71e366 (1.2.8) with FFTW
+reproduced every version's renders and LV2 state within 2.1% of the bound.
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
