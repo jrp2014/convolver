@@ -15,10 +15,12 @@
 // Usage: convolver_vst3_render --unload-leaked BUNDLE PRESET PRESET2
 //
 // ROBUST-20: plays PRESET (48 kHz stereo) in real time, restores PRESET2
-// while it plays, so that the plug-in has a replaced filter still to free,
-// and then unloads the bundle as a host does (ExitDll or ModuleExit, then
-// FreeLibrary or dlclose) without releasing that instance, as a host that
-// leaked it would. It fails if the unload does not return within 60 s.
+// while it plays, so that the plug-in's freeing thread runs, and then
+// unloads the bundle as a host does (ExitDll or ModuleExit, then FreeLibrary
+// or dlclose) without releasing that instance, as a host that leaked it
+// would. On Windows, where the library then stays loaded while that thread
+// runs, it lets the thread finish and waits for the library to unload on
+// it. It fails if this does not finish within 60 s, or the process ends.
 #include "../native/require.hpp"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
@@ -32,6 +34,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -189,11 +192,51 @@ int render(const std::vector<std::string>& args) {
     std::_Exit(code);
 }
 
+#ifdef _WIN32
+// Whether the bundle's library is still loaded in this process.
+bool library_loaded(const std::string& bundle) {
+    const auto name = std::filesystem::path(bundle).filename().wstring();
+    return GetModuleHandleW(name.c_str()) != nullptr;
+}
+#endif
+
+// The audio a leaked instance's audio thread might still play.
+struct Playing {
+    std::array<std::vector<float>, 2> in, out;
+    std::array<float*, 2> in_pointers{}, out_pointers{};
+    AudioBusBuffers in_bus{}, out_bus{};
+    ProcessData data{};
+    Playing() {
+        for (auto& c : in)
+            c.assign(max_block, .25f);
+        for (auto& c : out)
+            c.assign(max_block, 0.f);
+        in_pointers = {in[0].data(), in[1].data()};
+        out_pointers = {out[0].data(), out[1].data()};
+        in_bus.numChannels = out_bus.numChannels = 2;
+        in_bus.channelBuffers32 = in_pointers.data();
+        out_bus.channelBuffers32 = out_pointers.data();
+        data.processMode = kRealtime;
+        data.symbolicSampleSize = kSample32;
+        data.numInputs = data.numOutputs = 1;
+        data.inputs = &in_bus;
+        data.outputs = &out_bus;
+        data.numSamples = max_block;
+    }
+    void blocks(IAudioProcessor* processor, int count) {
+        for (int b = 0; b < count; ++b)
+            require(processor->process(data) == kResultOk, "process");
+    }
+};
+
 int unload_leaked(const std::vector<std::string>& args) {
     const std::string& bundle = args[0];
     std::string error;
     auto module = VST3::Hosting::Module::create(bundle, error);
     require(module != nullptr, "cannot load " + bundle + ": " + error);
+    // Leaked with the instance: never released, as by a host that leaks it.
+    IAudioProcessor* leaked = nullptr;
+    auto* playing = new Playing;
     {
         const auto factory = module->getFactory();
         const auto classes = factory.classInfos();
@@ -205,7 +248,6 @@ int unload_leaked(const std::vector<std::string>& args) {
         require(component != nullptr, "cannot create the processor");
         FUnknownPtr<IAudioProcessor> processor(component);
         require(processor != nullptr, "the processor has no IAudioProcessor");
-        // Leaked with the instance, which keeps it.
         auto* host = new HostApplication;
         require(component->initialize(host) == kResultOk, "initialize");
         SpeakerArrangement stereo = SpeakerArr::kStereo;
@@ -225,46 +267,51 @@ int unload_leaked(const std::vector<std::string>& args) {
                     component->setActive(true) == kResultOk &&
                     processor->setProcessing(true) == kResultOk,
                 "the plug-in did not start");
-        std::array<std::vector<float>, 2> in, out;
-        for (auto& c : in)
-            c.assign(max_block, .25f);
-        for (auto& c : out)
-            c.assign(max_block, 0.f);
-        std::array<float*, 2> in_pointers{in[0].data(), in[1].data()};
-        std::array<float*, 2> out_pointers{out[0].data(), out[1].data()};
-        AudioBusBuffers in_bus{}, out_bus{};
-        in_bus.numChannels = out_bus.numChannels = 2;
-        in_bus.channelBuffers32 = in_pointers.data();
-        out_bus.channelBuffers32 = out_pointers.data();
-        ProcessData data{};
-        data.processMode = kRealtime;
-        data.symbolicSampleSize = kSample32;
-        data.numInputs = data.numOutputs = 1;
-        data.inputs = &in_bus;
-        data.outputs = &out_bus;
-        data.numSamples = max_block;
-        for (int b = 0; b < 8; ++b)
-            require(processor->process(data) == kResultOk, "process");
-        // A replacement while audio plays, never adopted: the plug-in's
+        playing->blocks(processor, 8);
+        // A replacement while audio plays, not yet adopted: the plug-in's
         // freeing thread keeps looking for the filter it will retire.
         restore(args[2]);
-        component->addRef(); // Never released, as by a host that leaks it.
+        component->addRef();
+        leaked = processor.get();
+        leaked->addRef();
     }
     std::mutex mutex;
     std::condition_variable done;
-    bool unloaded = false;
+    bool finished = false;
     std::thread watchdog([&] {
         std::unique_lock lock(mutex);
-        if (!done.wait_for(lock, std::chrono::seconds(60), [&] { return unloaded; })) {
+        if (!done.wait_for(lock, std::chrono::seconds(60), [&] { return finished; })) {
             std::cerr << "error: unloading " << bundle
-                      << " with a leaked instance did not return within 60 s (ROBUST-20)\n";
+                      << " with a leaked instance did not finish within 60 s (ROBUST-20)\n";
             end_now(1);
         }
     });
     module.reset(); // ExitDll or ModuleExit, then FreeLibrary or dlclose.
+#ifdef _WIN32
+    // The C runtime that started the freeing thread holds the library while
+    // the thread runs. The thread then ends, and the library unloads, on
+    // that thread: forced here by playing the leaked instance on, so that
+    // the replacement is adopted and its crossfade retires the filter the
+    // thread frees before it returns (a host's own audio thread, or a filter
+    // already retired when the host unloads, gives the same order). Before
+    // ROBUST-20 the library's closer then joined the thread from itself, and
+    // std::thread::join threw, ending the process.
+    if (library_loaded(bundle)) {
+        playing->blocks(leaked, 8);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (library_loaded(bundle)) {
+            require(std::chrono::steady_clock::now() < until,
+                    "the library stayed loaded 30 s after its freeing thread had nothing left");
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        std::cout << "the library unloaded on its freeing thread\n";
+    } else {
+        std::cout << "the library unloaded at once: its freeing thread was not running\n";
+    }
+#endif
     {
         const std::lock_guard lock(mutex);
-        unloaded = true;
+        finished = true;
     }
     done.notify_one();
     watchdog.join();
