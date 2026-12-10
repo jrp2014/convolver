@@ -70,7 +70,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **AU-22** | jrp's GarageBand check of a filter chosen from Downloads, now that the window uses the file's security scope | A common journey that fails today; needs a GarageBand check |
-| **REL-43** | Find why the 1.2.7 installer's notice named 0.23.2 for installed 1.0.0 copies | The notice tells a user what is installed; reproduce in the signed installer check first |
+| **REL-43** | jrp opens the 1.2.7 installer again and reads its notice, to tell a cached read from a one-off | The notice tells a user what is installed; a minute on jrp's Mac |
 | **ROBUST-20** | Stop the shared freeing thread from hanging a Windows host that unloads the library with an instance left alive, with a Windows test | A hang PERF-50 introduced, though only with a host that leaks an instance; small, and Windows CI can test it |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
@@ -154,6 +154,13 @@ Media Foundation items are parked by owner decision instead.
   1.2.7 installer's notice listed the installed 1.0.0 plug-ins and tools
   as 0.23.2 in jrp's smoke test
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  The notice's script reads each bundle's `Info.plist` and the tools'
+  receipt (`packaging/macos/Distribution.xml`), and 0.23.2 is what was
+  installed when the 1.0.0 installer last showed that notice on the same
+  Mac (6 December), so reads served from a cache kept since then are the
+  likely cause, not the script.
+  **Remains:** jrp's check that opening the 1.2.7 installer again names
+  0.23.2 or 1.2.7, which tells a lasting cache from a one-off.
   **Done when** the cause is found and the notice names the installed
   versions, with the signed installer check covering it.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
