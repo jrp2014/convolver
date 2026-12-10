@@ -27,6 +27,15 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace convolver {
 using detail::clamp_gain_db;
@@ -83,6 +92,139 @@ struct Instance {
         }
         return beyond.fetch_add(1, std::memory_order_relaxed);
     }
+};
+// ROBUST-20: the reclaimer's thread. Elsewhere a std::thread. On Windows a
+// thread that holds a reference to the module (the plug-in's library, or
+// the program) from before it starts, and ends with
+// FreeLibraryAndExitThread: a host that unloads the library while the
+// thread still runs (it leaked an instance with a filter still to free)
+// leaves the library loaded until the thread is done, instead of unloading
+// it under the loader lock and waiting there for a thread whose end needs
+// that lock, which hung the host. When the library does unload, on this
+// thread as it drops the last reference or at process exit, the thread has
+// stopped running Convolver's code, so close() never waits for it there.
+class Worker {
+  public:
+    Worker() = default;
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
+    Worker(Worker&& other) noexcept {
+        swap(other);
+    }
+    Worker& operator=(Worker&& other) noexcept {
+        if (this != &other) {
+            detach();
+            swap(other);
+        }
+        return *this;
+    }
+    ~Worker() {
+        detach();
+    }
+    // Runs body(context) on a new thread; false if none could start.
+    bool start(void (*body)(void*), void* context) noexcept {
+#ifdef _WIN32
+        HMODULE module = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                reinterpret_cast<LPCWSTR>(&in_module), &module))
+            return false;
+        auto* task = new (std::nothrow) Task{body, context, module};
+        DWORD id = 0;
+        HANDLE thread = task ? CreateThread(nullptr, 0, &Worker::main, task, 0, &id) : nullptr;
+        if (!thread) {
+            delete task;
+            FreeLibrary(module); // The caller runs in the module, so it stays.
+            return false;
+        }
+        handle_ = thread;
+        id_ = id;
+        return true;
+#else
+        try {
+            thread_ = std::thread(body, context);
+            return true;
+        } catch (...) {
+            return false;
+        }
+#endif
+    }
+    bool joinable() const noexcept {
+#ifdef _WIN32
+        return handle_ != nullptr;
+#else
+        return thread_.joinable();
+#endif
+    }
+    // Whether the calling thread is this one.
+    bool current() const noexcept {
+#ifdef _WIN32
+        return handle_ && id_ == GetCurrentThreadId();
+#else
+        return thread_.joinable() && thread_.get_id() == std::this_thread::get_id();
+#endif
+    }
+    // Waits for the thread to end. Never on the thread itself, and never
+    // under the Windows loader lock.
+    void join() noexcept {
+        if (!joinable() || current()) {
+            detach();
+            return;
+        }
+#ifdef _WIN32
+        WaitForSingleObject(handle_, INFINITE);
+        detach();
+#else
+        try {
+            thread_.join();
+        } catch (...) { // Not joinable after all: nothing to wait for.
+        }
+#endif
+    }
+    // Lets the thread end on its own.
+    void detach() noexcept {
+#ifdef _WIN32
+        if (handle_)
+            CloseHandle(handle_);
+        handle_ = nullptr;
+        id_ = 0;
+#else
+        if (thread_.joinable()) {
+            try {
+                thread_.detach();
+            } catch (...) {
+            }
+        }
+#endif
+    }
+
+  private:
+    void swap(Worker& other) noexcept {
+#ifdef _WIN32
+        std::swap(handle_, other.handle_);
+        std::swap(id_, other.id_);
+#else
+        std::swap(thread_, other.thread_);
+#endif
+    }
+#ifdef _WIN32
+    static constexpr char in_module = 0; // An address in this module.
+    struct Task {
+        void (*body)(void*);
+        void* context;
+        HMODULE module;
+    };
+    static DWORD WINAPI main(LPVOID parameter) {
+        auto* task = static_cast<Task*>(parameter);
+        const HMODULE module = task->module;
+        task->body(task->context);
+        delete task;
+        FreeLibraryAndExitThread(module, 0);
+    }
+    HANDLE handle_ = nullptr;
+    DWORD id_ = 0;
+#else
+    std::thread thread_;
+#endif
 };
 } // namespace
 // PERF-50: frees the filters the processors' audio threads retire (a
@@ -150,7 +292,8 @@ class HostProcessor::Reclaimer {
     static constexpr std::chrono::milliseconds period{25};
     void run() noexcept;
     // At exit or unload, with processors perhaps still alive and watched:
-    // nothing is watched or started again, and the thread is waited for.
+    // nothing is watched or started again, and the thread is waited for,
+    // except on Windows.
     void close() noexcept {
 #ifdef _WIN32
         // At process exit Windows has already ended every other thread, the
@@ -158,12 +301,19 @@ class HostProcessor::Reclaimer {
         std::unique_lock lock(mutex_, std::try_to_lock);
         if (!lock.owns_lock())
             return;
+        closed_ = true;
+        std::vector<Impl*>().swap(watched_);
+        // ROBUST-20: here only once the thread has left Convolver's code
+        // (it holds the library until then; Worker), on this thread or
+        // ended, and under the loader lock, which its end needs: let it go.
+        stopping_ = true;
+        worker_.detach();
 #else
         std::unique_lock lock(mutex_);
-#endif
         closed_ = true;
         std::vector<Impl*>().swap(watched_);
         stop(lock);
+#endif
     }
     // Under the lock: a thread for the watched processors, unless one runs.
     void start() noexcept {
@@ -173,12 +323,10 @@ class HostProcessor::Reclaimer {
         // without the lock, so joining it here takes no time.
         if (worker_.joinable())
             worker_.join();
-        try {
-            worker_ = std::thread([this] { run(); });
+        if (worker_.start([](void* self) { static_cast<Reclaimer*>(self)->run(); }, this))
             running_ = true;
-        } catch (...) { // No thread (or no memory): collect() still frees them.
+        else // No thread (or no memory): collect() still frees them.
             watched_.clear();
-        }
     }
     // Under the lock: ends the thread and waits for it (outside the lock,
     // as it takes the lock to see `stopping_`).
@@ -203,7 +351,7 @@ class HostProcessor::Reclaimer {
     // The thread has work or is waking for it; once nothing is watched it
     // returns, so the last processor to go seldom has to wait for it.
     bool stopping_ = false, running_ = false, closed_ = false;
-    std::thread worker_;
+    Worker worker_;
 };
 struct HostProcessor::Impl {
     struct Prepared {

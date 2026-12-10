@@ -12,4 +12,4 @@
 ## Done
 
 - [x] **PLUG-91 — Name the folder of a generic filter file in the window.**
-  10 December 2026, PR #PR ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).
+  10 December 2026, PR #601 ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).

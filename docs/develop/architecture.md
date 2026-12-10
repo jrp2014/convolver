@@ -367,9 +367,15 @@ goes. It returns when it watches none; the last processor to go joins it,
 and at exit or unload it ends for good, even with processors still alive.
 A filter replaced before the first callback, or after a reset, is retired
 at the next first callback and freed by the next publication or the
-adapter's control calls (`collect()`), as before. At exit on Windows,
-where the system has already ended the thread (perhaps holding the
-reclaimer's lock), it is not waited for. FFTW's planner lock is never
+adapter's control calls (`collect()`), as before. On Windows the thread
+holds a reference to its library from before it starts and ends with
+`FreeLibraryAndExitThread` (ROBUST-20), so a host that unloads the library
+while it has leaked a watched processor leaves it loaded until the thread
+is done; the unload, which runs under the loader lock that the thread's end
+needs, then comes on that thread or at exit, and never waits for it. At
+exit, where the system has already ended the thread (perhaps holding the
+reclaimer's lock), it is not waited for either. `vst3.unload` unloads the
+bundle with such a processor. FFTW's planner lock is never
 destroyed either, so an engine the thread frees at exit still finds it. `native.host`'s `retired_filters_freed`
 checks these, and `native.host.exit` quits with a filter still to free.
 The [plug-in adapter contract](plugin-contract.md#replacement-and-threads) records adapter transition timing.
