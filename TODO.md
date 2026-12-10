@@ -157,9 +157,9 @@ Media Foundation items are parked by owner decision instead.
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
   The notice's script reads each bundle's `Info.plist` and the tools'
   receipt (`packaging/macos/Distribution.xml`), and 0.23.2 is what was
-  installed when the 1.0.0 installer last showed that notice on the same
-  Mac (6 December), so reads served from a cache kept since then are the
-  likely cause, not the script.
+  installed on that Mac before 1.0.0 (6 December), so reads served from a
+  cache kept since then are the likely cause, not the script; nothing
+  recorded shows it yet.
   **Remains:** jrp's check that opening the 1.2.7 installer again names
   0.23.2 or 1.2.7, which tells a lasting cache from a one-off.
   **Done when** the cause is found and the notice names the installed

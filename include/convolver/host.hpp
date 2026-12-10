@@ -114,8 +114,9 @@ struct HostListEntry {
     // Its header marks it as Ambisonics B-format, which never plays as true
     // stereo (EDGE-3). Only with sound_file.
     bool ambisonic = false;
-    // The entry's file name with its extension, without folders: UTF-8, 1 to
-    // max_list_label_bytes bytes.
+    // The entry's file name with its extension, with as many of its folders
+    // as tell it from another entry's file of the same name (PLUG-91): UTF-8,
+    // 1 to max_list_label_bytes bytes.
     std::string label;
     // As read, immutable and shared; never null.
     std::shared_ptr<const Configuration> filter;

@@ -108,7 +108,7 @@ version 5's with a list where the filter was:
 | Entry count | 1 | 2 to `max_list_entries` (256) |
 | For each entry, in list order: position | 1 | The entry's place in the list as written, from 1, counting into nested lists in reading order; strictly increasing |
 | Kind | 1 | Bit 0: an IR file used directly, not a `.cfg`; bit 1: its header marks it as Ambisonics B-format (needs bit 0); other bits refused |
-| Label length, label bytes | 1 + ⌈n/4⌉ | The entry's file name with its extension, no folders: 1 to `max_list_label_bytes` (255) bytes of UTF-8, zero-padded; the import shortens a longer name at a character boundary (`list_label()`) |
+| Label length, label bytes | 1 + ⌈n/4⌉ | The entry's file name with its extension; when another entry's file has the same name, with as many of its folders as tell them apart (`stereo/filter.cfg`, PLUG-91), or the file name alone if that would pass the limit: 1 to `max_list_label_bytes` (255) bytes of UTF-8, zero-padded; the import shortens a longer name at a character boundary (`list_label()`) |
 | Filter | as before | The entry's filter record, exactly as versions 1 to 5 store one filter |
 
 An IR file used directly is stored as read, with its kind bits: its

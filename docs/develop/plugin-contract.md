@@ -355,8 +355,9 @@ format changes without being chosen again.
   stereo)"); the window's "List entry" reference line names the entry, its
   place and the number kept, and whether none fits. An entry is named by its
   file name, with as many of its folders as tell it from another entry's
-  file of the same name (PLUG-91: `stereo/filter.cfg`); that label is saved
-  with the list. Before the host's
+  file of the same name (PLUG-91: `stereo/filter.cfg`), or by its file name
+  alone where that would pass the 255-byte limit; that label is saved with
+  the list. Before the host's
   settings are known no entry is chosen, so Status says "Configuration list
   loaded (2 entries); waiting for audio settings from the host to choose
   one.", the List entry line says none is chosen yet, the facts under the

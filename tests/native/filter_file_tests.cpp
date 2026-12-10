@@ -633,9 +633,14 @@ void list_labels(const fs::path& dir) {
     at("labels/list", "solo.cfg", 88200);
     at("labels/deep/one", "same.cfg", 96000);
     at("labels/two/one", "same.cfg", 192000);
+    // A folder that would take the label past 255 bytes: the file name alone.
+    const std::string wide_a(250, 'a'), wide_b(250, 'b');
+    at("labels/" + wide_a, "long.cfg", 32000);
+    at("labels/" + wide_b, "long.cfg", 24000);
     std::ofstream(dir / "labels/list/labels.txt")
         << "../stereo/filter.cfg\n../crossover/filter.cfg\nsolo.cfg\n../deep/one/same.cfg\n"
-           "../two/one/same.cfg\n";
+           "../two/one/same.cfg\n../"
+        << wide_a << "/long.cfg\n../" << wide_b << "/long.cfg\n";
     FilterFileFailure why;
     auto state = read_filter_file((dir / "labels/list/labels.txt").string(), std::nullopt,
                                   detail::libsndfile_files(), why);
@@ -644,7 +649,7 @@ void list_labels(const fs::path& dir) {
     for (const auto& e : *state->list)
         labels += e.label + " ";
     require(labels == "stereo/filter.cfg crossover/filter.cfg solo.cfg deep/one/same.cfg "
-                      "two/one/same.cfg ",
+                      "two/one/same.cfg long.cfg long.cfg ",
             "the labels: " + labels);
     // The window names the entry that plays by its label.
     HostFilter filter;
@@ -662,7 +667,7 @@ void list_labels(const fs::path& dir) {
                         [](const auto& fact) {
                             return fact.first == "List entry" &&
                                    fact.second ==
-                                       "crossover/filter.cfg (entry 2; the list keeps 5 entries)";
+                                       "crossover/filter.cfg (entry 2; the list keeps 7 entries)";
                         }),
             "the window's List entry does not name the folder");
 }

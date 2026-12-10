@@ -207,10 +207,15 @@ NSAttributedString* message_text(NSString* problem, NSString* plays, NSString* c
 // drop may carry a security scope, which Apple's NSURL documentation says
 // startAccessingSecurityScopedResource makes usable; for a URL without one
 // the call does nothing and returns NO. Whether that process needs it is
-// for a GarageBand check to show. The access is kept while the process
-// runs, as Reload and Auto-Reload read the file again.
+// for a GarageBand check to show. Access to the newest such file is kept,
+// as Reload and Auto-Reload read it again, and the one before it let go,
+// since each access the system grants holds a resource until it is.
 NSString* readable_path(NSURL* url) {
-    [url startAccessingSecurityScopedResource];
+    static NSURL* scoped = nil; // The main thread's, like every caller.
+    if ([url startAccessingSecurityScopedResource]) {
+        [scoped stopAccessingSecurityScopedResource];
+        scoped = url;
+    }
     return url.path;
 }
 

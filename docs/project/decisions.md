@@ -1258,7 +1258,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   as proposed: written only for a list of two or more entries kept (a list
   that keeps one is saved as versions 1 to 5, which 1.0 reads), at most 256
   entries, and each entry labelled with its file name, at most 255 bytes,
-  without folders. Which entry plays is never saved. See the
+  without folders (the label part replaced on 10 December 2026, PLUG-91:
+  see the [change fragment](../../changes/PLUG-91.md) until it is folded). Which entry plays is never saved. See the
   [state format](../develop/plugin-state-format.md#host-state).
 
 ## Configuration and sound

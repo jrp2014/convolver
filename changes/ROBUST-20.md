@@ -3,22 +3,24 @@
 
 ## Fixed
 
-- Plug-ins on Windows (ROBUST-20): unloading Convolver's library while an
-  instance was left open could, in the moment the thread that frees
-  replaced filters ended, end the host or hang it. The library no longer
-  waits for that thread as it unloads. A host that unloads the library
-  while the thread is still running does not hang: Windows keeps the
-  library loaded until the thread is done, which the new test shows.
+- Plug-ins on Windows (ROBUST-20): when a host unloaded Convolver's
+  library while it still had an instance open, after a filter change, the
+  host could be ended at the moment the thread that frees replaced filters
+  finished, as Convolver waited for that thread from itself. It no longer
+  waits for the thread while the library unloads. A host that unloads the
+  library while the thread is still running was never held up: Windows
+  keeps the library loaded until the thread is done.
 
 ## For contributors
 
 - Tests (ROBUST-20): `vst3.unload` plays a preset, restores another while
   it plays and unloads the bundle without releasing the instance, as a
-  host that leaked it would, and fails if the unload does not return
-  within 60 s. On the code before the fix it passed on Windows x64 and x86
-  too (vst3 run 48661185826): the Microsoft C runtime holds a library
-  while a thread it started there runs, so the hang the item described
-  needed the thread to end within that unload.
+  host that leaked it would; on Windows it then lets the freeing thread
+  finish and waits for the library to unload on it. On the code before the
+  fix it ended with exit code 0xc0000409 on Windows x64 and x86 (vst3 run
+  48666642615); its first form, which stopped at the unload, passed there
+  (run 48661185826), which is how the item's described hang was found not
+  to happen with Microsoft's C runtime.
 
 ## Done
 

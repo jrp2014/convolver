@@ -68,7 +68,8 @@ namespace {
 // PLUG-91: each kept entry's label, the window's List entry. The file name
 // alone, unless another entry's file has the same name, as each folder's
 // filter.cfg in examples/first-use/formats/formats.txt does: then as many of
-// its folders as tell it from those, outermost last ("stereo/filter.cfg").
+// its folders as tell it from those, outermost first ("stereo/filter.cfg"),
+// or the file name alone where that would pass max_list_label_bytes.
 // Entries that name the same file keep the same label; their positions tell
 // them apart.
 std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& paths) {
@@ -77,7 +78,11 @@ std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& 
     for (const auto& path : paths) {
         auto& named = parts.emplace_back();
         const auto normal = path.lexically_normal();
-        for (const auto& part : normal)
+        // A root name (a drive such as C:, or a network share) is the
+        // outermost part, so that files on two drives are not taken for one.
+        if (normal.has_root_name())
+            named.push_back(detail::utf8_string(normal.root_name()));
+        for (const auto& part : normal.relative_path())
             if (part.has_filename())
                 named.push_back(detail::utf8_string(part.filename()));
         std::reverse(named.begin(), named.end());

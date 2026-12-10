@@ -150,11 +150,35 @@ class HostProcessor::Reclaimer {
     static constexpr std::chrono::milliseconds period{25};
     void run() noexcept;
     // At exit or unload, with processors perhaps still alive and watched:
-    // nothing is watched or started again, and the thread is waited for.
+    // nothing is watched or started again, and the thread is waited for,
+    // except on Windows.
     void close() noexcept {
-#ifdef _WIN32
+#if defined(_WIN32) && defined(_MSC_VER)
         // At process exit Windows has already ended every other thread, the
         // reclaimer perhaps while it held the lock, which then never frees.
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock())
+            return;
+        closed_ = true;
+        std::vector<Impl*>().swap(watched_);
+        // ROBUST-20: never waited for here. The Microsoft C runtime's thread
+        // start (_beginthreadex, under the std::thread of MSVC and clang-cl)
+        // holds this library until the
+        // thread's function returns, so a host's FreeLibrary with a leaked,
+        // watched processor leaves it loaded rather than unloading it here
+        // (vst3.unload). This runs, under the loader lock, only once that
+        // function has returned: at exit, where the thread has ended; on the
+        // thread itself, as it lets the library go, where a join would throw
+        // and end the host; or on another thread while it ends, where a join
+        // would wait for the loader lock this thread holds.
+        stopping_ = true;
+        if (worker_.joinable())
+            worker_.detach();
+#else
+#ifdef _WIN32
+        // A MinGW build (winpthreads), which no package uses: nothing holds
+        // the library while the thread runs, so it is waited for, as before
+        // ROBUST-20, rather than left running code that unloads.
         std::unique_lock lock(mutex_, std::try_to_lock);
         if (!lock.owns_lock())
             return;
@@ -164,6 +188,7 @@ class HostProcessor::Reclaimer {
         closed_ = true;
         std::vector<Impl*>().swap(watched_);
         stop(lock);
+#endif
     }
     // Under the lock: a thread for the watched processors, unless one runs.
     void start() noexcept {
