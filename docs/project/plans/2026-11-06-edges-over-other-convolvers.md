@@ -225,7 +225,7 @@ question; TODO holds the acceptance criteria.
 
 | Rank | Edge | Answers a complaint | Effort | TODO |
 | --- | --- | --- | --- | --- |
-| 1 | [A filter for every sample rate](#1-a-filter-for-every-sample-rate) | Yes | M | EDGE-1, IO-2 |
+| 1 | [A filter for every sample rate](#1-a-filter-for-every-sample-rate) | Yes | M | EDGE-1 (done), IO-2 |
 | 2 | [Savings in today's engine](#2-savings-in-todays-engine) | Yes | S–M each | PERF-3, EDGE-11 |
 | 3 | [Long reverbs at low CPU and latency](#3-long-reverbs-at-low-cpu-and-latency) | Yes | L | PERF-2, EDGE-10 |
 | 4 | [Reverb file layouts without a `.cfg`](#4-reverb-file-layouts-without-a-cfg) | Yes | S–M | EDGE-3 (done) |

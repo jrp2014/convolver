@@ -17,4 +17,5 @@
   channels.** 10 December 2026: parts 1 and 2 (#580, #581) shipped in 1.2.7,
   and jrp's REAPER check of a list passed in its smoke test
   ([record](../docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md#host-results);
-  [configuration lists](../docs/develop/plugin-contract.md#configuration-lists)).
+  [configuration lists](../docs/develop/plugin-contract.md#configuration-lists));
+  the window naming only `filter.cfg` became PLUG-91.

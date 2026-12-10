@@ -337,7 +337,8 @@ signed Mac installers, the VST3 rendered, saved and reopened the stereo
 example as expected in REAPER, natively and under Rosetta on Apple silicon,
 reopened a project saved with 1.0.0, and played a configuration list's
 filter for each sample rate and channel count; the Audio Unit's exports held
-the echo, and none when bypassed, in GarageBand and in REAPER under Rosetta.
+the echo, and none when bypassed, in GarageBand, and its meter showed the
+echo in REAPER under Rosetta.
 All of this was measured rather than listened to. GarageBand refused a
 filter chosen in the Downloads folder, a
 [known limitation](https://github.com/jrp2014/convolver/releases/tag/v1.2.7) of 1.2.7. Earlier versions have
