@@ -30,7 +30,7 @@ struct Row {
 // hearing in quiet (ISO 226:2003), 16-bit output with full scale at 120 dB SPL,
 // measured with this Quantizer on 25 October 2026. Only differences between
 // columns are used, and they do not depend on the bit depth. The method is in
-// docs/use/command-line.md#how-the-advice-was-measured.
+// docs/use/command-line-formats.md#how-the-advice-was-measured.
 constexpr std::array<Row, 14> measured{{
     {8000, {-22.5, -28.4, -32.1, -49.2, -24.6, -30.5, -34.3, -51.4}},
     {11025, {-21.2, -26.4, -29.0, -44.1, -22.8, -28.0, -30.7, -46.3}},
