@@ -114,12 +114,23 @@ hosting_service_folder(const std::filesystem::path& path, std::string_view progr
 inline std::optional<std::string>
 hosting_service_refused_folder(const std::filesystem::path& path) {
 #ifdef __APPLE__
+    const char* program = getprogname();
+    if (!program || !std::string_view(program).starts_with("AUHostingService"))
+        return std::nullopt;
+
+    // getpwuid would invalidate a host's earlier lookup on this thread.
+    // Use our own storage and fall back to HOME when the lookup fails.
     std::filesystem::path account, variable;
-    if (const passwd* user = getpwuid(getuid()); user && user->pw_dir)
+    const long recommended = sysconf(_SC_GETPW_R_SIZE_MAX);
+    std::string buffer(recommended > 0 ? static_cast<std::size_t>(recommended) : 16384, '\0');
+    passwd record{};
+    passwd* user = nullptr;
+    if (getpwuid_r(getuid(), &record, buffer.data(), buffer.size(), &user) == 0 && user &&
+        user->pw_dir)
         account = user->pw_dir;
     if (const char* home = std::getenv("HOME"); home && *home)
         variable = home;
-    return hosting_service_folder(path, getprogname(), {account, variable});
+    return hosting_service_folder(path, program, {account, variable});
 #else
     static_cast<void>(path);
     return std::nullopt;
