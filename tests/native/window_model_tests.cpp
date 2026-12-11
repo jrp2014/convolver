@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-34: what Convolver's window does on every system (portable/window_model.hpp),
 // from the typed report the formats pass: the content shown, the
-// Latency note, typed values, Choose… requests, the Recent menu and
-// reloading when a filter's files change.
+// Latency note, typed values, the settings' edits, Choose… requests, the
+// Recent menu and reloading when a filter's files change.
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
 #include "host_report.hpp"
@@ -368,6 +368,95 @@ void choose_tests() {
     require(!choose.finish(third), "a closed window forgets its request");
 }
 
+// PLUG-93: the settings' edits both windows make, as the host sees them:
+// each edit opened once and closed once, values only inside an open edit.
+void setting_edit_tests() {
+    std::vector<std::string> calls;
+    SettingEdits edits({[&](std::size_t i) { calls.push_back("begin " + std::to_string(i)); },
+                        [&](std::size_t i) { calls.push_back("end " + std::to_string(i)); },
+                        [&](std::size_t i, double v) {
+                            calls.push_back("write " + std::to_string(i) + " " +
+                                            std::to_string(static_cast<int>(v)));
+                        }});
+    const auto took = [&](const std::vector<std::string>& want, const char* what) {
+        require(calls == want, what);
+        calls.clear();
+    };
+    edits.set(0, -6);
+    took({"begin 0", "write 0 -6", "end 0"}, "a value of its own is one edit");
+    require(!edits.any_open(), "and leaves none open");
+
+    edits.begin(2); // A drag.
+    edits.begin(2);
+    edits.set(2, 40);
+    edits.set(2, 50);
+    require(edits.open(2) && !edits.open(0), "the drag's edit stays open");
+    edits.close();
+    edits.close();
+    took({"begin 2", "write 2 40", "write 2 50", "end 2"}, "a drag is one edit, closed once");
+
+    edits.begin(0);
+    edits.set(3, 1); // A menu chosen while a drag was left open.
+    took({"begin 0", "end 0", "begin 3", "write 3 1", "end 3"},
+         "another setting's edit closes the open one first");
+    edits.begin(0);
+    edits.begin(2);
+    took({"begin 0", "end 0", "begin 2"}, "at most one edit is open");
+    edits.hold(0);
+    require(edits.open(2), "holding another setting leaves the open edit");
+    edits.hold(2);
+    took({"end 2"}, "holding the setting being dragged ends its edit");
+
+    // Typing in a box.
+    require(edits.commit(0, "-3", -100, 24).outcome == SettingEdits::Typed::Outcome::unchanged &&
+                calls.empty(),
+            "a box the user did not change sets nothing");
+    edits.typing(0);
+    require(edits.typed(0) && !edits.typed(2), "the box typed in");
+    edits.typing(2);
+    require(edits.typed(2) && !edits.typed(0), "one box typed in at a time");
+    edits.drop_typing(0);
+    require(edits.typed(2), "dropping another box's typing leaves this one");
+    auto typed = edits.commit(2, "150", 0, 100);
+    require(typed.outcome == SettingEdits::Typed::Outcome::set && typed.value == 100 &&
+                !edits.typed(2),
+            "typed text sets the value, clamped, once");
+    took({"begin 2", "write 2 100", "end 2"}, "as an edit of its own");
+    edits.typing(0);
+    typed = edits.commit(0, "loud", -100, 24);
+    require(typed.outcome == SettingEdits::Typed::Outcome::refused && !edits.typed(0) &&
+                calls.empty(),
+            "text that is not a number is refused and sets nothing");
+    edits.typing(0);
+    edits.begin(0); // The user drags the slider beside the box.
+    edits.drop_typing(0);
+    require(edits.commit(0, "-3", -100, 24).outcome == SettingEdits::Typed::Outcome::unchanged,
+            "moving the slider drops what was typed");
+    edits.typing(0);
+    edits.hold(0); // PLUG-50: a Gain mode now plays its own gain.
+    require(!edits.typed(0) && !edits.any_open(), "a held setting keeps neither");
+    took({"begin 0", "end 0"}, "the drag's edit ended when the setting was held");
+
+    edits.typing(0);
+    edits.reset(0, 0); // Option-click or Ctrl-click.
+    require(!edits.typed(0), "a reset drops what was typed");
+    took({"begin 0", "write 0 0", "end 0"}, "a reset is one edit of its own");
+
+    // A host that calls back while an edit ends (the window reads the
+    // settings again) finds none open.
+    const SettingEdits* reading = nullptr;
+    bool open_inside = true;
+    SettingEdits nested(
+        {nullptr, [&](std::size_t) { open_inside = reading->any_open(); }, nullptr});
+    reading = &nested;
+    nested.begin(1);
+    nested.close();
+    require(!open_inside, "an ended edit is closed before the host hears");
+    SettingEdits quiet({});
+    quiet.set(0, 1); // No callbacks: nothing to call.
+    require(!quiet.any_open(), "an edit with no host still closes");
+}
+
 void recent_tests(const fs::path& dir) {
     fs::create_directories(dir / "Filters");
     std::ofstream(dir / "Filters" / "room.cfg") << "x";
@@ -478,6 +567,7 @@ int main() {
         watch_note_tests();
         shared_text_tests();
         choose_tests();
+        setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
         std::cout << "window model checks passed\n";

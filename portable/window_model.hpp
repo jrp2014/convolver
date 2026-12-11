@@ -203,6 +203,110 @@ class ChooseRequests {
     std::uint64_t pending_ = 0, last_ = 0;
 };
 
+// PLUG-93: what the user does with the Gain, Gain mode, Mix and Latency rows,
+// the same in every window (the AppKit rows on macOS, the Win32 rows on
+// Windows), which keep their controls and say what happened. At most one
+// edit is open with the host at a time, from its begin to its end (VST3's
+// beginEdit and endEdit, which a host records as one gesture, such as a
+// drag); and at most one setting's box holds text the user has changed but
+// not yet set. Settings are numbered as the window lists them. The window
+// ends an open edit itself when it goes (close(), from its teardown), since
+// `Host` calls back into it.
+class SettingEdits {
+  public:
+    struct Host {
+        std::function<void(std::size_t)> begin, end;    // Open and close setting i's edit.
+        std::function<void(std::size_t, double)> write; // Pass setting i's new value.
+    };
+    explicit SettingEdits(Host host) : host_(std::move(host)) {}
+
+    // Opens setting i's edit, ending any other first; nothing if it is open.
+    void begin(std::size_t i);
+    // Ends the open edit, if any.
+    void close();
+    bool open(std::size_t i) const {
+        return open_ == i;
+    }
+    bool any_open() const {
+        return open_ != none;
+    }
+    // Passes `value` for setting i: inside its open edit (a drag), or as an
+    // edit of its own.
+    void set(std::size_t i, double value);
+    // The setting's default, as Option-click or Ctrl-click on its slider
+    // puts back: what was typed in its box is dropped, and the default is
+    // one edit of its own.
+    void reset(std::size_t i, double initial);
+
+    // The user changed the text in setting i's box (not the window writing it).
+    void typing(std::size_t i) {
+        typed_ = i;
+    }
+    bool typed(std::size_t i) const {
+        return typed_ == i;
+    }
+    // What was typed in setting i's box is not to be set: the slider moved,
+    // was reset, or the box was disabled or shows the host's value again.
+    // Typing in another box stays.
+    void drop_typing(std::size_t i) {
+        if (typed_ == i)
+            typed_ = none;
+    }
+    // PLUG-50: setting i no longer takes the user's changes (Gain, while a
+    // Gain mode plays its own gain): its open edit ends, its typing is dropped.
+    void hold(std::size_t i);
+
+    // Return or leaving setting i's box. Text the user changed sets the
+    // setting (typed_value(), clamped to [minimum, maximum]); text that is
+    // not a number is refused, and the window beeps. A box left unchanged
+    // sets nothing, since its text may be rounded or older than a change
+    // the host made meanwhile. Either way the box is no longer typed in.
+    struct Typed {
+        enum class Outcome { unchanged, set, refused } outcome = Outcome::unchanged;
+        double value = 0; // The value set, for Outcome::set.
+    };
+    Typed commit(std::size_t i, std::string_view text, double minimum, double maximum);
+
+  private:
+    static constexpr std::size_t none = static_cast<std::size_t>(-1);
+    Host host_;
+    std::size_t open_ = none;  // The setting whose edit is open.
+    std::size_t typed_ = none; // The setting whose box the user has typed in.
+};
+
+// PLUG-93: words both windows write, so a change of wording is made once.
+// The macOS unit for Gain keeps the space it is drawn with (" dB"); Windows
+// trims it for its own label.
+namespace words {
+inline constexpr const char* gain = "Gain";
+inline constexpr const char* gain_mode = "Gain mode";
+inline constexpr const char* mix = "Mix";
+inline constexpr const char* latency = "Latency";
+inline constexpr const char* bypass = "Bypass";
+inline constexpr const char* gain_unit = " dB";
+inline constexpr const char* mix_unit = "% wet";
+inline constexpr const char* dry = "Dry"; // Under Mix's ends, as reverbs label them.
+inline constexpr const char* wet = "Wet";
+// The filter's own facts, left to right.
+inline constexpr const char* sample_rate = "Sample rate";
+inline constexpr const char* channels = "Channels";
+inline constexpr const char* length = "Length";
+inline constexpr const char* speakers = "Speakers";
+inline constexpr const char* choose_filter = "Choose Filter";
+inline constexpr const char* choose_file = "Choose File…";
+inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
+inline constexpr const char* recent_filters = "Recent Filters";
+inline constexpr const char* no_recent_filters = "No Recent Filters";
+inline constexpr const char* clear_recent_filters = "Clear Recent Filters";
+inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
+inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
+// DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
+inline constexpr const char* copy_failed = "Copy failed";
+inline constexpr const char* host_and_signal = "Host and signal";
+inline constexpr const char* technical_details = "Technical details";
+inline constexpr const char* status_details = "Filter status details"; // The message, spoken.
+} // namespace words
+
 // One recent file in the Choose Filter menu: "room.cfg — Filters" (the file's name and
 // its folder's, since several folders often hold a filter.cfg), and the
 // path it loads, also its tooltip.
