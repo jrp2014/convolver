@@ -73,7 +73,7 @@ matches `formats/expected.wav` and `formats-crossover.wav` matches
 `crossover/expected.wav`. In a plug-in, choose `formats.txt` once: the
 plug-in keeps the whole list and plays the entry for the host's sample rate
 and channels each time the host starts it
-([configuration lists in a plug-in](../../docs/use/plugins.md#configuration-lists)).
+([configuration lists in a plug-in](../../docs/use/plugin-filters.md#configuration-lists)).
 
 ## Reading the files
 

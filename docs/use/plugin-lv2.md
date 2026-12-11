@@ -1,0 +1,108 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# The LV2 plug-in
+
+[Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
+
+For anyone using Convolver's LV2 plug-in on Linux, in a host or in PipeWire:
+its channel layouts, its ports and how it loads a filter file. What it
+shares with the other formats is in
+[how the plug-ins behave](plugins.md).
+
+**In short:**
+
+- Each channel layout is its own plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8,
+  6→6 and 8→8. Choose the one whose counts match the filter.
+- Its **Filter** parameter takes an IR file, a `.cfg` or a configuration
+  list, in hosts that show LV2 file parameters, such as Ardour and Jalv.
+- It has no window or Status text: its `status` port and the host's log say
+  what it is doing.
+- A saved session holds the whole filter, so it sounds the same after the
+  file changes or disappears.
+
+Contents: [LV2 channel layouts](#lv2-channel-layouts) ·
+[LV2 ports](#lv2-ports) · [LV2 filter files](#lv2-filter-files)
+
+## LV2 channel layouts
+
+An LV2 plug-in's inputs and outputs are fixed, so each layout is its own
+plug-in: 1→1, 2→2, 1→2, 2→4, 2→6, 2→8, 6→6 and 8→8. Choose the one whose
+counts match your filter; [`convolver-preset`](presets.md) says which. One with
+the filter's outputs and more inputs also plays it, reading the first inputs
+([channels](plugins.md#channels)). Their
+URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
+
+## LV2 ports
+
+| Index | Symbol | Kind | Meaning |
+| --- | --- | --- | --- |
+| 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade) |
+| 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
+| 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault |
+| 3… | `in_1` … `in_N` | Audio input | Input channels in order |
+| then | `out_1` … `out_M` | Audio output | Output channels in order |
+| then | `control` | Atom input | The host sets or asks for the filter file |
+| then | `notify` | Atom output | Names the file that plays |
+| then | `gain` | Control input | Gain, −100 to +24 dB (default 0) |
+| then | `mix` | Control input | Mix, 0 to 100% (default 100) |
+| then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
+| last | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
+
+Load failed stays shown until a filter loads successfully, also after the
+host reactivates the plug-in. It also shows for a kept filter that does not
+fit the session's rate or channels (Mismatch in the other formats), which
+plays silence. Loading is shown while the newest file choice
+is being loaded. While a new Latency is applied, the filter plays on and
+the port stays at Active; the host's log says so (`Latency 256 frames
+chosen; the plug-in keeps 0 frames while a processor for it is built.`)
+and then what happened.
+
+The plug-in needs the host's `urid:map` feature, and the host's worker thread
+to load files. It writes messages through the host's log, or to standard
+error if the host has none. Hosts that cannot hand it a feature list (such as
+lilv's `lv2apply`) cannot load it.
+
+## LV2 filter files
+
+The LV2 plug-in has one parameter, **Filter**
+(`https://github.com/jrp2014/convolver/lv2#filter`, a path). Hosts that show
+LV2 file parameters, such as Ardour and Jalv, give it a file chooser: choose
+the IR file, `.cfg` or configuration list you would pass to the
+[command-line tool](command-line.md). The file is read for the plug-in's
+sample rate and channel counts, as a list's entry is chosen by the
+command-line tool, except that a filter with fewer inputs than the plug-in
+has also fits ([channels](plugins.md#channels)); nothing is resampled.
+
+The file is loaded on the host's worker thread, so audio carries on
+meanwhile: the status port shows Loading, then Active once the new filter
+plays (fading in, or starting at once if no audio has played yet). If you
+choose several files quickly, only the newest is loaded; one that was still
+being loaded when you chose another is never heard, and if it fails, its
+failure is not reported either. The plug-in tells the host which file plays,
+so the chooser shows the right file after a failed load and when the session
+is reopened.
+
+A file that cannot be used (missing, unreadable, another sample rate, other
+channel counts, or a path longer than 4096 bytes) is refused like a preset
+that does not fit ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)):
+the status shows Load failed, the log explains what is wrong and what to
+change, and a working filter keeps playing and is still the one saved. A host
+without a worker thread cannot load files: the status shows Load failed at
+once and the log says why; presets and saved sessions still work there. If no
+filter was playing, the plug-in falls silent at once, as for any first filter
+that cannot be used.
+
+**Resetting.** A host that restores a state or preset holding none of
+Convolver's settings (only control values, or nothing at all) resets the
+plug-in, as LV2 requires: the filter and its file are dropped, any failure is
+cleared, a file still loading is abandoned, and the plug-in plays as if no
+filter had been loaded.
+
+**Saved sessions.** The session saves the whole filter, as for a preset, and
+also the path of the file it came from (made relative to the session folder
+when the host supports that, so the folder can move). Reopening uses the saved
+filter, so the session sounds the same after the file changes or disappears;
+only if the saved filter cannot be used does it load the file again.
+
+**PipeWire.** PipeWire's `filter-chain` (1.6.2 or later) starts the plug-in
+with a file path alone, which is how to filter everything a Linux computer
+plays ([system-wide filtering with PipeWire](pipewire.md)).

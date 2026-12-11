@@ -64,7 +64,7 @@ Unit as parameter values under `data`, plus its Latency in frames under
 `convolver-latency-frames` since PERF-2 (see [settings](plugin-contract.md#settings)).
 Version 5 (PLUG-53, every format; jrp, 26 November 2026: one shared
 field) adds a preset's own name (`HostState::preset_name`), which heads the
-[window](../use/plugins.md#convolvers-window) in place of the filter file's
+[window](../use/plugin-window.md) in place of the filter file's
 name. After the flags come the name's length in bytes and its UTF-8 bytes
 packed into little-endian words, zero-padded, then, when flag 8 is set, the
 settings as in version 3 followed by the Gain mode word (0 for Manual), then

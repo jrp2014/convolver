@@ -391,8 +391,18 @@ class RepositoryChecks(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertBroken(
             self.run_check({**tree, 'docs/use/command-line.md': SPDX_MD + '# CLI\n`--help`\n'}),
-            'docs/use/command-line.md: does not describe convolver --gain-db',
+            'docs/use/command-line.md: none describes convolver --gain-db',
         )
+        # DOC-82: an option may be described on any page of the tool's split reference.
+        result = self.run_check(
+            {
+                **tree,
+                'docs/use/command-line.md': SPDX_MD + '# CLI\n`--help`\n',
+                'docs/use/command-line-formats.md': SPDX_MD + '# Formats\n`--gain-db`\n',
+                'docs/README.md': tree['docs/README.md'] + '[Formats](use/command-line-formats.md)\n',
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 MIB = 1024 * 1024

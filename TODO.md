@@ -314,7 +314,7 @@ LV2 (Linux first; also PipeWire system audio):
   range and labels in the plug-in's description, which hosts show.
   **Done when** jrp has decided and, if he wants it, the port shows
   Mismatch, `lv2lint` and the LV2 tests pass, and the
-  [LV2 port table](docs/use/plugins.md#lv2-ports) says so.
+  [LV2 port table](docs/use/plugin-lv2.md#lv2-ports) says so.
 - [ ] **LV2-3 — Named layouts.** **Done when** each PLUG-4 named layout has
   an LV2 URI checked by `lv2lint` and pluginval; only when a host or user
   needs named speakers.
@@ -352,7 +352,7 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
-  [Convolver's window](docs/use/plugins.md#convolvers-window)). **Remains:**
+  [Convolver's window](docs/use/plugin-window.md)). **Remains:**
   jrp's checks, with the window near the bottom of a laptop display and the
   recovery done from the keyboard. **Done when** in REAPER (VST3),
   GarageBand (the Audio Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
@@ -787,28 +787,28 @@ detail; change one only for an explicit need, with compatibility tests.
 
 | Limitation | Open item | Owning page |
 | --- | --- | --- |
-| A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugins.md#settings) |
-| Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugins.md#latency-and-tail) |
+| A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
+| Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
-| A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugins.md#when-a-filter-does-not-fit) |
+| A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
-| One VST3 input and output bus of 1–8 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugins.md#loading-a-filter) |
+| One VST3 input and output bus of 1–8 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |
-| FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line.md#fftw-plan-tuning) |
+| FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line-fft-tuning.md) |
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
 | Callback safety depends on the thread contract | ROBUST-1 | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
 | Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
-| Output formats are limited; speaker labels in WAV and RF64 only; no FLAC or Ogg in the packages | IO-1 | [Output formats](docs/use/command-line.md#output-formats) |
+| Output formats are limited; speaker labels in WAV and RF64 only; no FLAC or Ogg in the packages | IO-1 | [Output formats](docs/use/command-line-formats.md#output-formats) |
 | Output writes are not transactional | None | [Output safety](docs/use/command-line.md#output-safety) |
 | Gain estimation is not a limiter | EDGE-15 | [Gain](docs/use/command-line.md#gain-and-attenuation) |
-| Dither, shaping and valid bits apply to integer file output only | None | [Integer output](docs/use/command-line.md#integer-formats-dither-and-noise-shaping) |
+| Dither, shaping and valid bits apply to integer file output only | None | [Integer output](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping) |
 | C++ packages are static development libraries without a stable ABI | None | [Package guide](docs/develop/library.md) |
 | Source tags and configured CI do not prove a release is qualified | None | [Versioning](docs/develop/versioning.md) |
 | Subnormal numbers are flushed to zero while processing on x86 (64-bit, and 32-bit with SSE2) and AArch64 | None | [Subnormal numbers](docs/develop/architecture.md#subnormal-numbers) |

@@ -325,7 +325,7 @@ format.
   Windows), after one line saying why, and `host_log_written()` turns false;
   the file gets the execution line with its first written line. An empty
   `CONVOLVER_LOG` turns the file off on purpose and is not a failure. Locations are in the
-  [user guide](../use/plugins.md#status-and-the-convolver-log); tests point
+  [user guide](../use/plugin-status.md#the-convolver-log); tests point
   `CONVOLVER_LOG` into the build folder. Host requests the plug-in refuses
   are logged with the reason, as the host only gets an error code: VST3's
   `setupProcessing` (a rate that is not finite or outside 1 to 768000 Hz,

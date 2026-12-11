@@ -116,7 +116,7 @@ numbers describe the builds on which they were measured.
 | --- | --- | --- |
 | **Correct, and checkable.** The engine's tests compare its output with a direct double-precision convolution computed independently of it, which catches audible faults: wrong routing, a misplaced block, a lost tail or delay. Precision beyond that is not the point: the float engine's worst error, 4.4e-7 of the output peak (−127 dB), cannot be heard, and any careful float convolver should reach a similar figure. | `native.engine` on 6 November 2026 (`f6895f3`, Linux x86-64, FFTW, Release): 4.4e-7 of the peak with the AVX2+FMA kernels, 3.8e-7 with the baseline kernels. Renders reproduce their samples ([decisions](../decisions.md)). | Room correction and crossovers, where a wrong filter is worse than no filter |
 | **Fails safe.** A failed first load plays silence rather than unfiltered audio (at Mix below 100% the dry share still plays); a filter with different input and output counts, such as a crossover, has no dry signal, and bypass fades it to silence. | [Adapter contract](../../develop/plugin-contract.md), lifecycle tests (PLUG-7) | Crossovers: full-range audio never reaches a tweeter |
-| **Explains itself.** A read-only Status parameter and the Convolver log say why audio is silent and what to do. | [Status and log](../../use/plugins.md#status-and-the-convolver-log), DIAG-1 to DIAG-4 | Anyone whose host shows no error |
+| **Explains itself.** A read-only Status parameter and the Convolver log say why audio is silent and what to do. | [Status and log](../../use/plugin-status.md), DIAG-1 to DIAG-4 | Anyone whose host shows no error |
 | **Open and everywhere, in source.** Free, GPL; VST3, Audio Unit and LV2; macOS, Windows and Linux; command line, library and an Equalizer APO export; no copy protection. The [preview status](../status.md) lists downloads and host checks by platform. CamillaDSP and X-MCFX are free too; neither is a plug-in in all three formats. | [README](../../../README.md) | Linux users (none of the commercial products above run there), anyone without iLok |
 | **Reads the files people have.** The `.cfg` format of Roon, JRiver and Audiolense (Hang Loose Convolver reads a `.cfg` too), with matrix routing, delays and fractional gains, up to 256 channels in the command line and 8 × 8 in the plug-ins. | [Configuration](../../use/configuration.md), [other programs](../../use/other-programs.md) | Room-correction users moving between players |
 
@@ -128,7 +128,7 @@ filter fell from 37–43 ms to 8–12 ms, though its replacement still misses
 the 5.3 ms half-period budget on that machine,
 [archived record](../../archive/todo/2026-11-06-done-entries.md)); and the
 host is told the exact latency, with Mix delaying the dry signal to match
-([settings](../../use/plugins.md#settings)), as Space Designer does.
+([settings](../../use/plugin-settings.md#settings)), as Space Designer does.
 
 ## Limitations users cite
 
@@ -143,8 +143,8 @@ experience. The last two columns relate each report to Convolver and the
 | What users cite | Where (when) | Convolver today | Candidate edge |
 | --- | --- | --- | --- |
 | CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions are not well suited to responses over a second (April 2018), and tiny host buffers mean frequent transforms (August 2018); Vienna Suite users report a limit of two instances (undated); HISE forum dropouts (2021–22) | Long filters use non-uniform partitions, and processing idles after the tail. The [workload measurements](../../develop/fft-measurements.md#supported-workloads) give callback time by filter, host block size and machine; [host check 9](../status.md#checks-left-before-publication) covers live playback and replacement | Ranks 2 and 3 |
-| Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | The default adds zero engine frames. A larger Latency setting trades monitoring delay for CPU. Delay in the IR itself still plays ([latency and tail](../../use/plugins.md#latency-and-tail)) | Rank 3 |
-| Bounces drop out with convolvers that use a background thread, which a faster-than-real-time render outruns | HISE forum: Cubase Direct Offline Processing and Pro Tools (2021–22) | The convolution runs on the audio thread. [Gain mode](../../use/plugins.md#settings) describes when an offline render waits for Estimated gain; [host checks](../../develop/host-testing.md) compare exported samples | Rank 3's [scheduling rule](#3-long-reverbs-at-low-cpu-and-latency) for any worker thread |
+| Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | The default adds zero engine frames. A larger Latency setting trades monitoring delay for CPU. Delay in the IR itself still plays ([latency and tail](../../use/plugin-settings.md#latency-and-tail)) | Rank 3 |
+| Bounces drop out with convolvers that use a background thread, which a faster-than-real-time render outruns | HISE forum: Cubase Direct Offline Processing and Pro Tools (2021–22) | The convolution runs on the audio thread. [Gain mode](../../use/plugin-settings.md#settings) describes when an offline render waits for Estimated gain; [host checks](../../develop/host-testing.md) compare exported samples | Rank 3's [scheduling rule](#3-long-reverbs-at-low-cpu-and-latency) for any worker thread |
 | Roon recommends a filter for every sample rate, and users lack some rates; resampled responses changed level (up to +9.6 dB at 192 kHz in JUCE's convolution), and one user's upsampled filters clipped; pops when the rate changes | Roon's guidance and users (October 2021); JUCE forum (March 2021 to June 2022); Audirvana with the Audiolense and Acourate convolvers (undated) | A configuration list plays the entry for the host's rate, but a plug-in keeps only that entry; a missing rate plays silence with a clear Status; nothing is resampled | Rank 1 |
 | Memory per instance: hundreds of megabytes each for Steinberg's REVerence | Steinberg forum (February–March 2011) | Paths holding the same response share one set of filter spectra within an instance (PERF-35, December 2026), though each channel keeps its own input history; a filter over the 64 MiB saved-state limit is refused | Rank 2 (identical responses held once) |
 | True-stereo files must be two stereo files of equal length named Left and Right; users are unsure how to give separate left and right filters | Ableton's Hybrid Reverb FAQ; Roon forum, where a user asked for a fuller guide for newcomers (April 2024) | True stereo needed a hand-written `.cfg` until EDGE-3 (25 November 2026); two stereo files still need one | Rank 4 |
@@ -172,13 +172,13 @@ part of [HOST-17](../../../TODO.md#user-experience-and-distribution).
   quiet they seem silent. For a boosting impulse, compare the full-scale
   output against the gain the window recommends. For a long reverb, check
   the displayed gain while Estimated is being calculated and after it is
-  applied. The [gain guide](../../use/plugins.md#settings) gives the
+  applied. The [gain guide](../../use/plugin-settings.md#settings) gives the
   assumptions behind Clip-safe.
 - **Reopen a session after its IR library moves.** Ableton and Cubase users
   describe changed or missing reverb after moving files. Convolver embeds
   the accepted filter. Save a project, quit, move the source folder and
   reopen. Compare the export with the original, including channel routing
-  and the tail. See the [saved-filter limits](../../use/plugins.md#when-a-filter-does-not-fit).
+  and the tail. See the [saved-filter limits](../../use/plugin-filters.md#when-a-filter-does-not-fit).
 
 This search found nobody citing the lack of delays finer than a sample, a
 response display or level-matched comparison, nor the saved-state limit,
@@ -756,10 +756,10 @@ with no copy protection. Four more:
 
 | Trait | What is true on `main` | Where |
 | --- | --- | --- |
-| Native windows without a GUI framework | AppKit on macOS (VST3 and the Audio Unit) and Windows' own controls (VST3); the controls carry names for VoiceOver and UI Automation, which CI checks on Windows, but nobody has tried a screen reader with either window yet, and on Linux the host shows its own controls | [Convolver's window](../../use/plugins.md#convolvers-window) |
-| Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample. Apart from the convolution, the Estimated gain figure is found on a thread of its own (the settings say when a render waits for it), and the Audio Unit prepares a new Latency on one | [Latency and tail](../../use/plugins.md#latency-and-tail), [settings](../../use/plugins.md#settings) |
+| Native windows without a GUI framework | AppKit on macOS (VST3 and the Audio Unit) and Windows' own controls (VST3); the controls carry names for VoiceOver and UI Automation, which CI checks on Windows, but nobody has tried a screen reader with either window yet, and on Linux the host shows its own controls | [Convolver's window](../../use/plugin-window.md) |
+| Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample. Apart from the convolution, the Estimated gain figure is found on a thread of its own (the settings say when a render waits for it), and the Audio Unit prepares a new Latency on one | [Latency and tail](../../use/plugin-settings.md#latency-and-tail), [settings](../../use/plugin-settings.md#settings) |
 | One filter in every format | The three plug-in formats save the same bytes for a filter, so it sounds the same in each; the plug-ins and the command-line tool read the same `.cfg` and IR files; Equalizer APO gets an export made from the same files, not a shared format | [Plug-in presets](../../use/presets.md), [Equalizer APO export](../../use/equalizer-apo.md) |
-| Live work on a filter | While the window is open, Reload When the File Changes plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugins.md#convolvers-window) |
+| Live work on a filter | While the window is open, Reload When the File Changes plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugin-window.md) |
 
 The analysis also calls the window instant to open and the plug-ins tiny.
 Neither has been measured, so neither is claimed.

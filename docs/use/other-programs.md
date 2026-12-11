@@ -2,7 +2,7 @@
 # Other programs
 
 [Using Convolver](README.md) · [Configuration files](configuration.md) ·
-[Inspection options](command-line.md#inspecting-and-validating-configurations)
+[Inspection options](command-line-checks.md#inspecting-and-validating-configurations)
 
 For anyone sharing Convolver configurations with other programs, moving them
 between computers, or bringing them from the old Windows Convolver.
@@ -29,7 +29,7 @@ convolver --validate filters.txt --all-configurations    # every list entry
 convolver --validate room.cfg --profile portable-paths   # will it travel?
 ```
 
-[Inspection](command-line.md#inspecting-and-validating-configurations)
+[Inspection](command-line-checks.md#inspecting-and-validating-configurations)
 describes the report and its JSON form.
 
 ## Check that a configuration will travel

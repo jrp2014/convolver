@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // VST3-12: Convolver's window in VST3 hosts on Windows, the same window as on
-// macOS (docs/use/plugins.md#convolvers-window) built from Win32's standard
+// macOS (docs/use/plugin-window.md) built from Win32's standard
 // controls, as the windows plan chose
 // (docs/project/plans/2026-11-10-windows-linux-plugin-windows.md#the-win32-window).
 // What it shows and what a user's action means come from the shared window

@@ -25,7 +25,7 @@ already on `main`. A pull request with several IDs has one file for each
 ## Changed
 
 - Plug-ins (PLUG-40): what a user notices, as the changelog says it. See
-  [loading a filter](../docs/use/plugins.md#loading-a-filter).
+  [loading a filter](../docs/use/plugin-filters.md#loading-a-filter).
 
 ## For contributors
 
@@ -34,12 +34,12 @@ already on `main`. A pull request with several IDs has one file for each
 ## Done
 
 - [x] **PLUG-40 — Reload a refused list when the host plays.** 21 November
-  2026, PR #252 ([plug-ins](../docs/use/plugins.md#loading-a-filter)).
+  2026, PR #252 ([plug-ins](../docs/use/plugin-filters.md#loading-a-filter)).
 
 ## Decisions: Plug-in behaviour
 
 - **21 November 2026.** What jrp decided, in his words where they help. See
-  [loading a filter](../docs/use/plugins.md#loading-a-filter).
+  [loading a filter](../docs/use/plugin-filters.md#loading-a-filter).
 ```
 
 - Start with the SPDX line and a level-one heading as the title (the ID is enough).

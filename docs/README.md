@@ -62,10 +62,18 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](use/troubleshooting.md) | How-to | Symptoms, causes and fixes for plug-ins, configurations and tools |
 | [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and feedback |
-| [Command-line reference](use/command-line.md) | Reference | Every `convolver` option, output formats, streams, inspection, FFTW tuning |
+| [Command-line reference](use/command-line.md) | Reference | Rendering with `convolver`: gain, output safety, input files, streams and FFmpeg, limits, and the map of the command-line pages |
+| [Output formats and dither](use/command-line-formats.md) | Reference | Containers and sample types, FLAC and Ogg, integer output, dither and noise shaping, speaker labels |
+| [Inspecting and comparing files](use/command-line-checks.md) | Reference | `--inspect`, `--validate` and `--compare` |
+| [FFTW plan tuning](use/command-line-fft-tuning.md) | Reference | Saving and reusing tuned FFT plans in FFTW builds |
 | [Configuration files](use/configuration.md) | Reference | `.cfg` and list syntax, routes, paths |
-| [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: channels, loading, failures, latency, bypass, LV2 ports, licence |
+| [How the plug-ins behave](use/plugins.md) | Reference | VST3, AU and LV2: formats, channels, audio, projects from earlier versions, identities, and the map of the plug-in pages |
+| [Loading a filter in the plug-ins](use/plugin-filters.md) | Reference | What each way of loading reads, configuration lists, filters that do not fit, replacing a filter |
+| [Plug-in settings, latency and bypass](use/plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, the tail, what bypass plays |
+| [Plug-in status and the Convolver log](use/plugin-status.md) | Reference | Each Status and what it means, the log's lines and where the file is |
 | [Convolver's window](use/plugin-window.md) | Reference | The Audio Unit's and the macOS and Windows VST3 plug-in's window, part by part, and how Windows differs |
+| [Notes for particular hosts](use/plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
+| [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
 
 ### For people building, embedding or changing Convolver (people and agents)

@@ -64,7 +64,15 @@ nav:
       - Report a problem: report-a-problem.md
   - Reference:
       - Command-line reference: command-line.md
+      - Output formats and dither: command-line-formats.md
+      - Inspecting and comparing files: command-line-checks.md
+      - FFTW plan tuning: command-line-fft-tuning.md
       - Configuration files: configuration.md
       - How the plug-ins behave: plugins.md
+      - Loading a filter in the plug-ins: plugin-filters.md
+      - Plug-in settings, latency and bypass: plugin-settings.md
+      - Plug-in status and the Convolver log: plugin-status.md
       - Convolver's window: plugin-window.md
+      - Notes for particular hosts: plugin-hosts.md
+      - The LV2 plug-in: plugin-lv2.md
       - Limits: limits.md

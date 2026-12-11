@@ -203,7 +203,7 @@ device and recorded the null sink's monitor.
 
 Record host version, OS version/build, CPU architecture, package SHA-256, FFT
 backend, sample rate, input/output channel layout, buffer size and exact steps/results.
-Attach the [Convolver log](../use/plugins.md#status-and-the-convolver-log)
+Attach the [Convolver log](../use/plugin-status.md#the-convolver-log)
 from the session (on macOS, `pbcopy < ~/Library/Logs/Convolver/Convolver.log`
 copies it): each line names the version, format, instance and host, and says
 what was loaded, how the host started the plug-in and why anything failed.
@@ -425,7 +425,7 @@ Do this once. Run the commands in the extracted preview package folder.
    [quiet stereo listening clip](../../examples/host-audio/README.md) at
    each rate, with clicks and sustained tones.
 5. Start each host's test with an empty
-   [Convolver log](../use/plugins.md#status-and-the-convolver-log), and copy it
+   [Convolver log](../use/plugin-status.md#the-convolver-log), and copy it
    into the report afterwards:
 
    ```sh
@@ -467,7 +467,7 @@ Diagnostics** and paste it into the report with the log.
    Import the 48 kHz test file onto a track.
 3. Open the track's FX window and add Convolver. With no preset loaded it
    passes stereo audio unchanged. On macOS REAPER shows
-   [Convolver's window](../use/plugins.md#convolvers-window) (VST3-11), with
+   [Convolver's window](../use/plugin-window.md) (VST3-11), with
    the status **No filter**; elsewhere, or with the FX window's **UI** button
    off, it shows its generic controls: Gain, Mix, Latency, Bypass and a
    read-only **Status**, which should read `No filter: audio passes
@@ -839,7 +839,7 @@ Steps 1 to 9 are the journeys; 10 and 11 are the corner cases.
    a transient: the result starts where the original did (Audacity removes the
    reported delay by default; at the default Latency of 0 there is none). Undo.
 7. The window (macOS, VST3-11). Open the real-time effect's window: it is
-   [Convolver's window](../use/plugins.md#convolvers-window) (with **Use
+   [Convolver's window](../use/plugin-window.md) (with **Use
    vendor UI** on, as in step 3). With playback at 48000 Hz (step 2), choose
    `examples/first-use/stereo/filter.cfg` with **Choose Filter** > **Choose File…** and play (in
    the 7 November run a 48000 Hz `.cfg` chosen this way was refused while
@@ -941,7 +941,7 @@ Steps 1 to 9 are the journeys; step 10 holds the corner cases.
    GarageBand can put its clicks in the export (jrp's live session, 22
    November 2026). Export the song (*Share › Export Song to Disk*) and check
    that the file holds the echo.
-8. The [settings](../use/plugins.md#settings). Choose `repeat-44100-stereo`,
+8. The [settings](../use/plugin-settings.md#settings). Choose `repeat-44100-stereo`,
    where the changes are easiest to hear, and play. Latency starts at 0
    frames, the default; choose 256 frames while playing and check that it
    is in use before going on: the window's Latency menu shows 256 frames,
@@ -999,7 +999,7 @@ build, what is not yet known, and the evidence.
 
 None is open. The last two were closed by HOST-10 (Ardour's Flexible-I/O
 tracks; what Ardour users need is in the
-[plug-in guide](../use/plugins.md#ardour)) and VST3-16 (REAPER and a new
+[plug-in guide](../use/plugin-hosts.md#ardour)) and VST3-16 (REAPER and a new
 Latency); see the [finished items](../archive/todo/README.md) and the
 [archived host records](../archive/reviews/README.md).
 

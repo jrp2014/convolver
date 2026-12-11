@@ -1,0 +1,241 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Plug-in settings, latency and bypass
+
+[Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
+
+For anyone setting Convolver's level, wet/dry mix or latency in a plug-in
+host, or relying on its bypass: what each setting does, which Gain mode
+suits a filter, and what plays when Convolver is bypassed.
+
+**In short:**
+
+- Every format (VST® 3, Audio Unit and LV2) has four settings: **Gain** (−100 to +24 dB), **Gain mode**
+  (Manual, Auto (Estimated) or Clip-safe (Static)), **Mix** (0 to 100%) and
+  **Latency** (0 to 4096 frames). At their defaults Convolver plays exactly
+  as it did before the settings existed.
+- Choose Clip-safe for room correction or a crossover, Auto (Estimated) for
+  a reverb, and Manual for a filter you have already levelled.
+- At Latency 0, the default, Convolver adds no processing delay. A larger
+  Latency uses less processor time, and the host's delay compensation lines
+  the tracks up.
+- Bypass fades to the input, delayed by the latency. Where the filter's
+  input and output counts differ, as in a crossover, or where Convolver
+  cannot tell that passing the input is safe, bypass plays silence instead.
+
+Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
+[bypass](#bypass)
+
+## Settings
+
+Every format has four settings, which hosts show with their other
+parameters (in LV2, as the controls `gain`, `gain_mode`, `mix` and
+`latency_frames`), and Convolver's window shows as sliders and menus (in
+GarageBand, the window replaces the generic controls). Their
+defaults play exactly as Convolver did before the settings existed.
+
+| Setting | Values | Default | What it does |
+| --- | --- | --- | --- |
+| **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
+| **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays. **Manual** plays Gain. **Auto (Estimated)** plays the filter's own estimate of how much to turn it down, worked out from how loud noise would come out of it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe (Static)** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. When Clip-safe plays a filter far quieter than music needs, as it does a long reverb, the note under the Gain row says so and suggests Estimated, as does the log when Clip-safe is chosen. |
+| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
+| **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
+
+The settings act on the sound in this order. Gain scales only the filtered
+sound; the dry signal is the input, delayed by the Latency so the two line
+up:
+
+```mermaid
+flowchart LR
+    in["Input"]
+    filter["Filter"]
+    gain["Gain<br/>(as Gain mode sets it)"]
+    dry["Input delayed by the Latency<br/>(the dry signal)"]
+    mix["Mix<br/>(the filtered share)"]
+    bypass["Bypass<br/>(fades to the dry signal)"]
+    out["Output"]
+    in --> filter --> gain --> mix
+    in --> dry
+    dry --> mix
+    dry --> bypass
+    mix --> bypass --> out
+```
+
+Where there is no dry signal, as with a crossover, Mix stays at 100% and
+Bypass fades to silence; the Mix row above and [bypass](#bypass) say when
+that is.
+
+Which Gain mode to choose:
+
+| Your filter | Gain mode | Why |
+| --- | --- | --- |
+| Room correction or a crossover that boosts some frequencies | **Clip-safe (Static)** | No input within full scale can clip, whatever the music |
+| A reverb or another long filter | **Auto (Estimated)** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
+| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
+
+- In a host's own controls (its generic window or parameter list), a
+  Latency value reads as its frames, with `0 frames` for 0, and in
+  VST3 and the Audio Unit, once the host has started the plug-in, the time
+  it adds at the host's rate: `256 frames (5.3 ms)`. Where a VST3 host lets you type a value, type one of
+  the menu's frame counts (`256`); another number is refused. VST3 hosts with narrow controls show
+  the short names Gain, Mode, Mix, Lat, Bypass and Status.
+- Hosts may leave settings that cannot be automated out of their own
+  controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
+  ([Ardour](plugin-hosts.md#ardour)).
+- Gain and Mix changes fade over 1.3 ms (64 samples at 48 kHz, 128 at
+  96 kHz), so automating them does not click. Latency cannot be automated,
+  except in LV2 hosts built on JUCE, which automate it anyway; each change
+  leaves a gap ([latency and tail](#latency-and-tail)).
+- **Gain mode** cannot be automated either. A change fades like Gain,
+  and plays at once: the plug-in works out both figures when it loads a
+  filter, in under a second even for a two-minute true-stereo one,
+  so an export plays the chosen figure from its first sample, and the log
+  names it. The plug-in remembers the
+  figures of the 64 filters it used most recently while the host runs: another
+  instance of the same filter, the same project reopened, or Audacity's
+  next Play (which starts a fresh plug-in each time) uses the figures
+  already found. Each plug-in
+  format keeps its own, so a VST3 and an Audio Unit instance in one host
+  do not share them. Every filter with a Clip-safe
+  figure has an estimate too; one too loud for both plays silence, and
+  the log and window say so. An LV2 preset saved before this
+  setting existed has no Gain mode, so loading it leaves the mode as it is.
+- The host saves the settings in the project and in presets it saves itself.
+  A preset made by `convolver-preset` holds the filter only, so loading it
+  leaves the settings as they are. In VST3 and the Audio Unit, the
+  [Convolver log](plugin-status.md#the-convolver-log) lists the settings each
+  time the plug-in starts, and again when it restores saved settings (some
+  hosts, GarageBand among them, start the plug-in before restoring the
+  project).
+- **Projects from earlier versions** can open at another Latency than
+  they were saved with ([projects from earlier versions](plugins.md#projects-from-earlier-versions)).
+- **Settings and other formats.** Each format saves its settings its own
+  way. A `.vstpreset` opened in the Audio Unit's window applies its
+  settings, as in the VST3 plug-in ([a preset in the window](plugin-filters.md#a-preset-in-the-window)).
+  An `.aupreset` or LV2 preset that `convolver-preset` made from a
+  `.vstpreset` a host saved carries them too, but the Audio Unit and LV2 plug-ins ignore
+  them there and keep their own settings
+  ([convert a VST3 preset](presets.md#convert-a-vst3-preset)). So the same filter can
+  sound different in another format until you set its Gain, Gain mode, Mix
+  and Latency to match.
+- **LV2 hosts** save the four controls in the session themselves, as they
+  save `enabled`. A new Latency plays a moment after you choose it, once the
+  host's worker thread has prepared it, and the latency output reports it
+  from then on. Without that thread, it plays only from the next time the
+  host starts the plug-in.
+- **VST3 hosts** mark Mix as the plug-in's dry/wet control where they have
+  one. A new Latency plays at once, and Convolver tells the host the new
+  delay. A
+  project saves its settings even at the defaults, so it reopens with them
+  whatever later versions choose as their defaults.
+
+**One reverb for several tracks.** When several tracks should sound in
+exactly the same room and you need only their summed reverb, send them to
+one Convolver on an auxiliary (effects) bus with Mix at 100%, and keep each
+track's dry sound on the track itself. Convolution is linear, so the one
+instance gives the same reverb as an instance on each track, summed, for
+the processor time of one. Keep an instance on each track when you need a
+separate reverb for each track (to print stems, say), automation of the
+reverb for each track, a different filter for each track, or further
+processing of each track's reverb: each instance costs its own processor
+time ([limits](limits.md#filter-length-channels-and-processor-load)).
+
+## Latency and tail
+
+Convolver adds no processing delay by default, whatever the host's
+buffer size: the engine sums a filter's first taps directly, so its output
+starts with the input. Delay that the filter itself contains (a delay in
+its impulse response, the phase delay of a crossover or a room
+correction) still plays, as it would in any convolver. The [Latency setting](#settings)
+can add one, from 64 to 4096 samples, and the plug-in reports it so the host
+can line the audio up.
+
+Zero added delay costs some processor time. On the maintainer's Apple M5 Max
+(0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
+40% less processor time than Latency 0 for room correction and crossovers,
+and up to about 20% less for 30- and 60-second reverbs, whose cost is
+mostly in their tail. These filters cost little either way (under 3% of
+one core at Latency 0), so
+the difference matters only when the processor is busy. Other machines
+and filters give other figures
+([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
+any delay is heard. When you only play back recorded tracks and need the
+processor time, a larger Latency can save some. The host's delay
+compensation then keeps the tracks lined up, but it cannot remove the delay
+you hear when you monitor live input through the plug-in.
+
+A new Latency plays at once (in LV2, a moment later, once the host's worker
+thread has prepared it), and the host is told the new delay. Changing it during playback leaves a gap in the
+sound, because Convolver starts again with the new size: the gap lasts the
+new latency plus the filter's own delay, which is short for most room
+correction filters but can be most of a second for a long linear-phase
+one, and a filter's tail that was still sounding is cut. The
+[Convolver log](plugin-status.md#the-convolver-log) records each change. Hosts
+differ in when they line the audio up again after a latency change: some do
+it at once, others at the next playback.
+
+The tail is the time the filter keeps sounding after the input stops: its
+longest response plus any delays. VST3 and the Audio Unit report it (the Audio
+Unit in seconds, as Audio Units do). VST3 counts it at the plug-in's output,
+as Steinberg's own tests measure it, so it adds the latency: an instance
+with no filter reports 256 samples at a Latency of 256, because its output
+still carries the last 256 samples of input after the input stops. After a filter is replaced during
+playback, both keep reporting the longest tail used until the host stops the
+plug-in, and then report the filter's own, as the window's Tail row
+does (shown when it says more than the filter's Length). LV2 cannot report a tail, so hosts that stop processing at the end
+of a region may cut it off: render with a little silence after the audio.
+
+## Bypass
+
+The host's bypass switch fades over 1.3 ms to the input, delayed by the
+latency so nothing jumps in time, and back. The filter keeps running
+underneath, so switching back loses nothing.
+
+When the filter's input and output counts differ, bypass fades every output
+to silence instead: no output has an unfiltered counterpart, and bypassing a
+crossover must not send full-range audio to a tweeter. What counts is the
+filter, not the track: a 2→6 crossover on a six-channel REAPER track is
+bypassed to silence, and a 2-in, 2-out filter given six inputs and two
+outputs bypasses to inputs 1 and 2. Mix has no effect when the filter's
+counts differ: the sound stays fully filtered at any Mix.
+
+When no filter plays, bypass and Mix pass the input only where Convolver can
+tell that is safe:
+
+| Situation | Bypass and Mix |
+| --- | --- |
+| No filter loaded yet, on a track with as many inputs as outputs | Pass the input |
+| A filter is kept but does not suit the track (Mismatch: for example another sample rate) | Silent, as after a failed load: you cannot miss the mismatch behind Mix, and a crossover never sends full-range audio. Use the host's own effect bypass to hear the track meanwhile |
+| A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
+| The track's inputs and outputs differ | Silent |
+| The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
+
+The same applies to a mono instance (one input, one output). An instance
+with no filter passes its input until a load fails; then it stays silent
+until a filter loads, or until an empty state (the host's reset to
+defaults) is restored. If a replacement fails, the previous filter keeps
+playing with its own bypass and Mix. Status says which applies at Mix
+below 100%: after a failure, `Silent: ...` means Mix passes nothing either.
+At Mix 100%, and for bypass, the Convolver log's `Settings:` line and the
+window's copied diagnostics say whether there is a dry signal, and why not,
+such as `mix 100% wet (a load failed and no filter is kept, so there is no dry
+signal)`. In the window, the tooltips of the status word and (VST3) the
+Bypass checkbox say the same as Status: they say the input passes only where
+bypass passes it, and otherwise that the outputs are silent, and why.
+
+This is Convolver's own **Bypass** (the host's bypass button where it uses
+it). A host that takes the effect out of the signal path altogether, such as
+switching it off or offline, may route the track's audio around Convolver,
+unfiltered, to its outputs; Convolver cannot prevent that. With a crossover,
+check in the host which kind of bypass its button uses before relying on it.
+
+VST3 saves bypass with the filter. Audio Unit and LV2 hosts save and restore
+the bypass switch themselves (in LV2 it is the `enabled` control), so loading
+a preset leaves the switch as it is.
+
+<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
+
+<img src="images/VST_Compatible_Logo_Steinberg.png" alt="VST Compatible logo" width="120">
+
+Convolver supports VST® 3. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+<!-- End of the VST trademark notice -->

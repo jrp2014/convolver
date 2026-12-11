@@ -45,12 +45,12 @@ pre-commit runs it whenever the file changes.
   chosen if any file it names is missing or unreadable. Convolver 1.0.0
   cannot open a project or preset saved holding a whole list. Try it with
   `examples/first-use/formats/formats.txt` ([configuration
-  lists]({docs}/plugins.md#configuration-lists)).
+  lists]({docs}/plugin-filters.md#configuration-lists)).
 - A project or preset the host restores is kept whatever the host's sample
   rate and channels, and plays once they suit it; before, one that did not
   suit was refused. A filter that does not suit (Mismatch) now plays silence
   at any Mix and with Convolver's own bypass on ([when a filter does not
-  fit]({docs}/plugins.md#when-a-filter-does-not-fit)).
+  fit]({docs}/plugin-filters.md#when-a-filter-does-not-fit)).
 - Auto (Estimated) works its figure out when the filter loads, in under a
   second even for a long reverb (it took seconds), and plays it from the
   start, with no moment at the Clip-safe level. The figure is now the typical peak of many runs of noise rather
@@ -58,7 +58,7 @@ pre-commit runs it whenever the file changes.
   `--gain-db auto`, plays at another level than in 1.0.0: reverbs within
   about 0.4 dB, narrow filters by up to about 2.3 dB (from 1.6 dB
   quieter to 2.3 dB louder among those measured). Manual and Clip-safe
-  are unchanged ([settings]({docs}/plugins.md#settings)).
+  are unchanged ([settings]({docs}/plugin-settings.md#settings)).
 - Clip-safe says when it plays a filter far quieter than music needs, as it
   does a long reverb, and suggests Estimated.
 - In every format, a host call that plays no filter, such as audio sent
@@ -142,10 +142,10 @@ pre-commit runs it whenever the file changes.
   (checked by automated tests, not yet in Ardour's window), but a crossover
   cannot play; nor can a crossover on a Strict-I/O track, Ardour's default,
   in either format. On Linux use the LV2 plug-in on a Flexible-I/O track for
-  a crossover ([Ardour]({docs}/plugins.md#ardour)).
+  a crossover ([Ardour]({docs}/plugin-hosts.md#ardour)).
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
-  ([Ardour]({docs}/plugins.md#ardour)).
+  ([Ardour]({docs}/plugin-hosts.md#ardour)).
 - Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
   the VST3 plug-in rendered silence although its window said the filter was
   loaded; three later tries rendered correctly, and so did three tries
@@ -175,7 +175,7 @@ pre-commit runs it whenever the file changes.
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
-  ([configuration lists]({docs}/plugins.md#configuration-lists)). A project
+  ([configuration lists]({docs}/plugin-filters.md#configuration-lists)). A project
   saved in Estimated plays in this version at the new figure ([projects
   from earlier versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - <!-- full releases --> Coming from a preview: what was checked on which
@@ -280,7 +280,7 @@ pre-commit runs it whenever the file changes.
   filter's, and a preset or undo that keeps the playing filter.
 - <!-- previews --> Since 0.13, Latency starts at 0 frames. Some projects saved with 0.12.12
   at its default of 256 frames open at 0; choose 256 again if you want its
-  delay back ([projects from earlier versions]({docs}/plugins.md#settings)).
+  delay back ([projects from earlier versions]({docs}/plugin-settings.md#settings)).
 - <!-- previews --> Opening a project in an earlier preview: in VST3, a project or preset
   saved with this version at Latency 0, the default, is refused as damaged
   by the first preview, 0.12.12, which plays silence and says so in its log,
