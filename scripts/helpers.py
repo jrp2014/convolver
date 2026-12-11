@@ -66,7 +66,11 @@ def github(path):
     GitHub cannot be reached or does not answer within 30 seconds.
     """
     url = os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path
-    headers = {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+    headers = {
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'convolver-scripts',
+    }
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
     if token:
         headers['Authorization'] = 'Bearer ' + token

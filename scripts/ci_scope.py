@@ -266,8 +266,8 @@ MANUAL = (
 )
 # The record checks and the fragment folder (DOC-20), and their tests: only
 # lint's pre-commit runs them, so they build nothing. So does the test of
-# scripts/helpers.py (CI-93); the module itself counts as code, as the
-# release scripts and this one import it.
+# scripts/helpers.py (CI-93); the module itself counts as code, and builds
+# the candidates, as the release scripts and this one import it.
 RECORD_CHECKS = (
     'scripts/check_repository.py',
     'scripts/check_doc_links.py',
@@ -317,6 +317,7 @@ CANDIDATES = (
     'plugins/lv2/CMakeLists.txt',  # LV2-5: the Linux package's LV2 bundle.
     'plugins/lv2/generate_ttl.py',  # Writes its Turtle files.
     'VERSION',  # The packages' names.
+    'scripts/helpers.py',  # The release scripts import it (CI-93).
     # Packaged or written into the bundles (cmake/ConvolverPluginPackaging.cmake).
     'COPYING',
     'examples/',

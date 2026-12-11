@@ -49,7 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import upstream
 from contract import load_policy, sha256, validate_records
-from helpers import step_outputs
+from helpers import github, step_outputs
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'packaging/release-policy.json'
@@ -353,17 +353,9 @@ def parse_wanted(values):
 
 def _published_digest(repository, tag, asset):
     """The sha256 GitHub publishes for a release asset, or None if it cannot be read."""
-    request = urllib.request.Request(
-        f'https://api.github.com/repos/{repository}/releases/tags/{tag}',
-        headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'convolver-release-scripts'},
-    )
-    token = os.environ.get('GITHUB_TOKEN')
-    if token:
-        request.add_header('Authorization', f'Bearer {token}')
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (a fixed https:// URL)
-            release = json.load(response)
-    except (OSError, urllib.error.URLError, ValueError):
+        release = github(f'/repos/{repository}/releases/tags/{tag}')
+    except (OSError, ValueError):
         return None
     for item in release.get('assets', []):
         if item.get('name') == asset and str(item.get('digest', '')).startswith('sha256:'):

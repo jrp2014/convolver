@@ -924,6 +924,14 @@ class ReleaseIsolation(unittest.TestCase):
                 found.add(path)
         self.assertEqual(found, set(RELEASE_REFERENCES))
 
+    def test_shared_helpers_build_everything_and_their_test_nothing(self):
+        # CI-93: the release scripts, ci_scope.py and others import
+        # scripts/helpers.py, so a change to it builds every workflow and the
+        # candidates; its test runs only in Lint's pre-commit.
+        self.assertEqual(ci_scope.decide(['scripts/helpers.py']), {'build': True, 'package': True})
+        self.assertIn('release', ci_scope.needed(['scripts/helpers.py']))
+        self.assertEqual(ci_scope.needed(['tests/helpers_tests.py']), set())
+
     def test_shared_release_scripts_import_only_shared_ones(self):
         """A release module that a shared one imports is used by other
         workflows too, so it must be shared."""

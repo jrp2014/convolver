@@ -15,6 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import helpers  # noqa: E402
 
+# A commit hook exports GIT_INDEX_FILE (and, in a linked worktree, GIT_DIR),
+# and git -c exports GIT_CONFIG_PARAMETERS; left in place, the scratch
+# repositories' commands would reach the real one. Nothing here needs them.
+for name in [name for name in os.environ if name.startswith('GIT_')]:
+    del os.environ[name]
+
 # git without the user's or the system's configuration, with an author.
 CLEAN = {
     'GIT_CONFIG_GLOBAL': os.devnull,
@@ -79,6 +85,10 @@ class GitTests(unittest.TestCase):
             helpers.git('commit', '-q', '--allow-empty', '-m', folder.name, cwd=folder)
         helpers.git('push', '-q', 'origin', 'main', cwd=other)
         helpers.git('remote', 'add', 'origin', str(remote), cwd=self.root)
+        pushed = subprocess.run(
+            ['git', 'push', 'origin', 'main'], cwd=self.root, capture_output=True, text=True, check=False
+        )
+        self.assertIn('hint:', pushed.stderr)  # What the message must leave out.
         with self.assertRaises(helpers.GitError) as raised:
             helpers.git('push', '--atomic', 'origin', 'main', cwd=self.root)
         message = str(raised.exception)
