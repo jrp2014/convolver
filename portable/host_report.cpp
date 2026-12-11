@@ -846,7 +846,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     // Before the host starts the instance only the filter's counts are known,
     // and a failed load with no filter kept has no dry signal whatever the
     // host (jrp, 7 November 2026), as Status says.
-    const auto dry = host ? dry_signal_rule(filter, *host) : dry_signal_before_host(filter);
+    const auto dry = dry_signal_rule(filter, host);
     // DIAG-17: as host_status() says: a filter the plug-in could not start
     // has no processor, so nothing plays, bypassed or not.
     const auto& shown = filter.shown_failure();

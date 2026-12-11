@@ -176,8 +176,8 @@ struct HostReport : HostWindowFacts {
     // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
     // the input; otherwise why it plays silence, completing "silent, as ..."
     // ("the filter's inputs and outputs differ"), by the rule Status follows:
-    // no dry signal (dry_signal_rule(), or dry_signal_before_host() before
-    // the host starts the plug-in), or a filter the plug-in could not start.
+    // no dry signal (dry_signal_rule(), before the host starts the plug-in
+    // too), or a filter the plug-in could not start.
     // The window's Bypass and status tooltips say it, so they never say the
     // audio passes while Status says the outputs are silent.
     std::string bypass_silence;
@@ -219,10 +219,11 @@ std::string filter_identity_text(std::uint64_t identity);
 // digits, or none for anything else (VST3's controller state, PLUG-22).
 std::optional<std::uint64_t> parse_filter_identity_text(std::string_view text) noexcept;
 
-// PLUG-39 step 5: the report as bytes, for a format's transport (the VST3
-// processor's status message, the Audio Unit's report property), and the
-// report back from them: every field of HostReport, typed, encoded once,
-// so a window or controller never parses text lines back (a negative
+// PLUG-39 step 5: the report as bytes, for the Audio Unit's report
+// property, which the unit's window reads as data (VST3's controller and
+// window share the processor's HostReport in the process, link.hpp), and
+// the report back from them: every field of HostReport, typed, encoded
+// once, so a window never parses text lines back (a negative
 // sample rate, which host_report() never gives, is sent as 0). decode_report()
 // gives nothing for bytes it cannot read whole (another encoding version,
 // cut short, an out-of-range status or anything left over); it may throw
