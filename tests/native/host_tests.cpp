@@ -679,8 +679,14 @@ void failure_reasons() {
                 f.failure()->request.number == 3,
             "activation cleared a rejected request's failure");
     // Request 4: preparation fails.
-    refused(
-        [&] { f.load(HostState{a}, stereo, [](const HostPlayback&) { throw std::bad_alloc(); }); });
+    refused([&] {
+        f.load(HostState{a}, stereo, [](const HostPlayback&) {
+            throw detail::AdvisedError<std::runtime_error>({"no room", "Cause.", "Fix.", "Note."});
+        });
+    });
+    require(f.failure() && f.failure()->message.cause == "Cause." &&
+                f.failure()->message.fix == "Fix." && f.failure()->message.note == "Note.",
+            "preparation lost the original advice");
     require(f.failure()->kind == Kind::preparation && f.failure()->request.number == 4 &&
                 !f.failure()->silent && contains(f.error(), "could not be prepared"),
             "failed preparation not recorded");
@@ -734,15 +740,16 @@ void failure_reasons() {
     test::started(early, {44100, 2, 2});
     require(early.failure()->kind != Kind::activation && early.failure()->request.number == 4,
             "activation failure outlived activation");
-    // PLUG-39 step 5b: from the exception, the reason is its problem alone,
-    // so its cause and fix never appear inside the record's own; and one
-    // that is not a std::exception still gives a reason.
-    early.fail_activation(&static_cast<const std::exception&>(
-        convolver::detail::AdvisedError<std::runtime_error>({"no room", "Cause.", "Fix.", {}})));
-    require(early.failure()->kind == Kind::activation &&
-                contains(early.failure()->message.problem, ": no room") &&
-                !contains(early.error(), "Cause.") && !contains(early.error(), "Fix."),
-            "an advised exception's cause or fix reached the activation failure");
+    // The short problem belongs in the headline. The cause and fix remain
+    // separate so the editor can show the remedy first.
+    early.fail_activation(
+        &static_cast<const std::exception&>(convolver::detail::AdvisedError<std::runtime_error>(
+            {"no room", "Cause.", "Fix.", "Note."})));
+    const auto& message = early.failure()->message;
+    require(early.failure()->kind == Kind::activation && contains(message.problem, ": no room") &&
+                !contains(message.problem, "Cause.") && !contains(message.problem, "Fix.") &&
+                message.cause == "Cause." && message.fix == "Fix." && message.note == "Note.",
+            "activation lost the original advice or put it in the headline");
     early.fail_activation(nullptr);
     require(contains(early.failure()->message.problem, "the processor could not be built"),
             "an activation failure without an exception gives no reason");

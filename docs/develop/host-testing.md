@@ -290,6 +290,10 @@ The parts, common journeys first and corner cases last:
 | I | Corner cases: no list entry for 44.1 kHz (Mismatch), and a file at another rate refused while the list plays (the badge stays Active and a red box gives the reason) | 5 |
 | J | Your own copies back; the session's Convolver log saved and checked for Audio fault | 1 |
 
+Part J fails if it cannot collect the log or finds no host lines for the candidate. A log
+with only auval probes gives no evidence about the host. The script exits
+with a nonzero status if an automatic check or restoration fails.
+
 Send back `smoke-log.txt` (`pbcopy < smoke-log.txt`) and
 `convolver-log.txt` from the folder, with the project saved in part B
 (`work/saved-with-PREVIOUS.rpp`), which the upgrade tests keep as a project

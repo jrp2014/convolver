@@ -5,6 +5,7 @@
 #include "cli_files.hpp"
 #include "convolver/io.hpp"
 #include "convolver_version.hpp"
+#include "file.hpp"
 #include "filter_file.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
@@ -134,8 +135,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             // PERF-37: an output that exists is refused before the filter is
             // read, decoded and encoded; writing still creates each one only
             // if it is new.
-            std::error_code error;
-            if (fs::symlink_status(output, error).type() != fs::file_type::not_found)
+            if (convolver::detail::output_exists(output, *format == Format::lv2))
                 throw convolver::detail::AdvisedError<std::invalid_argument>(
                     {utf8_string(output) + " already exists",
                      "convolver-preset writes only to new paths, so it never replaces a preset.",
@@ -218,27 +218,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                  {}});
         }
         for (std::size_t i = 0; i < outputs.size(); ++i) {
-            try {
-                data->write(formats[i], outputs[i], filter_file_name);
-            } catch (const std::exception& e) {
-                // A failure that already says why keeps its words, which name
-                // the path (IO-13: a path too long for Windows).
-                if (!advice_of(e).cause.empty())
-                    throw;
-                std::error_code error;
-                throw convolver::detail::AdvisedError<std::runtime_error>(
-                    {utf8_string(outputs[i]) + ": " + advice_of(e).problem,
-                     fs::is_directory(outputs[i].parent_path().empty() ? fs::path(".")
-                                                                       : outputs[i].parent_path(),
-                                      error)
-                         ? "Its folder exists, but this program could not write the whole "
-                           "preset there: the folder may not be writable, or the disk may be "
-                           "full."
-                         : "Its folder does not exist.",
-                     "Check that the folder exists, is writable and has space, or choose "
-                     "another place.",
-                     {}});
-            }
+            data->write(formats[i], outputs[i], filter_file_name);
             created.push_back(outputs[i]);
         }
         // Report only once every preset is written: a failure removes them all.

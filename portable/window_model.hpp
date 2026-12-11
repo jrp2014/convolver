@@ -300,6 +300,8 @@ inline constexpr const char* no_recent_filters = "No Recent Filters";
 inline constexpr const char* clear_recent_filters = "Clear Recent Filters";
 inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
 inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
+// DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
+inline constexpr const char* copy_failed = "Copy failed";
 inline constexpr const char* host_and_signal = "Host and signal";
 inline constexpr const char* technical_details = "Technical details";
 inline constexpr const char* status_details = "Filter status details"; // The message, spoken.
