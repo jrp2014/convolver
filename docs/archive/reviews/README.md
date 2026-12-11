@@ -44,6 +44,7 @@ how the project reached its present state.
 | [CI queue and run times, 5 December 2026](2026-12-05-ci-queue-and-run-times.md) | Five release PRs and 30 preceding macOS VST3 jobs, with timings and a repeatable comparison | [Full CI runs](../../develop/workflow.md#full-ci-runs) |
 | [Linux split trial, 5 December 2026](2026-12-05-linux-split-trial.md) | Two pull requests timed with and without a second Linux runner: the five macOS runners set the pace; jrp kept the free runners | [Full CI runs](../../develop/workflow.md#full-ci-runs), CI-82 |
 | [CI throughput, 6 December 2026](2026-12-06-ci-throughput.md) | 1,000 workflow runs over 22 hours: the five Macs set the pace, `main` used most macOS time, and counting pull requests did not stop the macOS queue | [Full CI runs](../../develop/workflow.md#full-ci-runs), CI-91 |
+| [Mac session on the open TODO items, 11 December 2026](2026-12-11-mac-todo-session.md) | Part 1 of jrp's guided session on Apple silicon: the 1.2.7 installer's notice named 1.2.7 (REL-43); four `reaper_check.py` runs under `auval`'s load passed 8 of 8 (ROBUST-16); a filter chosen in Downloads was still refused in GarageBand with main's 1.2.12 Audio Unit (AU-22) | REL-43 and ROBUST-16 (done), AU-22 in [TODO](../../../TODO.md) |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)

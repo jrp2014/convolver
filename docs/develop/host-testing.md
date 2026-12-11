@@ -492,7 +492,7 @@ Diagnostics** and paste it into the report with the log.
    rather than that many samples late).
 7. Save the project, quit REAPER, reopen the project and play: the echo is
    still there. Render again: a silent render while Status reads Filter
-   loaded is ROBUST-16 in [TODO](../../TODO.md); record it with the log.
+   loaded is what ROBUST-16 saw once; record it with the log.
 8. A list that follows the host's format (EDGE-1). From the package folder,
    make a list of the echo at 48 kHz and the repeat at 96 kHz, in a folder
    of its own:
@@ -644,7 +644,7 @@ plays, both runs also record the largest reading of the track's and the
 master's peak meters and the device's block size, and the reopening run
 records the device, whether Convolver is enabled or offline, whether the
 track or item is muted and the item's source file, so that a silent render
-after reopening (ROBUST-16 in [TODO](../../TODO.md)) shows whether REAPER
+after reopening (as ROBUST-16 saw once) shows whether REAPER
 played anything live and what else could have silenced it; `result.md`
 lists them with the rest of what each ReaScript recorded. Without REAPER,
 `tests/reaper_check_tests.py` checks the script in pre-commit against a
@@ -655,7 +655,9 @@ stand-in REAPER.
 In the 1.0.0 smoke test, one of four runs of
 [REAPER from one command](#reaper-from-one-command) rendered the reopened
 project as exact zeros while Status read Filter loaded; that run overlapped
-`auval` in another process (ROBUST-16 in [TODO](../../TODO.md)). The
+`auval` in another process (ROBUST-16, closed on 11 December 2026 after
+five runs under that load and two without passed:
+[record](../archive/reviews/2026-12-11-mac-todo-session.md#robust-16-reaper-from-one-command-under-load)). The
 [smoke test](#smoke-test-for-a-release) repeats the check three times, the
 first under that load. To repeat it on its own, with REAPER closed and its
 device at 48 kHz, run this from the unzipped package folder, giving the
