@@ -71,10 +71,8 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **AU-22** | Find why GarageBand's sandbox refuses a filter chosen from Downloads, and make it load | A common journey that fails today; needs a GarageBand check |
-| **REL-43** | Find why the 1.2.7 installer's notice named 0.23.2 for installed 1.0.0 copies | The notice tells a user what is installed; reproduce in the signed installer check first |
-| **PLUG-91** | Name the folder beside a generic file name such as `filter.cfg` in the window | Small; tells list entries apart |
-| **ROBUST-20** | Stop the shared freeing thread from hanging a Windows host that unloads the library with an instance left alive, with a Windows test | A hang PERF-50 introduced, though only with a host that leaks an instance; small, and Windows CI can test it |
+| **AU-22** | jrp's GarageBand check of a filter chosen from Downloads, now that the window uses the file's security scope | A common journey that fails today; needs a GarageBand check |
+| **REL-43** | jrp opens the 1.2.7 installer again and reads its notice, to tell a cached read from a one-off | The notice tells a user what is installed; a minute on jrp's Mac |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -157,6 +155,13 @@ Media Foundation items are parked by owner decision instead.
   1.2.7 installer's notice listed the installed 1.0.0 plug-ins and tools
   as 0.23.2 in jrp's smoke test
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  The notice's script reads each bundle's `Info.plist` and the tools'
+  receipt (`packaging/macos/Distribution.xml`), and 0.23.2 is what was
+  installed on that Mac before 1.0.0 (6 December), so reads served from a
+  cache kept since then are the likely cause, not the script; nothing
+  recorded shows it yet.
+  **Remains:** jrp's check that opening the 1.2.7 installer again names
+  0.23.2 or 1.2.7, which tells a lasting cache from a one-off.
   **Done when** the cause is found and the notice names the installed
   versions, with the signed installer check covering it.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
@@ -342,13 +347,12 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `filter.cfg` chosen in the window from Downloads, while a copy in
   `/private/tmp` loaded
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
+  The window now uses a chosen or dropped file's security scope, which a
+  sandboxed process may need. **Remains:** jrp's GarageBand check of a
+  `filter.cfg` chosen in Downloads; if the `.cfg` then reads and its IR
+  files do not, the window asks for the folder next.
   **Done when** the cause is known and such a filter loads, or the window
   offers what does, checked in GarageBand.
-- [ ] **PLUG-91 — Name the folder of a generic filter file in the
-  window.** List entries showed only `filter.cfg` in the 1.2.7 smoke test,
-  so the stereo and crossover entries looked the same. **Done when** the
-  macOS and Windows windows name the folder where the file name alone does
-  not tell entries apart, with the window model's tests.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
@@ -406,20 +410,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   block size, and on reopening whether Convolver is enabled or offline,
   whether the track or item is muted, and the item's source. A repeat
   should show which, if any, applied.
-- [ ] **ROBUST-20 — Unloading the Windows library with an instance left
-  alive could hang.** Since PERF-50 (#589) one shared thread frees replaced
-  filters, and the last processor to close joins it. When a host unloads
-  the library (`FreeLibrary`) while it has leaked an instance with a replaced
-  filter still waiting to be freed, the static closer joins that thread from
-  `DLL_PROCESS_DETACH`, under the loader lock, and the thread cannot end
-  without that lock, so the host hangs (found in an outside review of
-  v1.2.7, 9 December 2026). At process exit Windows has already ended the
-  thread, and hosts that close every instance first are not affected.
-  One way: the thread holds a reference to its own module and ends with
-  `FreeLibraryAndExitThread`, so the library stays loaded until the thread
-  runs out of work, and the closer stops waiting for it on Windows.
-  **Done when** a Windows test loads the plug-in, leaks an instance during
-  a filter change and unloads the library without hanging.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts

@@ -618,6 +618,66 @@ void list_import(const fs::path& dir) {
     }
 }
 
+// PLUG-91: an entry's label, the window's List entry, is its file name, with
+// as many of its folders as tell it from another entry's file of the same
+// name, as formats.txt's stereo/filter.cfg and crossover/filter.cfg.
+void list_labels(const fs::path& dir) {
+    const auto at = [&](const fs::path& folder, const std::string& name, int rate) {
+        fs::create_directories(dir / folder);
+        const auto wav = "labels-" + std::to_string(rate) + ".wav";
+        impulse(dir / folder / wav, rate, 1);
+        std::ofstream(dir / folder / name) << rate << " 1 1 0\n0\n0\n" << wav << "\n0\n0\n0\n";
+    };
+    at("labels/stereo", "filter.cfg", 44100);
+    at("labels/crossover", "filter.cfg", 48000);
+    at("labels/list", "solo.cfg", 88200);
+    at("labels/deep/one", "same.cfg", 96000);
+    at("labels/two/one", "same.cfg", 192000);
+    std::ofstream list(dir / "labels/list/labels.txt");
+    list << "../stereo/filter.cfg\n../crossover/filter.cfg\nsolo.cfg\n../deep/one/same.cfg\n"
+            "../two/one/same.cfg\n";
+    std::string expected = "stereo/filter.cfg crossover/filter.cfg solo.cfg deep/one/same.cfg "
+                           "two/one/same.cfg ";
+    std::size_t kept = 5;
+#ifndef _WIN32 // Windows refuses paths this long (MAX_PATH).
+    // A folder that would take the label past 255 bytes: the file name alone.
+    const std::string wide_a(250, 'a'), wide_b(250, 'b');
+    at("labels/" + wide_a, "long.cfg", 32000);
+    at("labels/" + wide_b, "long.cfg", 24000);
+    list << "../" << wide_a << "/long.cfg\n../" << wide_b << "/long.cfg\n";
+    expected += "long.cfg long.cfg ";
+    kept = 7;
+#endif
+    list.close();
+    FilterFileFailure why;
+    auto state = read_filter_file((dir / "labels/list/labels.txt").string(), std::nullopt,
+                                  detail::libsndfile_files(), why);
+    require(state && state->list, "the list not imported: " + detail::advice_text(why.message));
+    std::string labels;
+    for (const auto& e : *state->list)
+        labels += e.label + " ";
+    require(labels == expected, "the labels: " + labels);
+    // The window names the entry that plays by its label.
+    HostFilter filter;
+    filter.load(std::move(*state), std::nullopt);
+    auto start = filter.activation(HostLayout{48000, 1, 1});
+    require(!start.failure, "the 48 kHz entry refused");
+    filter.activate(std::move(start));
+    HostReportFacts facts;
+    facts.format = "Labels #1";
+    facts.host = HostLayout{48000, 1, 1};
+    facts.max_frames = 64;
+    facts.running = true;
+    const auto report = host_report(filter, facts);
+    const auto shown =
+        "crossover/filter.cfg (entry 2; the list keeps " + std::to_string(kept) + " entries)";
+    require(std::any_of(report.reference.begin(), report.reference.end(),
+                        [&](const auto& fact) {
+                            return fact.first == "List entry" && fact.second == shown;
+                        }),
+            "the window's List entry does not name the folder");
+}
+
 // DIAG-7: a name with characters from no single Windows ANSI code page
 // (Greek, Cyrillic and Chinese), passed as UTF-8 as every window passes it.
 // On Windows, path::string() throws for such a name and path(std::string)
@@ -1077,6 +1137,7 @@ int main() {
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
         {"list_import", [&] { list_import(dir); }},
+        {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
         {"single_read", [&] { single_read(dir); }},

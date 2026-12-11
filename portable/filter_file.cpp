@@ -4,7 +4,9 @@
 #include "config_parse.hpp"
 #include "utf8.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <utility>
@@ -63,6 +65,57 @@ HostState filter_file_state(const std::filesystem::path& path,
 }
 
 namespace {
+// PLUG-91: each kept entry's label, the window's List entry. The file name
+// alone, unless another entry's file has the same name, as each folder's
+// filter.cfg in examples/first-use/formats/formats.txt does: then as many of
+// its folders as tell it from those, outermost first ("stereo/filter.cfg"),
+// or the file name alone where that would pass max_list_label_bytes.
+// Entries that name the same file keep the same label; their positions tell
+// them apart.
+std::vector<std::string> entry_labels(const std::vector<std::filesystem::path>& paths) {
+    std::vector<std::vector<std::string>> parts; // Innermost first.
+    parts.reserve(paths.size());
+    for (const auto& path : paths) {
+        auto& named = parts.emplace_back();
+        const auto normal = path.lexically_normal();
+        // A root name (a drive such as C:, or a network share) is the
+        // outermost part, so that files on two drives are not taken for one.
+        if (normal.has_root_name())
+            named.push_back(detail::utf8_string(normal.root_name()));
+        for (const auto& part : normal.relative_path())
+            if (part.has_filename())
+                named.push_back(detail::utf8_string(part.filename()));
+        std::reverse(named.begin(), named.end());
+        if (named.empty()) // No name to show; list_label() gives one.
+            named.emplace_back();
+    }
+    // The innermost `count` names, or all of them for a shorter path.
+    const auto suffix = [&](std::size_t i, std::size_t count) {
+        const auto& named = parts[i];
+        return std::vector<std::string>(
+            named.begin(),
+            named.begin() + static_cast<std::ptrdiff_t>(std::min(count, named.size())));
+    };
+    std::vector<std::string> labels;
+    labels.reserve(paths.size());
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        std::size_t count = 1;
+        const auto clashes = [&] {
+            for (std::size_t j = 0; j < parts.size(); ++j)
+                if (parts[j] != parts[i] && suffix(j, count) == suffix(i, count))
+                    return true;
+            return false;
+        };
+        while (count < parts[i].size() && clashes())
+            ++count;
+        std::string label;
+        for (std::size_t k = count; k-- > 0;)
+            label += parts[i][k] + (k ? "/" : "");
+        // Too long to save: the file name alone, as before PLUG-91.
+        labels.push_back(label.size() <= max_list_label_bytes ? std::move(label) : parts[i][0]);
+    }
+    return labels;
+}
 // EDGE-1 (jrp, 6 December 2026): a configuration list is kept whole, each
 // entry a host could play read now, so that every host start chooses its
 // entry (HostFilter) with the original files gone. One entry kept is kept as
@@ -95,12 +148,18 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
                     detail::laid_out(std::move(e.filter), detail::FilterLayout::true_stereo, 2);
             state.configuration = std::move(e.filter);
         } else {
+            std::vector<std::filesystem::path> paths;
+            paths.reserve(entries.size());
+            for (const auto& e : entries)
+                paths.push_back(e.path);
+            const auto labels = entry_labels(paths);
             HostList list;
             list.reserve(entries.size());
-            for (auto& e : entries)
-                list.push_back({e.position, e.sound_file, e.ambisonic,
-                                list_label(detail::utf8_string(e.path.filename())),
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                auto& e = entries[i];
+                list.push_back({e.position, e.sound_file, e.ambisonic, list_label(labels[i]),
                                 std::make_shared<const Configuration>(std::move(e.filter))});
+            }
             state.list = std::make_shared<const HostList>(std::move(list));
         }
         if (files) {

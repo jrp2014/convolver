@@ -367,9 +367,18 @@ goes. It returns when it watches none; the last processor to go joins it,
 and at exit or unload it ends for good, even with processors still alive.
 A filter replaced before the first callback, or after a reset, is retired
 at the next first callback and freed by the next publication or the
-adapter's control calls (`collect()`), as before. At exit on Windows,
-where the system has already ended the thread (perhaps holding the
-reclaimer's lock), it is not waited for. FFTW's planner lock is never
+adapter's control calls (`collect()`), as before. On Windows the
+Microsoft C runtime's thread start, under `std::thread`, holds the library
+until the thread's function returns, so a host that unloads the library
+while it has leaked a watched processor leaves it loaded while the thread
+keeps looking; `vst3.unload` unloads the bundle with such a processor and
+waits for the library to unload on the thread as it ends. The
+closer, which then runs under the loader lock on that thread as it lets the
+library go, at exit, or on another thread while it ends, never waits for it
+there (ROBUST-20): a join would throw on the thread itself and wait for the
+loader lock elsewhere. A MinGW build, which no package uses, has no such
+hold, so there it is still waited for. At exit, where the system has already ended the
+thread (perhaps holding the reclaimer's lock), it is not waited for. FFTW's planner lock is never
 destroyed either, so an engine the thread frees at exit still finds it. `native.host`'s `retired_filters_freed`
 checks these, and `native.host.exit` quits with a filter still to free.
 The [plug-in adapter contract](plugin-contract.md#replacement-and-threads) records adapter transition timing.
