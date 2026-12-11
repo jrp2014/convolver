@@ -291,8 +291,10 @@ The parts, common journeys first and corner cases last:
 | J | Your own copies back; the session's Convolver log saved and checked for Audio fault | 1 |
 
 Send back `smoke-log.txt` (`pbcopy < smoke-log.txt`) and
-`convolver-log.txt` from the folder, and keep the project saved in part B:
-it is the previous release's project for the next smoke test. The `EVIDENCE`
+`convolver-log.txt` from the folder, with the project saved in part B
+(`work/saved-with-PREVIOUS.rpp`), which the upgrade tests keep as a project
+saved with the previous release
+([files from released builds](../../tests/upgrade/README.md)). The `EVIDENCE`
 lines give what the release's evidence file needs (the files' SHA-256, the
 macOS build and the host versions; [production gates](releasing.md#production-gates)).
 A failed step does not stop the script: answer what you saw and carry on.

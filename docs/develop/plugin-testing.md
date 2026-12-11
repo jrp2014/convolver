@@ -276,7 +276,8 @@ removed them).
 `vst3.upgrade` restores each preset kept from a published release
 (COMPAT-1) in the bundle, loaded from its file as a host loads it, and
 compares the render with the audio that release rendered, by the rule
-`upgrade.cli` uses; it runs where `vst3.validator` runs.
+`upgrade.cli` uses; it does the same with the Convolver state in each REAPER
+project kept from a release. It runs where `vst3.validator` runs.
 
 `vst3.adapter` also checks the settings (VST3-4): the parameters' order,
 flags, ranges, value text and `kDryWetMix`, Gain and Mix in the audio,

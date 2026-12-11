@@ -176,9 +176,10 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            tests/upgrade/(capture|run_upgrade)\.py|
+            tests/upgrade/(capture|capture_reaper|run_upgrade)\.py|
             tests/upgrade/harness_tests\.py|
             tests/upgrade/0\.14\.0/au\.json|
+            tests/upgrade/0\.22\.87/(reaper\.json|reaper/.*)|
             tests/plugins/fixtures\.py|
             plugins/identities\.json
           )$

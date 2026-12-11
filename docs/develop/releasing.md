@@ -552,8 +552,12 @@ full releases only. Its merge makes the tag.
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.
-   Open a pull request with that folder. Then save a REAPER project with the
-   released plug-in for the same folder (COMPAT-1 in [TODO](../../TODO.md)).
+   Open a pull request with that folder. The project the
+   [smoke test](host-testing.md#smoke-test-for-a-release) saves in part B
+   (`work/saved-with-PREVIOUS.rpp`) was saved with the previous release:
+   once jrp sends it, keep it in that release's folder with
+   [`tests/upgrade/capture_reaper.py`](../../tests/upgrade/capture_reaper.py),
+   as its docstring shows.
    What the folder holds and how later builds are checked against it:
    [files from released builds](../../tests/upgrade/README.md).
 

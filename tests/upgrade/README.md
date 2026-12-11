@@ -17,7 +17,7 @@ python3 tests/upgrade/run_upgrade.py --vst3-render build-vst3/plugins/vst3/convo
 
 CTest runs them as `upgrade.cli` (whenever the CLI is built),
 `vst3.upgrade` (in VST3 builds that load the bundle, the same condition as
-`vst3.validator`) and `lv2.upgrade` (in LV2 builds with tests, which build
+`vst3.validator`; it checks the REAPER projects too) and `lv2.upgrade` (in LV2 builds with tests, which build
 the CLI too). By hand, the LV2 check is:
 
 ```sh
@@ -49,6 +49,16 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   agree sample for sample, also its VST3 plug-in restoring the preset; a
   `NAME.vst3.wav` would hold the plug-in's render if they differed.
   `NAME.block256.wav` is the CLI with `--block-size 256` (first-use examples).
+- `reaper/` and `reaper.json` (0.22.87 so far): a REAPER project a person
+  saved with the release's VST3 plug-in, kept as saved apart from each media
+  file's path, cut to its file name. `reaper.json` records who saved it and
+  how, the original file's SHA-256, each kept file's SHA-256 and, for each
+  project, the filter and settings its Convolver state holds, the input,
+  and `expected/reaper-NAME.wav`: the release's own Linux VST3 plug-in,
+  restoring that state, rendering the input. 0.22.87's project was saved by
+  jrp in REAPER 7.86 on macOS (the published 0.22.87 at Gain −3.03 dB with
+  the packaged 48 kHz echo) during the 0.23.2 smoke test, on 6 December
+  2026; its render falls 8.6e-9 from the folder's echo render at that gain.
 - `manifest.json`: how each file was made. The packages' names and SHA-256,
   the tag, source commit and candidate run; the capture's date, machine, the
   release CLI's `--version` lines and build; every retained file's SHA-256;
@@ -122,7 +132,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
 For each case, `run_upgrade.py`:
 
 - checks every retained file against its SHA-256 in the manifest,
-  `lv2.json` or `au.json`;
+  `reaper.json`, `lv2.json` or `au.json`;
 - renders the input with this build's CLI, at each recorded block size, from
   the case's filter;
 - restores the case's `.vstpreset` in this build's VST3 bundle, loaded from
@@ -131,6 +141,10 @@ For each case, `run_upgrade.py`:
   repeated), and renders the input, dropping the latency the plug-in
   reports, which must be the latency the release reported (a host delays
   the other tracks by it);
+- takes the Convolver state out of each REAPER project in `reaper/`, as
+  REAPER stores it (base64 inside the plug-in's `<VST` block, after REAPER's
+  own header), wraps it in a `.vstpreset` and restores and renders that as
+  it does a case's preset, against the release's render of the same state;
 - restores each LV2 state in this build's LV2 bundle with
   [`lv2_render.cpp`](lv2_render.cpp): lilv reads `state.ttl` and restores it,
   ports included, into a new instance of the layout for the case's channel
@@ -231,14 +245,15 @@ release's; the message says so.
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
   0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's and 1.2.7's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
+  A REAPER project saved with the release, such as the one the next
+  release's smoke test saves in part B, is kept with
+  [`capture_reaper.py`](capture_reaper.py) from the same Linux ZIP.
   Their docstrings give the commands; each refuses to write files it would
   replace.
 
 ## Not yet kept
 
-- A saved REAPER project containing Convolver, made with the release, kept
-  for reopening by hand; the runner will take the plug-in state out of it and
-  restore it through the adapters (COMPAT-1 in [TODO](../../TODO.md)).
+- REAPER projects from releases other than 0.22.87.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,

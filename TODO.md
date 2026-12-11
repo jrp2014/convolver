@@ -101,7 +101,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | Item | What remains | Waits for |
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
-| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2**, **COMPAT-1** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9; COMPAT-1's REAPER project saved with 0.22.87 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
+| **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **ROBUST-16** | Repeated `reaper_check.py` runs under the same load as the silent one (`auval` in another process), now that the plug-in's log and the script's meters show a cause | jrp's Mac session |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
@@ -430,13 +430,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   needs jrp's decision before any syntax changes. After 1.0. **Done when**
   jrp has chosen whether to add one, and which, from a short comparison of
   the candidates against the current format.
-- [ ] **COMPAT-1 — Files from released builds.** Fifteen previews', 1.0.0's
-  and 1.2.7's files are kept and checked, with the LV2 and Audio Unit state
-  of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
-  0.22.79, 0.22.87, 0.23.2, 1.0.0 and 1.2.7
-  ([upgrade tests](tests/upgrade/README.md)).
-  **Remains:** a REAPER project saved with 0.22.87. **Done when** it is kept
-  and checked.
 - [ ] **IO-1 — Large files.** **Done when** each container's 4 GiB boundary
   and pipes beyond it have a test; only for a defect or a user need.
 - [ ] **IO-2 — The rate-mismatch workflow, and offline IR resampling.** A
