@@ -247,6 +247,10 @@ Media Foundation items are parked by owner decision instead.
   reach the same behaviour. **Done when** each is tested automatically or
   recorded from a host as [every report](docs/develop/host-testing.md#every-report)
   asks, and each defect found has its own item.
+- [ ] **DIAG-32 — Keep errors through to the window, log and CLI.**
+  **Done when** a failed open or save keeps the system reason, failed
+  diagnostic copies and reports say so, and missing smoke evidence cannot
+  pass as a clean log. Check the GarageBand advice with AU-22.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
