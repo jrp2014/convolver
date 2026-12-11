@@ -10,9 +10,9 @@
   `dry_signal_rule()`, takes the host as optional and keeps what holds
   before the host's settings are known (`dry_signal_before_host()` is
   gone). Nothing a user hears, saves or reads changes. See the
-  [implementation map](../docs/develop/architecture.md).
+  [implementation map](../docs/develop/architecture.md#components-and-source-of-truth).
 
 ## Done
 
 - [x] **PLUG-92 — Remove the duplicated rules in the host layer.** 11
-  December 2026, PR #607 ([implementation map](../docs/develop/architecture.md)).
+  December 2026, PR #607 ([implementation map](../docs/develop/architecture.md#components-and-source-of-truth)).

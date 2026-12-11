@@ -1986,6 +1986,27 @@ void kept_unless_one_plays() {
                 "a restart with the refused filter's outputs switched to it");
         require(saved_of(f).configuration && saved_of(f).configuration->output_channels == 2,
                 "the refused filter saved");
+        require(!f.rejection()->list, "a single filter's refusal recorded as a list's");
+        // PLUG-92: a list with no entry for the host is refused by the same
+        // check, recorded as a list's, naming the entry its advice suggests
+        // (the first at the host's rate) and saying the list stays refused.
+        static_cast<void>(test::started(f, stereo)); // The filter plays, suiting the host.
+        const Configuration fast{96000, 2, 2, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
+        HostState listed;
+        listed.list = std::make_shared<const HostList>(HostList{
+            {1, false, false, "fast.cfg", std::make_shared<const Configuration>(fast)},
+            {2, false, false, "crossover.cfg", std::make_shared<const Configuration>(crossover)}});
+        require(refused([&] { f.load(listed, stereo, {}, {}, nullptr, check); }),
+                "a list that does not suit accepted while a filter plays");
+        const auto& r = f.rejection();
+        require(r && r->list && r->kind == HostFailureKind::channels && !r->silent &&
+                    r->sample_rate == 48000 && r->inputs == 2 && r->outputs == 6,
+                "the list's refusal does not name its suggested entry");
+        require(text_of(r->message).find("even with settings that suit this list") !=
+                    std::string::npos,
+                "the list's refusal does not say the playing filter stays selected");
+        require(!f.list() && f.filter() && f.filter()->output_channels == 2,
+                "the refused list replaced the playing filter");
     }
     // jrp's review of #258: on a running empty six-channel instance at
     // Latency 4096, a kept wrong-rate crossover left output 6 at full level

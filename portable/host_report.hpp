@@ -222,7 +222,7 @@ std::optional<std::uint64_t> parse_filter_identity_text(std::string_view text) n
 // PLUG-39 step 5: the report as bytes, for the Audio Unit's report
 // property, which the unit's window reads as data (VST3's controller and
 // window share the processor's HostReport in the process, link.hpp), and
-// the report back from them: every field of HostReport, typed, encoded
+// the report back from those bytes: every field of HostReport, typed, encoded
 // once, so a window never parses text lines back (a negative
 // sample rate, which host_report() never gives, is sent as 0). decode_report()
 // gives nothing for bytes it cannot read whole (another encoding version,
