@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "convolver/advice.hpp"
-#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -10,17 +9,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#ifdef _WIN32
-#include <cstdio>
-#else
-#include <cerrno>
-#include <cstdlib>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-#ifdef __APPLE__
-#include <pwd.h>
-#endif
 
 // DIAG-2: every message a user can meet has the same parts (Advice, in
 // convolver/advice.hpp; docs/archive/plans/2026-11-05-actionable-diagnostics.md):
@@ -44,121 +32,24 @@ inline constexpr std::string_view advice_labels[] = {"Cause: ", "Fix: ", "Note: 
 inline bool access_refused(const std::error_code& error) {
     return error == std::errc::permission_denied || error == std::errc::operation_not_permitted;
 }
-// " (the system's words)" for a Cause, or nothing for no error. AU-22:
-// the code itself, not only what Convolver made of it.
-inline std::string system_reason(const std::error_code& error) {
-    return error ? " (" + error.message() + ")" : std::string();
-}
-// AU-22: what opening `path` for reading reports now, for the system's own
-// reason after a read failed: no error when it opens. Non-blocking, so a
-// named pipe is not waited on.
-inline std::error_code open_error(const std::filesystem::path& path) {
-#ifdef _WIN32
-    std::FILE* file = nullptr;
-    if (const auto error = _wfopen_s(&file, path.c_str(), L"rb"))
-        return {error, std::generic_category()};
-    std::fclose(file);
-    return {};
-#else
-    const int descriptor = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-    if (descriptor < 0)
-        return {errno, std::generic_category()};
-    ::close(descriptor);
-    return {};
-#endif
-}
-
-inline constexpr std::string_view permissions_fix =
-    "Give the program access to that folder (on macOS: System Settings, Privacy & Security, "
-    "Files and Folders), or check the permissions of the file and of the folders that hold it.";
-// AU-22: where a filter is out of reach of Apple's Audio Unit hosting process.
-inline constexpr std::string_view music_folder_fix =
-    "Copy the file into your Music folder, for example to Music/Convolver, with the folder "
-    "that holds it and every sound file it names, then choose the copy.";
-
-// AU-22: the folder of the user's home, Downloads or Desktop, that holds
-// `path` when `program` is Apple's Audio Unit hosting process
-// (AUHostingService, which runs GarageBand's plug-ins), whose sandbox
-// profile denies those two folders to every plug-in, whatever a file
-// dialog or a drop grants. Nothing elsewhere, or without a home.
-inline std::optional<std::string> hosting_service_folder(const std::filesystem::path& path,
-                                                         std::string_view program,
-                                                         const std::filesystem::path& home) {
-    if (!program.starts_with("AUHostingService") || home.empty())
-        return std::nullopt;
-    const auto file = path.lexically_normal();
-    for (const char* name : {"Downloads", "Desktop"}) {
-        const auto folder = (home / name).lexically_normal();
-        if (std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first ==
-            folder.end())
-            return name;
-    }
-    return std::nullopt;
-}
-// The same for this program, by its name and the user's home folder; only
-// on macOS.
-inline std::optional<std::string>
-hosting_service_refused_folder(const std::filesystem::path& path) {
-#ifdef __APPLE__
-    std::string home;
-    if (const char* variable = std::getenv("HOME"); variable && *variable)
-        home = variable;
-    else if (const passwd* user = getpwuid(getuid()); user && user->pw_dir)
-        home = user->pw_dir;
-    return hosting_service_folder(path, getprogname(), home);
-#else
-    static_cast<void>(path);
-    return std::nullopt;
-#endif
-}
-
-// What to say about a file the system would not let this program read.
-struct AccessAdvice {
-    std::string cause;
-    std::string fix;
-};
-// AU-22: Apple's Audio Unit hosting process and a folder it never reads,
-// with the system's reason, or nothing when that is not the case.
-inline std::optional<AccessAdvice> hosting_service_advice(const std::filesystem::path& path,
-                                                          std::string_view reason) {
-    const auto folder = hosting_service_refused_folder(path);
-    if (!folder)
-        return std::nullopt;
-    return AccessAdvice{"The host runs plug-ins in Apple's Audio Unit hosting process, which "
-                        "macOS never lets read the " +
-                            *folder + " folder, even for a file chosen in the window" +
-                            std::string(reason) + ".",
-                        std::string(music_folder_fix)};
-}
-
 // ROBUST-14: why a file that would not open was not read, or nothing when
 // there is no file at that path. A folder on the way that may not be
 // searched hides whether the file is there, so it is called neither missing
-// nor there. Wherever there is a cause, access is worth checking. AU-22:
-// the system's own reason ends the cause, and a folder Apple's Audio Unit
-// hosting process never reads says so, with the fix that works there.
-inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& path) {
+// nor there. Wherever there is a cause, access is worth checking.
+inline std::optional<std::string> open_failure_cause(const std::filesystem::path& path) {
     std::error_code error;
-    const bool there = std::filesystem::exists(path, error);
-    if (!there && !error)
-        return std::nullopt;
-    const auto refusal = there ? open_error(path) : error;
-    if (!refusal || access_refused(refusal))
-        if (auto advice = hosting_service_advice(path, system_reason(refusal)))
-            return advice;
-    if (there)
-        return AccessAdvice{"The file is there, but the system did not let this program read it" +
-                                system_reason(refusal) + ".",
-                            std::string(permissions_fix)};
+    if (std::filesystem::exists(path, error))
+        return "The file is there, but this program may not read it.";
     if (access_refused(error))
-        return AccessAdvice{"The system did not let this program look inside a folder that holds "
-                            "it, so it cannot tell whether the file is there" +
-                                system_reason(error) + ".",
-                            std::string(permissions_fix)};
-    return AccessAdvice{"This program cannot tell whether the file is there" +
-                            system_reason(error) + ".",
-                        std::string(permissions_fix)};
+        return "The system did not let this program look inside a folder that holds it, so it "
+               "cannot tell whether the file is there.";
+    if (error)
+        return "This program cannot tell whether the file is there.";
+    return std::nullopt;
 }
+inline constexpr std::string_view permissions_fix =
+    "Give the program access to that folder (on macOS: System Settings, Privacy & Security, "
+    "Files and Folders), or check the permissions of the file and of the folders that hold it.";
 
 // DIAG-29: a saved project or preset that ends before all of its data, as
 // every reader of the saved state reports it (state_read_message() names

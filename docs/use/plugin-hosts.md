@@ -15,9 +15,8 @@ tried, and with which version, are on the
 - Audacity sets up the plug-in at 44.1 kHz until it first plays, and plays
   real-time effects at its default sample rate, which can differ from the
   rate it exports at.
-- GarageBand runs an effect on a mono track with one channel, its plug-in
-  button opens Convolver's window, and it never lets Convolver read files
-  in Downloads or on the Desktop: keep filters in Music.
+- GarageBand runs an effect on a mono track with one channel, and its
+  plug-in button opens Convolver's window.
 - REAPER gives the VST® 3 plug-in as many inputs as the track has channels;
   a crossover reads the first inputs and ignores the rest.
 - In Ardour, the channels Convolver gets depend on the track's Pin Mode. On
@@ -56,14 +55,6 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 - It runs plug-ins in Apple's separate plug-in process and in a sandbox,
   so the log file may be inside its own container (GarageBand 10.4.15 on
   macOS 27.2 wrote the usual file); the system log has the same lines ([status and the Convolver log](plugin-status.md)).
-- That sandbox never lets a plug-in read the Downloads or Desktop folder,
-  even a file chosen in Convolver's window or dropped on it: a filter, a
-  sound file or a preset there is refused, and the window says the host
-  never lets Convolver read that folder. Copy the filter's folder, with
-  every sound file its `.cfg` names, into your Music folder (for example
-  `Music/Convolver`), keeping the folders inside it as they are, and choose
-  the copy. Music and the installed examples load (GarageBand 10.4.15 on
-  macOS 27.2.1, 11 December 2026).
 - It starts the plug-in before restoring the project, so the log lists the
   settings when the plug-in starts and again when they are restored
   ([settings](plugin-settings.md#settings)).

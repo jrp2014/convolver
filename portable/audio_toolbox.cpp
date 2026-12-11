@@ -35,10 +35,8 @@
 namespace convolver::detail {
 namespace {
 // DIAG-29: the note open_refusal() adds where a sandbox can be the reason.
-// AU-22: GarageBand's own case, Apple's Audio Unit hosting process, has
-// advice of its own (hosting_service_advice()).
-constexpr auto sandbox_hint = "A host that runs plug-ins in a sandbox can keep a plug-in from "
-                              "reading some folders, even a file chosen in its window.";
+constexpr auto sandbox_hint = "A sandboxed host, such as GarageBand, lets a plug-in read only the "
+                              "files chosen in its window.";
 // Carbon's file errors (MacErrors.h), which Core Audio passes on.
 constexpr OSStatus file_not_found = -43, permission_error = -54, access_denied = -5000;
 // A Core Audio status as Apple documents it: four characters when they are

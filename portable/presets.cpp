@@ -326,13 +326,13 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                                                         {}});
     std::ifstream file(path, std::ios::binary);
     if (!file) {
-        auto failure = detail::open_failure(path); // ROBUST-14, AU-22
+        auto cause = detail::open_failure_cause(path); // ROBUST-14
         throw detail::AdvisedError<std::runtime_error>(
             {"cannot open " + name,
-             failure ? std::move(failure->cause) : "There is no file at that path.",
-             failure ? std::move(failure->fix)
-                     : "Check the name and folder (letter case counts on Linux and on "
-                       "case-sensitive macOS volumes).",
+             cause ? std::move(*cause) : "There is no file at that path.",
+             cause ? std::string(detail::permissions_fix)
+                   : "Check the name and folder (letter case counts on Linux and on "
+                     "case-sensitive macOS volumes).",
              {}});
     }
     // Read a regular file in one operation, and a pipe in pieces that double.

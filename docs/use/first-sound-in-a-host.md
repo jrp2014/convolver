@@ -63,10 +63,9 @@ paste the folder's path and press Return.
 
 **Choose File…** reads an IR file (a WAV, AIFF or other sound file; FLAC on
 macOS only in the packages, [FLAC and Ogg](command-line-formats.md#flac-and-ogg)), a
-`.cfg` or a configuration list, from any folder (in GarageBand, not from
-Downloads or the Desktop, which its
-[sandbox](plugin-hosts.md#garageband) never lets a plug-in read; copy the
-filter's folder into Music): nothing needs installing or converting first. It also opens a Convolver `.vstpreset`, in the VST3
+`.cfg` or a configuration list, from any folder (GarageBand's
+[sandbox](plugin-window.md#what-the-window-shows) may refuse one in
+Downloads): nothing needs installing or converting first. It also opens a Convolver `.vstpreset`, in the VST3
 plug-in and the Audio Unit alike
 ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); the host's
 preset menu is the other route for presets
@@ -150,7 +149,7 @@ host's preset menu ("Load Preset…" or its preset browser; in REAPER, the
 **+** button beside the preset menu, then the item that imports a VST preset
 file). In Audacity, see [In Audacity](#in-audacity). Audio Unit hosts
 such as GarageBand and Logic take `.aupreset` files instead; make one as
-below if you prefer a preset to choosing the file. Without the window,
+below if GarageBand's sandbox refuses a chosen file. Without the window,
 carry on with steps 2 to 4 above, loading the matching `echo` and `repeat`
 presets in place of choosing their `filter.cfg`.
 
