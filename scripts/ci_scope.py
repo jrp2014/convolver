@@ -250,6 +250,12 @@ ARDOUR_WORKFLOWS = {'vst3', 'lv2'}
 # and their tests, which pre-commit runs. No workflow builds or runs them.
 MANUAL = (
     'scripts/reaper_check.py',
+    'scripts/reaper/common.lua',
+    'scripts/reaper/first.lua',
+    'scripts/reaper/reopen.lua',
+    'scripts/reaper/soak.lua',
+    'scripts/reaper/reaper.yml',  # Selene's settings for them (CI-93).
+    'scripts/reaper/selene.toml',
     'tests/reaper_check_tests.py',
     'scripts/mac_smoke.sh',
     'tests/mac_smoke_tests.py',
@@ -276,6 +282,9 @@ RECORD_CHECKS = (
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
     'tests/helpers_tests.py',
+    # Selene's settings for the Ardour scripts (CI-93): only Lint reads them.
+    'tests/plugins/ardour.yml',
+    'tests/plugins/selene.toml',
 )
 # The version helper and its tests (DOC-20): the CTest entry `versioning`
 # (root CMakeLists.txt) runs the tests, which the native workflow covers;

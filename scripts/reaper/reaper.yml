@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Selene's standard library for the ReaScripts in scripts/reaper/ and
+# scripts/benchmarks/reaverb.lua (CI-93). REAPER runs Lua 5.4, but Selene's
+# crates.io build reads only Lua 5.1, so this starts from Lua 5.1 and takes
+# away what Lua 5.4 no longer has; the scripts keep to Lua 5.1's syntax.
+---
+base: lua51
+globals:
+  reaper:
+    any: true
+  # Written by reaper_check.lua_config() before common.lua.
+  CONFIG:
+    any: true
+  # What common.lua defines at its top level, which the stage that follows
+  # it uses (tests/reaper_check_tests.py checks the list).
+  project:
+    any: true
+  results:
+    any: true
+  escape:
+    any: true
+  record:
+    any: true
+  exists:
+    any: true
+  device_info:
+    any: true
+  fx_type:
+    any: true
+  find_convolver:
+    any: true
+  find_parameter:
+    any: true
+  status:
+    any: true
+  settled:
+    any: true
+  prepare_render:
+    any: true
+  render:
+    any: true
+  steps:
+    any: true
+  position:
+    any: true
+  resume_at:
+    any: true
+  waiting:
+    any: true
+  step:
+    any: true
+  finish:
+    any: true
+  tick:
+    any: true
+  play_briefly:
+    any: true
+  # Gone since Lua 5.2 or 5.3.
+  getfenv:
+    removed: true
+  setfenv:
+    removed: true
+  loadstring:
+    removed: true
+  module:
+    removed: true
+  unpack:
+    removed: true
+  table.maxn:
+    removed: true
+  math.log10:
+    removed: true
+  math.ldexp:
+    removed: true
+  math.frexp:
+    removed: true
+  math.pow:
+    removed: true
+  math.cosh:
+    removed: true
+  math.sinh:
+    removed: true
+  math.tanh:
+    removed: true

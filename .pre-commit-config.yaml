@@ -40,6 +40,26 @@ repos:
           - ruff
         types_or: [python, pyi]
         require_serial: true
+      # Selene, built once from crates.io with Rust (pre-commit installs Rust
+      # when it is missing), checks the Lua that REAPER and Ardour run
+      # (CI-93). Its crates.io build reads Lua 5.1 syntax only; each folder's
+      # selene.toml and standard library say why and what else they allow.
+      - id: selene-reaper
+        name: ReaScripts' Lua (Selene 0.33.0)
+        entry: selene --config scripts/reaper/selene.toml scripts/reaper scripts/benchmarks/reaverb.lua
+        language: rust
+        additional_dependencies:
+          - cli:selene:0.33.0
+        pass_filenames: false
+        files: ^(scripts/reaper/|scripts/benchmarks/reaverb\.lua$)
+      - id: selene-ardour
+        name: Ardour scripts' Lua (Selene 0.33.0)
+        entry: selene --config tests/plugins/selene.toml tests/plugins
+        language: rust
+        additional_dependencies:
+          - cli:selene:0.33.0
+        pass_filenames: false
+        files: ^tests/plugins/(.*\.lua|selene\.toml|ardour\.yml)$
       - id: clang-format
         name: C++ formatting (latest stable clang-format, reformats in place)
         entry: python scripts/check_format.py --fix
@@ -217,7 +237,7 @@ repos:
         entry: python tests/reaper_check_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
+        files: ^(scripts/reaper_check\.py|scripts/reaper/.*|scripts/mac_smoke\.sh|tests/reaper_check_tests\.py)$
       - id: mac-smoke-tests
         name: Mac release smoke script without a Mac (HOST-15)
         entry: python tests/mac_smoke_tests.py
@@ -242,6 +262,7 @@ repos:
           (?x)^(
             scripts/benchmarks/(compare_reaverb\.py|reaverb\.lua)|
             scripts/reaper_check\.py|
+            scripts/reaper/common\.lua|
             tests/compare_reaverb_tests\.py
           )$
       - id: workloads-tests

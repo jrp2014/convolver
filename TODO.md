@@ -94,7 +94,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | 1 | **EDGE-1**, part 2; **HOST-17** (2); **IO-2**'s documented route | Done: merged in #581, and jrp's REAPER check of a list passed in the 1.2.7 smoke test (10 December 2026). Whether Convolver resamples stays jrp's decision | Finished the feature, and the edges plan pairs EDGE-1 with IO-2's route |
 | 2 | **PERF-68** | A lone instance's costliest callbacks, if jrp accepts the rounding change (PERF-7, PERF-8 and PERF-50 done, PERF-34 measured and waiting for a CPU that gains from it) | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
 | 3 | **PLUG-10**, then **PLUG-45**, then the edges | A pull request for each: meters; built-in example presets; then the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
-| 4 | **CI-93**; then **CI-82** | Script helpers written once; then fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
+| 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope (CI-93 done) | Maintainability, fitted into free CI slots |
 
 ### Depends on
 
@@ -722,24 +722,6 @@ and the owner's decision its row names, and keeps its
   runs before CI-84, the platform failures first found on `main` after
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
-
-- [ ] **CI-93 — Script helpers written once.** What CI-79 left. The
-  shared helpers are done: running `git`, reading GitHub's REST API,
-  writing a step's outputs, a file's SHA-256 and reading a
-  `MAJOR.MINOR.PATCH` version each have one home,
-  [`scripts/helpers.py`](scripts/helpers.py), which the scripts in
-  `scripts/`, `scripts/release/` and `scripts/maintenance/` import. Three
-  places stay apart on purpose: `reaper_check.py` keeps its own `sha256`,
-  as `mac_smoke.sh` downloads that file alone; `release/build_sources.py`
-  runs `git archive` itself, as it streams the archive to a file; and
-  `ci_evidence.py` records `git rev-parse HEAD` with the runner it uses for
-  every command whose output goes into the evidence, which keeps an error
-  as text instead of stopping.
-  **Remains:** `reaper_check.py` holds its REAPER Lua (about 640 lines) as
-  Python strings, out of any linter's reach, and the repository's `.lua`
-  files are not linted either; checking them needs a Lua linter in
-  pre-commit, a new tool for jrp to agree to. **Done when** the Lua lives
-  in files a linter checks, if jrp agrees, or jrp drops this part.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

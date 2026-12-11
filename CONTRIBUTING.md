@@ -172,8 +172,14 @@ Refresh the formatter environment as described above when upgrading.
 The configuration runs the latest stable packaged clang-format on the portable C++ sources (see
 [formatting](#formatting-and-analysis)), ruff on the Python (see
 [Python formatting and lint](#python-formatting-and-lint)), ShellCheck,
-markdownlint-cli2, strict yamllint, and actionlint with ShellCheck for Bash embedded in GitHub Actions
-workflows. Hooks that fix files, such as clang-format, report "files were
+markdownlint-cli2, strict yamllint, actionlint with ShellCheck for Bash embedded in GitHub Actions
+workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`,
+`scripts/benchmarks/reaverb.lua` and `tests/plugins/`). pre-commit builds
+Selene from crates.io with Rust the first time, installing Rust if it is
+missing, which takes a minute or two. That build reads only Lua 5.1's
+syntax, so these scripts keep to it, though REAPER runs Lua 5.4 and Ardour
+Lua 5.3; each folder's `selene.toml` and standard library (`reaper.yml`,
+`ardour.yml`) say what else they allow. Hooks that fix files, such as clang-format, report "files were
 modified by this hook"; review and stage the changes, then run again. Claude
 Code cloud sessions update their Clang tools and ruff in `~/.cache/convolver-lint/bin/`,
 refresh the formatter hook environment and install the Git hook automatically

@@ -251,10 +251,15 @@ else
   say "Rosetta is not installed (softwareupdate --install-rosetta): part H will be skipped."
 fi
 CHECKER="$WORK/reaper_check.py"
-if curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/scripts/reaper_check.py" -o "$CHECKER"; then
-  say "Fetched scripts/reaper_check.py from $COMMIT."
+mkdir -p "$WORK/reaper"
+FETCHED=yes
+for name in reaper_check.py reaper/common.lua reaper/first.lua reaper/reopen.lua reaper/soak.lua; do
+  curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/scripts/$name" -o "$WORK/$name" || FETCHED=""
+done
+if [ -n "$FETCHED" ]; then
+  say "Fetched scripts/reaper_check.py and its ReaScripts in scripts/reaper/ from $COMMIT."
 else
-  say "Could not fetch reaper_check.py from $COMMIT; the automatic REAPER runs are skipped."
+  say "Could not fetch reaper_check.py and its ReaScripts from $COMMIT; the automatic REAPER runs are skipped."
   CHECKER=""
 fi
 if [ -f "$CONVOLVER_LOG" ]; then
