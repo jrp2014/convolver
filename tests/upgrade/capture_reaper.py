@@ -12,8 +12,9 @@ Its Convolver state is taken out as run_upgrade.py takes it, restored by the
 release's own VST3 plug-in, which `convolver_vst3_render` loads from the
 package as a host does, and rendered from the folder's input at the
 reference case's rate and channel counts. The project must match them: its
-SAMPLERATE is the case's rate, and the NCHAN of the track that holds
-Convolver is the larger of the case's channel counts. That render is the
+SAMPLERATE is the case's rate, and the track that holds Convolver has at
+least the larger of the case's channel counts (NCHAN; a REAPER track has an
+even number, so a mono case's track has 2). That render is the
 expected audio later builds must reproduce.
 
     python3 tests/upgrade/capture_reaper.py --project saved-with-0.22.87.rpp \
@@ -95,8 +96,8 @@ def main():
     if not rate or int(rate.group(1)) != reference['rate']:
         sys.exit(f"the project is not at {args.reference}'s rate, {reference['rate']} Hz")
     channels = re.findall(r'\n\s*NCHAN (\d+)', kept[: kept.find('<VST "VST3: Convolver')])
-    if not channels or int(channels[-1]) != max(reference['inputs'], reference['outputs']):
-        sys.exit(f"Convolver's track does not have the channels {args.reference} uses")
+    if not channels or int(channels[-1]) < max(reference['inputs'], reference['outputs']):
+        sys.exit(f"Convolver's track has fewer channels than {args.reference} uses")
     name, chosen = settings(states[0])
     stem = args.project.stem
     case = {
