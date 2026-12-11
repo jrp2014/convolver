@@ -17,22 +17,22 @@ constexpr CGFloat unit_field = layout::unit_width;
 - (NSString*)name {
     switch (_kind) {
     case ConvolverSettingKind::gain:
-        return @"Gain";
+        return @(words::gain);
     case ConvolverSettingKind::gainMode:
-        return @"Gain mode";
+        return @(words::gain_mode);
     case ConvolverSettingKind::mix:
-        return @"Mix";
+        return @(words::mix);
     case ConvolverSettingKind::latency:
-        return @"Latency";
+        return @(words::latency);
     case ConvolverSettingKind::bypass:
-        return @"Bypass";
+        return @(words::bypass);
     }
 }
 - (NSString*)unit {
     if (_kind == ConvolverSettingKind::gain)
-        return @" dB";
+        return @(words::gain_unit);
     if (_kind == ConvolverSettingKind::mix)
-        return @"% wet";
+        return @(words::mix_unit);
     return @"";
 }
 @end
@@ -45,9 +45,9 @@ constexpr CGFloat unit_field = layout::unit_width;
     NSArray<CONVOLVER_SETTING*>* settings_;
     NSArray<NSControl*>* controls_; // Each setting's slider or menu, in settings_ order.
     void (^chosen_)(void);
+    // PLUG-92: the open edit and the typed box, as the Windows window keeps them.
+    std::optional<SettingEdits> edits_;
     NSInteger dragging_;    // The slider the user is dragging, or -1.
-    NSInteger typed_;       // The box whose text the user has changed, or -1.
-    NSInteger gesture_;     // The setting whose edit is open (its begin called), or -1.
     NSInteger resetting_;   // PLUG-56: the slider an Option-click is resetting, or -1.
     int sampleRate_;        // The host's, for the Latency row; 0 before it starts.
     BOOL latencyWaits_;     // The chosen Latency is not in use yet.
@@ -64,9 +64,24 @@ constexpr CGFloat unit_field = layout::unit_width;
         return nil;
     settings_ = [settings copy];
     chosen_ = [chosen copy];
+    // The settings' own blocks, not self, so the rows hold no cycle.
+    NSArray<CONVOLVER_SETTING*>* edited = settings_;
+    edits_.emplace(SettingEdits::Host{[edited](std::size_t i) {
+                                          ConvolverSettingGesture begin = edited[i].beginEdit;
+                                          if (begin)
+                                              begin();
+                                      },
+                                      [edited](std::size_t i) {
+                                          ConvolverSettingGesture end = edited[i].endEdit;
+                                          if (end)
+                                              end();
+                                      },
+                                      [edited](std::size_t i, double value) {
+                                          ConvolverSettingSetter set = edited[i].writeValue;
+                                          if (set)
+                                              set(value);
+                                      }});
     dragging_ = -1;
-    typed_ = -1;
-    gesture_ = -1;
     resetting_ = -1;
     joined_ = NSNotFound;
     NSMutableArray<NSView*>* rows = [NSMutableArray array];
@@ -143,8 +158,8 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // Words under the ends (Mix: Dry and Wet, as reverbs label it).
                 NSTextField* left = label([NSFont systemFontOfSize:10], secondary_text());
                 NSTextField* right = label([NSFont systemFontOfSize:10], secondary_text());
-                left.stringValue = @"Dry";
-                right.stringValue = @"Wet";
+                left.stringValue = @(words::dry);
+                right.stringValue = @(words::wet);
                 right.alignment = NSTextAlignmentRight;
                 left.selectable = right.selectable = NO;
                 NSStackView* ends =
@@ -268,32 +283,15 @@ constexpr CGFloat unit_field = layout::unit_width;
     // Return commits the text but leaves the field editor focused. Protect
     // only an unfinished edit, and leave the selection alone on idle reads.
     NSTextField* field = _values[i];
-    if (typed_ == static_cast<NSInteger>(i) && !field.currentEditor)
-        typed_ = -1; // AppKit can abort the edit without sending the field's action.
-    if (typed_ != static_cast<NSInteger>(i) && ![field.stringValue isEqualToString:number])
+    if (!field.currentEditor)
+        edits_->drop_typing(i); // AppKit can abort the edit without sending the field's action.
+    if (!edits_->typed(i) && ![field.stringValue isEqualToString:number])
         field.stringValue = number;
     controls_[i].accessibilityValueDescription = [number stringByAppendingString:settings_[i].unit];
 }
 
-// Opens an edit of setting `i` (ending any other), and ends the open one.
-- (void)beginGesture:(NSUInteger)i {
-    if (gesture_ == static_cast<NSInteger>(i))
-        return;
-    [self endGesture];
-    gesture_ = static_cast<NSInteger>(i);
-    ConvolverSettingGesture begin = settings_[i].beginEdit;
-    if (begin)
-        begin();
-}
-
 - (void)endGesture {
-    if (gesture_ < 0)
-        return;
-    const auto i = static_cast<NSUInteger>(gesture_);
-    gesture_ = -1;
-    ConvolverSettingGesture end = settings_[i].endEdit;
-    if (end)
-        end();
+    edits_->close();
 }
 
 - (void)dealloc {
@@ -303,14 +301,7 @@ constexpr CGFloat unit_field = layout::unit_width;
 // Passes `value` for setting `i` to the host and shows it: inside the open
 // edit of a drag, or as an edit of its own.
 - (void)set:(double)value at:(NSUInteger)i {
-    const BOOL own = gesture_ != static_cast<NSInteger>(i);
-    if (own)
-        [self beginGesture:i];
-    ConvolverSettingSetter set = settings_[i].writeValue;
-    if (set)
-        set(value);
-    if (own)
-        [self endGesture];
+    edits_->set(i, value);
     [self show:value at:i];
 }
 
@@ -319,8 +310,7 @@ constexpr CGFloat unit_field = layout::unit_width;
 // GarageBand run of 1 November 2026: Option-click reset Gain, then leaving
 // the field restored the typed -3.5). Typing in the other box stays.
 - (void)dropTyping:(NSUInteger)i {
-    if (typed_ == static_cast<NSInteger>(i))
-        typed_ = -1;
+    edits_->drop_typing(i);
     NSTextField* field = _values[i];
     if (field.currentEditor)
         [field abortEditing];
@@ -330,9 +320,10 @@ constexpr CGFloat unit_field = layout::unit_width;
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;
     const double initial = settings_[i].initialValue;
-    [self dropTyping:i];
+    [self dropTyping:i]; // Its field editor too.
     controls_[i].doubleValue = [self position:initial at:i];
-    [self set:initial at:i];
+    edits_->reset(i, initial);
+    [self show:initial at:i];
 }
 
 // The user chose from a menu: the format passes the item's index to the host.
@@ -391,17 +382,19 @@ constexpr CGFloat unit_field = layout::unit_width;
         type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged ? slider.tag : -1;
     // A drag is one edit, from the mouse going down to it coming up.
     if (mouse && type != NSEventTypeLeftMouseUp)
-        [self beginGesture:i];
+        edits_->begin(i);
     [self dropTyping:i];
     [self set:[self sliderValue:i] at:i];
-    if (type == NSEventTypeLeftMouseUp && gesture_ == slider.tag)
+    if (type == NSEventTypeLeftMouseUp && edits_->open(i))
         [self endGesture];
 }
 
 // AppKit sends this at the user's first change to a box's text, not when
 // the box gets focus.
 - (void)controlTextDidBeginEditing:(NSNotification*)note {
-    typed_ = static_cast<NSControl*>(note.object).tag;
+    const NSInteger tag = static_cast<NSControl*>(note.object).tag;
+    if (tag >= 0)
+        edits_->typing(static_cast<NSUInteger>(tag));
 }
 
 // Return or leaving a box: text the user changed sets the setting, within
@@ -414,22 +407,17 @@ constexpr CGFloat unit_field = layout::unit_width;
     if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
         return;
     auto* slider = static_cast<NSSlider*>(controls_[i]);
-    const double minimum = settings_[i].minimum;
-    const double maximum = settings_[i].maximum;
-    if (typed_ == value.tag) {
-        typed_ = -1;
-        // A decimal comma reads as a point ("-6,5") and a unit typed after the
-        // number ("-6 dB") is ignored, whatever the host's locale (the shared
-        // window model, portable/window_model.hpp).
-        const char* chars = value.stringValue.UTF8String;
-        const auto number =
-            chars ? convolver::view::typed_value(chars, minimum, maximum) : std::nullopt;
-        if (!number) {
-            NSBeep();
-        } else {
-            slider.doubleValue = [self position:*number at:i];
-            [self set:*number at:i];
-        }
+    // A decimal comma reads as a point ("-6,5") and a unit typed after the
+    // number ("-6 dB") is ignored, whatever the host's locale (the shared
+    // window model, portable/window_model.hpp).
+    const char* chars = value.stringValue.UTF8String;
+    const auto typed =
+        edits_->commit(i, chars ? chars : "", settings_[i].minimum, settings_[i].maximum);
+    if (typed.outcome == SettingEdits::Typed::Outcome::refused) {
+        NSBeep();
+    } else if (typed.outcome == SettingEdits::Typed::Outcome::set) {
+        slider.doubleValue = [self position:typed.value at:i];
+        [self show:typed.value at:i];
     }
     value.stringValue = [self number:[self sliderValue:i] of:settings_[i]];
 }
@@ -469,8 +457,7 @@ constexpr CGFloat unit_field = layout::unit_width;
         ConvolverSettingGetter get = settings_[i].readValue;
         const double value = get ? get() : NAN;
         if (std::isnan(value)) {
-            if (typed_ == static_cast<NSInteger>(i))
-                typed_ = -1; // Disabling the box ends its editing unread.
+            edits_->drop_typing(i); // Disabling the box ends its editing unread.
             controls_[i].enabled = NO;
             _values[i].enabled = NO;
             _values[i].stringValue = @"";
@@ -482,9 +469,8 @@ constexpr CGFloat unit_field = layout::unit_width;
             // Gain setting itself is kept for Manual.
             if (dragging)
                 dragging_ = -1;
-            if (gesture_ == static_cast<NSInteger>(i))
-                [self endGesture];
-            [self dropTyping:i];
+            edits_->hold(i);
+            [self dropTyping:i]; // Its field editor too.
             controls_[i].enabled = NO;
             _values[i].enabled = NO;
             _values[i].stringValue = gainPlayed_ ? gainPlayed_ : @"";

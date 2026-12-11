@@ -358,6 +358,57 @@ std::optional<double> typed_value(std::string_view text, double minimum, double 
     return std::clamp(number, minimum, maximum);
 }
 
+void SettingEdits::begin(std::size_t i) {
+    if (open_ == i)
+        return;
+    close();
+    open_ = i;
+    if (host_.begin)
+        host_.begin(i);
+}
+
+void SettingEdits::close() {
+    if (open_ == none)
+        return;
+    const std::size_t i = open_;
+    open_ = none; // Before the host hears of it, which may call back.
+    if (host_.end)
+        host_.end(i);
+}
+
+void SettingEdits::set(std::size_t i, double value) {
+    const bool own = open_ != i;
+    if (own)
+        begin(i);
+    if (host_.write)
+        host_.write(i, value);
+    if (own)
+        close();
+}
+
+void SettingEdits::reset(std::size_t i, double initial) {
+    drop_typing(i);
+    set(i, initial);
+}
+
+void SettingEdits::hold(std::size_t i) {
+    if (open_ == i)
+        close();
+    drop_typing(i);
+}
+
+SettingEdits::Typed SettingEdits::commit(std::size_t i, std::string_view text, double minimum,
+                                         double maximum) {
+    if (typed_ != i)
+        return {};
+    typed_ = none;
+    const auto value = typed_value(text, minimum, maximum);
+    if (!value)
+        return {Typed::Outcome::refused, 0};
+    set(i, *value);
+    return {Typed::Outcome::set, *value};
+}
+
 std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
     std::vector<RecentEntry> entries;
     for (const auto& file : files) {
