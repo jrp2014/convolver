@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Selene's standard library for the ReaScripts in scripts/reaper/ and
 # scripts/benchmarks/reaverb.lua (CI-93). REAPER runs Lua 5.4, but Selene's
-# crates.io build reads only Lua 5.1, so this starts from Lua 5.1 and takes
-# away what Lua 5.4 no longer has; the scripts keep to Lua 5.1's syntax.
+# crates.io build reads only Lua 5.1, so this starts from Lua 5.1, adds what
+# Lua 5.3 brought and takes away what Lua 5.4 no longer has; the scripts keep
+# to Lua 5.1's syntax.
 ---
 base: lua51
 globals:
@@ -54,6 +55,23 @@ globals:
   tick:
     any: true
   play_briefly:
+    any: true
+  # Added in Lua 5.3, which both REAPER and Ardour have.
+  table.unpack:
+    any: true
+  table.move:
+    any: true
+  math.type:
+    any: true
+  math.tointeger:
+    any: true
+  math.ult:
+    any: true
+  math.maxinteger:
+    property: read-only
+  math.mininteger:
+    property: read-only
+  utf8:
     any: true
   # Gone since Lua 5.2 or 5.3.
   getfenv:

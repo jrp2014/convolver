@@ -7,8 +7,8 @@
   Selene 0.33.0. `reaper_check.py`'s ReaScripts moved out of Python strings
   into `scripts/reaper/` (`common.lua` and one file for each stage), which
   the script reads from beside itself and the Mac smoke test downloads with
-  it; the scripts it writes for REAPER are unchanged apart from the fixes
-  Selene asked for: an unused pair of arguments and two names that hid
+  it; the scripts it writes for REAPER are unchanged apart from two licence
+  comment lines and the fixes Selene asked for: an unused pair of arguments and two names that hid
   others. Selene's crates.io build reads only Lua 5.1's syntax, so the
   REAPER scripts test the play state with `% 2` instead of `& 1`. See
   [lint checks](../CONTRIBUTING.md#lint-checks).

@@ -219,7 +219,7 @@ class LuaLint(unittest.TestCase):
         for match in re.finditer(r'^local (?:function )?(\w+(?:, \w+)*)', common, re.MULTILINE):
             defined.update(name.strip() for name in match.group(1).split(','))
         std = (ROOT / 'scripts' / 'reaper' / 'reaper.yml').read_text(encoding='utf-8')
-        listed = std.split('# What common.lua defines', 1)[1].split('# Gone since', 1)[0]
+        listed = std.split('# What common.lua defines', 1)[1].split('# Added in Lua 5.3', 1)[0]
         self.assertEqual(set(re.findall(r'^  (\w+):$', listed, re.MULTILINE)), defined)
 
 
