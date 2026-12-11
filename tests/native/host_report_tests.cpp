@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <cfenv>
 #include <cstdint>
 #include <cstdio>
@@ -1185,11 +1186,36 @@ void diagnostics() {
     // At most the last lines asked for.
     for (int i = 0; i < 50; ++i)
         host_log("Test #7", "line " + std::to_string(i));
+    // The reader asks for 64 KiB. A shorter file (including one shortened
+    // after seeking) ends in ordinary EOF, even with an earlier system error.
+    errno = EACCES;
     const auto recent = host_log_recent("Test #7", 5);
     require(contains(recent, ": line 49\n") && contains(recent, ": line 45\n") &&
                 !contains(recent, ": line 44\n"),
             "recent lines:\n" + recent);
+    {
+        // Another instance can still have the log open for writing.
+        std::ofstream writer(path, std::ios::binary | std::ios::app);
+        writer << "another instance\n" << std::flush;
+        require(writer && host_log_recent("Test #7", 5) == recent,
+                "copying diagnostics failed with a concurrent log writer");
+    }
+    std::filesystem::resize_file(path, 0);
+    errno = EACCES;
+    require(host_log_recent("Test #7").empty(), "a truncated log was reported as unreadable");
+    {
+        std::ofstream prefix(path, std::ios::binary);
+        prefix << std::string(70000, 'x') << '\n';
+    }
+    host_log("Test #7", "after truncation");
+    require(contains(host_log_recent("Test #7"), ": after truncation\n"),
+            "a log larger than the read limit lost its last line");
 #ifndef _WIN32
+    // Opening a directory can succeed. A failed seek or read must not be
+    // confused with an empty file.
+    set_log_variable(folder.string());
+    require(contains(host_log_recent("Test #7"), "Could not read the Convolver log"),
+            "a log read failure was reported as ordinary EOF");
     // A loop makes open fail even when the test runs with elevated privileges.
     const auto loop = folder / "log-loop";
     std::filesystem::create_symlink(loop.filename(), loop);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_log.hpp"
+#include "bounded_read.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "host_common.hpp"
@@ -27,6 +28,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <share.h>
 #include <windows.h>
 #else
 #include <errno.h>  // program_invocation_short_name (glibc)
@@ -647,32 +649,42 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
         const auto unreadable = [](const std::error_code& error) {
             return "Could not read the Convolver log" + detail::system_detail(error) + ".\n";
         };
+        // Keep the same open file across rotation and allow other instances
+        // to append while copying. On Windows long is only 32 bits.
         errno = 0;
-        std::ifstream in(path, std::ios::binary);
+#ifdef _WIN32
+        detail::InputFile in(_wfsopen(path.c_str(), L"rb", _SH_DENYNO));
+        const auto seek = _fseeki64;
+        const auto tell = _ftelli64;
+#else
+        detail::InputFile in(std::fopen(path.c_str(), "rb"));
+        const auto seek = std::fseek;
+        const auto tell = std::ftell;
+#endif
         if (!in) {
             const auto error = detail::file_error();
             if (error == std::errc::no_such_file_or_directory)
                 return {};
             return unreadable(error);
         }
-        constexpr std::streamoff largest_read = 64 * 1024;
-        in.seekg(0, std::ios::end);
-        const auto size = static_cast<std::streamoff>(in.tellg());
-        if (size < 0 || !in)
-            return unreadable(detail::file_error());
-        const auto start = size > largest_read ? size - largest_read : 0;
-        in.seekg(start);
-        if (!in)
-            return unreadable(detail::file_error());
-        std::string text(static_cast<std::size_t>(size - start), '\0');
-        // A log rotated or cut short by another process since tellg() is a
-        // short read at the end of the file, not a failure: keep what was
-        // read. Only a read the stream calls bad is one (DIAG-32).
         errno = 0;
-        in.read(text.data(), static_cast<std::streamsize>(text.size()));
-        if (in.bad())
+        if (seek(in.get(), 0, SEEK_END) != 0)
             return unreadable(detail::file_error());
-        text.resize(static_cast<std::size_t>(in.gcount()));
+        const auto size = tell(in.get());
+        if (size < 0)
+            return unreadable(detail::file_error());
+        constexpr long largest_read = 64 * 1024;
+        const auto start = size > largest_read ? size - largest_read : 0;
+        if (seek(in.get(), start, SEEK_SET) != 0)
+            return unreadable(detail::file_error());
+        // A short read is normal, including when another process truncates
+        // the file. Only ferror signals a failed read, even on a partial chunk.
+        std::string text(largest_read, '\0');
+        errno = 0;
+        const auto count = std::fread(text.data(), 1, text.size(), in.get());
+        if (const auto reason = detail::read_status(in.get()))
+            return unreadable(reason);
+        text.resize(count);
         // Every line names its format and process: "... Convolver <version>
         // <format> in <program> (process <id>): <message>", or without " in
         // <program>" where there is none.
