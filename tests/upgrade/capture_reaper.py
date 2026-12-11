@@ -6,11 +6,15 @@ REAPER project that a person saved with the release's own VST3 plug-in and
 the release's Linux package unpacked. The project is copied into the
 release's folder as `reaper/NAME.rpp`, with each media file's path cut to its
 file name (a path on the person's computer says nothing about Convolver).
+Nothing else is changed: a preset's path in PRESETNAME and in REAPER's
+program-name chunk stays, since cutting it would change the block.
 Its Convolver state is taken out as run_upgrade.py takes it, restored by the
 release's own VST3 plug-in, which `convolver_vst3_render` loads from the
 package as a host does, and rendered from the folder's input at the
-project's rate and channel counts: that render is the expected audio later
-builds must reproduce.
+reference case's rate and channel counts. The project must match them: its
+SAMPLERATE is the case's rate, and the NCHAN of the track that holds
+Convolver is the larger of the case's channel counts. That render is the
+expected audio later builds must reproduce.
 
     python3 tests/upgrade/capture_reaper.py --project saved-with-0.22.87.rpp \
         --version 0.22.87 --package DIR --zip Convolver-0.22.87-linux-x86_64.zip \
@@ -83,10 +87,16 @@ def main():
     original = args.project.read_bytes()
     project = original.decode('utf-8')
     host = re.match(r'<REAPER_PROJECT \S+ "([^"]+)"', project)
-    kept = re.sub(r'(\n\s*FILE ")([^"\n]*/)([^"/\n]+")', r'\1\3', project)
+    kept = re.sub(r'(\n\s*FILE ")([^"\n]*[/\\])([^"/\\\n]+")', r'\1\3', project)
     states = run_upgrade.reaper_states(kept)
     if len(states) != 1:
         sys.exit(f'the project holds {len(states)} Convolver states; this script keeps a project with one')
+    rate = re.search(r'\n\s*SAMPLERATE (\d+)', kept)
+    if not rate or int(rate.group(1)) != reference['rate']:
+        sys.exit(f"the project is not at {args.reference}'s rate, {reference['rate']} Hz")
+    channels = re.findall(r'\n\s*NCHAN (\d+)', kept[: kept.find('<VST "VST3: Convolver')])
+    if not channels or int(channels[-1]) != max(reference['inputs'], reference['outputs']):
+        sys.exit(f"Convolver's track does not have the channels {args.reference} uses")
     name, chosen = settings(states[0])
     stem = args.project.stem
     case = {

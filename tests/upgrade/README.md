@@ -17,8 +17,8 @@ python3 tests/upgrade/run_upgrade.py --vst3-render build-vst3/plugins/vst3/convo
 
 CTest runs them as `upgrade.cli` (whenever the CLI is built),
 `vst3.upgrade` (in VST3 builds that load the bundle, the same condition as
-`vst3.validator`; it checks the REAPER projects too) and `lv2.upgrade` (in LV2 builds with tests, which build
-the CLI too). By hand, the LV2 check is:
+`vst3.validator`; it checks the REAPER projects too) and `lv2.upgrade` (in
+LV2 builds with tests, which build the CLI too). By hand, the LV2 check is:
 
 ```sh
 python3 tests/upgrade/run_upgrade.py --lv2-render build/.../convolver_lv2_render \
@@ -253,7 +253,10 @@ release's; the message says so.
 
 ## Not yet kept
 
-- REAPER projects from releases other than 0.22.87.
+- REAPER projects from releases other than 0.22.87. jrp's Mac kept a
+  project saved with 0.23.2 (reopened in 1.0.0's smoke test) and one saved
+  with 1.0.0 (reopened in 1.2.7's): either can be kept with
+  `capture_reaper.py` once he sends it.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,

@@ -12,6 +12,7 @@ render is shared only between checks given the same files (CI-78). They run
 in pre-commit.
 """
 
+import base64
 import contextlib
 import importlib.util
 import io
@@ -311,6 +312,32 @@ class ReaperProject(unittest.TestCase):
         for name, damaged in damages.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 run_upgrade.reaper_states(damaged)
+
+    def test_chunks_that_end_in_padding_are_read(self):
+        # REAPER encodes its header, the plug-in's states and the program's
+        # name as three base64 chunks, each padded on its own and starting a
+        # line. The kept project's states happen to need no padding; a state
+        # 1 or 2 bytes longer does, which reading the lines as one stream
+        # refuses.
+        project = self.project()
+        state = run_upgrade.reaper_states(project)[0]
+        lines = project.splitlines()
+        first = next(i for i, line in enumerate(lines) if line.strip().startswith('<VST')) + 1
+        last = next(i for i in range(first + 1, len(lines)) if len(lines[i].strip()) < 128)
+        indent = lines[first][: len(lines[first]) - len(lines[first].lstrip())]
+        header = bytearray(base64.b64decode(lines[first].strip()))
+        body = b''.join(base64.b64decode(line.strip()) for line in lines[first + 1 : last + 1])
+        self.assertEqual(struct.unpack_from('<I', header, len(header) - 12)[0], len(body))
+        for extra in (1, 2):
+            with self.subTest(extra=extra):
+                longer = body + bytes(extra)
+                struct.pack_into('<I', header, len(header) - 12, len(longer))
+                text = base64.b64encode(longer).decode('ascii')
+                self.assertTrue(text.endswith('='))
+                wrapped = [indent + text[i : i + 128] for i in range(0, len(text), 128)]
+                head = indent + base64.b64encode(bytes(header)).decode('ascii')
+                padded = '\n'.join([*lines[:first], head, *wrapped, *lines[last + 1 :]])
+                self.assertEqual(run_upgrade.reaper_states(padded), [state])
 
     def test_the_preset_holds_the_state_as_its_component(self):
         state = run_upgrade.reaper_states(self.project())[0]

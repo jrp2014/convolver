@@ -23,9 +23,9 @@ A folder's lv2.json, where a release shipped the LV2 plug-in, lists LV2
 state that release saved through lilv; each is restored as a host reopens a
 session, ports included, and must reproduce the release's own render.
 A folder's reaper.json lists REAPER projects saved with the release; each
-project's Convolver state is taken out of it, restored through this build's
-VST3 plug-in as REAPER restores it, and must reproduce the release's own
-render of that state (vst3 checks).
+project's Convolver component state is taken out of it, wrapped in a
+.vstpreset and restored through this build's VST3 plug-in, and must
+reproduce the release's own render of that state (vst3 checks).
 A folder's au.json lists the ClassInfo the release's Audio Unit saved; on
 macOS, with this build's unit installed for the user, avaudioengine_render
 (the Audio Unit tests' AVAudioEngine host, built with `xcrun swiftc`)
@@ -349,9 +349,11 @@ def reaper_states(project):
     """Each Convolver VST3 component state in a REAPER project's text, in order.
 
     REAPER keeps a VST3 plug-in's state as base64 lines inside its <VST
-    block: REAPER's header (the plug-in's number from the <VST line, then
-    REAPER_VST3_MAGIC and the pin mappings), then the plug-in's component and
-    controller states, each after REAPER's own size words. The component
+    block, in three chunks each encoded and padded on its own and each
+    starting a line: REAPER's header (the plug-in's number from the <VST
+    line, then REAPER_VST3_MAGIC and the pin mappings), the plug-in's
+    component and controller states, each after REAPER's own size words, and
+    the program's name. So each line is decoded on its own. The component
     state is what the processor's getState() wrote: a 4-byte length and the
     CNVS state it counts (the VST3 adapter's write_state()). It is found by that
     length and magic after REAPER's header, and REAPER's size for it, the
@@ -372,7 +374,9 @@ def reaper_states(project):
             if body.strip() == '>':
                 break
             text.append(body.strip())
-        states.append(reaper_component(base64.b64decode(''.join(text), validate=True), int(ids.group(1)), at + 1))
+        states.append(
+            reaper_component(b''.join(base64.b64decode(t, validate=True) for t in text), int(ids.group(1)), at + 1)
+        )
     return states
 
 
