@@ -71,6 +71,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
+| **DIAG-32** | Keep file and host errors in diagnostics, then check the advice in GarageBand | Reports can currently lose the cause or claim success |
 | **AU-22** | jrp's GarageBand check of a filter chosen from Downloads, now that the window uses the file's security scope | A common journey that fails today; needs a GarageBand check |
 | **REL-43** | jrp opens the 1.2.7 installer again and reads its notice, to tell a cached read from a one-off | The notice tells a user what is installed; a minute on jrp's Mac |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
