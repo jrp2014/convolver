@@ -12,9 +12,11 @@ only they are checked, in the commits since COMMIT (a pull request in CI).
 import argparse
 import ast
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import GitError, git
 
 # Dated records and preserved copies: never rewritten, so not held to these rules.
 RECORDS = ('historical/', 'docs/historical/', 'docs/archive/', 'docs/review-2026-10/')
@@ -135,22 +137,12 @@ LARGE_FILES_HELP = 'docs/develop/workflow.md#large-files'
 def repository_files(root):
     """Tracked and untracked-but-not-ignored files, relative to root."""
     try:
-        top = (
-            subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=root, capture_output=True, check=True)
-            .stdout.decode()
-            .strip()
-        )
-        if Path(top).resolve() != root.resolve():
+        if not git_top_level(root):
             raise OSError('not the top of a Git work tree')
-        listed = subprocess.run(
-            ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'],
-            cwd=root,
-            capture_output=True,
-            check=True,
-        ).stdout.decode('utf-8')
-        names = [name for name in listed.split('\0') if name]
+        listed = git('ls-files', '--cached', '--others', '--exclude-standard', '-z', cwd=root, binary=True)
+        names = [name for name in listed.decode('utf-8').split('\0') if name]
         return sorted(name for name in names if (root / name).exists())
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, GitError):
         skip = {'.git', 'build'}
         return sorted(
             str(path.relative_to(root)).replace('\\', '/')
@@ -573,19 +565,21 @@ def check_cli_options(root, files, errors):
                 errors.append(f'{" or ".join(present)}: none describes {tool} {option}')
 
 
-def git(root, *args, input_lines=None):
-    """Run git in root with the caller's environment (a commit hook's index
-    included) and return its standard output as bytes."""
-    given = ''.join(line + '\n' for line in input_lines).encode() if input_lines is not None else None
-    return subprocess.run(['git', *args], cwd=root, input=given, capture_output=True, check=True).stdout
-
-
 def git_top_level(root):
     try:
-        top = git(root, 'rev-parse', '--show-toplevel').decode().strip()
-    except (OSError, subprocess.CalledProcessError):
+        top = git('rev-parse', '--show-toplevel', cwd=root, binary=True).decode().strip()
+    except (OSError, GitError):
         return False
     return Path(top).resolve() == root.resolve()
+
+
+def resolves(root, ref):
+    """Whether ref names a commit in the repository at root."""
+    try:
+        git('rev-parse', '--verify', '--quiet', ref, cwd=root)
+    except GitError:
+        return False
+    return True
 
 
 def changed_blobs(root, base):
@@ -597,18 +591,12 @@ def changed_blobs(root, base):
         compare = [base, 'HEAD']
         known_trees = [base]
     else:
-        has_head = subprocess.run(
-            ['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], cwd=root, capture_output=True, check=False
-        )
-        compare = ['--cached', 'HEAD' if has_head.returncode == 0 else EMPTY_TREE]
+        compare = ['--cached', 'HEAD' if resolves(root, 'HEAD') else EMPTY_TREE]
         known_trees = [compare[1]]
-        merging = subprocess.run(
-            ['git', 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], cwd=root, capture_output=True, check=False
-        )
-        if merging.returncode == 0:
+        if resolves(root, 'MERGE_HEAD'):
             known_trees.append('MERGE_HEAD')
     common = ['diff', '--no-ext-diff', '--no-textconv', '-M', '-z', *compare]
-    raw = git(root, *common, '--raw', '--abbrev=40').decode('utf-8', 'surrogateescape').split('\0')
+    raw = git(*common, '--raw', '--abbrev=40', cwd=root, binary=True).decode('utf-8', 'surrogateescape').split('\0')
     changes = []
     index = 0
     while index < len(raw) - 1:
@@ -626,14 +614,16 @@ def changed_blobs(root, base):
         changes.append((path, meta[2], meta[3]))
     known = set()
     for tree in known_trees:
-        for entry in git(root, 'ls-tree', '-r', '-z', tree).decode('utf-8', 'surrogateescape').split('\0'):
+        for entry in (
+            git('ls-tree', '-r', '-z', tree, cwd=root, binary=True).decode('utf-8', 'surrogateescape').split('\0')
+        ):
             fields = entry.split('\t', 1)[0].split()
             if len(fields) == 3 and fields[1] == 'blob':
                 known.add(fields[2])
     changes = [(path, old, new) for path, old, new in changes if new not in known]
     if not changes:
         return []
-    numstat = git(root, *common, '--numstat').decode('utf-8', 'surrogateescape').split('\0')
+    numstat = git(*common, '--numstat', cwd=root, binary=True).decode('utf-8', 'surrogateescape').split('\0')
     binary = set()
     index = 0
     while index < len(numstat) - 1:
@@ -647,7 +637,11 @@ def changed_blobs(root, base):
     zero = '0' * 40
     blobs = sorted({blob for _, old, new in changes for blob in (old, new) if blob != zero})
     sizes = {}
-    for line in git(root, 'cat-file', '--batch-check', input_lines=blobs).decode().splitlines():
+    for line in (
+        git('cat-file', '--batch-check', cwd=root, input_text=''.join(blob + '\n' for blob in blobs), binary=True)
+        .decode()
+        .splitlines()
+    ):
         parts = line.split()
         if len(parts) == 3 and parts[1] == 'blob':
             sizes[parts[0]] = int(parts[2])
@@ -658,7 +652,7 @@ def large_fixtures(root, paths, base):
     """The paths marked as deliberate large fixtures in .gitattributes (the
     staged copy when checking the index, the work tree's with a base)."""
     args = ['check-attr', '-z', *([] if base else ['--cached']), LARGE_FIXTURE_ATTRIBUTE, '--', *paths]
-    fields = git(root, *args).decode('utf-8', 'surrogateescape').split('\0')
+    fields = git(*args, cwd=root, binary=True).decode('utf-8', 'surrogateescape').split('\0')
     return {fields[i] for i in range(0, len(fields) - 2, 3) if fields[i + 2] not in ('unspecified', 'unset')}
 
 
@@ -693,9 +687,8 @@ def check_large_files(root, base, errors):
         if not flagged:
             return
         deliberate = large_fixtures(root, [path for path, _, _ in flagged], base)
-    except subprocess.CalledProcessError as error:
-        detail = error.stderr.decode(errors='replace').strip()
-        errors.append(f'large files: git failed ({detail}); cannot check what this change adds')
+    except GitError as error:
+        errors.append(f'large files: {error}; cannot check what this change adds')
         return
     for path, old, new in flagged:
         if path in deliberate:

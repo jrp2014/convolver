@@ -41,7 +41,6 @@ import argparse
 import array
 import datetime as dt
 import functools
-import hashlib
 import math
 import platform
 import plistlib
@@ -52,6 +51,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import sha256
 
 RATE = 48000
 EXAMPLE = Path('examples/first-use/stereo')
@@ -859,14 +861,6 @@ def compare(cli, render, expected, *, timeout=None):
     )
     output = (finished.stdout + finished.stderr).strip()
     return {'match': finished.returncode == 0, 'output': output, 'status': finished.returncode}
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as file:
-        for block in iter(lambda: file.read(1 << 20), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def command_output(command):

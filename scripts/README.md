@@ -49,3 +49,9 @@ tag's full CI (`tag_ci.py`) and prepare a draft release. They are
 described where they are used: [building from source](../docs/develop/build.md)
 and [releasing](../docs/develop/releasing.md). Their tests are in
 [`tests/release/`](../tests/release/).
+
+## Shared code
+
+| Module | What it holds | Test |
+| --- | --- | --- |
+| [`helpers.py`](helpers.py) | What several scripts here, in `release/` and in `maintenance/` need: running `git` with one kind of error, reading GitHub's REST API, a file's SHA-256 and reading a `MAJOR.MINOR.PATCH` version. A script imports it after putting `scripts/` first on `sys.path` from its own location, as its opening comment shows | `tests/helpers_tests.py` |

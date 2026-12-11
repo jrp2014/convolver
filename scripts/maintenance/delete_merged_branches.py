@@ -32,21 +32,14 @@ import datetime as dt
 import json
 import os
 import re
-import subprocess
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 
-API = 'https://api.github.com'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from helpers import GitError, git, github
+
 MAX_PAGES = 50
-
-
-def git(*args, check=True):
-    result = subprocess.run(['git', *args], text=True, capture_output=True, check=False)
-    if check and result.returncode != 0:
-        raise SystemExit(f'git {" ".join(args)} failed: {result.stderr.strip()}')
-    return result
 
 
 def repo_slug(url):
@@ -56,7 +49,7 @@ def repo_slug(url):
 
 
 def remote_branches():
-    out = git('for-each-ref', '--format=%(refname:strip=3) %(objectname)', 'refs/remotes/origin').stdout
+    out = git('for-each-ref', '--format=%(refname:strip=3) %(objectname)', 'refs/remotes/origin')
     branches = {}
     for line in out.splitlines():
         name, sha = line.split(' ', 1)
@@ -69,13 +62,13 @@ def checked_out_upstreams():
     """Map an origin branch to the local branches and worktrees that pull from it."""
     fmt = '%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)'
     upstreams = {}
-    for line in git('for-each-ref', f'--format={fmt}', 'refs/heads').stdout.splitlines():
+    for line in git('for-each-ref', f'--format={fmt}', 'refs/heads').splitlines():
         ref, remote, upstream = line.split('\t')
         if remote == 'origin' and upstream.startswith('refs/heads/'):
             upstreams[ref] = upstream[len('refs/heads/') :]
 
     checkouts = {}
-    for record in git('worktree', 'list', '--porcelain', '-z').stdout.split('\0\0'):
+    for record in git('worktree', 'list', '--porcelain', '-z').split('\0\0'):
         fields = dict(field.split(' ', 1) for field in record.split('\0') if ' ' in field)
         ref = fields.get('branch')
         if ref in upstreams and 'prunable' not in fields:
@@ -84,13 +77,8 @@ def checked_out_upstreams():
 
 
 def api(path):
-    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
-    request = urllib.request.Request(f'{API}{path}', headers={'Accept': 'application/vnd.github+json'})  # noqa: S310
-    if token:
-        request.add_header('Authorization', f'Bearer {token}')
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-            return json.load(response)
+        return github(path)
     except urllib.error.HTTPError as error:
         hint = ' (rate limit: set GITHUB_TOKEN or wait an hour)' if error.code in (403, 429) else ''
         raise SystemExit(f'GitHub answered {error.code} for {path}{hint}; nothing deleted') from None
@@ -182,7 +170,7 @@ def push_repository(slug):
 
     git push origin pushes to every remote.origin.pushurl, so each one is checked.
     """
-    urls = git('remote', 'get-url', '--push', '--all', 'origin').stdout.split()
+    urls = git('remote', 'get-url', '--push', '--all', 'origin').split()
     others = [url for url in urls if repo_slug(url) != slug]
     if not urls or others:
         raise SystemExit(
@@ -193,10 +181,9 @@ def push_repository(slug):
 
 
 def delete(name, sha, number, log):
-    pushed = git(
-        'push', '--quiet', 'origin', f'--force-with-lease=refs/heads/{name}:{sha}', f':refs/heads/{name}', check=False
-    )
-    if pushed.returncode != 0:
+    try:
+        git('push', '--quiet', 'origin', f'--force-with-lease=refs/heads/{name}:{sha}', f':refs/heads/{name}')
+    except GitError:
         print(f'  SKIPPED {name}: it moved since the check, or the push was refused')
         return False
     restore = f'git fetch origin pull/{number}/head && git push origin {sha}:refs/heads/{name}'
@@ -215,12 +202,19 @@ def main(argv=None):
         '--merged-heads', action='store_true', help='print each merged pull request: branch, head commit, number'
     )
     args = parser.parse_args(argv)
+    try:
+        return run(args)
+    except GitError as error:
+        raise SystemExit(str(error)) from None
 
-    top = git('rev-parse', '--show-toplevel', check=False)
-    if top.returncode != 0:
-        raise SystemExit('run this inside a clone of the repository')
-    os.chdir(top.stdout.strip())
-    fetch_url = git('remote', 'get-url', 'origin').stdout.strip()
+
+def run(args):
+    try:
+        top = git('rev-parse', '--show-toplevel')
+    except GitError:
+        raise SystemExit('run this inside a clone of the repository') from None
+    os.chdir(top.strip())
+    fetch_url = git('remote', 'get-url', 'origin').strip()
     slug = stand_in()['repository'] if stand_in() else repo_slug(fetch_url)
     if not slug:
         raise SystemExit('origin is not a GitHub repository')
@@ -262,13 +256,13 @@ def main(argv=None):
     elif not args.apply:
         print(f'Dry run: nothing deleted. Add --apply to delete {len(targets)} branch(es).')
     else:
-        log = Path(git('rev-parse', '--git-common-dir').stdout.strip()).resolve() / 'deleted-branches.log'
+        log = Path(git('rev-parse', '--git-common-dir').strip()).resolve() / 'deleted-branches.log'
         print(f'Deleting {len(targets)} branch(es):')
         done = sum(delete(n, branches[n], verdicts[n][1], log) for n in targets)
         print(f'\nDeleted {done}; restore commands appended to {log}')
         git('fetch', '--quiet', '--prune', 'origin')
 
-    gone = [line for line in git('branch', '-vv').stdout.splitlines() if ': gone]' in line]
+    gone = [line for line in git('branch', '-vv').splitlines() if ': gone]' in line]
     if gone:
         print(
             '\nLocal branches whose GitHub branch is gone (preview cleanup with scripts/maintenance/workspace.sh tidy):'

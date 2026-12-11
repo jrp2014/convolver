@@ -723,17 +723,16 @@ and the owner's decision its row names, and keeps its
   such a merge are counted, and jrp has the result to keep, widen or drop
   the scope.
 
-- [ ] **CI-93 — Script helpers written once.** What CI-79 left: the
-  scripts repeat their `git`, GitHub API, step-output, hashing and
-  version-parsing helpers (`check_repository.py`, `version_source.py`,
-  `release/upstream.py`, `maintenance/delete_merged_branches.py`,
-  `reaper_check.py`, `release/contract.py`, `maintenance/host_doctor.py`),
-  and `reaper_check.py` holds its REAPER Lua as Python strings, out of any
-  linter's reach. A shared module must import from `scripts/`,
-  `scripts/release/` and `scripts/maintenance/` alike, and checking the Lua
-  needs a Lua linter in pre-commit, a new tool for jrp to agree to.
-  **Done when** each helper has one home, each script's tests pass
-  unchanged, and the Lua lives in files a linter checks, if jrp agrees.
+- [ ] **CI-93 — Script helpers written once.** What CI-79 left. The
+  shared helpers are done: `git`, GitHub's REST API, a file's SHA-256 and
+  a `MAJOR.MINOR.PATCH` version each have one home,
+  [`scripts/helpers.py`](scripts/helpers.py), which the scripts in
+  `scripts/`, `scripts/release/` and `scripts/maintenance/` import.
+  **Remains:** `reaper_check.py` holds its REAPER Lua (about 640 lines) as
+  Python strings, out of any linter's reach, and the repository's `.lua`
+  files are not linted either; checking them needs a Lua linter in
+  pre-commit, a new tool for jrp to agree to. **Done when** the Lua lives
+  in files a linter checks, if jrp agrees, or jrp drops this part.
 
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** The account's five
   macOS runners, not Linux, set how long two full pull requests take: in

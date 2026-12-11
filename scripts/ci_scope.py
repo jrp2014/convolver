@@ -109,8 +109,10 @@ import subprocess
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import github
 
 # Pages whose commands the examples.first_use CTest entry runs as written
 # (tests/plugins/fixtures.py DOCUMENTED), and the archive and records that the
@@ -839,21 +841,6 @@ def event_payload():
 def full_run(event, payload):
     """Whether every platform runs: all but a draft pull request (CI-54)."""
     return not (event == 'pull_request' and payload.get('pull_request', {}).get('draft'))
-
-
-def github(path):
-    """A GitHub REST API answer, read with the run's token."""
-    url = os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path
-    request = urllib.request.Request(  # noqa: S310 (GitHub's API URL, https://)
-        url,
-        headers={
-            'Accept': 'application/vnd.github+json',
-            'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'],
-            'X-GitHub-Api-Version': '2022-11-28',
-        },
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        return json.load(response)
 
 
 def proving(run, repository):

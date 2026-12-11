@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Shared release contracts. No third-party Python packages are required."""
 
-import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from platform import system
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# The release scripts import sha256 from here.
+from helpers import sha256  # noqa: F401
 
 # The release policy's channel for previews (REL-23): never a production one.
 PREVIEW_CHANNEL = 'developer-preview'
@@ -68,14 +72,6 @@ def libsndfile_licence_problems(where, macos, *, dependencies=True):
     if turtle is not None and 'spdx.org/licenses/GPL-3.0-or-later>' not in turtle:
         problems.append('the LV2 bundle does not give GPL-3.0-or-later as its licence')
     return problems
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 # Every supporting library builds may use. Entries with 'formats' are used only

@@ -489,21 +489,19 @@ def resolve_tool(
 
 def _clone(remote, tag, directory):
     upstream.git(
-        [
-            '-c',
-            'advice.detachedHead=false',
-            'clone',
-            '--quiet',
-            '--depth',
-            '1',
-            '--branch',
-            tag,
-            remote,
-            str(directory),
-        ],
+        '-c',
+        'advice.detachedHead=false',
+        'clone',
+        '--quiet',
+        '--depth',
+        '1',
+        '--branch',
+        tag,
+        remote,
+        str(directory),
         timeout=600,
     )
-    return upstream.git(['rev-parse', 'HEAD'], cwd=directory).strip()
+    return upstream.git('rev-parse', 'HEAD', cwd=directory).strip()
 
 
 def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=_clone):

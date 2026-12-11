@@ -116,12 +116,18 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/fold_changes\.py|tests/fold_changes_tests\.py)$
+      - id: helpers-tests
+        name: Helpers the scripts share (CI-93)
+        entry: python tests/helpers_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/helpers\.py|tests/helpers_tests\.py)$
       - id: versioning-tests
         name: Source versioning, version labels included, in disposable repositories
         entry: python tests/versioning_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/version_source\.py|tests/versioning_tests\.py)$
+        files: ^(scripts/(version_source|helpers)\.py|tests/versioning_tests\.py)$
       - id: vst-trademark
         name: VST trademark wording, first-mention ® and logo (PLUG-5)
         entry: python scripts/trademarks.py
@@ -155,6 +161,7 @@ repos:
           (?x)^(
             packaging/release-notes\.md|
             scripts/release/(prepare_release|promotion_gate|contract|tag_ci)\.py|
+            scripts/helpers\.py|
             tests/release/prepare_release_tests\.py
           )$
       - id: ci-evidence-tests
@@ -187,13 +194,13 @@ repos:
         entry: python tests/maintenance_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/maintenance/.*|tests/maintenance_tests\.py)$
+        files: ^(scripts/maintenance/.*|scripts/helpers\.py|tests/maintenance_tests\.py)$
       - id: host-doctor-tests
         name: Host doctor reads installed plug-ins and changes nothing (HOST-14)
         entry: python tests/host_doctor_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/maintenance/host_doctor\.py|tests/host_doctor_tests\.py)$
+        files: ^(scripts/maintenance/host_doctor\.py|scripts/helpers\.py|tests/host_doctor_tests\.py)$
       - id: signing-secrets-tests
         name: Signing secrets script checks before it sets and never prints a secret (REL-25)
         entry: python tests/signing_secrets_tests.py
@@ -210,7 +217,7 @@ repos:
         entry: python tests/reaper_check_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
+        files: ^(scripts/(reaper_check|helpers)\.py|tests/reaper_check_tests\.py)$
       - id: mac-smoke-tests
         name: Mac release smoke script without a Mac (HOST-15)
         entry: python tests/mac_smoke_tests.py
