@@ -71,7 +71,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **AU-22** | What GarageBand's Audio Unit process may read (its entitlements and the sandbox log lines, from jrp's Mac), since the security scope did not help | A common journey that fails today |
+| **AU-22** | One Choose File… from Downloads in GarageBand, to see the new explanation that asks for a copy in Music | The cause is known; a minute in the next smoke test |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -332,18 +332,18 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `filter.cfg` chosen in the window from Downloads, while a copy in
   `/private/tmp` loaded
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
-  The window now uses a chosen or dropped file's security scope, but on
-  11 December 2026 main's 1.2.12 Audio Unit was still refused the `.cfg`
-  itself in GarageBand, with no access prompt, and a drop from Finder
-  produced no load request
-  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#au-22-a-filter-chosen-in-downloads-in-garageband)).
-  So GarageBand's Audio Unit process (`AUHostingServiceXPC_arrow`) may not
-  be allowed to read Downloads at all. **Remains:** which folders that
-  process may read (its entitlements, and the system log's sandbox lines
-  for the refusal), then a window that loads from there or says where a
-  filter must be.
-  **Done when** the cause is known and such a filter loads, or the window
-  offers what does, checked in GarageBand.
+  The cause, found on 11 December 2026
+  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#au-22-a-filter-chosen-in-downloads-in-garageband)):
+  Apple's sandbox profile for its Audio Unit hosting process
+  (`com.apple.audio.AUHostingService.sb`) denies every read of `~/Downloads`
+  and `~/Desktop`, whatever the window's security scope grants, so a
+  `.cfg`, an IR file and a `.vstpreset` there all fail with
+  `EPERM`, and the same `filter.cfg` in Music loads. The window's
+  explanation now says that the host never lets Convolver read that folder
+  and asks for a copy in Music, and every refused file's cause ends with the
+  system's reason. **Remains:** seeing that explanation in GarageBand (one
+  Choose File… from Downloads, in the next smoke test).
+  **Done when** the window offers what works, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

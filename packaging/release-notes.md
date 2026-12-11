@@ -152,11 +152,10 @@ pre-commit runs it whenever the file changes.
   with 1.2.7, the first while Apple's `auval` checked the Audio Unit in
   another process, as in the silent one. If it happens to you,
   please report it with Copy Diagnostics.
-- In GarageBand, a filter chosen in the window from the Downloads folder
-  may not load: the window says Convolver cannot read the file, which is
-  there. A copy of the filter's folder in another folder (`/private/tmp`
-  in the test) loaded, and a preset carries the filter with it ([plug-in
-  presets]({docs}/presets.md)).
+- GarageBand never lets a plug-in read the Downloads or Desktop folder,
+  even a file chosen in Convolver's window: copy the filter's folder, with
+  its sound files, into your Music folder, for example `Music/Convolver`,
+  and choose it there; the window now says so ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 
 ## Checks and earlier versions
 

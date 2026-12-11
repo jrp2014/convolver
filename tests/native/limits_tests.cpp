@@ -2,6 +2,7 @@
 // Deterministic boundary tests for configuration, list, IR and host-state limits:
 // each limit is accepted at its value and rejected just beyond it, using the
 // production constants and without allocating near the decoded-sample limit.
+#include "advice.hpp"
 #include "config_parse.hpp"
 #include "convolver/host.hpp"
 #include "convolver/inspection.hpp"
@@ -225,11 +226,62 @@ void unsearchable_folder(const fs::path& dir) {
 #endif
 }
 
+// AU-22: the system's reason ends the cause of a file it would not let
+// this program read, and Apple's Audio Unit hosting process, which never
+// reads Downloads or Desktop, is told apart by its name and the folder.
+void access_causes(const fs::path& dir) {
+    using namespace detail;
+    const fs::path home = "/Users/someone";
+    const auto folder = [&](const fs::path& file, std::string_view program) {
+        return hosting_service_folder(home / file, program, home);
+    };
+    require(folder("Downloads/echo/filter.cfg", "AUHostingServiceXPC_arrow") == "Downloads" &&
+                folder("Desktop/impulse.wav", "AUHostingServiceXPC") == "Desktop",
+            "Downloads and Desktop are out of the hosting process's reach");
+    require(!folder("Music/Convolver/filter.cfg", "AUHostingServiceXPC_arrow") &&
+                !folder("DownloadsOld/filter.cfg", "AUHostingServiceXPC_arrow") &&
+                !folder("Downloads/filter.cfg", "GarageBand") &&
+                !hosting_service_folder(home / "Downloads/a.cfg", "AUHostingServiceXPC_arrow", {}),
+            "another folder, another program or no home folder is not the hosting process's case");
+    require(!hosting_service_refused_folder(dir / "a.cfg"),
+            "this test program is not Apple's Audio Unit hosting process");
+    const auto refused = std::make_error_code(std::errc::operation_not_permitted);
+    require(system_reason({}).empty() && system_reason(refused) == " (" + refused.message() + ")",
+            "the system's reason, in parentheses");
+#ifndef _WIN32
+    const auto locked = dir / "unreadable.cfg";
+    text_file(locked, "48000 1 1 0\n0\n0\n");
+    fs::permissions(locked, fs::perms::none);
+    if (!std::ifstream(locked)) {
+        const auto failure = open_failure(locked);
+        const auto denied = std::make_error_code(std::errc::permission_denied).message();
+        require(failure &&
+                    failure->cause == "The file is there, but the system did not let this "
+                                      "program read it (" +
+                                          denied + ")." &&
+                    failure->fix == permissions_fix,
+                "an unreadable file's cause ends with the system's reason");
+        std::string text;
+        try {
+            static_cast<void>(read_configuration_text(locked));
+        } catch (const ConfigurationError& e) {
+            text = e.what();
+        }
+        require(text.find("(" + denied + ")") != std::string::npos,
+                "the .cfg reader keeps the system's reason: " + text);
+    } else {
+        std::cout << "skipped the unreadable-file check: the permission does not apply\n";
+    }
+    fs::permissions(locked, fs::perms::owner_all);
+#endif
+}
+
 void run(const fs::path& dir) {
     using namespace detail;
     canonical_errors(dir);
     canonical_causes(dir);
     unsearchable_folder(dir);
+    access_causes(dir);
     {
         AudioWriter w(dir / "ir.wav", {48000, 1},
                       OutputEncoding{Container::wav, SampleType::float32});

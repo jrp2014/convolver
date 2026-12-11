@@ -523,11 +523,11 @@ Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::str
         } else if (std::filesystem::exists(path, ec)) {
             a.cause = "The path leads to a folder or something else that is not a file.";
             a.fix = "Choose the sound file itself.";
-        } else if (const auto cause = open_failure_cause(path)) {
+        } else if (auto failure = open_failure(path)) {
             // ROBUST-14: beneath a folder that may not be searched, whether
             // the file is there cannot be told.
-            a.cause = *cause;
-            a.fix = std::string(permissions_fix);
+            a.cause = std::move(failure->cause);
+            a.fix = std::move(failure->fix);
             a.note = std::string(hint);
         } else {
             a.cause = "There is no file at that path.";
@@ -536,6 +536,12 @@ Advice open_refusal(const std::filesystem::path& path, OpenRefusal why, std::str
         }
         break;
     case OpenRefusal::access:
+        if (auto service = hosting_service_advice(path, system_words(reason))) {
+            // AU-22: no access the window can ask for reaches that folder.
+            a.cause = std::move(service->cause);
+            a.fix = std::move(service->fix);
+            break;
+        }
         a.cause = with_detail("The file is there, but the system did not let this program read it");
         a.fix = std::string(permissions_fix);
         a.note = std::string(hint);

@@ -168,14 +168,14 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
     if (!file) {
         // ROBUST-14: without throwing, so the error stays a ConfigurationError
         // that the loaders explain.
-        auto cause = open_failure_cause(path);
+        auto failure = open_failure(path);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
-             cause ? std::move(*cause) : "There is no file at " + utf8_string(path) + ".",
-             cause ? std::string(permissions_fix)
-                   : "Check the name and folder (letter case counts on Linux and on "
-                     "case-sensitive macOS volumes).",
+             failure ? std::move(failure->cause) : "There is no file at " + utf8_string(path) + ".",
+             failure ? std::move(failure->fix)
+                     : "Check the name and folder (letter case counts on Linux and on "
+                       "case-sensitive macOS volumes).",
              {}});
     }
     auto text = bounded_read(file, max_text_bytes, 64 * 1024,
@@ -794,14 +794,20 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 throw folder();
             std::error_code status_error;
             static_cast<void>(std::filesystem::status(resolved, status_error));
-            if (access_refused(status_error))
+            if (access_refused(status_error)) {
+                // AU-22: a folder Apple's Audio Unit hosting process never reads.
+                auto service = hosting_service_advice(resolved, system_reason(status_error));
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
                     {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
-                     "The system did not let this program look at " + where +
-                         " or a folder above it, so it cannot tell whether the file is there.",
-                     std::string(permissions_fix),
+                     service ? std::move(service->cause)
+                             : "The system did not let this program look at " + where +
+                                   " or a folder above it, so it cannot tell whether the file "
+                                   "is there" +
+                                   system_reason(status_error) + ".",
+                     service ? std::move(service->fix) : std::string(permissions_fix),
                      {}});
+            }
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
                 "missing-asset", path.ir.location,

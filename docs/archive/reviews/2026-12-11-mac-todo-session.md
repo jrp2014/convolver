@@ -55,3 +55,18 @@ Downloads. The installed `repeat-44100-stereo/filter.cfg` then loaded and
 played its double hits. Two drags of the Downloads file from Finder onto
 the window produced no load request, so whether a drop reaches the Audio
 Unit in GarageBand is not known.
+
+jrp then found the cause the same evening with a temporary instrumented
+build of the 1.2.12 candidate. Apple's sandbox profile for the hosting
+process, `/System/Library/Sandbox/Profiles/com.apple.audio.AUHostingService.sb`,
+holds `(deny file-read* file-write* (subpath (home "/Desktop")) (subpath
+(home "/Downloads")))`, and the kernel logged `deny(1) file-read-data`
+against the process. In GarageBand, choosing `filter.cfg`, its
+`impulse.wav` or a self-contained `.vstpreset` in Downloads failed with
+`EPERM`, as did granting the whole folder, though the security-scope call
+returned `YES` each time. The same `filter.cfg` in Music loaded. With the
+signed 1.2.7 Audio Unit put back, Downloads failed again and the copy in
+Music loaded and played all three echoes, 300 ms apart, on both channels.
+The process has no App Sandbox entitlement (its entitlements are
+`com.apple.security.temporary-exception.audio-unit-host` and private ones),
+so the refusal comes from that profile, not from the plug-in's code.

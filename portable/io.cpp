@@ -236,12 +236,12 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
             a.cause = "The system refused to create it" + detail::system_words(library) + ".";
             a.fix = "Check that the folder is writable and that the file is not open in "
                     "another program, or choose another place.";
-        } else if (const auto cause = detail::open_failure_cause(path);
-                   cause && !std::filesystem::exists(path, ec)) {
+        } else if (auto failure = detail::open_failure(path);
+                   failure && !std::filesystem::exists(path, ec)) {
             // ROBUST-14: beneath a folder that may not be searched, whether
             // the file is there cannot be told.
-            a.cause = *cause;
-            a.fix = detail::permissions_fix;
+            a.cause = std::move(failure->cause);
+            a.fix = std::move(failure->fix);
         } else if (!std::filesystem::exists(path, ec)) {
             a.cause = "There is no file at that path.";
             a.fix = "Check the name and folder.";
