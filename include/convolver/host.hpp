@@ -966,11 +966,17 @@ class HostFilter {
   private:
     void touch() noexcept;
     HostRequest numbered(HostRequest);
-    [[noreturn]] void refuse(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
+    // `list`: the failure is that no entry of a list kept whole fits
+    // (HostFailure::list).
+    [[noreturn]] void refuse(HostFailureKind, Advice why, const HostRequest&, const Configuration*,
+                             bool list = false);
     void record(HostFailureKind, Advice why, const HostRequest&, const Configuration*);
     // ROBUST-9: fail_activation()'s record, without allocating, then its
     // message and full request, which may throw (the record stands).
     void fail_activation_unexplained() noexcept;
+    // EDGE-1: makes entry `entry` of list(), as true stereo or as read,
+    // filter(), with its figures; nothing without a list or such an entry.
+    void take_entry(std::size_t entry, bool true_stereo) noexcept;
     void explain_activation(std::string why);
     HostFailure& record_unexplained(HostFailureKind, const HostRequest&,
                                     const Configuration*) noexcept;
@@ -1068,6 +1074,10 @@ class HostFilter {
     // one chosen last (entry_, entry_stereo_).
     struct ListFilters {
         AcceptedFilter as_read, true_stereo;
+        // The one a start plays, as true stereo or as read.
+        const AcceptedFilter& played(bool stereo) const noexcept {
+            return stereo ? true_stereo : as_read;
+        }
     };
     std::shared_ptr<const HostList> list_;
     std::vector<ListFilters> entries_;
@@ -1183,16 +1193,15 @@ enum class HostDrySignal {
 // that could not be started too. None for a kept filter that does not suit
 // the host (PLUG-84), and none after a failed load with no filter kept, with
 // one output too (jrp, 7 November 2026). Allocates nothing.
-HostDrySignal dry_signal_rule(const HostFilter&, const HostLayout& host) noexcept;
+// Before the host is known (`host` empty), only what holds whatever the
+// host: failed_load when nothing can give a dry signal (no filter kept after
+// a failure), otherwise the filter's own counts (present with no filter; for
+// a list, whose entry is not chosen yet, present unless no entry has as many
+// inputs as outputs). Status, the report and the log all use it.
+HostDrySignal dry_signal_rule(const HostFilter&, const std::optional<HostLayout>& host) noexcept;
 inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcept {
     return dry_signal_rule(filter, host) == HostDrySignal::present;
 }
-// Before the host is known: failed_load when nothing can give a dry signal
-// whatever the host (no filter kept after a failure), otherwise the filter's
-// own counts (present with no filter; for a list, whose entry is not chosen
-// yet, present unless no entry has as many inputs as outputs). Status and
-// the report both use it.
-HostDrySignal dry_signal_before_host(const HostFilter&) noexcept;
 // Why there is no dry signal, in words completing "..., so there is no dry
 // signal" ("the filter's inputs and outputs differ"); empty when there is one.
 const char* no_dry_reason(HostDrySignal) noexcept;
