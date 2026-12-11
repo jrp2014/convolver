@@ -18,58 +18,41 @@ holds two implementations:
 
 Start with `CONTRIBUTING.md` (formatting, analysis, lint), `TODO.md` (open
 work and priorities) and `docs/project/status.md` (what is ready);
-`docs/project/decisions.md` lists what jrp has already decided. The pages written
-for contributors and agents are in `docs/develop/`: build commands in
-`docs/develop/build.md`, the implementation map in
-`docs/develop/architecture.md`, tests in `docs/develop/testing.md`,
-`docs/develop/plugin-testing.md` and `docs/develop/ci.md`, the
-plug-in rules in `docs/develop/plugin-contract.md` and the procedures in
-`docs/develop/workflow.md`. User behaviour is described in `docs/use/`: the
-command line in `docs/use/command-line.md`, configurations in
-`docs/use/configuration.md` and the plug-ins in `docs/use/plugins.md`. Open plans are in `docs/project/plans/`;
-finished and superseded ones are in `docs/archive/plans/`. How the
+`docs/project/decisions.md` lists what jrp has already decided. Pages for
+contributors and agents are in `docs/develop/` (the tables below say which
+to read), user behaviour is in `docs/use/`, open plans are in
+`docs/project/plans/` and finished ones in `docs/archive/plans/`. How the
 documentation is organised and written, for agents too, is in
 `docs/develop/documentation.md`.
 
 ## Taking on work
 
-Follow `docs/develop/workflow.md`. In short:
+Follow `docs/develop/workflow.md`; the table below links each procedure. The
+rules that apply everywhere:
 
-- Tell a review, local host testing and a change apart
-  ([kinds of task](docs/develop/workflow.md#kinds-of-task)). A review is
-  read-only: no branch, commit or GitHub post unless the person asks, except
-  the independent review of an open pull request. Host testing records what
-  was observed. Only a change gets a branch and the rules below.
-- One TODO item (or a tightly coupled group) per branch, and fewer, larger
-  pull requests rather than many small ones, since each full CI run takes
-  long. Open a **draft pull request titled with the ID** as soon as you
-  start; that is the claim. Check open pull requests for the ID first.
-- Keep the **handoff note** in the pull request description current, and push
-  at every stopping point: cloud sessions are discarded without warning.
-  Push the final commit while still a draft and mark it ready once, and
-  answer each review round on a ready pull request in one push; what to
-  push when, and when to mark ready, are in
-  [while working](docs/develop/workflow.md#while-working) and
-  [full CI runs](docs/develop/workflow.md#full-ci-runs).
+- A review is read-only (no branch, commit or GitHub post unless the person
+  asks, except the independent review of an open pull request), host testing
+  records what was observed, and only a change gets a branch
+  ([kinds of task](docs/develop/workflow.md#kinds-of-task)).
+- One TODO item, or a tightly coupled group, per branch, in few, larger pull
+  requests. Check open pull requests for the ID, then open a **draft titled
+  with the ID** at once: that is the claim. Keep its **handoff note**
+  current, push at every stopping point, and mark it ready once.
 - Ask jrp before deciding anything permanent or user-facing (identities,
   state/preset formats, `.cfg` syntax, licences, sound-changing defaults,
   shipped dependencies, publishing).
-- Before marking ready: the definition of done in the workflow guide, and,
-  for code, DSP, plug-in, saved-state, `.cfg` or release changes, an
-  **independent review** by someone who did not write the change
-  ([which changes](docs/develop/workflow.md#which-changes-need-one)). Wording
-  findings never block or start another round.
-- Call a pull request green only after listing its jobs by name on the
-  latest commit ([merging](docs/develop/workflow.md#merging-and-afterwards)).
+- Code, DSP, plug-in, saved-state, `.cfg` and release changes need an
+  **independent review** before ready
+  ([which changes](docs/develop/workflow.md#which-changes-need-one)); wording
+  findings never block or start another round. Call a pull request green
+  only after listing its jobs by name on the latest commit
+  ([merging](docs/develop/workflow.md#merging-and-afterwards)).
 - jrp merges. Never merge, approve, push to `main` or move tags.
 
-The procedures, for any agent, are these sections of the workflow guide.
-Claude Code sessions reach the same sections through three repository
-skills, `todo-item` (start, resume, hand over or finish an item),
-`review-change` (the independent review) and `release` (the
-[releasing guide](docs/develop/releasing.md)'s steps for a release), which
-only link to them; the link check covers
-`.claude/skills/`, so a renamed section fails in pre-commit.
+Claude Code sessions reach these sections through the `todo-item`,
+`review-change` and `release` skills (the last for the
+[releasing guide](docs/develop/releasing.md)), which only link to them; the
+link check covers `.claude/skills/`.
 
 | Task | Section |
 | --- | --- |
@@ -122,8 +105,11 @@ ctest --test-dir build --output-on-failure --parallel 4
 
 What to install is in [dependencies](docs/develop/build.md#dependencies) and
 [which libraries each build uses](docs/develop/build.md#which-libraries-each-build-uses);
-Claude Code cloud sessions install it, and the latest stable Clang tools,
-through `.claude/hooks/session-start.sh`. The configurations CI runs are in
+Claude Code cloud sessions install it, the newest Clang and CMake and the
+latest stable Clang tools through `.claude/hooks/session-start.sh`, which
+writes what it installed and each step that failed to
+`~/.cache/convolver-setup.txt`: read that file before building, and say in
+the pull request when a failed step changed what you could run. The configurations CI runs are in
 [CI](docs/develop/ci.md#which-configurations-run-which-tests).
 
 - Every DSP change must pass the direct double-precision oracle tests in

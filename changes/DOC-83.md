@@ -8,6 +8,9 @@
   changes, and each one naming something it renames or removes, still works
   on the branch. See the
   [verification table](../docs/develop/workflow.md#verification-for-each-kind-of-change).
+  `AGENTS.md` is shorter: its summary of taking on work and its list of
+  pages now point to the workflow guide and the reading tables instead of
+  repeating them, and keep every rule that applies everywhere.
 
 ## Done
 

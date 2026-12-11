@@ -65,8 +65,10 @@ Contributors on Ubuntu also need the tools the checks use:
 Match the runtime package to your compiler if it differs. Install the latest
 stable formatting and analysis tools using the
 [contributor instructions](../../CONTRIBUTING.md#formatting-and-analysis).
-Claude Code cloud sessions install all of these through
-`.claude/hooks/session-start.sh`; add any new build or test dependency there
+Claude Code cloud sessions install all of these, and the newest CMake from
+PyPI ahead of Ubuntu's older one, through `.claude/hooks/session-start.sh`,
+which records what it installed and each step that failed in
+`~/.cache/convolver-setup.txt`; add any new build or test dependency there
 and to the CI workflow in the same pull request.
 
 Use `-DCMAKE_PREFIX_PATH=/path/to/dependencies` for libraries installed
