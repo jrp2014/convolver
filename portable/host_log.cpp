@@ -596,25 +596,40 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
         std::error_code ec;
         if (path.has_parent_path())
             std::filesystem::create_directories(path.parent_path(), ec);
-        if (std::filesystem::file_size(path, ec) > largest_log && !ec) {
+        const auto directory_error = ec;
+        if (!directory_error && std::filesystem::file_size(path, ec) > largest_log && !ec) {
             auto old = path;
             old += ".old";
             std::filesystem::rename(path, old, ec);
         }
         const auto text = session_in_file ? line : session + line;
+        errno = 0;
         std::ofstream out(path, std::ios::app | std::ios::binary);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        if (out)
+            out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        auto error = out ? std::error_code{} : detail::file_error();
         out.close();
-        const bool written = !out.fail();
-        last_written.store(written, std::memory_order_relaxed);
-        if (written) {
+        if (!out && !error)
+            error = detail::file_error();
+        last_written.store(!out.fail(), std::memory_order_relaxed);
+        if (out) {
             session_in_file = true;
-            explained = false; // A later failure explains itself again.
+            explained = false;
+            static bool warned = false;
+            const bool rotation_failed =
+                !directory_error && ec && ec != std::errc::no_such_file_or_directory;
+            if (rotation_failed && !warned)
+                std::fprintf(
+                    stderr,
+                    "Convolver: cannot check or rotate the log%s. Appending to the current file.\n",
+                    detail::system_detail(ec).c_str());
+            warned = rotation_failed;
         } else {
             fall_back(fall_back_line(),
                       "The Convolver log file " + detail::utf8_string(path) +
-                          " could not be written (check that its folder exists and can "
-                          "be written to).");
+                          " could not be written" +
+                          detail::system_detail(directory_error ? directory_error : error) +
+                          ". Check the log folder and free space.");
         }
     } catch (...) { // Out of memory: the message is dropped.
         last_written.store(false, std::memory_order_relaxed);
@@ -629,17 +644,28 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
         const auto path = host_log_path();
         if (path.empty() || max_lines == 0)
             return {};
+        const auto unreadable = [](const std::error_code& error) {
+            return "Could not read the Convolver log" + detail::system_detail(error) + ".\n";
+        };
+        errno = 0;
         std::ifstream in(path, std::ios::binary);
-        if (!in)
-            return {};
+        if (!in) {
+            const auto error = detail::file_error();
+            if (error == std::errc::no_such_file_or_directory)
+                return {};
+            return unreadable(error);
+        }
         constexpr std::streamoff largest_read = 64 * 1024;
         in.seekg(0, std::ios::end);
         const auto size = static_cast<std::streamoff>(in.tellg());
+        if (size < 0 || !in)
+            return unreadable(detail::file_error());
         const auto start = size > largest_read ? size - largest_read : 0;
         in.seekg(start);
         std::string text(static_cast<std::size_t>(size - start), '\0');
         in.read(text.data(), static_cast<std::streamsize>(text.size()));
-        text.resize(static_cast<std::size_t>(in.gcount()));
+        if (!in || static_cast<std::size_t>(in.gcount()) != text.size())
+            return unreadable(detail::file_error());
         // Every line names its format and process: "... Convolver <version>
         // <format> in <program> (process <id>): <message>", or without " in
         // <program>" where there is none.

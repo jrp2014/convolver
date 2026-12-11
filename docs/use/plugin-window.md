@@ -317,7 +317,9 @@ From the top, the window has:
   On the same row:
   - **Copy Diagnostics** puts all of this, with the settings and this
     instance's recent lines from the Convolver log, on the clipboard as plain
-    text, ready to paste into a report.
+    text, ready to paste into a report. Wait for **Copied**. If the button
+    says **Copy failed**, try again. If Convolver cannot read the log, the
+    report says so and still includes the current settings.
   - **Show Log in Finder** selects the log file in the Finder (in a sandboxed host, the
     copy inside the host's container).
 

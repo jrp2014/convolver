@@ -148,7 +148,7 @@ typedef BOOL (^ConvolverFileLoader)(NSString* path);
 @property(readonly, nonatomic) NSButton* bypassButton;
 // Where Copy Diagnostics puts its text: the general pasteboard, unless a test
 // gives another.
-@property(strong, nonatomic) NSPasteboard* pasteboard;
+@property(strong, nonatomic, nullable) NSPasteboard* pasteboard;
 @end
 
 NS_ASSUME_NONNULL_END

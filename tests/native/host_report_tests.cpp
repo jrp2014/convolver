@@ -1190,6 +1190,12 @@ void diagnostics() {
                 !contains(recent, ": line 44\n"),
             "recent lines:\n" + recent);
 #ifndef _WIN32
+    // A loop makes open fail even when the test runs with elevated privileges.
+    const auto loop = folder / "log-loop";
+    std::filesystem::create_symlink(loop.filename(), loop);
+    set_log_variable(loop.string());
+    require(contains(diagnostics_text(r, "Test #7"), "Could not read the Convolver log"),
+            "an unreadable log was reported as empty");
     // The log turned off on purpose.
     set_log_variable(std::string());
     r = host_report(f, facts(std::nullopt));

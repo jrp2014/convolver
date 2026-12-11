@@ -1081,7 +1081,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)clearRecent:(id)sender {
     static_cast<void>(sender);
-    convolver::forget_recent_files();
+    if (!convolver::forget_recent_files())
+        NSBeep();
     [self updateFilterMenu];
 }
 
@@ -1195,21 +1196,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)putDiagnosticsOnPasteboard:(id)sender {
     NSString* text = diagnostics_ ? diagnostics_() : nil;
-    if (!text) {
-        NSBeep();
-        return;
+    BOOL copied = NO;
+    if (text.length) {
+        [_pasteboard clearContents];
+        copied = [_pasteboard setString:text forType:NSPasteboardTypeString];
     }
-    [_pasteboard clearContents];
-    [_pasteboard setString:text forType:NSPasteboardTypeString];
-    // The button says so for two seconds (copied_ms, PLUG-73) after the last
-    // press: an earlier press's timer leaves it (ROBUST-14), as the Windows
-    // window restarts its timer.
+    if (!copied)
+        NSBeep();
     NSButton* pressed = _diagnosticsButton;
-    pressed.title = @"Copied";
-    // DIAG-30: VoiceOver says so too, as the title change alone is silent.
+    pressed.title = copied ? @"Copied" : @"Copy failed";
     NSAccessibilityPostNotificationWithUserInfo(
         pressed, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey : @"Diagnostics copied",
+            NSAccessibilityAnnouncementKey : copied ? @"Diagnostics copied"
+                                                    : @"Could not copy diagnostics. Try again.",
             NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
         });
     const NSUInteger press = ++copies_;
@@ -1220,7 +1219,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
                      NSButton* button = weakPressed;
-                     if (view && view->copies_ == press && [button.title isEqualToString:@"Copied"])
+                     if (view && view->copies_ == press)
                          button.title = @"Copy Diagnostics";
                    });
 }
