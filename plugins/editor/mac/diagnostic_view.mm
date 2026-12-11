@@ -109,6 +109,27 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
     return text;
 }
 
+// PLUG-10: the Output section's lines, one for each output, in digits of
+// one width; an output receiving no audio now in the secondary colour (its
+// words say so too).
+NSAttributedString* meter_rows_text(const std::vector<OutputMeterRow>& rows) {
+    NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
+    NSFont* font = [NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                    weight:NSFontWeightRegular];
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        NSString* line = ns(rows[i].text + (i + 1 < rows.size() ? "\n" : ""));
+        [text appendAttributedString:[[NSAttributedString alloc]
+                                         initWithString:line
+                                             attributes:@{
+                                                 NSFontAttributeName : font,
+                                                 NSForegroundColorAttributeName : rows[i].active
+                                                     ? [NSColor labelColor]
+                                                     : secondary_text()
+                                             }]];
+    }
+    return text;
+}
+
 // The file, software and log lines: each "Label: value" as a row, the label
 // before a tab stop, wrapped lines indented under the value.
 NSAttributedString* reference_text(const std::vector<convolver::HostReference>& lines) {
@@ -261,7 +282,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* stack_;        // Everything, top to bottom.
     NSScrollView* scroll_;
     NSLayoutConstraint* scrollHeight_;
-    NSStackView* audio_;         // The Audio facts' rows, rebuilt when they change.
+    NSStackView* audio_;  // The Audio facts' rows, rebuilt when they change.
+    NSStackView* output_; // PLUG-10: the Output section, hidden without a meter source.
+    OutputMeterReader meterReader_;
+    std::optional<OutputMeterContent> metersShown_;
     NSBox* message_;             // The message, in a box when it is a problem; hidden when empty.
     NSStackView* factsRow_;      // The facts under the name, clear while they are not known.
     NSStackView* chooseRow_;     // Choose Filter and the watch note beside it (PLUG-76).
@@ -610,6 +634,38 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _audioLabels = @[];
     _audioValues = @[];
 
+    // PLUG-10: what the outputs actually played, under the Audio facts:
+    // the heading with Reset Peaks at its end, the summary, the advice when
+    // samples went over full scale, and a line for each output.
+    NSTextField* output_heading = label([NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                          weight:NSFontWeightSemibold],
+                                        [NSColor labelColor]);
+    output_heading.stringValue = @(words::output);
+    output_heading.selectable = NO;
+    _resetPeaksButton = [NSButton buttonWithTitle:@(words::reset_peaks)
+                                           target:self
+                                           action:@selector(resetPeaks:)];
+    _resetPeaksButton.controlSize = NSControlSizeSmall;
+    _resetPeaksButton.font = small_font();
+    NSStackView* output_title = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
+    [output_title addView:output_heading inGravity:NSStackViewGravityLeading];
+    [output_title addView:_resetPeaksButton inGravity:NSStackViewGravityTrailing];
+    output_title.alignment = NSLayoutAttributeCenterY;
+    fixed_width(output_title, inner);
+    _outputSummaryField = wrapping(body_font(), [NSColor labelColor], inner);
+    _outputSummaryField.accessibilityLabel = @(words::output);
+    _outputAdviceField = wrapping(small_font(), [NSColor systemRedColor], inner);
+    _outputAdviceField.hidden = YES;
+    _outputRowsField = wrapping(small_font(), [NSColor labelColor], inner);
+    _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
+    _outputRowsField.accessibilityLabel = @"Output levels";
+    output_ = stack(@[ output_title, _outputSummaryField, _outputAdviceField, _outputRowsField ],
+                    NSUserInterfaceLayoutOrientationVertical, 4);
+    output_.alignment = NSLayoutAttributeLeading;
+    fixed_width(output_, inner);
+    output_.hidden = YES;
+    [self add:output_ after:12];
+
     // Reference material for problem reports, folded away and smaller.
     _referenceButton = [[NSButton alloc] initWithFrame:NSZeroRect];
     _referenceButton.bezelStyle = NSBezelStyleDisclosure;
@@ -839,6 +895,51 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self readSettings:changed ? *changed : *shown_];
     if (changed)
         [self show:*changed];
+    // PLUG-10: the meters change while audio plays, so they are read every time.
+    [self showMeters];
+}
+
+// PLUG-10: the Output section from the meters as they are now; the window
+// fits again only when the section's lines change in number.
+- (void)showMeters {
+    const BOOL hidden = _meterSource == nil;
+    const BOOL was_hidden = output_.hidden;
+    output_.hidden = hidden;
+    if (hidden) {
+        metersShown_.reset();
+        if (!was_hidden)
+            [self fit];
+        return;
+    }
+    const auto c = meterReader_.read(_meterSource());
+    if (metersShown_ && *metersShown_ == c)
+        return;
+    const BOOL refit = was_hidden || !metersShown_ || metersShown_->rows.size() != c.rows.size() ||
+                       metersShown_->advice.empty() != c.advice.empty();
+    metersShown_ = c;
+    // Samples over full scale: a warning sign before the summary, which
+    // says how many in words too.
+    _outputSummaryField.stringValue =
+        c.over ? [@"⚠︎ " stringByAppendingString:ns(c.summary)] : ns(c.summary);
+    _outputSummaryField.textColor = c.over ? [NSColor systemRedColor] : [NSColor labelColor];
+    _outputSummaryField.toolTip = ns(c.help);
+    _outputAdviceField.stringValue = ns(c.advice);
+    _outputAdviceField.hidden = c.advice.empty();
+    _outputRowsField.attributedStringValue = meter_rows_text(c.rows);
+    _outputRowsField.hidden = c.rows.empty();
+    _outputRowsField.toolTip = ns(c.help);
+    _resetPeaksButton.enabled = c.available && _meterReset != nil;
+    _resetPeaksButton.toolTip =
+        @"Starts the peaks and the counts of samples over full scale afresh.";
+    if (refit)
+        [self fit];
+}
+
+- (void)resetPeaks:(id)sender {
+    static_cast<void>(sender);
+    if (_meterReset)
+        _meterReset();
+    [self showMeters];
 }
 
 // The Gain, Mix and Latency rows and Bypass, as the host has them now.

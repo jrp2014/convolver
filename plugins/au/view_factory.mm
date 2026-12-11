@@ -175,11 +175,34 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
     };
     // No Bypass checkbox: Audio Unit hosts show their own bypass button
     // (kAudioUnitProperty_BypassEffect).
-    return [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:frame
-                                                     report:report
-                                                diagnostics:diagnostics
-                                                   settings:settings
-                                                     bypass:nil
-                                                     loader:loader];
+    CONVOLVER_DIAGNOSTIC_VIEW* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:frame
+                                                                                report:report
+                                                                           diagnostics:diagnostics
+                                                                              settings:settings
+                                                                                bypass:nil
+                                                                                loader:loader];
+    // PLUG-10: the Output section reads the meters property each refresh;
+    // while a load holds the unit (an error), it shows what it read last.
+    auto meters = std::make_shared<std::optional<convolver::HostMeters>>();
+    view.meterSource = ^std::optional<convolver::HostMeters>(void) {
+        id value = CFBridgingRelease(property_value(unit, convolver::au::meters_property));
+        if (![value isKindOfClass:[NSData class]])
+            return *meters;
+        NSData* data = value;
+        try {
+            *meters = data.length ? convolver::decode_meters(std::string_view(
+                                        static_cast<const char*>(data.bytes), data.length))
+                                  : std::nullopt;
+        } catch (...) { // Out of memory: what was read last.
+        }
+        return *meters;
+    };
+    view.meterReset = ^{
+      const UInt32 any = 1;
+      AudioUnitSetProperty(unit, convolver::au::reset_meters_property, kAudioUnitScope_Global, 0,
+                           &any, sizeof any);
+    };
+    [view refresh];
+    return view;
 }
 @end

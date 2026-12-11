@@ -407,6 +407,21 @@ void window(const fs::path& picture) {
     require(!no_filter_tip.empty(), "the status word has no tooltip");
     require(text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
             "title " + utf8(text(item(shown, win::title))));
+    // PLUG-10: the Output section, with Reset Peaks, reads the processor's
+    // meters at every refresh; a plug-in the host has started has them.
+    {
+        const auto summary = text(item(shown, win::output_summary));
+        require(text(item(shown, win::output_heading)) == L"Output" &&
+                    IsWindowVisible(item(shown, win::reset_peaks)) &&
+                    IsWindowEnabled(item(shown, win::reset_peaks)) &&
+                    summary.find(L"no samples over full scale") != std::wstring::npos &&
+                    text(item(shown, win::output_rows)).find(L"Out 1: ") == 0,
+                "Output section: " + utf8(summary));
+        click(item(shown, win::reset_peaks));
+        pump();
+        require(text(item(shown, win::output_summary)).find(L" in 0.0 s;") != std::wstring::npos,
+                "Reset Peaks: " + utf8(text(item(shown, win::output_summary))));
+    }
     HWND gain = setting(shown, 0, win::control);
     HWND gain_box = setting(shown, 0, win::value);
     HWND latency = setting(shown, 3, win::control);

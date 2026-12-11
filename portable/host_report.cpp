@@ -1129,6 +1129,47 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
     return r;
 }
 
+namespace {
+constexpr std::uint64_t meters_encoding = 1; // The first number; bump on any change.
+} // namespace
+
+std::string encode_meters(const HostMeters& m) {
+    ReportWriter w;
+    w.number(meters_encoding);
+    w.number(m.frames);
+    w.rate(m.sample_rate);
+    w.number(m.outputs.size());
+    for (const auto& o : m.outputs) {
+        w.number(std::bit_cast<std::uint32_t>(o.peak));
+        w.number(std::bit_cast<std::uint32_t>(o.level));
+        w.number(o.overs);
+    }
+    return std::move(w.bytes);
+}
+
+std::optional<HostMeters> decode_meters(std::string_view bytes) {
+    ReportReader reader(bytes);
+    std::uint64_t encoding = 0, count = 0;
+    HostMeters m;
+    if (!reader.number(encoding) || encoding != meters_encoding || !reader.number(m.frames) ||
+        !reader.rate(m.sample_rate) || !reader.number(count) || count > max_channel_count)
+        return std::nullopt;
+    m.outputs.resize(static_cast<std::size_t>(count));
+    const auto magnitude = [&](float& to) {
+        std::uint64_t bits = 0;
+        if (!reader.number(bits) || bits > std::numeric_limits<std::uint32_t>::max())
+            return false;
+        to = std::bit_cast<float>(static_cast<std::uint32_t>(bits));
+        return std::isfinite(to) && to >= 0;
+    };
+    for (auto& o : m.outputs)
+        if (!magnitude(o.peak) || !magnitude(o.level) || !reader.number(o.overs))
+            return std::nullopt;
+    if (!reader.done())
+        return std::nullopt;
+    return m;
+}
+
 std::string report_text(const HostReport& r) {
     // DIAG-26: a status line that starts with the status word ("Bypassed: the
     // input plays unfiltered.") is not given the word twice; an empty
@@ -1152,8 +1193,78 @@ std::string report_text(const HostReport& r) {
     return text;
 }
 
-std::string diagnostics_text(const HostReport& r, const std::string& format) {
-    auto text = report_text(r) + "\nRecent Convolver log lines for " + format + ":\n";
+std::string dbfs_text(float magnitude) {
+    if (!(magnitude > 0))
+        return "silent";
+    const double db = 20 * std::log10(static_cast<double>(magnitude));
+    if (std::abs(db) < 0.05)
+        return "0.0 dBFS";
+    auto out = detail::fixed_text(db, 1, true) + " dBFS";
+    if (out.starts_with("-"))
+        out.replace(0, 1, "−"); // A minus sign, as decibels() writes it.
+    return out;
+}
+
+std::string measured_time(const HostMeters& m) {
+    if (m.sample_rate <= 0)
+        return {};
+    const double seconds = static_cast<double>(m.frames) / m.sample_rate;
+    if (seconds < 10)
+        return detail::fixed_text(seconds, 1) + " s";
+    const auto whole = static_cast<std::uint64_t>(seconds);
+    if (whole < 60)
+        return std::to_string(whole) + " s";
+    if (whole < 3600)
+        return std::to_string(whole / 60) + " min " + std::to_string(whole % 60) + " s";
+    return std::to_string(whole / 3600) + " h " + std::to_string(whole / 60 % 60) + " min";
+}
+
+namespace {
+std::string overs_words(std::uint64_t overs) {
+    return std::to_string(overs) + (overs == 1 ? " sample" : " samples") + " over full scale";
+}
+} // namespace
+
+std::string meters_text(const std::optional<HostMeters>& meters) {
+    if (!meters)
+        return "Output meters: none, as the host has not started the plug-in.\n";
+    const auto& m = *meters;
+    auto text = "Output meters, since the filter or the host's audio settings changed or Reset "
+                "was pressed (" +
+                measured_time(m) + " of audio):\n";
+    std::size_t loudest = 0;
+    std::uint64_t overs = 0;
+    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
+        if (m.outputs[c].peak > m.outputs[loudest].peak)
+            loudest = c;
+        overs += m.outputs[c].overs;
+    }
+    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
+        text += "Peak: silent on every output";
+    else
+        text += "Peak: " + dbfs_text(m.outputs[loudest].peak) + " on Out " +
+                std::to_string(loudest + 1);
+    text += "; " + overs_words(overs) + "\n";
+    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
+        const auto& o = m.outputs[c];
+        text += "Out " + std::to_string(c + 1) + ": ";
+        if (o.peak == 0) {
+            text += "no audio\n";
+            continue;
+        }
+        text += "peak " + dbfs_text(o.peak);
+        if (o.overs)
+            text += ", " + overs_words(o.overs);
+        text += ", level " + (o.level > 0 ? dbfs_text(o.level) : std::string("silent")) +
+                " when copied\n";
+    }
+    return text;
+}
+
+std::string diagnostics_text(const HostReport& r, const std::string& format,
+                             const std::optional<HostMeters>& meters) {
+    auto text =
+        report_text(r) + meters_text(meters) + "\nRecent Convolver log lines for " + format + ":\n";
     const auto recent = host_log_recent(format);
     return text + (recent.empty() ? "(none found)\n" : recent);
 }

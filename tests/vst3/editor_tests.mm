@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -508,6 +509,53 @@ void audio_rows_follow_report_changes() {
     require([view.audioValues.firstObject.stringValue isEqualToString:@"96 kHz"],
             "changed audio fact did not reach the window");
 }
+
+// PLUG-10: the Output section follows the meter source, hidden without one,
+// and Reset Peaks calls the format's reset and reads the meters again.
+void output_section_follows_meters() {
+    convolver::HostReport report;
+    auto* view = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
+        report:^std::optional<convolver::HostReport> {
+          return report;
+        }
+        diagnostics:^NSString* {
+          return @"";
+        }
+        settings:@[]
+        bypass:nil
+        loader:nil];
+    [view refresh];
+    require(view.outputSummaryField.superview.hidden, "an Output section without meters");
+    auto meters = std::make_shared<convolver::HostMeters>();
+    meters->sample_rate = 48000;
+    meters->frames = 48000;
+    meters->outputs = {{.peak = 2, .level = .5f, .overs = 3}, {}};
+    __block int resets = 0;
+    view.meterSource = ^std::optional<convolver::HostMeters> {
+        return *meters;
+    };
+    view.meterReset = ^{
+      ++resets;
+      *meters = {{{}, {}}, 0, 48000};
+    };
+    [view refresh];
+    require(
+        !view.outputSummaryField.superview.hidden &&
+            [view.outputSummaryField.stringValue
+                isEqualToString:@"⚠︎ Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
+            !view.outputAdviceField.hidden &&
+            [view.outputRowsField.stringValue
+                isEqualToString:@"Out 1: −6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
+                                @"scale\nOut 2: no audio yet"] &&
+            view.resetPeaksButton.enabled,
+        "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
+            text(view.outputRowsField.stringValue));
+    [view.resetPeaksButton performClick:nil];
+    require(resets == 1 && view.outputAdviceField.hidden &&
+                [view.outputSummaryField.stringValue
+                    isEqualToString:@"No audio in 0.0 s; no samples over full scale"],
+            "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
+}
 } // namespace
 
 int main() {
@@ -516,6 +564,7 @@ int main() {
             [NSApplication sharedApplication];
             colours_follow_appearance();
             audio_rows_follow_report_changes();
+            output_section_follows_meters();
             window();
             mix_note();
         } catch (const std::exception& e) {

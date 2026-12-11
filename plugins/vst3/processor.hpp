@@ -185,6 +185,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void show_bypass(bool) override;
     void offer_name(const std::string& name, const std::string& identity) override;
     void explain_faults(bool only_if_due) override;
+    std::optional<HostMeters> meters() override;
+    void reset_meters() override;
     // After a host call that may have changed what the controller shows,
     // outside the control lock: the Bridge is marked and the controller told
     // (changed_message), with nothing in the message to go stale.
@@ -451,9 +453,15 @@ class Controller final : public Steinberg::Vst::EditController,
     // settings is read again, once the host plays audio; an accepted one
     // marks the project changed as a chosen file does.
     std::optional<HostReport> report();
-    // Copy diagnostics: the report's text and this instance's recent log
-    // lines. Reads the log file: on the window's thread only.
+    // Copy diagnostics: the report's text, the output meters (PLUG-10) and
+    // this instance's recent log lines. Reads the log file: on the window's
+    // thread only.
     std::string diagnostics();
+    // PLUG-10: the processor's output meters, for the window's Output
+    // section (none while unpaired or while the host has the plug-in
+    // stopped), and its Reset Peaks.
+    std::optional<HostMeters> meters();
+    void reset_meters();
     // Has the processor load the filter file at `path` (UTF-8); false if it
     // refused it, or the controller is unpaired. An accepted file changes the
     // component state without a parameter change, so the host is told the

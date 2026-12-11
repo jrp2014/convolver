@@ -548,6 +548,67 @@ void watch_tests(const fs::path& dir) {
                 watch.path() == wav.string(),
             "the host replaced the filter: nothing reloads");
 }
+
+// PLUG-10: the Output section from the meters, and a host that stops
+// calling the plug-in shown as no audio now.
+void meter_tests() {
+    OutputMeterReader reader;
+    const auto none = reader.read(std::nullopt);
+    require(!none.available && none.rows.empty() &&
+                none.summary == "Measured once the host starts the plug-in." &&
+                none.help.find(words::reset_peaks) != std::string::npos,
+            "meters before the host starts: " + none.summary);
+    HostMeters m;
+    m.sample_rate = 48000;
+    m.frames = 48000 * 12;
+    m.outputs = {{.peak = .5f, .level = .25f, .overs = 0},
+                 {.peak = 1.5f, .level = .1f, .overs = 14},
+                 {.peak = .01f, .level = 1e-5f, .overs = 0},
+                 {}};
+    const auto playing = reader.read(m);
+    require(playing.available && playing.over &&
+                playing.summary == "Peak +3.5 dBFS on Out 2 in 12 s; 14 samples over full scale" &&
+                playing.advice.find("Clip-safe") != std::string::npos,
+            "summary: " + playing.summary);
+    require(
+        playing.rows.size() == 4 &&
+            playing.rows[0] ==
+                OutputMeterRow{"Out 1: −12.0 dBFS now, peak −6.0 dBFS", true, false} &&
+            playing.rows[1] ==
+                OutputMeterRow{"Out 2: −20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale",
+                               true, true} &&
+            // −100 dBFS is below meter_active_db.
+            playing.rows[2] ==
+                OutputMeterRow{"Out 3: no audio now, peak −40.0 dBFS", false, false} &&
+            playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false, false},
+        "rows: " + playing.rows[0].text + " | " + playing.rows[1].text + " | " +
+            playing.rows[2].text + " | " + playing.rows[3].text);
+    // The same frames at the next read: the host stopped calling.
+    const auto stopped = reader.read(m);
+    require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false, false},
+            "a stopped host: " + stopped.rows[0].text);
+    m.frames += 4800;
+    require(reader.read(m).rows[0].active, "a host that plays again");
+    // After Reset Peaks: nothing over, nothing yet.
+    m.outputs = {{}, {.peak = 0, .level = .5f, .overs = 0}};
+    m.frames = 0;
+    const auto reset = reader.read(m);
+    require(!reset.over && reset.advice.empty() &&
+                reset.summary == "No audio in 0.0 s; no samples over full scale" &&
+                reset.rows[1].text == "Out 2: no audio yet",
+            "after a reset: " + reset.summary);
+    // Many outputs: the rest on one line.
+    m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});
+    m.outputs.back().overs = 2;
+    m.frames = 100;
+    const auto many = reader.read(m);
+    require(
+        many.rows.size() == meter_rows + 1 && many.rows.back().over && many.rows.back().active &&
+            many.rows.back().text == "Out 17 to Out 20: 4 more outputs, listed by Copy Diagnostics",
+        "many outputs: " + many.rows.back().text);
+    // The help never claims to be the theoretical figure.
+    require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
+}
 } // namespace
 
 int main() {
@@ -558,6 +619,8 @@ int main() {
         content_tests();
         output_route_tests();
         latency_tests();
+        meter_tests();
+        convolver::test::in_comma_locale("meters", meter_tests);
         convolver::test::in_comma_locale("window content", content_tests);
         convolver::test::in_comma_locale("latency notes", latency_tests);
         convolver::test::in_comma_locale("output routes", output_route_tests);

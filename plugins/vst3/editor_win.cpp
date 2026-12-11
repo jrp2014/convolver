@@ -384,6 +384,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     WindowContent read_content();
     void show(const WindowContent& c);
     void rebuild_audio(const std::vector<convolver::HostFact>& facts);
+    void show_meters(); // PLUG-10: the Output section, read at every refresh.
     void read_settings();
     void read_bypass();
     double plain(const Setting& s);
@@ -426,6 +427,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND filter_note_ = nullptr, message_ = nullptr, note_label_ = nullptr, note_ = nullptr;
     HWND mix_note_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
+    // PLUG-10: the Output section, and what it showed last.
+    HWND output_heading_ = nullptr, reset_peaks_ = nullptr, output_summary_ = nullptr;
+    HWND output_advice_ = nullptr, output_rows_ = nullptr;
+    OutputMeterReader meter_reader_;
+    OutputMeterContent meters_;
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
@@ -668,6 +674,8 @@ void Editor::forget_controls() {
     box_ = {};
     reference_shown_ = false;
     shown_.reset();
+    meters_ = {};
+    meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
     // destroyed here (PLUG-67): when the view is removed, and (ROBUST-18)
@@ -1076,6 +1084,15 @@ void Editor::create_controls() {
     }
     audio_heading_ =
         make(L"STATIC", wide(words::host_and_signal), shown | label, win::audio_heading);
+    // PLUG-10: what the outputs actually played, under the Audio facts.
+    output_heading_ = make(L"STATIC", wide(words::output), shown | label, win::output_heading);
+    reset_peaks_ = make(L"BUTTON", wide(words::reset_peaks), shown | WS_TABSTOP | BS_PUSHBUTTON,
+                        win::reset_peaks);
+    output_summary_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_summary);
+    output_advice_ = make(L"STATIC", L"", label, win::output_advice);
+    colours_[output_advice_] = RGB(196, 43, 28);
+    output_rows_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_rows);
+    name_for_screen_readers(output_rows_, L"Output levels");
     // The file, software and log lines, folded away, with Copy Diagnostics
     // and Show Log on their row.
     reference_toggle_ = make(L"BUTTON", L"Show technical details",
@@ -1094,6 +1111,9 @@ void Editor::create_controls() {
     add_tip(bypass_, wide(bypass_help));
     add_tip(choose_, wide(choose_help(true))); // The split button's arrow opens the menu.
     add_tip(diagnostics_, wide(diagnostics_help));
+    add_tip(reset_peaks_, L"Starts the peaks and the counts of samples over full scale afresh.");
+    add_tip(output_summary_, L"");
+    add_tip(output_rows_, L"");
     add_tip(log_, wide(log_help("File Explorer")));
     for (const auto& s : settings_) {
         if (s.list) { // PLUG-65: Gain mode's and Latency's, shared with macOS.
@@ -1219,6 +1239,11 @@ void Editor::scale_to(double scale) {
         for (HWND control : {message_, choose_, reference_toggle_, diagnostics_, log_})
             font(control, body_);
         font(audio_heading_, strong_);
+        font(output_heading_, strong_);
+        for (HWND control : {reset_peaks_, output_summary_})
+            font(control, body_);
+        for (HWND control : {output_advice_, output_rows_})
+            font(control, small_);
         for (auto& s : settings_) {
             for (HWND control : {s.label, s.control, s.value, s.unit_label})
                 font(control, body_);
@@ -1515,6 +1540,25 @@ int Editor::arrange(bool place_controls, bool defer) {
     }
     y += px(12);
 
+    // PLUG-10: the Output section, Reset Peaks at the end of its heading.
+    {
+        const int reset_wide = button_wide(wide(words::reset_peaks));
+        const int title = std::max(line, button);
+        put(output_heading_, left, y + (title - line) / 2, full - reset_wide - px(8), line);
+        put(reset_peaks_, left + full - reset_wide, y, reset_wide, button);
+        y += title + px(4);
+        const int summary = wrapped_height(body_, window_text(output_summary_), full);
+        put(output_summary_, left, y, full, summary);
+        y += summary + px(4);
+        const int advice = wrapped_height(small_, window_text(output_advice_), full);
+        put(output_advice_, left, y, full, advice, advice > 0);
+        y += advice > 0 ? advice + px(4) : 0;
+        const int rows = wrapped_height(small_, window_text(output_rows_), full);
+        put(output_rows_, left, y, full, rows, rows > 0);
+        y += rows;
+    }
+    y += px(12);
+
     // The file, software and log lines' row, and the lines when shown.
     {
         const int log_wide = button_wide(L"Show Log in Explorer");
@@ -1574,6 +1618,7 @@ void Editor::refresh() {
     // the host changes without changing the report.
     std::optional<HostReport> report = controller ? owner().report() : std::nullopt;
     read_bypass();
+    show_meters(); // PLUG-10: they change while audio plays, the report seldom.
     if (shown_ && report == read_) {
         read_settings();
         return;
@@ -1589,6 +1634,41 @@ void Editor::refresh() {
         return;
     }
     show(c);
+}
+
+// PLUG-10: the Output section from the meters as they are now, read at
+// every refresh since they change while audio plays; the window is laid out
+// again only when the section's lines change in number.
+void Editor::show_meters() {
+    if (!hwnd_)
+        return;
+    const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
+    if (c == meters_)
+        return;
+    const bool relayout = c.rows.size() != meters_.rows.size() ||
+                          c.advice.empty() != meters_.advice.empty() ||
+                          c.summary.empty() != meters_.summary.empty();
+    meters_ = c;
+    // Samples over full scale: in red after a warning sign; the summary
+    // says how many in words too.
+    set_text(output_summary_, c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary));
+    if (c.over)
+        colours_[output_summary_] = RGB(196, 43, 28);
+    else
+        colours_.erase(output_summary_);
+    set_tip(output_summary_, wide(c.help));
+    set_text(output_advice_, wide(c.advice));
+    std::wstring rows;
+    for (const auto& row : c.rows)
+        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
+    set_text(output_rows_, rows);
+    set_tip(output_rows_, wide(c.help));
+    EnableWindow(reset_peaks_, c.available);
+    if (relayout) {
+        arrange(true);
+        follow_size();
+    }
+    InvalidateRect(output_summary_, nullptr, TRUE);
 }
 
 void Editor::show(const WindowContent& c) {
@@ -1933,6 +2013,11 @@ void Editor::command(int id, int code, HWND control) {
         break;
     case win::diagnostics:
         copy_diagnostics();
+        break;
+    case win::reset_peaks:
+        if (controller)
+            owner().reset_meters();
+        show_meters();
         break;
     case win::log:
         show_log();
