@@ -21,6 +21,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import GitError, git
+
 ROOT = Path(__file__).resolve().parent.parent
 PATHSPECS = (
     'include/*.hpp',
@@ -83,14 +86,8 @@ def find_clang_format():
 
 def sources():
     try:
-        out = subprocess.run(
-            ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *PATHSPECS],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as error:
+        out = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *PATHSPECS, cwd=ROOT)
+    except (OSError, GitError) as error:
         sys.exit(f'Could not list the C++ sources with git ({error}); run this from a Git checkout with git on PATH.')
     return sorted({name for name in out.split('\0') if name})
 

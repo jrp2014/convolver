@@ -11,9 +11,11 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import resolve
 from candidate import extract_zip
 from contract import load_policy
+from helpers import step_outputs
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output', type=Path, required=True)
@@ -33,6 +35,5 @@ if not makensis.is_file():
 (output / 'nsis.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
 resolve.report(resolve.tool_markdown('NSIS', record))
 if args.github_output:
-    with args.github_output.open('a', encoding='utf-8') as stream:
-        stream.write(f'makensis={makensis.as_posix()}\n')
+    step_outputs(args.github_output, {'makensis': makensis.as_posix()})
 print(makensis)

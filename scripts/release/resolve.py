@@ -46,8 +46,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import upstream
 from contract import load_policy, sha256, validate_records
+from helpers import github, step_outputs
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'packaging/release-policy.json'
@@ -351,17 +353,9 @@ def parse_wanted(values):
 
 def _published_digest(repository, tag, asset):
     """The sha256 GitHub publishes for a release asset, or None if it cannot be read."""
-    request = urllib.request.Request(
-        f'https://api.github.com/repos/{repository}/releases/tags/{tag}',
-        headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'convolver-release-scripts'},
-    )
-    token = os.environ.get('GITHUB_TOKEN')
-    if token:
-        request.add_header('Authorization', f'Bearer {token}')
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (a fixed https:// URL)
-            release = json.load(response)
-    except (OSError, urllib.error.URLError, ValueError):
+        release = github(f'/repos/{repository}/releases/tags/{tag}')
+    except (OSError, ValueError):
         return None
     for item in release.get('assets', []):
         if item.get('name') == asset and str(item.get('digest', '')).startswith('sha256:'):
@@ -489,21 +483,19 @@ def resolve_tool(
 
 def _clone(remote, tag, directory):
     upstream.git(
-        [
-            '-c',
-            'advice.detachedHead=false',
-            'clone',
-            '--quiet',
-            '--depth',
-            '1',
-            '--branch',
-            tag,
-            remote,
-            str(directory),
-        ],
+        '-c',
+        'advice.detachedHead=false',
+        'clone',
+        '--quiet',
+        '--depth',
+        '1',
+        '--branch',
+        tag,
+        remote,
+        str(directory),
         timeout=600,
     )
-    return upstream.git(['rev-parse', 'HEAD'], cwd=directory).strip()
+    return upstream.git('rev-parse', 'HEAD', cwd=directory, timeout=upstream.GIT_TIMEOUT).strip()
 
 
 def checkout(policy, destination, names=None, lister=upstream.ls_remote, cloner=_clone):
@@ -667,8 +659,7 @@ def main(argv=None):
             records = checkout(policy, destination, args.names or None)
             report(checkout_markdown(records))
             if args.github_output:
-                with args.github_output.open('a', encoding='utf-8') as output:
-                    output.writelines(f'{name}={(destination / name).as_posix()}\n' for name in records)
+                step_outputs(args.github_output, {name: (destination / name).as_posix() for name in records})
         else:
             if args.prerelease and args.version:
                 raise ResolveError('--prerelease takes the newest pre-release; it cannot be combined with --version')
@@ -684,14 +675,11 @@ def main(argv=None):
                 report(tool_markdown(args.name, record))
                 warn_prereleases({args.name: record})
             if args.github_output:
-                with args.github_output.open('a', encoding='utf-8') as output:
-                    if record is None:
-                        output.write('available=false\n')
-                    else:
-                        output.write(
-                            f'available=true\narchive={path.as_posix()}\nversion={record["version"]}\n'
-                            f'sha256={record["sha256"]}\n'
-                        )
+                if record is None:
+                    step_outputs(args.github_output, {'available': 'false'})
+                else:
+                    found = {'archive': path.as_posix(), 'version': record['version'], 'sha256': record['sha256']}
+                    step_outputs(args.github_output, {'available': 'true', **found})
     except ResolveError as error:
         print(f'error: {error}', file=sys.stderr)
         return 1

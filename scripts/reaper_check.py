@@ -862,6 +862,8 @@ def compare(cli, render, expected, *, timeout=None):
 
 
 def sha256(path):
+    # Its own copy of scripts/helpers.py's sha256 (CI-93): mac_smoke.sh
+    # downloads this file alone, so it imports nothing from the repository.
     digest = hashlib.sha256()
     with path.open('rb') as file:
         for block in iter(lambda: file.read(1 << 20), b''):

@@ -24,10 +24,12 @@ notes are still written. See docs/develop/releasing.md#production-gates.
 import argparse
 import json
 import re
-import subprocess
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contract import load_policy, platform_policy, sha256
+from helpers import git
 from promotion_gate import (
     check,
     counted_host_tests,
@@ -669,9 +671,7 @@ def prepare(
     version = TAG.fullmatch(tag).group(1)
     if policy['version'] != version:
         raise ValueError(f'{tag} holds VERSION {policy["version"]}, not {version}')
-    commit = subprocess.run(
-        ['git', '-C', str(tagged), 'rev-parse', 'HEAD^{commit}'], capture_output=True, text=True, check=True
-    ).stdout.strip()
+    commit = git('rev-parse', 'HEAD^{commit}', cwd=tagged).strip()
     if commit != run['head_sha']:
         raise ValueError(f'{tag} is commit {commit}, but run {run["id"]} built {run["head_sha"]}')
     candidate = json.loads((root / 'candidate.json').read_text(encoding='utf-8'))

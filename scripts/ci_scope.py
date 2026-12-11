@@ -105,12 +105,13 @@ import base64
 import json
 import os
 import re
-import subprocess
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import GitError, git, github, step_outputs
 
 # Pages whose commands the examples.first_use CTest entry runs as written
 # (tests/plugins/fixtures.py DOCUMENTED), and the archive and records that the
@@ -264,7 +265,9 @@ MANUAL = (
     'tests/signing_secrets_tests.py',
 )
 # The record checks and the fragment folder (DOC-20), and their tests: only
-# lint's pre-commit runs them, so they build nothing.
+# lint's pre-commit runs them, so they build nothing. So does the test of
+# scripts/helpers.py (CI-93); the module itself counts as code, and builds
+# the candidates, as the release scripts and this one import it.
 RECORD_CHECKS = (
     'scripts/check_repository.py',
     'scripts/check_doc_links.py',
@@ -272,6 +275,7 @@ RECORD_CHECKS = (
     'tests/repository_checks_tests.py',
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
+    'tests/helpers_tests.py',
 )
 # The version helper and its tests (DOC-20): the CTest entry `versioning`
 # (root CMakeLists.txt) runs the tests, which the native workflow covers;
@@ -313,6 +317,7 @@ CANDIDATES = (
     'plugins/lv2/CMakeLists.txt',  # LV2-5: the Linux package's LV2 bundle.
     'plugins/lv2/generate_ttl.py',  # Writes its Turtle files.
     'VERSION',  # The packages' names.
+    'scripts/helpers.py',  # The release scripts import it (CI-93).
     # Packaged or written into the bundles (cmake/ConvolverPluginPackaging.cmake).
     'COPYING',
     'examples/',
@@ -474,8 +479,8 @@ def versions(path):
     except (OSError, UnicodeDecodeError):
         return None
     try:
-        base = subprocess.run(['git', 'show', f'HEAD^1:{path}'], check=True, capture_output=True).stdout
-    except subprocess.CalledProcessError:
+        base = git('show', f'HEAD^1:{path}', binary=True)
+    except GitError:
         base = None  # Not in the base commit, or there is none.
     except OSError:
         return None
@@ -580,15 +585,13 @@ def other_guides_images(path):
             continue
     base = set()
     try:
-        names = subprocess.run(
-            ['git', 'ls-tree', '--name-only', 'HEAD^1', GUIDES], check=True, capture_output=True, text=True
-        ).stdout.split()
+        names = git('ls-tree', '--name-only', 'HEAD^1', GUIDES).split()
         for name in names:
             if name == path or not name.endswith('.md'):
                 continue
-            text = subprocess.run(['git', 'show', f'HEAD^1:{name}'], check=True, capture_output=True).stdout
+            text = git('show', f'HEAD^1:{name}', binary=True)
             base |= images(text.decode('utf-8'))[0]
-    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError):
+    except (OSError, GitError, UnicodeDecodeError):
         return set()
     return tree & base
 
@@ -727,18 +730,11 @@ def changed_files():
     would change. Returns None when that cannot be worked out.
     """
     try:
-        parents = subprocess.run(
-            ['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], check=True, capture_output=True, text=True
-        ).stdout.split()
+        parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()
         if len(parents) != 3:
             return None
-        output = subprocess.run(
-            ['git', '-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD'],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError):
+        output = git('-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD')
+    except (OSError, GitError):
         return None
     return [line for line in output.splitlines() if line]
 
@@ -752,11 +748,7 @@ def fuzz_sources(lines, root):
     that are missing from the list. Paths outside the repository, and names
     that are not files (such as <stdin>), are left out."""
     root = Path(root).resolve()
-    tracked = set(
-        subprocess.run(
-            ['git', '-c', 'core.quotePath=false', 'ls-files'], cwd=root, check=True, capture_output=True, text=True
-        ).stdout.splitlines()
-    )
+    tracked = set(git('-c', 'core.quotePath=false', 'ls-files', cwd=root).splitlines())
     sources, generated = set(), set()
     for line in lines:
         name = line.strip()
@@ -841,21 +833,6 @@ def full_run(event, payload):
     return not (event == 'pull_request' and payload.get('pull_request', {}).get('draft'))
 
 
-def github(path):
-    """A GitHub REST API answer, read with the run's token."""
-    url = os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path
-    request = urllib.request.Request(  # noqa: S310 (GitHub's API URL, https://)
-        url,
-        headers={
-            'Accept': 'application/vnd.github+json',
-            'Authorization': 'Bearer ' + os.environ['GITHUB_TOKEN'],
-            'X-GitHub-Api-Version': '2022-11-28',
-        },
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        return json.load(response)
-
-
 def proving(run, repository):
     """A run's scope job if it reached PROVING_STEP, else None."""
     jobs = github(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
@@ -901,10 +878,8 @@ def pull_request_base():
     """The main commit this pull request run tests against: the first parent
     of the merge commit GitHub checks out, or None."""
     try:
-        parents = subprocess.run(
-            ['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], check=True, capture_output=True, text=True
-        ).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
+        parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()
+    except (OSError, GitError):
         return None
     return parents[1] if len(parents) == 3 else None
 
@@ -1119,10 +1094,10 @@ def main(argv=None):
         with Path(summary).open('a', encoding='utf-8') as stream:
             stream.write('### CI scope\n\n```text\n' + '\n'.join(lines) + '\n```\n')
     if args.github_output:
-        with Path(args.github_output).open('a', encoding='utf-8') as stream:
-            stream.writelines(
-                f'{key}={value if isinstance(value, str) else str(value).lower()}\n' for key, value in outputs.items()
-            )
+        step_outputs(
+            args.github_output,
+            {key: value if isinstance(value, str) else str(value).lower() for key, value in outputs.items()},
+        )
     return 0
 
 

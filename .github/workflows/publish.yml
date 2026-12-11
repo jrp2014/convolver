@@ -47,6 +47,7 @@ name: Draft preview release
       - scripts/release/tag_ci.py
       - scripts/release/promotion_gate.py
       - scripts/release/contract.py
+      - scripts/helpers.py
       - tests/release/clean_machine.py
       - tests/release/signed_artifact.py
       - scripts/release/macos_signatures.py

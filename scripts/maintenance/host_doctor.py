@@ -42,6 +42,9 @@ import sys
 from pathlib import Path
 from platform import machine
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from helpers import version_tuple
+
 REPOSITORY = Path(__file__).resolve().parents[2]
 IDENTITIES = REPOSITORY / 'plugins' / 'identities.json'
 VERSION_NAME = re.compile(r'(?i)\bconvolver[-_ ](\d+)\.(\d+)\.(\d+)\b')
@@ -86,11 +89,6 @@ def plugin_folders(platform, home, system_root, lv2_path=None):
         if all(os.path.normpath(folder[1]) != os.path.normpath(seen[1]) for seen in unique):
             unique.append(folder)
     return unique
-
-
-def version_tuple(text):
-    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)', text or '')
-    return tuple(int(part) for part in match.groups()) if match else None
 
 
 def version_text(version):

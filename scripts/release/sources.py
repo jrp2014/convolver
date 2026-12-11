@@ -23,8 +23,10 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import resolve
 from contract import load_policy, sha256, with_records
+from helpers import step_outputs
 
 STAMP = '.convolver-source.json'
 
@@ -222,9 +224,10 @@ def main(argv=None):
     for name in sorted(args.names):
         print(f'{name} {records[name]["version"]}: {args.destination / records[name]["directory"]}')
     if args.github_output:
-        with args.github_output.open('a', encoding='utf-8') as output:
-            for name in sorted(args.names):
-                output.write(f'{name}={(args.destination.resolve() / records[name]["directory"]).as_posix()}\n')
+        folder = args.destination.resolve()
+        step_outputs(
+            args.github_output, {name: (folder / records[name]['directory']).as_posix() for name in sorted(args.names)}
+        )
     return 0
 
 

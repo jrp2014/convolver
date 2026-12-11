@@ -8,13 +8,14 @@ major step instead of a patch (DOC-20, docs/develop/versioning.md).
 """
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import helpers
+
 # Keep the definition here rather than duplicating it in workflow path filters.
 SOURCE_PATHS = (
     'VERSION',
@@ -40,7 +41,7 @@ STEP_LABELS = {'version:minor': 1, 'version:major': 2}
 
 
 def git(*args):
-    return subprocess.run(['git', *args], check=True, text=True, capture_output=True).stdout.strip()
+    return helpers.git(*args).strip()
 
 
 def merged_pull_request_labels(repository, commit):
@@ -73,9 +74,10 @@ def requested_step(repository, commits):
 
 
 def version_tuple(value):
-    if not re.fullmatch(VERSION_PATTERN, value):
+    version = helpers.version_tuple(value)
+    if version is None:
         raise ValueError('VERSION must contain MAJOR.MINOR.PATCH without leading zeros')
-    return tuple(map(int, value.split('.')))
+    return version
 
 
 def version_source(*, push=False, labels_from=None):
@@ -94,9 +96,9 @@ def version_source(*, push=False, labels_from=None):
 
     current = version_tuple(Path('VERSION').read_text(encoding='utf-8').strip())
     tags = {
-        version_tuple(tag[1:]): tag
+        helpers.version_tuple(tag[1:]): tag
         for tag in git('tag', '--list', 'v*').splitlines()
-        if re.fullmatch('v' + VERSION_PATTERN, tag)
+        if helpers.version_tuple(tag[1:])
     }
     reachable = set(git('tag', '--merged', 'HEAD').splitlines())
     previous = max((value for value, tag in tags.items() if tag in reachable), default=None)
@@ -156,7 +158,7 @@ def main():
                 '(or --ignore-labels, when you have checked that no merged pull request has one)'
             )
         version_source(push=args.push, labels_from=args.labels_from)
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, helpers.GitError, subprocess.CalledProcessError) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else str(error)
         print('Versioning failed: ' + detail, file=sys.stderr)
         return 1

@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Helpers several scripts share (CI-93): running git, reading GitHub's REST
+API, writing a GitHub Actions step's outputs, a file's SHA-256 and reading a
+MAJOR.MINOR.PATCH version.
+
+A script imports it after putting `scripts/` first on `sys.path`, from its
+own file's location, so that it runs from any folder and a test can load it
+from its file:
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # in scripts/
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # one below
+    from helpers import git
+
+No third-party Python packages are required.
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import urllib.request
+from pathlib import Path
+
+# MAJOR.MINOR.PATCH, without leading zeros: the form of VERSION and the tags.
+VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+
+
+class GitError(RuntimeError):
+    """git ended with an error. The message names the command and gives what
+    git wrote to standard error, without its hint: lines (advice on what to
+    try, which would hide the reason), or its exit status when that leaves
+    nothing."""
+
+
+def git(*args, cwd=None, timeout=None, input_text=None, binary=False):
+    """git's standard output: text, or bytes with binary (for -z output and
+    file names in any encoding). input_text is written to its standard input;
+    without it, git's standard input is empty.
+
+    Runs with the caller's environment, so a commit hook's index counts.
+    Raises GitError when git fails, and subprocess.TimeoutExpired when it
+    has not finished after timeout seconds.
+    """
+    if input_text is None:
+        given = {'stdin': subprocess.DEVNULL}  # Nothing for git to wait for.
+    else:
+        given = {'input': input_text.encode() if binary else input_text}
+    result = subprocess.run(
+        ['git', *args], cwd=cwd, capture_output=True, text=not binary, timeout=timeout, check=False, **given
+    )
+    if result.returncode:
+        errors = result.stderr.decode(errors='replace') if binary else result.stderr
+        lines = [line.strip() for line in errors.splitlines()]
+        reason = '; '.join(line for line in lines if line and not line.startswith('hint:'))
+        raise GitError(f'git {" ".join(args)} failed: {reason or f"exit status {result.returncode}"}')
+    return result.stdout
+
+
+def github(path):
+    """GitHub's REST API answer for path (such as /repos/OWNER/NAME), read as
+    JSON from GITHUB_API_URL (https://api.github.com when it is not set),
+    with the token in GITHUB_TOKEN or else GH_TOKEN when one is set.
+
+    Raises urllib.error.HTTPError for an error answer and OSError when
+    GitHub cannot be reached or does not answer within 30 seconds.
+    """
+    url = os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path
+    headers = {
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'convolver-scripts',
+    }
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    request = urllib.request.Request(url, headers=headers)  # noqa: S310 (GitHub's API URL, https://)
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+        return json.load(response)
+
+
+def step_outputs(path, values):
+    """Appends NAME=VALUE lines for a GitHub Actions step's outputs (the file
+    in GITHUB_OUTPUT) from a dict of strings."""
+    with Path(path).open('a', encoding='utf-8') as stream:
+        stream.writelines(f'{name}={value}\n' for name, value in values.items())
+
+
+def sha256(path):
+    """The SHA-256 of a file, as lowercase hex, read a megabyte at a time."""
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def version_tuple(text):
+    """(MAJOR, MINOR, PATCH) as numbers, or None unless text is exactly
+    MAJOR.MINOR.PATCH without leading zeros."""
+    match = re.fullmatch(VERSION_PATTERN, text or '')
+    return tuple(int(part) for part in match.groups()) if match else None
