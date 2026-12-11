@@ -273,13 +273,19 @@ done once for all three formats:
   remember. **Needs** a user asking for it; jrp then decides. **Done when**
   he has decided and, if he wants it, the contract and adapter tests cover
   it.
-- [ ] **PLUG-45 — Built-in example presets in hosts' preset menus.**
-  Identity, Echo and Repeat as Audio Unit factory presets and a VST3
-  program list, generated when chosen at the host's rate and channels, so
-  they always fit and need no files; Echo with three fading repeats
-  0.3 s apart, as the packaged example becomes in PR #266. A chosen preset
-  saves as any filter does. jrp, 21 November 2026: after the preview. **Done when** both formats offer them, host
-  tests choose each and the guide describes them.
+- [ ] **PLUG-45 — Try an example from the Choose Filter menu.** jrp, 11
+  December 2026, ahead of the meters: **Choose Filter → Try an Example**
+  lists eight descriptive examples (Echo, Ping-pong, Small room, Concert
+  hall, Cathedral, Reverse swell, Telephone, Identity), each a configuration
+  list of generated FIR files inside the plug-in's bundle, so the existing
+  list choice plays it at the host's rate and channels. The same files are in
+  the package's `examples/try/` for the command line, inspection and Linux
+  hosts. Choosing one leaves Recent Filters and the file dialog's folder
+  alone; it saves and reopens as any chosen list does. Rather than separate
+  factory presets for each format. **Done when** the macOS and Windows
+  windows offer them, tests check each example's choice for every rate and
+  layout and its saved size against the state limit, and the guide
+  describes them.
 - [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
   each platform's application-support folder, reading the old file once.
   **Done when** the tests cover both paths and the guide names the folder.
