@@ -65,8 +65,10 @@ Contributors on Ubuntu also need the tools the checks use:
 Match the runtime package to your compiler if it differs. Install the latest
 stable formatting and analysis tools using the
 [contributor instructions](../../CONTRIBUTING.md#formatting-and-analysis).
-Claude Code cloud sessions install all of these through
-`.claude/hooks/session-start.sh`; add any new build or test dependency there
+Claude Code cloud sessions install all of these, and the newest CMake from
+PyPI ahead of Ubuntu's older one, through `.claude/hooks/session-start.sh`,
+which records what it installed and each step that failed in
+`~/.cache/convolver-setup.txt`; add any new build or test dependency there
 and to the CI workflow in the same pull request.
 
 Use `-DCMAKE_PREFIX_PATH=/path/to/dependencies` for libraries installed
@@ -698,7 +700,11 @@ are included as system headers. Warnings in the SDKs and libsndfile are theirs.
   older one; that site builds the branch every few days, so the compiler can
   be a few commits past the release tag, and the job summary gives the exact
   version. When that host does not answer, the job warns and uses the
-  image's Clang. On macOS it selects the newest released Xcode on the image,
+  image's Clang. Claude Code cloud sessions install the same Clang through
+  `.claude/hooks/session-start.sh` and link it as `/usr/local/bin/clang++`,
+  so a local sanitizer build uses CI's compiler; the cloud environment's
+  network must allow `apt.llvm.org`, and where it does not, the session
+  says so and keeps the image's Clang. On macOS it selects the newest released Xcode on the image,
   the only place a CI job can get Xcode, and makes ccache tell Xcodes apart.
   Windows jobs use the image's newest Visual Studio.
 - **Python and Node.js:** `actions/setup-python` with `3.x`, its newest

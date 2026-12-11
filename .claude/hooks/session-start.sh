@@ -1,14 +1,27 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Cloud sessions: install what the CMake build and tests need (CMake, FFTW,
-# libsndfile, Clang sanitizer runtimes, latest stable Clang tools and ruff,
-# and the LV2 headers, lilv and serdi; CI pins the LV2 dependencies), start
-# installing the plug-in host tests' tools, and install the pre-commit Git
-# hook so every commit runs the lint checks, formatting included. Local
-# machines are left alone (CONTRIBUTING.md, "Lint checks").
+# Cloud sessions: install what the CMake build and tests need (the newest
+# CMake, FFTW, libsndfile, the newest LLVM release's clang++ with its sanitizer
+# runtimes, latest stable Clang tools and ruff, and the LV2 headers, lilv and
+# serdi; CI pins the LV2 dependencies), start installing the plug-in host
+# tests' tools, and install the pre-commit Git hook so every commit runs the
+# lint checks, formatting included. What it installed and every step that
+# failed go to ~/.cache/convolver-setup.txt, which agents read before building.
+# Local machines are left alone (CONTRIBUTING.md, "Lint checks").
 set -euo pipefail
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || exit 0
 [ "$(uname -s)" = "Linux" ] || exit 0
+
+status="${HOME}/.cache/convolver-setup.txt"
+mkdir -p "$(dirname "$status")"
+printf 'Convolver cloud setup, %s (.claude/hooks/session-start.sh)\n' "$(date -u '+%Y-%m-%d %H:%M UTC')" > "$status"
+
+# A failed step warns on standard error and in the status file, where the
+# session's agent reads it; the session itself still starts.
+warn() {
+  echo "$*" >&2
+  echo "FAILED: $*" >> "$status"
+}
 
 install_build_tools() {
   command -v apt-get >/dev/null || return 0
@@ -26,10 +39,67 @@ install_build_tools() {
   $SUDO apt-get install -y "${pkgs[@]}" >/dev/null 2>&1 || {
     $SUDO apt-get update -qq >/dev/null 2>&1
     $SUDO apt-get install -y "${pkgs[@]}" >/dev/null 2>&1
-  } || echo "Could not install: ${pkgs[*]}; the CMake build or sanitizer tests may fail." >&2
+  } || warn "Could not install: ${pkgs[*]}; the CMake build or sanitizer tests may fail."
   # Separate, so a missing LV2 package cannot stop the core tools installing.
   $SUDO apt-get install -y "${lv2_pkgs[@]}" >/dev/null 2>&1 ||
-    echo "Could not install: ${lv2_pkgs[*]}; LV2 work needs them." >&2
+    warn "Could not install: ${lv2_pkgs[*]}; LV2 work needs them."
+}
+
+# The newest CMake release, from PyPI, linked as cmake, ctest and cpack in
+# /usr/local/bin ahead of Ubuntu's older CMake, which stays in use if the
+# download fails.
+install_newest_cmake() {
+  local venv="${HOME}/.cache/convolver-cmake" bin=/usr/local/bin SUDO="" tool
+  [ "$(id -u)" = 0 ] || SUDO="sudo"
+  if ! { { [ -x "${venv}/bin/python" ] || python3 -m venv "$venv"; } &&
+         "${venv}/bin/python" -m pip install -q --upgrade cmake; } >/dev/null 2>&1; then
+    warn "Could not install the newest CMake from PyPI; using $(cmake --version 2>/dev/null | head -1 || echo 'no CMake')."
+    return 0
+  fi
+  for tool in cmake ctest cpack; do
+    $SUDO ln -sf "${venv}/bin/${tool}" "${bin}/${tool}" || return 0
+  done
+  "${bin}/cmake" --version | head -1
+}
+
+# The newest formal LLVM release from apt.llvm.org, as CI's newest-compiler
+# action installs it, linked as clang and clang++ in /usr/local/bin so the
+# documented `-DCMAKE_CXX_COMPILER=clang++` uses it. The network must allow
+# apt.llvm.org; if the install fails, the image's Clang stays in use.
+install_newest_clang() {
+  command -v apt-get >/dev/null || return 0
+  local llvm_root=/usr/lib bin=/usr/local/bin major codename key suite SUDO=""
+  [ "$(id -u)" = 0 ] || SUDO="sudo"
+  major=$(git ls-remote --tags --refs https://github.com/llvm/llvm-project 'llvmorg-*' |
+    sed -n 's|.*refs/tags/llvmorg-\([0-9]*\)\.[0-9]*\.[0-9]*$|\1|p' | sort -n | tail -1) || major=
+  if [ -z "$major" ]; then
+    warn "Could not find the newest LLVM release; using the image's Clang."
+    return 0
+  fi
+  if [ ! -x "${llvm_root}/llvm-${major}/bin/clang++" ]; then
+    # shellcheck source=/dev/null
+    codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+    suite="llvm-toolchain-${codename}-${major}"
+    # Download the key first, so a blocked host changes nothing on the machine.
+    if ! key=$(curl -fsSL --retry 2 --max-time 60 https://apt.llvm.org/llvm-snapshot.gpg.key) ||
+       ! { $SUDO install -d -m 0755 /etc/apt/keyrings &&
+           printf '%s\n' "$key" | $SUDO tee /etc/apt/keyrings/apt.llvm.org.asc >/dev/null &&
+           echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/${codename}/ ${suite} main" |
+             $SUDO tee /etc/apt/sources.list.d/apt.llvm.org.list >/dev/null &&
+           $SUDO apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/apt.llvm.org.list \
+             -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 >/dev/null 2>&1 &&
+           $SUDO apt-get install -y --no-install-recommends \
+             "clang-${major}" "llvm-${major}" "libclang-rt-${major}-dev" >/dev/null 2>&1; }; then
+      warn "Could not install LLVM ${major} from apt.llvm.org (the network must allow it);" \
+        "using the image's Clang $(clang++ -dumpversion 2>/dev/null || echo '(none)')."
+      return 0
+    fi
+  fi
+  local tool
+  for tool in clang clang++ llvm-symbolizer; do
+    $SUDO ln -sf "${llvm_root}/llvm-${major}/bin/${tool}" "${bin}/${tool}" || return 0
+  done
+  "${bin}/clang++" --version | head -1
 }
 
 # The plug-in host tests' tools: xvfb for pluginval (JUCE needs an X server)
@@ -60,7 +130,7 @@ install_lint_hook() {
   local venv="${HOME}/.cache/convolver-lint"
   if [ ! -x "${venv}/bin/pre-commit" ]; then
     if ! { python3 -m venv "$venv" && "${venv}/bin/python" -m pip install -q --upgrade pre-commit; } >/dev/null 2>&1; then
-      echo "Could not install pre-commit; run the lint checks by hand (CONTRIBUTING.md)." >&2
+      warn "Could not install pre-commit; run the lint checks by hand (CONTRIBUTING.md)."
       return 0
     fi
   fi
@@ -78,17 +148,35 @@ install_lint_hook() {
       fi
     fi
   else
-    echo "Could not update the Clang tools and ruff; retaining cached hooks, not latest-tool validation." >&2
+    warn "Could not update the Clang tools and ruff; retaining cached hooks, not latest-tool validation."
   fi
   cd "$(dirname "$0")/../.." || return 0
   if ! "${venv}/bin/pre-commit" install >/dev/null; then
-    echo "Could not install the pre-commit Git hook; run 'pre-commit run --all-files' before each push." >&2
+    warn "Could not install the pre-commit Git hook; run 'pre-commit run --all-files' before each push."
     return 0
   fi
   nohup "${venv}/bin/pre-commit" install-hooks >/dev/null 2>&1 </dev/null &
 }
 
+# What the session builds and checks with, after every step has run.
+report_tools() {
+  local lint="${HOME}/.cache/convolver-lint/bin/pre-commit" result="Result: every step succeeded."
+  if grep -q '^FAILED:' "$status"; then
+    result="Result: some steps failed; each FAILED line says what is used instead or what will not work."
+  fi
+  {
+    echo "clang++: $(clang++ --version 2>/dev/null | head -1 || echo missing)"
+    echo "cmake: $(cmake --version 2>/dev/null | head -1 || echo missing)"
+    if [ -x "$lint" ]; then echo "pre-commit: $lint"; else echo "pre-commit: missing"; fi
+    echo "xvfb and Ardour install in the background; their outcome: /tmp/convolver-host-test-tools.log"
+    echo "$result"
+  } >> "$status"
+}
+
 # No step may stop another or fail the session.
 install_build_tools || true
+install_newest_cmake || true
+install_newest_clang || true
 install_host_test_tools || true
 install_lint_hook || true
+report_tools || true
