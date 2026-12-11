@@ -220,9 +220,8 @@ std::string bypass_sentence(bool host_known, bool dry);
 // DIAG-2: why saved plug-in state could not be read, for HostFilter::reject(),
 // from decode_host_state()'s exception (NewerHostState gives its own fix).
 Advice state_read_message(const std::exception&);
-// DIAG-2: why a filter could not be prepared (memory, usually); `what` is an
-// exception's problem (detail::advice_of()), or empty.
-Advice preparation_message(const std::string& what);
+// Keep the exception's cause, fix and note separate from the short headline.
+Advice preparation_message(Advice why);
 // A failure's message, or, for a failure recorded without one because memory
 // ran out (ROBUST-7), a message that says so.
 const Advice& failure_message(const HostFailure&);
@@ -246,7 +245,7 @@ std::string host_program_name();
 // PLUG-9, for Copy diagnostics: the last lines (at most `max_lines`) that
 // this process wrote to the Convolver log for `format` (an adapter's tag,
 // such as "Audio Unit #2"), with this process's session line, read from at
-// most the last 64 KiB of the file. Empty when the file cannot be read.
+// most the last 64 KiB of the file. An unreadable file returns an explanation.
 // Control or UI thread; never from audio processing.
 std::string host_log_recent(const std::string& format, std::size_t max_lines = 40);
 } // namespace convolver

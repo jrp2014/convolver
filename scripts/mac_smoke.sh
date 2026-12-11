@@ -64,11 +64,15 @@ PASSED=0
 FAILED=0
 FAILURES=""
 
-say() { printf '%s\n' "$*" | tee -a "$LOG"; }
+LOG_FAILED=0
+say() { printf '%s\n' "$*" | tee -a "$LOG" || LOG_FAILED=1; }
 run() {
   say "\$ $*"
   "$@" 2>&1 | tee -a "$LOG"
-  return "${PIPESTATUS[0]}"
+  local pipeline_status=("${PIPESTATUS[@]}")
+  # A lost transcript must fail the session, never prevent restoration.
+  if [ "${pipeline_status[1]}" -ne 0 ]; then LOG_FAILED=1; fi
+  return "${pipeline_status[0]}"
 }
 pause() {
   printf '\n>>> %s\n    Press Return when done. ' "$1"
@@ -105,7 +109,29 @@ reset_au_cache() { killall -9 AudioComponentRegistrar 2>/dev/null; sleep 2; }
 # auval's own process is left out: it makes calls on purpose that the Audio
 # Unit refuses, and logs as Audio fault (ROBUST-17), which says nothing of
 # the hosts (jrp's 1.2.7 smoke test, 10 December 2026).
-no_audio_fault() { [ ! -f "$1" ] || ! grep -i 'audio fault' "$1" | grep -Evq ' in auval(tool)? \(process '; }
+no_audio_fault() {
+  if [ ! -f "$1" ] || [ ! -s "$1" ]; then
+    echo "Missing or empty Convolver log: $1"
+    return 1
+  fi
+  awk -v version="$VERSION" -v revision="$COMMIT" '
+    $3 == "Convolver" && / (VST3|Audio Unit) #[0-9]+ in [^(]+ \(process [0-9]+\): / {
+      if (/ (VST3|Audio Unit) #[0-9]+ in auval(tool)? \(process [0-9]+\): /) next
+      if ($4 == version || $4 == version "+g" substr(revision, 1, 12)) host = 1
+    }
+    tolower($0) ~ /audio fault/ { print; fault = 1 }
+    END {
+      if (!host) print "No host lines found for Convolver " version "."
+      if (!host || fault) exit 1
+    }
+  ' "$1"
+}
+collect_log() {
+  if [ -f "$CONVOLVER_LOG.old" ]; then
+    cat "$CONVOLVER_LOG.old" || return 1
+  fi
+  cat "$CONVOLVER_LOG"
+}
 AUVAL_PID=""
 INTEL_INSTALLED=""
 stop_auval() {
@@ -117,28 +143,36 @@ stop_auval() {
 }
 restore_parked() {
   [ -d "$PARKED" ] || return 0
+  local failed=0
   for bundle in "$PARKED"/*; do
     case "$bundle" in
-      *.vst3) run mv "$bundle" "$USER_VST3_DIR/" ;;
-      *.component) run mv "$bundle" "$USER_AU_DIR/" ;;
+      *.vst3) run mv "$bundle" "$USER_VST3_DIR/" || failed=1 ;;
+      *.component) run mv "$bundle" "$USER_AU_DIR/" || failed=1 ;;
     esac
   done
   [ -d "$PARKED/replaced" ] && say "Delete $PARKED/replaced when you like (sudo rm -rf): it holds what was installed before part B."
-  rmdir "$PARKED" 2>/dev/null
-  return 0
+  rmdir "$PARKED" 2>/dev/null || :
+  if [ "$failed" -ne 0 ]; then say "Restore failed. Check $PARKED before starting a host."; fi
+  return "$failed"
 }
 # Whatever ends the script, even Ctrl-C, stops the auval load, puts the
 # Apple silicon plug-ins back after part H's Intel ones, and returns your own
 # parked copies.
 on_exit() {
+  local status=$?
   stop_auval
-  [ -n "$INTEL_INSTALLED" ] && restore_arm
-  restore_parked
+  if [ -n "$INTEL_INSTALLED" ]; then restore_arm || status=1; fi
+  restore_parked || status=1
+  if [ "$LOG_FAILED" -ne 0 ]; then
+    echo "The smoke log is incomplete. Could not write $LOG." >&2
+    status=1
+  fi
+  exit "$status"
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-: >"$LOG"
+: >"$LOG" || exit 1
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
 say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m), $(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
 say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"
@@ -263,12 +297,14 @@ else
   CHECKER=""
 fi
 if [ -f "$CONVOLVER_LOG" ]; then
-  cp "$CONVOLVER_LOG" "$DIR/convolver-log-before.txt"
+  run cp "$CONVOLVER_LOG" "$DIR/convolver-log-before.txt" || exit 1
   say "Your Convolver log is kept as $DIR/convolver-log-before.txt; the session starts an empty one."
 fi
-[ -f "$CONVOLVER_LOG.old" ] && mv "$CONVOLVER_LOG.old" "$DIR/convolver-log-before.old.txt"
-mkdir -p "$(dirname "$CONVOLVER_LOG")"
-: >"$CONVOLVER_LOG"
+if [ -f "$CONVOLVER_LOG.old" ]; then
+  run mv "$CONVOLVER_LOG.old" "$DIR/convolver-log-before.old.txt" || exit 1
+fi
+mkdir -p "$(dirname "$CONVOLVER_LOG")" || exit 1
+: >"$CONVOLVER_LOG" || exit 1
 say ""
 say "Automatic part done: $PASSED passed, $FAILED failed so far."
 
@@ -276,9 +312,9 @@ say ""
 say "== B. The published $PREVIOUS, installed by its own installer, saves a REAPER project"
 for bundle in "$USER_VST3_DIR/Convolver.vst3" "$USER_AU_DIR/Convolver.component"; do
   if [ -e "$bundle" ]; then
-    mkdir -p "$PARKED"
+    mkdir -p "$PARKED" || exit 1
     say "Parking your own copy $bundle ($(version_of "$bundle")): hosts would load it instead."
-    run mv "$bundle" "$PARKED/"
+    run mv "$bundle" "$PARKED/" || exit 1
   fi
 done
 say "Installed now: VST3 $(version_of "$SYS_VST3"), Audio Unit $(version_of "$SYS_AU")"
@@ -287,9 +323,9 @@ if [ "$(version_of "$SYS_VST3")" != "$PREVIOUS" ] || [ "$(version_of "$SYS_AU")"
   run curl -fsSL -o "$OLD_PKG" "https://github.com/$REPO/releases/download/v$PREVIOUS/Convolver-$PREVIOUS-macos-arm64.pkg" || exit 1
   say "An installer never replaces a newer plug-in with an older one, so what is installed"
   say "now moves to $PARKED/replaced first (delete it afterwards). Your password, for sudo:"
-  mkdir -p "$PARKED/replaced"
+  mkdir -p "$PARKED/replaced" || exit 1
   for item in "$SYS_VST3" "$SYS_AU"; do
-    [ -e "$item" ] && run sudo mv "$item" "$PARKED/replaced/"
+    if [ -e "$item" ]; then run sudo mv "$item" "$PARKED/replaced/" || exit 1; fi
   done
   run sudo installer -pkg "$OLD_PKG" -target / || exit 1
   reset_au_cache
@@ -379,8 +415,12 @@ pause "Quit GarageBand (don't save)."
 
 restore_arm() {
   say "Putting the Apple silicon $VERSION back with its installer (sudo)."
-  sudo rm -rf "$SYS_VST3" "$SYS_AU"
-  sudo installer -pkg "$ARM_PKG" -target / 2>&1 | tee -a "$LOG" >/dev/null
+  if ! run sudo rm -rf "$SYS_VST3" "$SYS_AU" || ! run sudo installer -pkg "$ARM_PKG" -target /; then
+    INTEL_INSTALLED=""
+    say "Restore failed. Reinstall $ARM_PKG before starting a host."
+    return 1
+  fi
+  INTEL_INSTALLED=""
   reset_au_cache
 }
 
@@ -390,8 +430,8 @@ if [ -n "$ROSETTA" ]; then
   say "The Apple silicon plug-ins are removed (put back at the end of this part) and"
   say "the Intel installer installs its own. Your password, for sudo:"
   INTEL_INSTALLED=yes
-  run sudo rm -rf "$SYS_VST3" "$SYS_AU"
-  run sudo installer -pkg "$X86_PKG" -target /
+  run sudo rm -rf "$SYS_VST3" "$SYS_AU" || exit 1
+  run sudo installer -pkg "$X86_PKG" -target / || exit 1
   reset_au_cache
   check "Intel VST3 is $VERSION" test "$(version_of "$SYS_VST3")" = "$VERSION"
   check "installed Intel VST3 is x86_64 only" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = x86_64
@@ -413,8 +453,7 @@ if [ -n "$ROSETTA" ]; then
   pause "In Activity Monitor's CPU view, find REAPER and read its Kind column. Then in REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver from the AU list (AU: Convolver), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then toggle bypass."
   ask "H1. REAPER's Kind is Intel? Window says $VERSION, badge Active, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
   pause "Quit REAPER (don't save)."
-  restore_arm
-  INTEL_INSTALLED=""
+  restore_arm || exit 1
   check "Apple silicon VST3 $VERSION in place" test "$(version_of "$SYS_VST3")" = "$VERSION"
   check "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$SYS_VST3/Contents/MacOS/Convolver")" = arm64
 else
@@ -433,19 +472,21 @@ ask "I3. The staircase kept playing? The badge still Active, a note Could not lo
 say ""
 say "== J. Your own copies back"
 if [ -d "$PARKED" ]; then
-  restore_parked
+  restore_parked || exit 1
 else
   say "Nothing was parked."
 fi
 ask "J1. Did Convolver's window or Status show Audio fault (orange) at any point? If so, in which part."
-if [ -f "$CONVOLVER_LOG" ]; then
-  cat "$CONVOLVER_LOG.old" "$CONVOLVER_LOG" >"$DIR/convolver-log.txt" 2>/dev/null
+if collect_log >"$DIR/convolver-log.txt" 2>>"$LOG"; then
   check "the Convolver log reports no Audio fault (the hosts' lines; auval's are left out)" no_audio_fault "$DIR/convolver-log.txt"
   say "The session's Convolver log is $DIR/convolver-log.txt; last 40 lines:"
   tail -n 40 "$CONVOLVER_LOG" | tee -a "$LOG"
+else
+  check "could not collect the Convolver log" false
 fi
 
 say ""
 say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
 say "Keep $SAVED: it is the project saved with $PREVIOUS."
 say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\")."
+[ "$FAILED" -eq 0 ]

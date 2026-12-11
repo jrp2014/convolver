@@ -65,6 +65,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <filesystem>
@@ -82,6 +84,14 @@
 
 namespace convolver::vst3 {
 namespace {
+// DIAG-32: an HRESULT as Windows' documentation writes it (0x80070005), not
+// as a signed number.
+std::string hresult_text(HRESULT result) {
+    char text[16];
+    std::snprintf(text, sizeof text, "0x%08lX",
+                  static_cast<unsigned long>(static_cast<std::uint32_t>(result)));
+    return text;
+}
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
@@ -1974,8 +1984,10 @@ void Editor::choose_filter() {
     const auto request = choose_requests_.start();
     Com com;
     IFileOpenDialog* dialog = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog)))) {
+    auto result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                   IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog));
+    if (FAILED(result)) {
+        host_log("VST3", "Cannot open Choose Filter. Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
         return;
     }
@@ -1990,11 +2002,14 @@ void Editor::choose_filter() {
     dialog_ = dialog;
     addRef();
     std::wstring path;
-    if (SUCCEEDED(dialog->Show(GetAncestor(hwnd_, GA_ROOT)))) {
+    result = dialog->Show(GetAncestor(hwnd_, GA_ROOT));
+    if (SUCCEEDED(result)) {
         IShellItem* item = nullptr;
-        if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+        result = dialog->GetResult(&item);
+        if (SUCCEEDED(result) && item) {
             PWSTR chosen = nullptr;
-            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &chosen)) && chosen) {
+            result = item->GetDisplayName(SIGDN_FILESYSPATH, &chosen);
+            if (SUCCEEDED(result) && chosen) {
                 path = chosen;
                 CoTaskMemFree(chosen);
             }
@@ -2005,8 +2020,15 @@ void Editor::choose_filter() {
         dialog_ = nullptr;
     dialog->Release();
     // Forgotten: the window closed, or a newer request replaced it.
-    if (choose_requests_.finish(request) && hwnd_ && !path.empty() && !load(utf8(path)))
-        MessageBeep(MB_OK);
+    if (choose_requests_.finish(request) && hwnd_ &&
+        result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
+        if (path.empty()) {
+            host_log("VST3",
+                     "Choose Filter returned no file. Windows result " + hresult_text(result));
+            MessageBeep(MB_OK);
+        } else if (!load(utf8(path)))
+            MessageBeep(MB_OK);
+    }
     release();
 }
 
@@ -2082,7 +2104,8 @@ void Editor::menu_command(int id) {
         }
         return;
     case win::menu_clear_recent:
-        forget_recent_files();
+        if (!forget_recent_files())
+            MessageBeep(MB_OK);
         return;
     default:
         break;
@@ -2117,25 +2140,24 @@ void Editor::check_files() {
 void Editor::copy_diagnostics() {
     const std::string text = controller ? owner().diagnostics() : std::string();
     const std::wstring copied = crlf(wide(text));
-    if (copied.empty() || !OpenClipboard(hwnd_)) {
-        MessageBeep(MB_OK);
-        return;
-    }
-    EmptyClipboard();
-    const std::size_t bytes = (copied.size() + 1) * sizeof(wchar_t);
-    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-        if (void* to = GlobalLock(memory)) {
-            std::memcpy(to, copied.c_str(), bytes);
-            GlobalUnlock(memory);
-            if (!SetClipboardData(CF_UNICODETEXT, memory))
+    bool success = false;
+    if (!copied.empty() && OpenClipboard(hwnd_)) {
+        const std::size_t bytes = (copied.size() + 1) * sizeof(wchar_t);
+        if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+            if (void* to = GlobalLock(memory)) {
+                std::memcpy(to, copied.c_str(), bytes);
+                GlobalUnlock(memory);
+                success = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, memory);
+            }
+            if (!success)
                 GlobalFree(memory);
-        } else {
-            GlobalFree(memory);
         }
+        CloseClipboard();
     }
-    CloseClipboard();
+    if (!success)
+        MessageBeep(MB_OK);
     // The button says so for two seconds.
-    set_text(diagnostics_, wide(words::copied));
+    set_text(diagnostics_, wide(success ? words::copied : words::copy_failed));
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
 }
 

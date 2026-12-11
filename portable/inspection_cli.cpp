@@ -34,7 +34,7 @@ FILTER is an IR file, a .cfg or a configuration list.
                            f32le; any --raw-format name)
   --warnings-as-errors     Fail when any warning is reported
   --json                   Print one JSON report (schema 1) on stdout
-Exit status: 0 valid, 1 invalid or unreadable, 2 invalid usage.
+Exit status: 0 valid, 1 invalid, unreadable or report write failed, 2 invalid usage.
 )";
 struct Usage : std::invalid_argument {
     using std::invalid_argument::invalid_argument;
@@ -716,9 +716,6 @@ int run_inspection(int argc, char** argv) {
             std::cout << serialize_report(report, validate, warnings_as_errors).out << '\n';
         else
             print_report(report, validate, warnings_as_errors);
-        std::cout.flush();
-        if (!std::cout)
-            throw std::runtime_error("cannot write report");
         if (passes(report, warnings_as_errors))
             return 0;
         pipe_note();

@@ -52,13 +52,12 @@ std::optional<HostState> read_chosen_file(const std::string& path,
         // cause where it knows one (DIAG-29: cut short).
         auto read = detail::advice_of(e);
         failure.kind = HostFailureKind::state_unreadable;
-        failure.message = {path + ": " + read.problem,
-                           read.cause.empty()
-                               ? "The preset is damaged, or was not saved from Convolver: only a "
+        failure.message = {
+            path + ": " + read.problem,
+            read.cause.empty() ? "The preset is damaged, or was not saved from Convolver: only a "
                                  ".vstpreset that holds a Convolver filter can be loaded here."
                                : std::move(read.cause),
-                           use_instead,
-                           {}};
+            read.fix.empty() ? use_instead : std::move(read.fix), std::move(read.note)};
         return std::nullopt;
     } catch (const std::exception& e) { // Cannot be opened, too large, or out of memory.
         failure.kind = HostFailureKind::filter_file;

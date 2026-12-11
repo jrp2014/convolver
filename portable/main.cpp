@@ -21,7 +21,6 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
-#include <csignal>
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
@@ -627,20 +626,22 @@ std::string read_wisdom(const std::filesystem::path& path) {
     if (path == "-")
         bad_option("--fft-wisdom cannot read standard input", {},
                    "Give the path of a wisdom file that --tune-fft saved.");
-    std::ifstream file(path, std::ios::binary);
+    std::error_code read_error;
+    const auto file = convolver::detail::open_input_file(path, read_error);
     if (!file) {
-        auto cause = convolver::detail::open_failure_cause(path); // ROBUST-14
+        auto failure = convolver::detail::open_failure(path, read_error); // ROBUST-14
         throw convolver::detail::AdvisedError<std::runtime_error>(
             {"cannot open the FFTW wisdom file " + utf8_string(path),
-             cause ? std::move(*cause) : "There is no file at that path.",
-             cause ? std::string(convolver::detail::permissions_fix)
-                   : "Check the path, or save wisdom first with --tune-fft.",
+             failure ? std::move(failure->cause) : "There is no file at that path.",
+             failure ? std::move(failure->fix)
+                     : "Check the path, or save wisdom first with --tune-fft.",
              {}});
     }
     constexpr std::size_t limit = 1024 * 1024;
-    auto text = convolver::detail::bounded_read(file, limit);
-    if (file.bad())
-        throw std::runtime_error("cannot read FFTW wisdom file");
+    auto text = convolver::detail::bounded_read(file.get(), read_error, limit);
+    if (read_error)
+        throw std::runtime_error("cannot read FFTW wisdom file " + utf8_string(path) +
+                                 convolver::detail::system_detail(read_error));
     if (text.size() > limit)
         throw std::runtime_error("FFTW wisdom file exceeds 1 MiB");
     return text;
@@ -652,9 +653,6 @@ int run(int argc, char** argv) {
     if (convolver::cli::is_inspection(argc, argv))
         return convolver::cli::run_inspection(argc, argv);
     try {
-#ifdef SIGPIPE
-        std::signal(SIGPIPE, SIG_IGN); // Surface closed consumers as I/O failures.
-#endif
         std::filesystem::path filter, input, output;
         std::filesystem::path wisdom, tune;
         convolver::FftOptions fft_options;
@@ -917,10 +915,7 @@ int run(int argc, char** argv) {
                            "Run --tune-fft on its own, then pass the file to --fft-wisdom when "
                            "filtering.");
             // Reject existing targets before the potentially lengthy calibration.
-            // ROBUST-14: a path that cannot be checked is left to the
-            // exclusive creation that saves the wisdom, which explains it.
-            std::error_code status_error;
-            if (std::filesystem::exists(std::filesystem::symlink_status(tune, status_error)))
+            if (convolver::detail::output_exists(tune, false))
                 bad_option(utf8_string(tune) + " already exists",
                            "--tune-fft never replaces a file.",
                            "Choose a new file name, or remove the old file first.");

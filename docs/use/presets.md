@@ -269,8 +269,8 @@ The problems, with what lies behind them:
 | `the preset name given with --name is N bytes long; a preset keeps at most 200` | Every preset stores its name with the filter, for Convolver's window. Give a shorter one with `--name` |
 | `the preset name given with --name contains control characters`, `… cannot be stored` | Give a plain name, without tabs or line breaks, with `--name` |
 | `the preset name (by default the file name) contains control characters`, `… cannot be stored` | AU and LV2 presets store a name, by default the first AU or LV2 file name. Give a plain one with `--name` |
-| `NAME: cannot create output file (must be a new path)` | The folder for that output must exist and be writable. Nothing from the run is kept, so fix it and run the same command again |
-| `cannot create NAME`, `Its full path is N characters long, and Windows allows 259 at most …` | Windows refuses paths that long ([output safety](command-line.md#output-safety)): choose a shorter name, or a folder with a shorter path |
+| `cannot create output file NAME` or `cannot create folder NAME`, with a cause such as `The destination already exists.`, `Its folder does not exist.` or `The system denied write access.` | The output must be a new path in a folder that exists and that you can write to; the cause line says which of these failed, and `System detail` gives the system's reason. Nothing from the run is kept, so fix it and run the same command again |
+| `cannot create output file NAME` or `cannot create folder NAME`, `Its full path is N characters long, and Windows allows 259 at most for a file.` (247 for a folder) | Windows refuses paths that long ([output safety](command-line.md#output-safety)): choose a shorter name, or a folder with a shorter path |
 
 Problems with the filter itself (a missing IR, a list with no matching entry)
 give the same explanations as `convolver`; see

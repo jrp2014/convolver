@@ -779,9 +779,15 @@ void window() {
 
     // Copy diagnostics, to a pasteboard of the test's own.
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+    view.pasteboard = nil;
+    [view.diagnosticsButton performClick:nil];
+    require([view.diagnosticsButton.title isEqualToString:@"Copy failed"],
+            "false clipboard success");
     view.pasteboard = board;
     require(view.diagnosticsButton.enabled, "Copy diagnostics disabled");
     [view.diagnosticsButton performClick:nil];
+    require([view.diagnosticsButton.title isEqualToString:@"Copied"],
+            "copy retry was not acknowledged");
     NSString* pasted = [board stringForType:NSPasteboardTypeString];
     require(contains(pasted, "Convolver diagnostics") &&
                 contains(pasted, "put Convolver on a stereo track") &&

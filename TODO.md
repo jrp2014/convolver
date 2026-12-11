@@ -71,7 +71,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **AU-22** | jrp's GarageBand check of a filter chosen from Downloads, now that the window uses the file's security scope | A common journey that fails today; needs a GarageBand check |
+| **AU-22** | One Choose File… from Downloads in GarageBand, to see the new explanation that asks for a copy in Music | The cause is known; a minute in the next smoke test |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -332,12 +332,17 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   `filter.cfg` chosen in the window from Downloads, while a copy in
   `/private/tmp` loaded
   ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
-  The window now uses a chosen or dropped file's security scope, which a
-  sandboxed process may need. **Remains:** jrp's GarageBand check of a
-  `filter.cfg` chosen in Downloads; if the `.cfg` then reads and its IR
-  files do not, the window asks for the folder next.
-  **Done when** the cause is known and such a filter loads, or the window
-  offers what does, checked in GarageBand.
+  The cause, found by jrp on 11 December 2026: Apple's sandbox profile for
+  its Audio Unit hosting process (`com.apple.audio.AUHostingService.sb`)
+  denies every read of `~/Downloads` and `~/Desktop`, whatever the window's
+  security scope grants, so a `.cfg`, an IR file and a `.vstpreset` there
+  all fail with `EPERM` in GarageBand, with main's 1.2.12 and the signed
+  1.2.7 alike, and the same `filter.cfg` in Music loads. The window's
+  explanation now says that the host never lets Convolver read that folder
+  and asks for a copy in Music, and every refused file's cause ends with the
+  system's reason. **Remains:** seeing that explanation in GarageBand (one
+  Choose File… from Downloads, in the next smoke test).
+  **Done when** the window offers what works, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);

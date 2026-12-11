@@ -11,6 +11,7 @@ Usage: preset_tests.py CONVOLVER_PRESET
 """
 
 import base64
+import errno
 import json
 import os
 import plistlib
@@ -483,15 +484,22 @@ def interrupted_write_tests(root):
     command = [TOOL, str(CROSSOVER / 'filter.cfg'), *map(str, outputs)]
     result = subprocess.run(command, capture_output=True, text=True, check=False, preexec_fn=limited)
     assert result.returncode != 0, 'a preset past the file-size limit was accepted'
-    assert 'cut.aupreset' in result.stderr and 'the incomplete file was removed' in result.stderr, result.stderr
+    assert 'cut.aupreset' in result.stderr and 'the incomplete file was removed' in result.stderr.lower(), result.stderr
     assert 'No presets were kept from this run.' in result.stderr, result.stderr
-    assert 'the disk may be full' in result.stderr, result.stderr
+    assert 'file size limit' in result.stderr and f'error {errno.EFBIG})' in result.stderr, result.stderr
     assert 'Created' not in result.stdout, result.stdout
     assert not [p for p in outputs if p.exists()], 'an interrupted run left a preset behind'
     # The same command, without the limit, now works.
     run(CROSSOVER / 'filter.cfg', *outputs)
     for path in outputs:
         path.unlink()
+    loop = root / 'link-loop'
+    loop.symlink_to(loop.name)
+    result = subprocess.run(
+        [TOOL, CROSSOVER / 'filter.cfg', loop / 'output.vstpreset'], capture_output=True, text=True, check=False
+    )
+    assert result.returncode and f'error {errno.ELOOP})' in result.stderr, result
+    assert 'already exists' not in result.stderr, result.stderr
     print('Interrupted writing: nothing left behind, and a retry works')
 
 

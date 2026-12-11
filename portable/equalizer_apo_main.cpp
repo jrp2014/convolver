@@ -128,23 +128,14 @@ int export_folder(const fs::path& input, const fs::path& folder) {
                          folder_name + '\\' + ir.name + ", and would play that path unfiltered.",
                      "Choose a shorter folder name.",
                      {}});
-        std::error_code error;
-        if (fs::symlink_status(folder, error).type() != fs::file_type::not_found)
+        if (convolver::detail::output_exists(folder, true))
             throw convolver::detail::AdvisedError<std::invalid_argument>(
                 {utf8_string(folder) + " already exists",
                  "convolver-equalizer-apo writes only to a new folder, so it never "
                  "replaces an export.",
                  "Choose another name, or remove the old folder first.",
                  {}});
-        if (!convolver::detail::create_new_folder(folder, error))
-            throw convolver::detail::AdvisedError<std::runtime_error>(
-                {"cannot create " + utf8_string(folder),
-                 fs::is_directory(
-                     folder.parent_path().empty() ? fs::path(".") : folder.parent_path(), error)
-                     ? "Its parent folder exists, but this program could not write there."
-                     : "Its parent folder does not exist.",
-                 "Check that the parent folder exists and is writable, or choose another place.",
-                 {}});
+        convolver::detail::create_new_folder(folder);
         created = true;
         for (const auto& ir : result.impulses) {
             convolver::AudioWriter writer(
