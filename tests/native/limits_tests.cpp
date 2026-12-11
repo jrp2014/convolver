@@ -233,7 +233,7 @@ void access_causes(const fs::path& dir) {
     using namespace detail;
     const fs::path home = "/Users/someone";
     const auto folder = [&](const fs::path& file, std::string_view program) {
-        return hosting_service_folder(home / file, program, home);
+        return hosting_service_folder(home / file, program, {home});
     };
     require(folder("Downloads/echo/filter.cfg", "AUHostingServiceXPC_arrow") == "Downloads" &&
                 folder("Desktop/impulse.wav", "AUHostingServiceXPC") == "Desktop",
@@ -243,6 +243,16 @@ void access_causes(const fs::path& dir) {
                 !folder("Downloads/filter.cfg", "GarageBand") &&
                 !hosting_service_folder(home / "Downloads/a.cfg", "AUHostingServiceXPC_arrow", {}),
             "another folder, another program or no home folder is not the hosting process's case");
+    // A sandboxed process's HOME can be its container: the account's home
+    // folder still finds Downloads, whichever comes first.
+    const fs::path container = home / "Library/Containers/com.apple.audio.AUHostingService/Data";
+    require(hosting_service_folder(home / "Downloads/echo/filter.cfg", "AUHostingServiceXPC_arrow",
+                                   {home, container}) == "Downloads" &&
+                hosting_service_folder(home / "Desktop/impulse.wav", "AUHostingServiceXPC_arrow",
+                                       {container, home}) == "Desktop" &&
+                !hosting_service_folder(home / "Downloads/a.cfg", "AUHostingServiceXPC_arrow",
+                                        {container, {}}),
+            "a container HOME beside the account's home folder");
     require(!hosting_service_refused_folder(dir / "a.cfg"),
             "this test program is not Apple's Audio Unit hosting process");
     const auto refused = std::make_error_code(std::errc::operation_not_permitted);
