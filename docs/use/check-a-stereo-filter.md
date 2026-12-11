@@ -211,8 +211,8 @@ named after its folder instead):
 - The host does not list Convolver, or the plug-in plays silence:
   [troubleshooting](troubleshooting.md).
 - `--compare` refuses a file at another rate or channel count: render at
-  48000 Hz in stereo. Its options are in the
-  [command-line reference](command-line.md#comparing-two-files).
+  48000 Hz in stereo. Its options are under
+  [comparing two files](command-line-checks.md#comparing-two-files).
 - To make a preset from your own filter, see
   [your first sound in a host](first-sound-in-a-host.md#optional-load-a-preset).
 

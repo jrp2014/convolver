@@ -47,7 +47,7 @@ bool latency_waits(const HostReportFacts& facts) {
 // DIAG-2: what the window shows above the form, from the most important
 // thing to know: a load failure, then a fault, then the filter's notice (a
 // filter that plays as silence, or speaker labels; filter_notice()), then
-// what plays (docs/use/plugins.md#convolvers-window).
+// what plays (docs/use/plugin-window.md).
 struct Message {
     std::string problem, plays, cause, fix, note, action;
 };
@@ -442,7 +442,7 @@ std::string arrow_ports(std::size_t inputs, std::size_t outputs) {
 // with a short note; a mismatch is a problem note naming the filter's
 // value (jrp, 7 November 2026: "Host sample rate" and the like rather than
 // prose). The filter's own values are the facts under its name.
-// (docs/use/plugins.md#convolvers-window).
+// (docs/use/plugin-window.md).
 std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFacts& facts) {
     std::vector<HostFact> audio;
     const auto& host = facts.host;

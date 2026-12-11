@@ -2,7 +2,7 @@
 # System-wide filtering with PipeWire
 
 [Using Convolver](README.md) · [Install](install.md) ·
-[How the plug-ins behave](plugins.md#lv2-filter-files)
+[How the plug-ins behave](plugin-lv2.md#lv2-filter-files)
 
 For anyone on Linux who wants a Convolver filter applied to everything the
 computer plays. You will add a sound device called **Room correction** to
@@ -51,7 +51,7 @@ set in a terminal.
 ## Add the Room correction device
 
 1. Choose the layout whose counts match your filter
-   ([LV2 layouts](plugins.md#lv2-channel-layouts)): `discrete-2-2` for a
+   ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)): `discrete-2-2` for a
    stereo room correction, `discrete-2-6` for a stereo crossover into six
    outputs. `convolver --inspect` shows a filter's counts.
 2. Save this as `~/.config/pipewire/pipewire.conf.d/convolver-room.conf`,
@@ -123,16 +123,16 @@ room-48000.cfg
 ```
 
 The plug-in chooses the entry for PipeWire's rate and the layout's channels,
-as in any host ([loading a filter](plugins.md#loading-a-filter)). A rate no
+as in any host ([loading a filter](plugin-filters.md#loading-a-filter)). A rate no
 entry has plays silence.
 
-The [Settings](plugins.md#settings) can be set in the node's `control`
+The [Settings](plugin-settings.md#settings) can be set in the node's `control`
 section beside `config`, named by their port symbols: `gain` in dB,
 `gain_mode` (0 Manual, 1 Estimated, 2 Clip-safe), `mix` in percent and
 `latency_frames` in frames, for example `control = { gain = -6.0 }`. For
 system-wide playback through room correction, `control = { gain_mode = 2 }`
 plays the filter at the gain at which no input within full scale can clip
-([which Gain mode to choose](plugins.md#settings)).
+([which Gain mode to choose](plugin-settings.md#settings)).
 
 ## Compared with PipeWire's own convolver
 

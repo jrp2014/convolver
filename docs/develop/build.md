@@ -95,7 +95,7 @@ What to change, and why you might:
 
 - **FFTW on macOS:** `brew install fftw`, then configure with
   `-DCONVOLVER_FFT_BACKEND=FFTW`. The command-line tool then offers tuned FFT
-  plans and saved wisdom ([FFTW plan tuning](../use/command-line.md#fftw-plan-tuning)),
+  plans and saved wisdom ([FFTW plan tuning](../use/command-line-fft-tuning.md)),
   which only FFTW has; an FFTW built for your CPU can also be faster for long
   filters ([measurements](fft-backends.md#accelerate-by-default-on-macos)).
 - **No FFT library at all,** anywhere: `-DCONVOLVER_FFT_BACKEND=PFFFT`, the
@@ -548,7 +548,7 @@ points at and the SHA-256 of the archive it downloaded:
   `licenses/DEPENDENCIES.json` list the ones it was built with;
 - the Convolver log's session line names the plug-in SDK, for example
   "built with VST3 SDK 3.8.1_build_84, commit 3cdf9ca5d1f5"
-  ([status and the Convolver log](../use/plugins.md#status-and-the-convolver-log)).
+  ([status and the Convolver log](../use/plugin-status.md)).
   CMake reads it from the `.convolver-source.json` that `sources.py` leaves in
   each SDK it unpacks, or from `git describe` in an SDK checkout.
 

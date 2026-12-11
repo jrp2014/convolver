@@ -112,7 +112,7 @@ largest difference, and last `Match: no sample differs by more than the limit
 (0.0001 of the expected peak, -80 dB, or two 16-bit steps).` The largest
 difference is tiny, about -130 dB, from single-precision rounding. A swapped,
 missing, misrouted or late channel would print `Different` and say why
-([comparing two files](command-line.md#comparing-two-files)).
+([comparing two files](command-line-checks.md#comparing-two-files)).
 
 To see what the crossover does without filtering anything:
 

@@ -76,10 +76,17 @@ TOOL_SOURCES = {
     'convolver-preset': ('portable/preset_main.cpp',),
     'convolver-equalizer-apo': ('portable/equalizer_apo_main.cpp',),
 }
+# DOC-82: a tool whose reference is split by task lists every page; each
+# option must be described on one of them.
 TOOL_GUIDES = {
-    'convolver': 'docs/use/command-line.md',
-    'convolver-preset': 'docs/use/presets.md',
-    'convolver-equalizer-apo': 'docs/use/equalizer-apo.md',
+    'convolver': (
+        'docs/use/command-line.md',
+        'docs/use/command-line-formats.md',
+        'docs/use/command-line-checks.md',
+        'docs/use/command-line-fft-tuning.md',
+    ),
+    'convolver-preset': ('docs/use/presets.md',),
+    'convolver-equalizer-apo': ('docs/use/equalizer-apo.md',),
 }
 # The page that documents every CMake cache option.
 BUILD_GUIDE = 'docs/develop/build.md'
@@ -556,13 +563,14 @@ def check_cli_options(root, files, errors):
                 for option in CLI_OPTION.findall(command):
                     if option not in allowed:
                         errors.append(f'{page}:{number}: `{line.strip()}`: {option} is not an option of {what}')
-    for tool, guide in TOOL_GUIDES.items():
-        if guide not in files or not known[tool]:
+    for tool, guides in TOOL_GUIDES.items():
+        present = [guide for guide in guides if guide in files]
+        if not present or not known[tool]:
             continue
-        text = read(root, guide)
+        text = '\n'.join(read(root, guide) for guide in present)
         for option in sorted(known[tool]):
             if not re.search(rf'(?<![\w-]){re.escape(option)}(?![\w-])', text):
-                errors.append(f'{guide}: does not describe {tool} {option}')
+                errors.append(f'{" or ".join(present)}: none describes {tool} {option}')
 
 
 def git(root, *args, input_lines=None):

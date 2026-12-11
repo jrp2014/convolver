@@ -144,7 +144,7 @@ NSAttributedString* reference_text(const std::vector<convolver::HostReference>& 
     return text;
 }
 
-// DIAG-2: the message under the status word (docs/use/plugins.md#convolvers-window):
+// DIAG-2: the message under the status word (docs/use/plugin-window.md):
 // the problem in semibold, then what plays, then the cause and the fix as rows
 // whose labels sit right-aligned in the form's label column, as Filter: and
 // Gain: do, the Fix label in bold as the part to act on. Empty parts are left out.

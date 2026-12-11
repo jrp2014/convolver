@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// AU-6, VST3-11, PLUG-76: Convolver's window on macOS (docs/use/plugins.md#convolvers-window):
+// AU-6, VST3-11, PLUG-76: Convolver's window on macOS (docs/use/plugin-window.md):
 // the title line with Bypass at its end; the filter's file name as the heading,
 // with the status beside it as a symbol and a word; under them the filter's
 // own facts, then Choose Filter (PLUG-50) aligned with the filter's name with

@@ -135,7 +135,7 @@ Its bands only show the routing; they are not a crossover for real
 speakers. In a plug-in it needs a track with six output channels.
 Convolver's own Bypass then silences every output, but a host's own off or
 offline switch can send full-range audio to the tweeters
-([bypass](plugins.md#bypass)).
+([bypass](plugin-settings.md#bypass)).
 
 <a id="reverb-responses"></a>
 
@@ -290,7 +290,7 @@ lengths, but each IR must have the configuration's sample rate.
 The speaker mask is metadata, not a routing instruction. `0` means unspecified;
 `3` labels front left/right and `3F` labels six WAVE channels. The CLI writes
 those labels only with `--speaker-map cfg`, and never reorders samples to
-match them. See [speaker labels](command-line.md#speaker-labels).
+match them. See [speaker labels](command-line-formats.md#speaker-labels).
 
 <a id="filter-files"></a>
 
@@ -302,7 +302,7 @@ for audio at several rates, make an IR file or `.cfg` for each and name them
 in a [configuration list](#paths-and-configuration-lists). The
 [packages](install.md#what-a-package-contains)' tools and
 their Linux and Windows plug-ins read no FLAC or Ogg files (the Mac plug-ins
-read FLAC); [FLAC and Ogg](command-line.md#flac-and-ogg) says how to work
+read FLAC); [FLAC and Ogg](command-line-formats.md#flac-and-ogg) says how to work
 around that.
 A WAV file that was cut short is refused;
 [input files](command-line.md#input-files) says what is checked, and which
@@ -385,7 +385,7 @@ that matches. The command line chooses the entry for each input file, so
 files in different formats need no other filter. A plug-in keeps the whole
 list and plays the entry for the host's rate and channels each time the host
 starts it, so a change of rate or channels needs no new choice
-([configuration lists in a plug-in](plugins.md#configuration-lists)).
+([configuration lists in a plug-in](plugin-filters.md#configuration-lists)).
 
 Rendering selects the first entry matching the input sample rate and channel
 count. `--output-channels N` adds an output-count constraint. Inspection and
@@ -441,7 +441,7 @@ hall-96000.wav
 ## Problems and compatibility
 
 [Troubleshooting](troubleshooting.md#filters-and-configurations) lists the
-common errors and their fixes. [Inspection options and JSON output](command-line.md#inspecting-and-validating-configurations)
+common errors and their fixes. [Inspection options and JSON output](command-line-checks.md#inspecting-and-validating-configurations)
 include syntax-only checks and warning policy. Resource limits are in the
 [command-line reference](command-line.md#limits).
 

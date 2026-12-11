@@ -4,7 +4,7 @@
 // Quantizer keeps every mode; the CLI offers only those that some sample rate
 // favours, chooses the default by output resolution, and points to a better
 // choice when the one given is pointless or clearly beaten. The reasons and
-// measurements are in docs/use/command-line.md#integer-formats-dither-and-noise-shaping.
+// measurements are in docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping.
 #include "convolver/io.hpp"
 #include <cstdint>
 #include <optional>

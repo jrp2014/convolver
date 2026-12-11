@@ -65,7 +65,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   Status parameter and write the full explanation to a Convolver log file (and
   the macOS unified log), detailed enough to send with a report. See [Plug-in
   diagnostics](../develop/plugin-diagnostics.md#status-and-log),
-  [plug-ins](../use/plugins.md#status-and-the-convolver-log).
+  [plug-ins](../use/plugin-status.md).
 - **24 October 2026.** The plug-in editor uses native views with no framework:
   one AppKit view on macOS for VST3 and the Audio Unit, a Win32 view on
   Windows, the content in shared code. Replaces DPF as the fallback for a
@@ -777,7 +777,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   behaviour. If a replacement fails, keep the previous filter and its existing
   behaviour. Host bypass/offline routing remains outside Convolver's
   control."). See [Bypass](../develop/plugin-contract.md#bypass), [bypass
-  guide](../use/plugins.md#bypass).
+  guide](../use/plugin-settings.md#bypass).
 - **6 November 2026.** The plug-in window names the filter. The name, with its
   extension, comes first, with the status beside it and, under it, the
   filter's own sample rate, channels, length and speakers as labelled columns,
@@ -792,8 +792,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   keep the info in layout 1", PLUG-22). The Status value Playing becomes
   Active, which stays true while the host is paused, and a new last value,
   Bypassed, shows while the host or the window bypasses Convolver (jrp chose
-  "Active, plus Bypassed"). See [Window](../use/plugins.md#convolvers-window),
-  [status](../use/plugins.md#status-and-the-convolver-log).
+  "Active, plus Bypassed"). See [Window](../use/plugin-window.md),
+  [status](../use/plugin-status.md#the-status-parameter).
 - **7 November 2026.** Once the new engine is in, zero latency is the
   plug-ins' default, and the Latency setting stays and shows what a larger
   value saves ("Zero latency sounds like a good default (with an indication to
@@ -812,7 +812,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   request to make diagnostics "crystal clear and concise"; the LV2 label
   Running becomes Active, as in the other formats. Values and IDs are
   unchanged (DOC-9). See
-  [Status](../use/plugins.md#status-and-the-convolver-log).
+  [Status](../use/plugin-status.md#the-status-parameter).
 - **8 November 2026.** Choosing a Convolver `.vstpreset` in the window
   (PLUG-26, built 12 November 2026) loads the Gain, Mix and Latency saved in
   it too, as the host's preset menu does; a preset from `convolver-preset`,
@@ -826,7 +826,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   record, chosen on a decision card: "Yes, 'Restored filter'"). Presets made
   by `convolver-preset` carry the filter file's name for VST3, and PLUG-31
   goes in before the first preview (jrp: "Merge before preview"). See
-  [Window](../use/plugins.md#convolvers-window), [preset
+  [Window](../use/plugin-window.md), [preset
   files](../develop/plugin-state-format.md#preset-files).
 - **8 November 2026.** In Audacity the first preview supports loading a filter
   from Audacity's own preset menu only (the packaged presets, or one made from
@@ -871,7 +871,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   over resetting to the defaults and over keeping the limitation (decision
   card in the PLUG-26 thread: "Stick with the later PR solution and ensure
   that it's documented"). See [A preset in the
-  window](../use/plugins.md#a-preset-in-the-window), [TODO](../../TODO.md)
+  window](../use/plugin-filters.md#a-preset-in-the-window), [TODO](../../TODO.md)
   PLUG-35.
 - **12 November 2026.** The VST3 plug-in's saved state records Gain, Mix and
   Latency even at their defaults (PLUG-35), accepting that the first preview,
@@ -879,7 +879,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the defaults from then on as damaged; the guides and CHANGELOG say so. jrp
   chose this over dropping PLUG-35 and keeping the limitation (decision card
   in the PLUG-35 thread: "Accept and document it"). See
-  [Settings](../use/plugins.md#settings), [host
+  [Settings](../use/plugin-settings.md#settings), [host
   state](../develop/plugin-state-format.md#host-state).
 - **12 November 2026.** Each kind of change does only the work it needs, so
   that changing one number never replaces the filter; where the table leaves a
@@ -938,7 +938,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   that, Waiting may return, and the filter stays selected either way (jrp: "A
   — drop the one-block rule", 21 November 2026). See [Contract: loading and
   failure](../develop/plugin-contract.md#loading-and-failure),
-  [plug-ins](../use/plugins.md#loading-a-filter).
+  [plug-ins](../use/plugin-filters.md#loading-a-filter).
 - **21 November 2026.** PLUG-39 closes with step 6. While the processor
   runs, the tail the host reads stays at the longest filter it has played,
   so audio already ringing out has time to finish after a short filter
@@ -968,7 +968,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   wrong entry, so it is shown only for a configuration the host has been
   seen playing with. See [Contract: loading and
   failure](../develop/plugin-contract.md#loading-and-failure),
-  [plug-ins](../use/plugins.md#loading-a-filter).
+  [plug-ins](../use/plugin-filters.md#loading-a-filter).
 - **21 November 2026.** PLUG-42, from HOST-10's Ardour 8.4 runs (a preset
   loaded just before Ardour restarted the VST3 plug-in with the outputs set
   in Pin Connections was refused, never tried at the outputs that suited
@@ -988,7 +988,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   LV2, whose configuration never changes, refuses as before. See
   [Contract: loading and
   failure](../develop/plugin-contract.md#loading-and-failure),
-  [plug-ins](../use/plugins.md#when-a-filter-does-not-fit).
+  [plug-ins](../use/plugin-filters.md#when-a-filter-does-not-fit).
 - **21 November 2026.** From the interface review (PLUG-44), jrp chose
   "Fixes now, presets later": a filter kept until the host's settings
   suit it shows Waiting rather than Load failed (answering PLUG-42's open
@@ -999,8 +999,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   they differ); Loudest peak becomes Worst-case peak; generic host views
   get the played gain, Latency times and VST3 short names; built-in
   example presets wait until after the preview (PLUG-45). See
-  [status](../use/plugins.md#status-and-the-convolver-log),
-  [window](../use/plugins.md#convolvers-window).
+  [status](../use/plugin-status.md#the-status-parameter),
+  [window](../use/plugin-window.md).
 - **22 November 2026.** jrp approved the
   [mock-up](https://claude.ai/artifact/2WrL3kAy39753gfJtkW3sn) of the
   window's settings and file button ("Go ahead"): Gain mode inside the Gain
@@ -1018,8 +1018,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   if it could carry the fix's accent highlight; it cannot, so Choose Filter
   stays a pull-down. Then the Gain mode names Manual, Estimated and
   Clip-safe, replacing Set, Estimate and No clipping (jrp: "Go with 1. And
-  align documentation"). See [settings](../use/plugins.md#settings),
-  [the window](../use/plugins.md#convolvers-window).
+  align documentation"). See [settings](../use/plugin-settings.md#settings),
+  [the window](../use/plugin-window.md).
 - **26 November 2026.** Later the same day, jrp chose tooltips on the
   window's controls (what Gain and Mix do and the click that resets each,
   the value boxes, the status word, the filter's facts) and, from his own
@@ -1027,13 +1027,13 @@ Contents: [direction](#direction) · [releases](#releases) ·
   ordinary text colour on macOS; Host block size moved from Audio to the
   file, software and log lines, as the host's own and not delay Convolver
   adds; the Latency row saying "adds no delay" at 0 frames. See
-  [the window](../use/plugins.md#convolvers-window).
+  [the window](../use/plugin-window.md).
 - **28 November 2026.** The Windows window draws the status word in the
   ordinary text colour, as macOS does, with the status colour on its dot:
   filled for Active, Load failed and Fault, a grey ring for Waiting,
   Bypassed and No filter, as macOS draws filled and outline symbols (jrp,
   "Yes, match the Mac"). See
-  [Convolver's window](../use/plugins.md#convolvers-window).
+  [Convolver's window](../use/plugin-window.md).
 - **29 November 2026.** The window puts Choose Filter on its own row
   directly under the filter's facts, aligned with the filter's name, with
   the one-line reload (watch) note beside it, and shows a refusal or warning
@@ -1078,7 +1078,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   the missing filter attenuated or corrected the room. A deliberately empty
   instance still passes audio. A refused replacement keeps "Load failed,
   previous filter kept". See
-  [status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+  [status and the Convolver log](../use/plugin-status.md).
 - **5 December 2026.** A plug-in user chooses a filter list once; Convolver
   selects the appropriate filter as the host changes sample rate or channel
   counts, and saves the complete usable list with the project. No new
@@ -1171,7 +1171,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **6 November 2026.** `--speaker-map` keeps refusing CAF and AIFF output;
   support comes only when the intended speaker positions are preserved and the
   files are verified with independent readers (jrp's answer on PR #118, IO-5).
-  See [Speaker labels](../use/command-line.md#speaker-labels).
+  See [Speaker labels](../use/command-line-formats.md#speaker-labels).
 - **5 November 2026.** The Audio Unit's macOS installer receipt
   `io.github.jrp2014.convolver.pkg.au`, beside `….pkg.vst3` and `….pkg.tools`
   (approved on the decision card, PLUG-5 and AU-5). See [Plug-in
@@ -1183,7 +1183,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   shown only while it belongs to the filter that plays. The path itself is
   still not saved (jrp chose design A, "but we should also include the file
   extension as it shows the filter type", PLUG-22). See
-  [Window](../use/plugins.md#convolvers-window).
+  [Window](../use/plugin-window.md).
 - **9 November 2026.** A WAV whose last chunk has an odd length and no padding
   byte after it is read, because libsndfile, FFmpeg and macOS's AudioToolbox
   read it whole; a header that counts the missing byte is still refused. jrp
@@ -1217,7 +1217,7 @@ Contents: [direction](#direction) · [releases](#releases) ·
   silence in those modes, which the log and the window say. See
   [Settings](../develop/plugin-contract.md#settings), [host
   state](../develop/plugin-state-format.md#host-state), [how the plug-ins
-  behave](../use/plugins.md#settings).
+  behave](../use/plugin-settings.md#settings).
 - **26 November 2026.** A named preset heads the window with its own name,
   and the filter file's name moves to the file details, with three checks:
   a named preset shows its name from the host or Choose Filter and keeps it
@@ -1243,12 +1243,12 @@ Contents: [direction](#direction) · [releases](#releases) ·
   container gets 32-bit float, as `wav-float` did, except FLAC, which has no
   float type and gets 24-bit PCM. `--output-format` still wins, with a
   warning when it disagrees with the name. See
-  [output formats](../use/command-line.md#output-formats).
+  [output formats](../use/command-line-formats.md#output-formats).
 - **3 December 2026.** The command line's speaker-label option is spelled
   `--speaker-map cfg`, which "points directly to the `.cfg` file that
   supplies the speaker map" (jrp), replacing `--speaker-map config`; before
   1.0 the old spelling is not kept. See
-  [speaker labels](../use/command-line.md#speaker-labels).
+  [speaker labels](../use/command-line-formats.md#speaker-labels).
 - **5 December 2026.** Extend the existing versioned plug-in state for
   ordered portable filter lists. Retain backward compatibility and the
   existing 64 MiB limit, including the 4 KiB reservation for settings and
@@ -1273,7 +1273,7 @@ were recorded in the repository; this log is their first written record.
   dropped, and Convolver warns about a pointless or clearly beaten choice and
   points to a better one ("Drop options where there is clearly a better one").
   See [Integer
-  output](../use/command-line.md#integer-formats-dither-and-noise-shaping)
+  output](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping)
   (IO-7).
 - **18 October 2026.** `.cfg` paths are not translated or guessed between
   systems. Relative paths may use `\`; drive, UNC and `\`-rooted paths are
@@ -1297,7 +1297,7 @@ were recorded in the repository; this log is their first written record.
   by command rather than by ear or with Python (jrp chose "Build what it needs
   first" for REL-5, which named this option). The files match within 0.0001 of
   the expected peak (-80 dB), or two 16-bit steps when that is larger. See
-  [Comparing two files](../use/command-line.md#comparing-two-files).
+  [Comparing two files](../use/command-line-checks.md#comparing-two-files).
 - **5 November 2026.** Convolver flushes denormal numbers itself while
   processing: flush-to-zero (and denormals-are-zero on x86-64) for each
   processing call, the caller's mode restored on return, covering the CLI and
@@ -1317,7 +1317,7 @@ were recorded in the repository; this log is their first written record.
   clear `limit` error saying the inspection is incomplete. The sample limit is
   cumulative decoding work, not peak memory, and the entry that crosses it is
   checked in full (jrp's answer on PR #118, ROBUST-2). See [Inspecting
-  configurations](../use/command-line.md#inspecting-and-validating-configurations),
+  configurations](../use/command-line-checks.md#inspecting-and-validating-configurations),
   [resource limits](../develop/library.md#resource-limits).
 - **6 November 2026.** `--gain-db no-clip` is to reserve the headroom the
   chosen integer format, dither and noise shaping need, allowing for float
@@ -1333,7 +1333,7 @@ were recorded in the repository; this log is their first written record.
   default FFT planning or the same FFTW wisdom file; metadata, such as the
   time libsndfile records in float and double WAV and AIFF files, may differ.
   See
-  [Dither](../use/command-line.md#integer-formats-dither-and-noise-shaping),
+  [Dither](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping),
   [comparing renders in tests](../develop/ci.md#intermittent-failures).
 - **24 October 2026.** The 64 Mi limit on decoded filter samples counts a
   filter file once for every path that names it, although it is decoded only
@@ -1427,7 +1427,7 @@ were recorded in the repository; this log is their first written record.
   output is incomplete (no deleting it, no temporary file). The CLI keeps
   replacing an existing output ("normal macOS / Linux behaviour"). See [Output
   safety](../use/command-line.md#output-safety), [Convolver
-  log](../use/plugins.md#status-and-the-convolver-log), [archived
+  log](../use/plugin-status.md), [archived
   plan](../archive/plans/2026-10-24-diagnostics-by-surface.md#gaps-and-proposals).
 - **5 November 2026.** DIAG-2: every message a user can meet states the
   problem, its cause and the fix, with a note for an environment, host or
@@ -1439,7 +1439,7 @@ were recorded in the repository; this log is their first written record.
   software and log" row, so nothing sits alone on the bottom edge (jrp chose
   "Move them, as in the mock-up"). See
   [Plan](../archive/plans/2026-11-05-actionable-diagnostics.md),
-  [window](../use/plugins.md#convolvers-window).
+  [window](../use/plugin-window.md).
 - **9 November 2026.** Before 1.0, diagnostic codes favour accuracy over
   stability: a code may be corrected to describe a case more accurately, and
   scripts and tests are updated to match (jrp: "In this early stage of
@@ -1447,11 +1447,11 @@ were recorded in the repository; this log is their first written record.
   other tools to match"). So a sound file that is there but cannot be read
   gets its own code, `unreadable-asset`, in place of `syntax` (the file as the
   filter) or `missing-asset` (an IR a configuration names). See [Error
-  codes](../use/command-line.md#inspecting-and-validating-configurations).
+  codes](../use/command-line-checks.md#inspecting-and-validating-configurations).
 - **8 November 2026.** A refusal because the filter's rate differs from the
   host's adds one line to its Fix: the host may play at a different rate from
   the one it exports at (PLUG-25, from jrp's Audacity session). See [Plug-ins:
-  status and log](../use/plugins.md#status-and-the-convolver-log).
+  status and log](../use/plugin-status.md).
 - **20 November 2026.** While bypassed, Status and the window's report keep a
   failure visible but describe the audio actually playing, never silence or
   attenuation that is not happening: "Load failed. Bypass is on: only the dry
@@ -1461,7 +1461,7 @@ were recorded in the repository; this log is their first written record.
   with no filter kept (jrp chose "Load failed, dry signal plays", with this
   wording; PLUG-36). See [Plug-in diagnostics: status and
   log](../develop/plugin-diagnostics.md#status-and-log),
-  [plug-ins](../use/plugins.md#status-and-the-convolver-log).
+  [plug-ins](../use/plugin-status.md).
 - **21 November 2026.** DIAG-10: LV2's `status` port keeps its five values
   and labels (0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Fault).
   While the filter plays on during a Latency change or while Estimate's
@@ -1472,7 +1472,7 @@ were recorded in the repository; this log is their first written record.
   Status text names a Latency not in use yet and a missing estimate, with
   the values unchanged. See [Plug-in diagnostics: status and
   log](../develop/plugin-diagnostics.md#status-and-log),
-  [plug-ins](../use/plugins.md#status-and-the-convolver-log).
+  [plug-ins](../use/plugin-status.md).
 - **27 November 2026.** A filter that plays as silence (every tap zero or
   below the smallest normal float) is loaded with a clear warning, not
   refused, and gets no noise estimate and no clip figure. The command line
@@ -1493,12 +1493,12 @@ were recorded in the repository; this log is their first written record.
 - **6 December 2026.** A VST3 host's call that does not match its setup
   shows Audio fault, as an Audio Unit host's does, rather than only
   returning an error ("Yes, show the Audio fault, too"). See
-  [Status and the Convolver log](../use/plugins.md#status-and-the-convolver-log).
+  [Status and the Convolver log](../use/plugin-status.md).
 - **7 December 2026.** After a user's report that Clip-safe made a long
   reverb inaudible, which measurement showed was the correct −37.9 dB cut,
   jrp chose to explain the cut in the plug-in (a note under the Gain row)
   rather than only reply to the user or wait for more diagnostics. See
-  [settings](../use/plugins.md#settings).
+  [settings](../use/plugin-settings.md#settings).
 
 ## Licences and dependencies
 
@@ -1541,13 +1541,13 @@ were recorded in the repository; this log is their first written record.
   libvorbis or libopus (IO-6), so they neither read FLAC or Ogg nor write
   FLAC; the limitation and the workarounds (convert, or build against a
   libsndfile that has them) are documented. See [FLAC and
-  Ogg](../use/command-line.md#flac-and-ogg).
+  Ogg](../use/command-line-formats.md#flac-and-ogg).
 - **30 October 2026.** The Audio Unit reads the filter files chosen in its
   window (AU-6) with macOS's own AudioToolbox, not libsndfile, so the
   component links nothing beyond macOS. Chosen over linking libsndfile into it
   (built in for packages) and over leaving Choose Filter out; the formats it
   reads can differ slightly from the command-line tool's. See [The Audio
-  Unit's window](../use/plugins.md#convolvers-window),
+  Unit's window](../use/plugin-window.md),
   [architecture](../develop/architecture.md).
 - **30 October 2026.** On macOS, prefer Apple's own libraries but keep the
   other platforms' as build fallbacks ("it would be good to be able to fall

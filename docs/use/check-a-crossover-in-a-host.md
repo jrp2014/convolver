@@ -100,7 +100,7 @@ show routing; they are not a crossover ready for real speakers.
    6 outputs. Check the track's channel count and the
    plug-in's routing (REAPER: the button at the top right of the effect
    window that shows the plug-in's inputs and outputs); the
-   [Convolver log](plugins.md#status-and-the-convolver-log) records each
+   [Convolver log](plugin-status.md#the-convolver-log) records each
    layout the host offered.
 5. Leave the track's volume, pan and the master at their defaults, and render
    the track offline to `host-crossover.wav` in your working folder: 48000 Hz,
@@ -166,8 +166,8 @@ step 4. Its preset menu takes `.aupreset` files rather than `.vstpreset`;
 - The host does not list Convolver, or the plug-in plays silence:
   [troubleshooting](troubleshooting.md).
 - `--compare` refuses a file at another rate or channel count: render at
-  48000 Hz with six channels. Its options are in the
-  [command-line reference](command-line.md#comparing-two-files).
+  48000 Hz with six channels. Its options are under
+  [comparing two files](command-line-checks.md#comparing-two-files).
 - How the plug-in takes its channels: [channels](plugins.md#channels).
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

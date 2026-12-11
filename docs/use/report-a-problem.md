@@ -44,7 +44,7 @@ Write down, while you remember them:
 ## 2. Collect Convolver's messages
 
 Convolver explains every failure in the
-[Convolver log](plugins.md#status-and-the-convolver-log), a text file with
+[Convolver log](plugin-status.md#the-convolver-log), a text file with
 one line for each load and failure. Each line of the file names the
 Convolver version, so it also says which version you ran.
 

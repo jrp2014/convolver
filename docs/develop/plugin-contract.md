@@ -771,7 +771,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
   converts from a host's `.vstpreset` keeps that preset's settings), and a
   state moved between
   formats carries the filter but not the settings, as
-  [how the plug-ins behave](../use/plugins.md#settings) tells users.
+  [plug-in settings](../use/plugin-settings.md#settings) tells users.
 - **Audio Unit (AU-7).** Global parameters Gain (0, decibels), Gain mode
   (1002, an index of `GainMode` with value names Manual, Auto (Estimated)
   and Clip-safe (Static), from `gain_mode_label()`, flagged `kAudioUnitParameterFlag_NonRealTime`), Mix (1003,
