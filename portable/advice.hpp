@@ -81,8 +81,9 @@ inline constexpr std::string_view permissions_fix =
     "Files and Folders), or check the permissions of the file and of the folders that hold it.";
 // AU-22: where a filter is out of reach of Apple's Audio Unit hosting process.
 inline constexpr std::string_view music_folder_fix =
-    "Copy the file into your Music folder, for example to Music/Convolver, with the folder "
-    "that holds it and every sound file it names, then choose the copy.";
+    "Copy the file into your Music folder, for example to Music/Convolver, then choose the "
+    "copy. For a .cfg or a list, copy the folder that holds it with every sound file it "
+    "names, keeping the folders inside it as they are.";
 
 // AU-22: the folder of the user's home, Downloads or Desktop, that holds
 // `path` when `program` is Apple's Audio Unit hosting process

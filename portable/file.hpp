@@ -117,8 +117,11 @@ inline void write_new_file(const std::filesystem::path& path, std::span<const st
     }
 #else
     auto* opened = std::fopen(path.c_str(), "wbx");
-    if (!opened)
-        output_failure(path, false, "cannot create output file", file_error());
+    if (!opened) {
+        // Read errno before building the message, which may allocate.
+        const auto error = file_error();
+        output_failure(path, false, "cannot create output file", error);
+    }
 #endif
     // A deleter type rather than decltype(&std::fclose), whose attributes
     // GCC drops from the template argument with a warning.
@@ -135,8 +138,9 @@ inline void write_new_file(const std::filesystem::path& path, std::span<const st
     errno = 0;
     // Closing flushes buffered writes and can fail even after fwrite succeeds.
     const bool closed = std::fclose(file.release()) == 0;
+    const auto close_error = file_error();
     if (!written || !closed)
         unfinished(path, "cannot finish writing the output file",
-                   written ? file_error() : write_error);
+                   written ? close_error : write_error);
 }
 } // namespace convolver::detail

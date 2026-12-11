@@ -658,8 +658,12 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
         const auto tell = _ftelli64;
 #else
         detail::InputFile in(std::fopen(path.c_str(), "rb"));
-        const auto seek = std::fseek;
-        const auto tell = std::ftell;
+        // Lambdas: taking the address of a standard library function is
+        // unspecified.
+        const auto seek = [](std::FILE* file, long offset, int origin) {
+            return std::fseek(file, offset, origin);
+        };
+        const auto tell = [](std::FILE* file) { return std::ftell(file); };
 #endif
         if (!in) {
             const auto error = detail::file_error();
