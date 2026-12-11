@@ -1984,7 +1984,7 @@ void Editor::choose_filter() {
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
     // DIAG-30: the title bar cut the whole prompt short, so it holds a short
     // title, and the file name box says which files will do.
-    dialog->SetTitle(L"Choose Filter");
+    dialog->SetTitle(wide(words::choose_filter).c_str());
     dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
     dialog->SetOkButtonLabel(wide(choose_button).c_str());
     dialog_ = dialog;

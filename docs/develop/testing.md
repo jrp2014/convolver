@@ -595,7 +595,9 @@ cases.
   box, the fix's button with and without loading, no drop hint under the
   name (PLUG-44), the filter's facts, Audio and reference lines) and with no report; the
   Latency note; typed values (decimal comma, minus sign, a unit after the
-  number, clamping, refusing text that is not a finite number); Choose File…
+  number, clamping, refusing text that is not a finite number); PLUG-93: the
+  settings' edits (one host edit open at a time and closed before the host
+  hears, typed text set, refused or dropped, a reset, a held Gain); Choose File…
   requests replaced, answered once and forgotten when the window closes;
   the recent files' entries without missing files; and reloading when files
   change only once a change has settled, not after `settle()`, and never
