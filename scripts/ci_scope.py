@@ -663,11 +663,36 @@ def light(paths, kind_of=page_kind):
     return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(paths, kind_of)
 
 
-def carried_kind(path):
+def carried_kind(path, commits=()):
     """page_kind() for a file changed since an earlier run (CI-53). A page in
-    COMMANDED counts as code, as page_kind() compares its commands with the
-    base commit, not with the earlier run's."""
-    return classify(path) if path in COMMANDED else page_kind(path)
+    COMMANDED counts as code unless its marked first-use commands are the
+    same now as at each of COMMITS, the commits whose results are carried
+    (CI-96); page_kind() compares them with the base commit instead, which
+    can miss a change made and tested since. Without COMMITS, or when a text
+    cannot be read, the page counts as code."""
+    if path not in COMMANDED:
+        return page_kind(path)
+    texts = carried_versions(path, commits) if commits else None
+    if texts is None or len(texts) != 1 + len(commits):
+        return classify(path)
+    first = FIRST_USE.findall(texts[0])
+    if any(FIRST_USE.findall(text) != first for text in texts[1:]):
+        return classify(path)
+    return 'packaged' if matches(path, PACKAGED) else 'documentation'
+
+
+def carried_kinds(commits):
+    """carried_kind() for files changed since the run whose result COMMITS
+    carry, remembering each answer: a page in COMMANDED is read from GitHub
+    once per run, however often the rules ask about it."""
+    known = {}
+
+    def kind(path):
+        if path not in known:
+            known[path] = carried_kind(path, commits)
+        return known[path]
+
+    return kind
 
 
 def candidates(paths, kind_of=page_kind, commits=None):
@@ -970,9 +995,8 @@ def main_carries(since, commits):
     release. A guide is compared with its text at COMMITS, the commits
     whose results are carried (CI-69)."""
     paths = [path for path in since if path != 'VERSION']
-    return all(carried_kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(
-        paths, carried_kind, commits
-    )
+    kind = carried_kinds(commits)
+    return all(kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(paths, kind, commits)
 
 
 def matrix(text, *, full, ready=False):
@@ -1058,15 +1082,16 @@ def main(argv=None):
             lines.append(f'Nothing carried forward: {base}.')
         else:
             commits = base['compared']
+            kind = carried_kinds(commits)
             if args.event == 'push':
                 carried = main_carries(since, commits)
             else:
-                carried = not since or not runs(decide(since, args.workflow, carried_kind, commits))
+                carried = not since or not runs(decide(since, args.workflow, kind, commits))
             lines.append(
                 f'Since run {base["id"]} passed in full on {base["head_sha"][:12]} ({base.get("html_url", "")}), '
                 f'{len(since)} file(s) changed, on the branch or on main:'
             )
-            lines.extend(f'  {carried_kind(path):13} {path}' for path in since)
+            lines.extend(f'  {kind(path):13} {path}' for path in since)
             if carried:
                 answer = {'build': False, 'package': False}
                 lines.append(

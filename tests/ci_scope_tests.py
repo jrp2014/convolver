@@ -1625,7 +1625,9 @@ class CarryForward(unittest.TestCase):
             {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'},
         )
         # A page whose first-use commands a test runs counts as code once
-        # carried, whatever page_kind() says when comparing with main.
+        # carried unless its commands can be compared with the carried
+        # commits (CI-96, below), whatever page_kind() says when comparing
+        # with main: here GitHub has no earlier text.
         with mock.patch.object(ci_scope, 'commands_changed', return_value=False):
             self.assertEqual(self.answer('pull_request', code, ['README.md'])['build'], 'true')
         # A pull request this workflow does not need stays skipped.
@@ -1744,6 +1746,55 @@ class CarryForward(unittest.TestCase):
             for answer in ({'type': 'file', 'encoding': 'none', 'content': ''}, {'type': 'symlink'}, []):
                 with self.subTest(answer=answer), mock.patch.object(ci_scope, 'github', return_value=answer):
                     self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
+
+    def test_a_commanded_page_is_compared_with_the_commits_whose_results_are_carried(self):
+        """CI-96: DOC-80 (#590) and the 1.2.7 records (#599) changed prose in
+        README.md alone, yet each merge reran every workflow on main because a
+        carried page in COMMANDED counted as code. Its first-use commands are
+        now compared with its text at the carried commits, as a guide's
+        examples are (CI-69)."""
+        page = 'README.md'
+        now = Path(page).read_text(encoding='utf-8')
+        commands = ci_scope.FIRST_USE.search(now)
+        self.assertIsNotNone(commands, 'README.md has no marked first-use commands')
+        prose = now.replace('\n', '\nEarlier prose.\n', 1)
+        changed = now[: commands.start(1)] + 'convolver --help\n' + now[commands.start(1) :]
+        kind = ci_scope.classify(page)
+
+        # The same commands at the earlier run's commit and its main commit: documentation.
+        self.contents[(page, self.BASE)] = prose
+        self.contents[(page, self.MAIN)] = prose
+        self.assertEqual(ci_scope.carried_kind(page, [self.BASE, self.MAIN]), 'documentation')
+        self.assertTrue(ci_scope.main_carries([page, 'VERSION', 'TODO.md'], [self.BASE]))
+        code = ['portable/audio_toolbox.cpp']
+        self.assertEqual(self.answer('pull_request', code, [page, 'TODO.md'])['build'], 'false')
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'])['build'], 'false')
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'], 'release')['package'], 'false')
+        # One page on docs/use/ that the candidates package: a guide, compared as a guide.
+        self.assertEqual(ci_scope.carried_kind('docs/use/first-filter.md', []), 'code')
+
+        # Commands changed at either commit, a page missing from one, a
+        # text that cannot be read, or no commits: code, as before.
+        for base, main in ((changed, prose), (prose, changed), (None, prose), (OSError('refused'), prose)):
+            with self.subTest(base=base, main=main):
+                self.contents[(page, self.BASE)] = base
+                self.contents[(page, self.MAIN)] = main
+                self.assertEqual(ci_scope.carried_kind(page, [self.BASE, self.MAIN]), kind)
+                self.assertEqual(self.answer('pull_request', code, [page])['build'], 'true')
+        self.contents[(page, self.BASE)] = changed
+        self.assertFalse(ci_scope.main_carries([page, 'VERSION'], [self.BASE]))
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'])['proving'], 'true')
+        self.assertEqual(ci_scope.carried_kind(page), kind)
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': ''}):
+            self.contents[(page, self.BASE)] = prose
+            self.assertEqual(ci_scope.carried_kind(page, [self.BASE]), kind)
+
+    def test_carried_kinds_reads_each_page_once(self):
+        self.contents[('README.md', self.BASE)] = Path('README.md').read_text(encoding='utf-8')
+        kind = ci_scope.carried_kinds([self.BASE])
+        for _ in range(3):
+            self.assertEqual(kind('README.md'), 'documentation')
+        self.assertEqual(sum('/contents/README.md' in path for path in self.requests), 1)
 
     def test_carried_from_names_the_commits_relied_on(self):
         _, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())

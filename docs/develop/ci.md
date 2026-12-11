@@ -216,8 +216,10 @@ commit and this one ([`ci_scope.py`](../../scripts/ci_scope.py),
 `carried_from()`). On a pull request, when none of those files needs the
 workflow (by the same rules as below), its jobs are skipped, and the
 `scope` job's log and summary name the run whose result stands. A page
-whose first-use commands a test runs counts as code here, whatever changed
-in it. A guide in `docs/use/` changed since then needs the candidates when
+whose first-use commands a test runs counts as code here only when those
+commands differ between now and the commits whose results stand, or cannot
+be read there (CI-96: two merges of prose in `README.md` reran every
+workflow on `main` before). A guide in `docs/use/` changed since then needs the candidates when
 its marked commands or images differ between now and the commits whose
 results stand (that run's commit, and on a pull request the `main` commit
 it was merged into), read from GitHub because CI checks out only the last
