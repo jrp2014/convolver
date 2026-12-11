@@ -39,9 +39,14 @@ bool save(const std::vector<std::string>& files) {
     {
         errno = 0;
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        for (const auto& file : files)
-            out << file << '\n';
-        const auto error = out ? std::error_code{} : detail::file_error();
+        // The open's own error, before writing could change errno (DIAG-32).
+        auto error = out ? std::error_code{} : detail::file_error();
+        if (out) {
+            for (const auto& file : files)
+                out << file << '\n';
+            if (!out)
+                error = detail::file_error();
+        }
         out.close();
         if (!out) {
             const auto code = error ? error : detail::file_error();

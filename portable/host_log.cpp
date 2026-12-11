@@ -662,10 +662,17 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
             return unreadable(detail::file_error());
         const auto start = size > largest_read ? size - largest_read : 0;
         in.seekg(start);
-        std::string text(static_cast<std::size_t>(size - start), '\0');
-        in.read(text.data(), static_cast<std::streamsize>(text.size()));
-        if (!in || static_cast<std::size_t>(in.gcount()) != text.size())
+        if (!in)
             return unreadable(detail::file_error());
+        std::string text(static_cast<std::size_t>(size - start), '\0');
+        // A log rotated or cut short by another process since tellg() is a
+        // short read at the end of the file, not a failure: keep what was
+        // read. Only a read the stream calls bad is one (DIAG-32).
+        errno = 0;
+        in.read(text.data(), static_cast<std::streamsize>(text.size()));
+        if (in.bad())
+            return unreadable(detail::file_error());
+        text.resize(static_cast<std::size_t>(in.gcount()));
         // Every line names its format and process: "... Convolver <version>
         // <format> in <program> (process <id>): <message>", or without " in
         // <program>" where there is none.
