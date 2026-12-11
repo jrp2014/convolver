@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Selene's standard library for the Ardour scripts in tests/plugins/
+# (CI-93). Ardour runs Lua 5.3, but Selene's crates.io build reads only Lua
+# 5.1, so this starts from Lua 5.1, adds what Lua 5.3 brought and takes
+# away what Lua 5.3 no longer has; the scripts keep to Lua 5.1's syntax.
+---
+base: lua51
+globals:
+  # Ardour's Lua bindings, and the session functions of its headless
+  # interpreter (ardourN-lua).
+  ARDOUR:
+    any: true
+  AudioEngine:
+    any: true
+  PBD:
+    any: true
+  Temporal:
+    any: true
+  load_session:
+    any: true
+  close_session:
+    any: true
+  # Lua 5.1's file methods, setvbuf included, which Selene does not list.
+  io.stdout:
+    any: true
+  # Added in Lua 5.3, which both REAPER and Ardour have.
+  table.unpack:
+    any: true
+  table.move:
+    any: true
+  math.type:
+    any: true
+  math.tointeger:
+    any: true
+  math.ult:
+    any: true
+  math.maxinteger:
+    property: read-only
+  math.mininteger:
+    property: read-only
+  utf8:
+    any: true
+  # Gone since Lua 5.2 or 5.3.
+  getfenv:
+    removed: true
+  setfenv:
+    removed: true
+  loadstring:
+    removed: true
+  module:
+    removed: true
+  unpack:
+    removed: true
+  table.maxn:
+    removed: true
+  math.log10:
+    removed: true
+  math.ldexp:
+    removed: true
+  math.frexp:
+    removed: true
+  math.pow:
+    removed: true
+  math.cosh:
+    removed: true
+  math.sinh:
+    removed: true
+  math.tanh:
+    removed: true

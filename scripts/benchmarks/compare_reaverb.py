@@ -240,8 +240,8 @@ class Session:
         script = folder / 'run.lua'
         script.write_text(
             host.lua_config(dict(config, results=result, output=folder, profile=self.profile, rate=RATE))
-            + '\nCONFIG.stage_finished = ...\n'
-            + host.LUA_COMMON
+            + '\nCONFIG.stage_finished = ...\n\n'
+            + host.lua_text('common')
             + LUA.read_text()
         )
         self.post(str(script))

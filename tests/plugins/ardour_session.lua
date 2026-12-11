@@ -210,8 +210,8 @@ for n = 0, plugin:parameter_count() - 1 do
 			which, value = n, latency
 		elseif descriptor.integer_step and descriptor.lower == 0 and descriptor.upper == #latencies - 1 then
 			matches = matches + 1
-			for index, frames in ipairs(latencies) do
-				if frames == latency then
+			for index, choice in ipairs(latencies) do
+				if choice == latency then
 					which, value = n, index - 1
 				end
 			end

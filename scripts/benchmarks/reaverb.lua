@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-2.0-or-later
--- Appended to reaper_check.LUA_COMMON by compare_reaverb.py. All files are in the run directory.
+-- Appended to scripts/reaper/common.lua by compare_reaverb.py. All files are in the run directory.
 local r = reaper
 local source, first_fx
 local function unity(track, channels)
@@ -156,7 +156,7 @@ if CONFIG.live then
     end
   end
   step(function()
-    assert((r.GetPlayState() & 1) ~= 0, "transport did not start")
+    assert(r.GetPlayState() % 2 ~= 0, "transport did not start")
     record("device_rate", device_info("SRATE"))
     record("device_block", device_info("BSIZE"))
     record("device", device_info("IDENT_OUT"))
@@ -165,7 +165,7 @@ if CONFIG.live then
     return CONFIG.seconds
   end)
   step(function()
-    assert((r.GetPlayState() & 1) ~= 0, "transport stopped")
+    assert(r.GetPlayState() % 2 ~= 0, "transport stopped")
     counters("after")
     record("end_position", r.GetPlayPosition())
     for slot=0,CONFIG.copies-1 do

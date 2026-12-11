@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Selene's settings for the Ardour scripts (CI-93); pre-commit runs Selene from the
+# repository's top folder, which this std path is relative to.
+std = "tests/plugins/ardour"
+
+[lints]
+# A one-line `if ... then return x end` is this code's style.
+multiple_statements = "allow"

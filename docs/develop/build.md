@@ -718,10 +718,10 @@ are included as system headers. Warnings in the SDKs and libsndfile are theirs.
 - **Lint tools:** pre-commit itself, ruff and clang-format are installed at
   their newest releases. pre-commit pins the other hook repositories by
   revision (ShellCheck, markdownlint-cli2 and yamllint in
-  `.pre-commit-config.yaml`), and actionlint and ShellCheck by version in its
-  `additional_dependencies`; nothing moves those automatically, so run
-  `pre-commit autoupdate` and update the two versions by hand whenever you
-  see a newer release.
+  `.pre-commit-config.yaml`), and actionlint, ShellCheck and Selene by
+  version in its `additional_dependencies`; nothing moves those
+  automatically, so run `pre-commit autoupdate` and update the three
+  versions by hand whenever you see a newer release.
 
 An older image or compiler is allowed only for a reason recorded beside it in
 the workflow. The release candidates have two, and the draft release's

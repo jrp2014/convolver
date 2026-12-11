@@ -175,17 +175,52 @@ def executable(path, text):
 
 
 class Standalone(unittest.TestCase):
-    def test_runs_without_the_repository(self):
-        # mac_smoke.sh downloads reaper_check.py alone, so it may import
-        # nothing from the repository, such as scripts/helpers.py (CI-93).
+    def test_runs_from_the_files_the_smoke_test_fetches(self):
+        # mac_smoke.sh downloads reaper_check.py and its ReaScripts alone, so
+        # the script may import nothing else from the repository, such as
+        # scripts/helpers.py, and needs no file it does not fetch (CI-93).
+        smoke = (ROOT / 'scripts' / 'mac_smoke.sh').read_text(encoding='utf-8')
+        fetched = re.search(r'^for name in (reaper_check\.py .+); do$', smoke, re.MULTILINE).group(1).split()
+        self.assertEqual(
+            sorted(name for name in fetched if name.startswith('reaper/')),
+            sorted(f'reaper/{path.name}' for path in (ROOT / 'scripts' / 'reaper').glob('*.lua')),
+        )
         with tempfile.TemporaryDirectory() as folder:
+            for name in fetched:
+                (pathlib.Path(folder) / name).parent.mkdir(exist_ok=True)
+                shutil.copyfile(ROOT / 'scripts' / name, pathlib.Path(folder) / name)
             copy = pathlib.Path(folder) / 'reaper_check.py'
-            shutil.copyfile(ROOT / 'scripts' / 'reaper_check.py', copy)
             result = subprocess.run(
                 [sys.executable, '-I', str(copy), '--help'], cwd=folder, capture_output=True, text=True, check=False
             )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('usage:', result.stdout)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('usage:', result.stdout)
+            build = (
+                'import importlib.util, sys\n'
+                'spec = importlib.util.spec_from_file_location("copy", sys.argv[1])\n'
+                'module = importlib.util.module_from_spec(spec)\n'
+                'spec.loader.exec_module(module)\n'
+                'for stage in ("first", "reopen", "soak"):\n'
+                '    print(len(module.lua_script(stage, {"results": "r"})))\n'
+            )
+            result = subprocess.run(
+                [sys.executable, '-I', '-c', build, str(copy)], cwd=folder, capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class LuaLint(unittest.TestCase):
+    def test_selene_knows_what_common_lua_shares(self):
+        # A stage file uses what common.lua defines at its top level, which
+        # Selene sees in each file alone, so scripts/reaper/reaper.yml lists
+        # those names as globals (CI-93). They must stay the same.
+        common = (ROOT / 'scripts' / 'reaper' / 'common.lua').read_text(encoding='utf-8')
+        defined = set()
+        for match in re.finditer(r'^local (?:function )?(\w+(?:, \w+)*)', common, re.MULTILINE):
+            defined.update(name.strip() for name in match.group(1).split(','))
+        std = (ROOT / 'scripts' / 'reaper' / 'reaper.yml').read_text(encoding='utf-8')
+        listed = std.split('# What common.lua defines', 1)[1].split('# Added in Lua 5.3', 1)[0]
+        self.assertEqual(set(re.findall(r'^  (\w+):$', listed, re.MULTILINE)), defined)
 
 
 class LuaText(unittest.TestCase):
