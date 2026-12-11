@@ -45,7 +45,7 @@ constexpr CGFloat unit_field = layout::unit_width;
     NSArray<CONVOLVER_SETTING*>* settings_;
     NSArray<NSControl*>* controls_; // Each setting's slider or menu, in settings_ order.
     void (^chosen_)(void);
-    // PLUG-92: the open edit and the typed box, as the Windows window keeps them.
+    // PLUG-93: the open edit and the typed box, as the Windows window keeps them.
     std::optional<SettingEdits> edits_;
     NSInteger dragging_;    // The slider the user is dragging, or -1.
     NSInteger resetting_;   // PLUG-56: the slider an Option-click is resetting, or -1.

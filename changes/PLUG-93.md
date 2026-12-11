@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# PLUG-92
+# PLUG-93
 
 ## For contributors
 
-- Plug-in windows (PLUG-92): the settings' edits (one host edit open at a
+- Plug-in windows (PLUG-93): the settings' edits (one host edit open at a
   time, the box typed in, a reset, a setting held while a Gain mode plays,
   typed text set or refused) are `SettingEdits` in the shared window model,
   which `native.window_model` now tests on every system; the macOS and
@@ -14,5 +14,5 @@
 
 ## Done
 
-- [x] **PLUG-92 — The windows' setting edits and labels written once.**
+- [x] **PLUG-93 — The windows' setting edits and labels written once.**
   11 December 2026 ([architecture](../docs/develop/architecture.md#the-shared-macos-window)).

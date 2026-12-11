@@ -456,7 +456,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     COLORREF status_colour_ = 0;
     bool status_coloured_ = false; // False: No filter, Waiting for host, Bypassed.
 
-    // PLUG-92: the open edit and the typed box, as the macOS window keeps them.
+    // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
     SettingEdits edits_{host_edits()};
     ChooseRequests choose_requests_;
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
@@ -684,7 +684,7 @@ tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
         return kInvalidArgument;
     host_scale_ = factor;
     // A window that knows its DPI follows the DPI; the host's factor sizes
-    // the view before it is attached. PLUG-92: on purpose, since hosts
+    // the view before it is attached. PLUG-93: on purpose, since hosts
     // differ in what they send: some send 1 whatever the screen's scaling
     // (Cubase 10 and REAPER, as JUCE's forum reports), others the screen's
     // own, which the DPI already gives.

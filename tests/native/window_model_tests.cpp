@@ -368,7 +368,7 @@ void choose_tests() {
     require(!choose.finish(third), "a closed window forgets its request");
 }
 
-// PLUG-92: the settings' edits both windows make, as the host sees them:
+// PLUG-93: the settings' edits both windows make, as the host sees them:
 // each edit opened once and closed once, values only inside an open edit.
 void setting_edit_tests() {
     std::vector<std::string> calls;

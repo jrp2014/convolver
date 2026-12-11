@@ -203,7 +203,7 @@ class ChooseRequests {
     std::uint64_t pending_ = 0, last_ = 0;
 };
 
-// PLUG-92: what the user does with the Gain, Gain mode, Mix and Latency rows,
+// PLUG-93: what the user does with the Gain, Gain mode, Mix and Latency rows,
 // the same in every window (the AppKit rows on macOS, the Win32 rows on
 // Windows), which keep their controls and say what happened. At most one
 // edit is open with the host at a time, from its begin to its end (VST3's
@@ -274,7 +274,7 @@ class SettingEdits {
     std::size_t typed_ = none; // The setting whose box the user has typed in.
 };
 
-// PLUG-92: words both windows write, so a change of wording is made once.
+// PLUG-93: words both windows write, so a change of wording is made once.
 // The macOS unit for Gain keeps the space it is drawn with (" dB"); Windows
 // trims it for its own label.
 namespace words {
