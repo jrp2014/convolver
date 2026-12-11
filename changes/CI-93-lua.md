@@ -15,8 +15,8 @@
 
 ## Done
 
-- [x] **CI-93 — Script helpers written once.** 11 December 2026, PR #604
-  and this one: one home for the scripts' shared helpers
+- [x] **CI-93 — Script helpers written once.** 11 December 2026, PRs #604
+  and #605: one home for the scripts' shared helpers
   (`scripts/helpers.py`), and the REAPER and Ardour Lua in files that
   Selene checks ([lint checks](../CONTRIBUTING.md#lint-checks)).
 
