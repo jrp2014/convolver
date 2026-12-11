@@ -71,7 +71,11 @@ PLUG-73: also what both windows would otherwise write twice: the layout sizes
 (`choose_help()`, `log_help()` and the rest), Reload's title (`reload_title()`),
 when the Gain row shows what the Gain mode plays (`gain_moded()`) and the whole
 file check, which reads the report again before reloading
-(`FileWatch::reload_due()`). It knows no plug-in
+(`FileWatch::reload_due()`). PLUG-93: also the settings' edits
+(`SettingEdits`: one host edit open at a time, the box typed in, a reset, a
+setting held while a Gain mode plays, typed text set or refused) and the
+labels both windows write (`words`); each window keeps only how its controls
+report a drag, a click or typing. It knows no plug-in
 format: each format hands it blocks that read the report, the diagnostics
 and the settings, change a setting (with `begin` and `end` around each
 edit: VST3's `beginEdit` and `endEdit`, the Audio Unit's change gestures),

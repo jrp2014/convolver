@@ -280,8 +280,11 @@ std::wstring reference_text(const std::vector<convolver::HostReference>& lines) 
         text += wide(label.empty() ? value : label + ": " + value) + L"\r\n";
     return text;
 }
-constexpr std::array<const wchar_t*, 4> fact_names{L"Sample rate", L"Channels", L"Length",
-                                                   L"Speakers"};
+// The filter's facts' headings (made when asked, not as the DLL loads).
+std::array<std::wstring, 4> fact_names() {
+    return {wide(words::sample_rate), wide(words::channels), wide(words::length),
+            wide(words::speakers)};
+}
 // DIAG-30: what screen readers call each fact's value, with its value after
 // it: the Host and signal rows have a sample rate and channels too.
 constexpr std::array<const wchar_t*, 4> fact_spoken{L"Filter sample rate", L"Filter channels",
@@ -304,7 +307,6 @@ struct Setting {
     std::vector<std::wstring> choices;
     HWND label = nullptr, control = nullptr, value = nullptr, unit_label = nullptr;
     HWND low_label = nullptr, high_label = nullptr;
-    bool typed = false;  // The user has changed the text in its box.
     std::wstring spoken; // VST3-33: the trackbar's value as screen readers last got it.
 };
 
@@ -345,7 +347,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     Parameter* parameter(ParamID tag) {
         return controller ? controller->getParameterObject(tag) : nullptr;
     }
-    void add_setting(ParamID tag, const wchar_t* name, const wchar_t* unit);
+    void add_setting(ParamID tag, const char* name, const char* unit);
 
     // Building, measuring and placing the controls.
     void create_controls();
@@ -392,10 +394,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // What the user does.
     void command(int id, int code, HWND control);
     void scrolled(HWND control, int code);
-    void set_value(std::size_t i, double value);
+    SettingEdits::Host host_edits();
     void reset_setting(std::size_t i);
-    void begin_gesture(std::size_t i);
-    void end_gesture();
     void apply_typed(std::size_t i);
     bool load(const std::string& path);
     void choose_filter();
@@ -456,7 +456,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     COLORREF status_colour_ = 0;
     bool status_coloured_ = false; // False: No filter, Waiting for host, Bypassed.
 
-    int gesture_ = -1; // The setting whose edit is open (beginEdit called), or -1.
+    // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
+    SettingEdits edits_{host_edits()};
     ChooseRequests choose_requests_;
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
     FileWatch watch_;
@@ -492,17 +493,17 @@ Editor::Editor(Controller& controller) : EditorView(&controller) {
         classes.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES;
         InitCommonControlsEx(&classes);
     }
-    add_setting(gain_id, L"Gain", L"dB");
-    add_setting(gain_mode_id, L"Gain mode", L"");
-    add_setting(mix_id, L"Mix", L"% wet");
-    add_setting(latency_id, L"Latency", L"");
+    add_setting(gain_id, words::gain, words::gain_unit);
+    add_setting(gain_mode_id, words::gain_mode, "");
+    add_setting(mix_id, words::mix, words::mix_unit);
+    add_setting(latency_id, words::latency, "");
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         if (settings_[i].tag == gain_id)
             settings_[i].taper = true;
         if (settings_[i].tag == mix_id) {
             mix_ = i;
-            settings_[i].low = L"Dry"; // As reverbs label a wet/dry slider.
-            settings_[i].high = L"Wet";
+            settings_[i].low = wide(words::dry); // As reverbs label a wet/dry slider.
+            settings_[i].high = wide(words::wet);
         }
         if (settings_[i].tag == gain_mode_id && i > 0 && !settings_[i - 1].list)
             gain_mode_ = i;
@@ -516,7 +517,7 @@ Editor::Editor(Controller& controller) : EditorView(&controller) {
 
 Editor::~Editor() {
     stop_choosing();
-    end_gesture();
+    edits_.close();
     close_window();
     delete_fonts();
     if (tint_)
@@ -534,14 +535,35 @@ Editor::~Editor() {
     }
 }
 
-void Editor::add_setting(ParamID tag, const wchar_t* name, const wchar_t* unit) {
+// The host's side of the settings' edits: VST3's beginEdit, performEdit and
+// endEdit, as the SDK asks of an editor.
+SettingEdits::Host Editor::host_edits() {
+    return {[this](std::size_t i) {
+                if (controller && i < settings_.size())
+                    controller->beginEdit(settings_[i].tag);
+            },
+            [this](std::size_t i) {
+                if (controller && i < settings_.size())
+                    controller->endEdit(settings_[i].tag);
+            },
+            [this](std::size_t i, double value) {
+                Parameter* p = i < settings_.size() ? parameter(settings_[i].tag) : nullptr;
+                if (!p)
+                    return;
+                const ParamValue normalized = p->toNormalized(value);
+                owner().setParamNormalized(settings_[i].tag, normalized);
+                controller->performEdit(settings_[i].tag, normalized);
+            }};
+}
+
+void Editor::add_setting(ParamID tag, const char* name, const char* unit) {
     Parameter* p = parameter(tag);
     if (!p)
         return;
     Setting s;
     s.tag = tag;
-    s.name = name;
-    s.unit = unit;
+    s.name = wide(name);
+    s.unit = trimmed(wide(unit)); // " dB" reads as "dB" in its own label.
     s.minimum = p->toPlain(0);
     s.maximum = p->toPlain(1);
     s.initial = p->toPlain(p->getInfo().defaultNormalizedValue);
@@ -599,7 +621,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
 tresult PLUGIN_API Editor::removed() {
     // A file chosen for this window, or a drag it no longer sees, ends here.
     stop_choosing();
-    end_gesture();
+    edits_.close();
     close_window();
     parent_ = nullptr;
     return EditorView::removed();
@@ -662,7 +684,10 @@ tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
         return kInvalidArgument;
     host_scale_ = factor;
     // A window that knows its DPI follows the DPI; the host's factor sizes
-    // the view before it is attached.
+    // the view before it is attached. PLUG-93: on purpose, since hosts
+    // differ in what they send: some send 1 whatever the screen's scaling
+    // (Cubase 10 and REAPER, as JUCE's forum reports), others the screen's
+    // own, which the DPI already gives.
     scale_to(hwnd_ ? GetDpiForWindow(hwnd_) / 96.0 : factor);
     return kResultTrue;
 }
@@ -701,7 +726,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             check_files();
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
-            set_text(diagnostics_, L"Copy Diagnostics");
+            set_text(diagnostics_, wide(words::copy_diagnostics));
         }
         return 0;
     case WM_COMMAND:
@@ -807,7 +832,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         return 0;
     case WM_DESTROY: // Only when the host destroys its window first (removed() forgets first).
         stop_choosing();
-        end_gesture();
+        edits_.close();
         forget_controls();
         return 0;
     default:
@@ -839,7 +864,7 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
             // trackbar takes the focus from the box: leaving the box would
             // otherwise set it (an edit of its own, or a beep) before the
             // click's own change.
-            settings_[i].typed = false;
+            edits_.drop_typing(i);
             // PLUG-52: Ctrl-click puts the default back (the whole click:
             // the trackbar does not see it, so the thumb does not jump).
             if (!(key & MK_CONTROL))
@@ -865,7 +890,7 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
             return true;
         }
         if (message == WM_KEYDOWN && key == VK_ESCAPE) {
-            s.typed = false;
+            edits_.drop_typing(i);
             read_settings();
             SendMessageW(control, EM_SETSEL, 0, -1);
             return true;
@@ -954,15 +979,17 @@ void Editor::create_controls() {
     const DWORD shown = WS_VISIBLE;
     // Which instance this is, with Bypass at the end of the same line.
     title_ = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS, win::title);
-    bypass_ = make(L"BUTTON", L"Bypass", shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
+    bypass_ =
+        make(L"BUTTON", wide(words::bypass), shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
     // The heading: the filter's file name (a long one loses its middle, so
     // the extension stays, and its tooltip has all of it), the status beside
     // it as a dot and a word. SS_NOTIFY: a static control has a tooltip only
     // if it takes the mouse.
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
     status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
-    for (std::size_t i = 0; i < fact_names.size(); ++i) {
-        fact_headings_[i] = make(L"STATIC", fact_names[i], label | SS_NOTIFY,
+    const auto headings = fact_names();
+    for (std::size_t i = 0; i < headings.size(); ++i) {
+        fact_headings_[i] = make(L"STATIC", headings[i], label | SS_NOTIFY,
                                  win::fact_headings + static_cast<int>(i));
         fact_values_[i] = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY,
                                win::fact_values + static_cast<int>(i));
@@ -972,8 +999,9 @@ void Editor::create_controls() {
     // PLUG-50, PLUG-76: Choose Filter directly below the filter facts, aligned
     // with the filter's name, holding every file action; the single-line watch
     // note sits beside it with the full filename in its tooltip and window text.
-    choose_ = make(L"BUTTON", L"Choose Filter", shown | WS_TABSTOP | BS_SPLITBUTTON, win::choose);
-    name_for_screen_readers(choose_, L"Choose Filter");
+    choose_ = make(L"BUTTON", wide(words::choose_filter), shown | WS_TABSTOP | BS_SPLITBUTTON,
+                   win::choose);
+    name_for_screen_readers(choose_, wide(words::choose_filter));
     watch_note_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::watch_note);
     colours_[watch_note_] = grey_;
     filter_note_ = make(L"STATIC", L"", label | SS_NOTIFY, win::filter_note);
@@ -982,7 +1010,7 @@ void Editor::create_controls() {
     // box tinted with the status colour when it states a problem; hidden when empty.
     message_ =
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
-    name_for_screen_readers(message_, L"Filter status details");
+    name_for_screen_readers(message_, wide(words::status_details));
     note_label_ = make(L"STATIC", L"Note:", SS_RIGHT | SS_NOPREFIX, win::note_label);
     note_ = make(L"STATIC", L"", label, win::note);
     colours_[note_label_] = colours_[note_] = grey_;
@@ -1046,16 +1074,17 @@ void Editor::create_controls() {
         mix_note_ = make(L"STATIC", L"", label, win::mix_note);
         colours_[mix_note_] = grey_;
     }
-    audio_heading_ = make(L"STATIC", L"Host and signal", shown | label, win::audio_heading);
+    audio_heading_ =
+        make(L"STATIC", wide(words::host_and_signal), shown | label, win::audio_heading);
     // The file, software and log lines, folded away, with Copy Diagnostics
     // and Show Log on their row.
     reference_toggle_ = make(L"BUTTON", L"Show technical details",
                              shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::reference_toggle);
-    diagnostics_ =
-        make(L"BUTTON", L"Copy Diagnostics", shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
+    diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics),
+                        shown | WS_TABSTOP | BS_PUSHBUTTON, win::diagnostics);
     log_ = make(L"BUTTON", L"Show Log in Explorer", shown | WS_TABSTOP | BS_PUSHBUTTON, win::log);
     reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
-    name_for_screen_readers(reference_, L"Technical details");
+    name_for_screen_readers(reference_, wide(words::technical_details));
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -1275,7 +1304,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     int y = px(14);
 
     // The title line, Bypass at its end.
-    const int bypass_wide = check_wide(L"Bypass");
+    const int bypass_wide = check_wide(wide(words::bypass));
     const int title_row = std::max(px(check_height), small_line);
     put(title_, left, y + (title_row - small_line) / 2, full - bypass_wide - px(8), small_line);
     put(bypass_, left + full - bypass_wide, y, bypass_wide, title_row);
@@ -1298,11 +1327,12 @@ int Editor::arrange(bool place_controls, bool defer) {
     if (c.facts_shown) {
         const std::array<std::string, 4> values{c.filter_rate, c.filter_channels, c.filter_length,
                                                 c.filter_speakers};
+        const auto headings = fact_names();
         int x = left;
         for (std::size_t i = 0; i < values.size(); ++i) {
             const bool shown = i < 3 || !values[i].empty();
             int column =
-                std::max(extent(small_, fact_names[i]).cx, extent(small_, wide(values[i])).cx);
+                std::max(extent(small_, headings[i]).cx, extent(small_, wide(values[i])).cx);
             if (i == 3)
                 column = std::max(left + full - x, 0); // The speakers take the rest.
             put(fact_headings_[i], x, y, column, small_line, shown);
@@ -1321,7 +1351,7 @@ int Editor::arrange(bool place_controls, bool defer) {
 
     // PLUG-76: Choose Filter directly below the filter facts, aligned with the
     // filter's name, with the single-line watch note beside it.
-    const int choose_wide = button_wide(L"Choose Filter") + px(16);
+    const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
     put(choose_, left, y, choose_wide, button);
     const std::wstring watched = watch_note_text();
     const int watch_left = left + choose_wide + px(10);
@@ -1488,7 +1518,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     // The file, software and log lines' row, and the lines when shown.
     {
         const int log_wide = button_wide(L"Show Log in Explorer");
-        const int copy_wide = button_wide(L"Copy Diagnostics");
+        const int copy_wide = button_wide(wide(words::copy_diagnostics));
         put(log_, left + full - log_wide, y, log_wide, button);
         put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button);
         const std::wstring toggle = L"Show technical details";
@@ -1740,9 +1770,7 @@ void Editor::read_settings() {
             EnableWindow(s.control, !moded);
             EnableWindow(s.value, !moded);
             if (moded) {
-                if (gesture_ == static_cast<int>(i))
-                    end_gesture();
-                s.typed = false;
+                edits_.hold(i);
                 const std::string& played = content_.gain_played;
                 // The number, not the box's text, which strtod would read in
                 // the host's locale (PLUG-55).
@@ -1772,11 +1800,11 @@ void Editor::read_settings() {
                                               content_.latency_next_start)));
             continue;
         }
-        if (static_cast<int>(i) != gesture_)
+        if (!edits_.open(i))
             SendMessageW(s.control, TBM_SETPOS, TRUE, position(s, value));
         const auto number = setting_text(value, s.minimum, s.maximum);
-        if (!(s.typed && GetFocus() == s.value)) {
-            s.typed = false;
+        if (!(edits_.typed(i) && GetFocus() == s.value)) {
+            edits_.drop_typing(i);
             setting_text_ = true;
             set_text(s.value, wide(number));
             setting_text_ = false;
@@ -1796,58 +1824,20 @@ void Editor::read_bypass() {
     SendMessageW(bypass_, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
-void Editor::begin_gesture(std::size_t i) {
-    if (gesture_ == static_cast<int>(i))
-        return;
-    end_gesture();
-    gesture_ = static_cast<int>(i);
-    if (controller)
-        controller->beginEdit(settings_[i].tag);
-}
-
-void Editor::end_gesture() {
-    if (gesture_ < 0)
-        return;
-    const auto i = static_cast<std::size_t>(gesture_);
-    gesture_ = -1;
-    if (controller && i < settings_.size())
-        controller->endEdit(settings_[i].tag);
-}
-
-// Passes `value` to the host as the SDK asks of an editor: inside the open
-// edit of a drag, or as an edit of its own.
-void Editor::set_value(std::size_t i, double value) {
-    Parameter* p = parameter(settings_[i].tag);
-    if (!p)
-        return;
-    const bool own = gesture_ != static_cast<int>(i);
-    if (own)
-        begin_gesture(i);
-    const ParamValue normalized = p->toNormalized(value);
-    owner().setParamNormalized(settings_[i].tag, normalized);
-    controller->performEdit(settings_[i].tag, normalized);
-    if (own)
-        end_gesture();
-}
-
 // PLUG-52: Ctrl-click on a slider puts its default back, as Option-click
 // does on the Mac; one edit of its own.
 void Editor::reset_setting(std::size_t i) {
-    Setting& s = settings_[i];
-    s.typed = false;
-    set_value(i, s.initial);
+    edits_.reset(i, settings_[i].initial);
     read_settings();
 }
 
+// Return or leaving a box (SettingEdits::commit()).
 void Editor::apply_typed(std::size_t i) {
-    Setting& s = settings_[i];
-    if (!s.typed)
+    const Setting& s = settings_[i];
+    if (!edits_.typed(i))
         return;
-    s.typed = false;
-    const auto value = typed_value(utf8(window_text(s.value)), s.minimum, s.maximum);
-    if (value)
-        set_value(i, *value);
-    else
+    const auto typed = edits_.commit(i, utf8(window_text(s.value)), s.minimum, s.maximum);
+    if (typed.outcome == SettingEdits::Typed::Outcome::refused)
         MessageBeep(MB_OK);
     read_settings();
 }
@@ -1860,20 +1850,20 @@ void Editor::scrolled(HWND control, int code) {
         if (s.list || control != s.control)
             continue;
         if (code == TB_ENDTRACK) {
-            end_gesture();
+            edits_.close();
             read_settings();
             return;
         }
         if (code == TB_THUMBTRACK)
-            begin_gesture(i);
+            edits_.begin(i);
         // A click on the thumb that did not move it leaves the value: the
         // tapered Gain's steps are coarser than its decibels, so writing the
         // step back would change a typed -40 dB (independent review).
         const auto at = SendMessageW(control, TBM_GETPOS, 0, 0);
         if (const double now = plain(s); std::isfinite(now) && at == position(s, now))
             return;
-        s.typed = false;
-        set_value(i, value_at(s, at));
+        edits_.drop_typing(i);
+        edits_.set(i, value_at(s, at));
         const auto number = setting_text(plain(s), s.minimum, s.maximum);
         setting_text_ = true;
         set_text(s.value, wide(number));
@@ -1902,13 +1892,13 @@ void Editor::command(int id, int code, HWND control) {
             if (index >= 0 && plain(s) == static_cast<double>(index))
                 return; // The choice it already had.
             if (index >= 0)
-                set_value(i, static_cast<double>(index));
+                edits_.set(i, static_cast<double>(index));
             refresh(); // The report says when a new Latency takes effect; reads the settings.
             return;
         }
         if (!s.list && control == s.value) {
             if (code == EN_CHANGE && !setting_text_)
-                s.typed = true;
+                edits_.typing(i);
             else if (code == EN_KILLFOCUS)
                 apply_typed(i);
             return;
@@ -1994,7 +1984,7 @@ void Editor::choose_filter() {
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
     // DIAG-30: the title bar cut the whole prompt short, so it holds a short
     // title, and the file name box says which files will do.
-    dialog->SetTitle(L"Choose Filter");
+    dialog->SetTitle(wide(words::choose_filter).c_str());
     dialog->SetFileNameLabel(L"IR file, .cfg, list or .vstpreset:");
     dialog->SetOkButtonLabel(wide(choose_button).c_str());
     dialog_ = dialog;
@@ -2038,21 +2028,23 @@ void Editor::filter_menu() {
     const std::string path = watch_.path();
     const UINT reloadable = path.empty() ? MF_GRAYED : 0;
     const std::wstring reload = wide(reload_title(path));
-    AppendMenuW(menu, MF_STRING, win::menu_choose, L"Choose File\u2026");
+    AppendMenuW(menu, MF_STRING, win::menu_choose, wide(words::choose_file).c_str());
     AppendMenuW(menu, MF_STRING | reloadable, win::menu_reload, reload.c_str());
     AppendMenuW(menu, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
-                L"Auto-Reload While Window Is Open");
+                wide(words::auto_reload).c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const auto entries = recent_entries(recent_files());
     if (entries.empty()) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"No Recent Filters");
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(words::no_recent_filters).c_str());
     } else {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Recent Filters"); // A heading.
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
+                    wide(words::recent_filters).c_str()); // A heading.
         for (std::size_t i = 0; i < entries.size(); ++i)
             AppendMenuW(menu, MF_STRING, win::menu_recent_first + i,
                         wide(entries[i].title).c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, win::menu_clear_recent, L"Clear Recent Filters");
+        AppendMenuW(menu, MF_STRING, win::menu_clear_recent,
+                    wide(words::clear_recent_filters).c_str());
     }
     RECT button;
     GetWindowRect(choose_, &button);
@@ -2143,7 +2135,7 @@ void Editor::copy_diagnostics() {
     }
     CloseClipboard();
     // The button says so for two seconds.
-    set_text(diagnostics_, L"Copied");
+    set_text(diagnostics_, wide(words::copied));
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
 }
 

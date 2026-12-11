@@ -319,7 +319,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // line (jrp, 5 November 2026: nothing on the window's bottom edge).
     _titleField = label(small_font(), secondary_text());
     stretches(_titleField);
-    _bypassButton = [NSButton checkboxWithTitle:@"Bypass"
+    _bypassButton = [NSButton checkboxWithTitle:@(words::bypass)
                                          target:self
                                          action:@selector(bypassClicked:)];
     _bypassButton.toolTip = @(bypass_help); // PLUG-73: shared with the Windows window.
@@ -383,7 +383,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     fixed_width(facts_indent, icon);
     [facts_indent.heightAnchor constraintEqualToConstant:1].active = YES;
     [columns addObject:facts_indent];
-    for (NSString* title in @[ @"Sample rate", @"Channels", @"Length", @"Speakers" ]) {
+    NSString* const speakers = @(words::speakers);
+    for (NSString* title in
+         @[ @(words::sample_rate), @(words::channels), @(words::length), speakers ]) {
         NSTextField* heading =
             label([NSFont systemFontOfSize:[NSFont smallSystemFontSize] - 1], secondary_text());
         heading.stringValue = title;
@@ -391,7 +393,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         heading.accessibilityElement = NO; // The value carries it.
         // PLUG-52: the filter's, not the host's; set while the facts show
         // (showGlance:).
-        if (![title isEqualToString:@"Speakers"])
+        if (![title isEqualToString:speakers])
             [headings addObject:heading];
         NSTextField* value =
             label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
@@ -402,7 +404,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         value.accessibilityLabel = [@"Filter " stringByAppendingString:title.lowercaseString];
         NSStackView* column =
             stack(@[ heading, value ], NSUserInterfaceLayoutOrientationVertical, 1);
-        if ([title isEqualToString:@"Speakers"]) {
+        if ([title isEqualToString:speakers]) {
             stretches(value);
             stretches(column);
         }
@@ -425,19 +427,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // full filename stays available in its tooltip and to assistive technology.
     _chooseButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     _chooseButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [_chooseButton addItemWithTitle:@"Choose Filter"]; // A pull-down's first item is its title.
+    [_chooseButton
+        addItemWithTitle:@(words::choose_filter)]; // A pull-down's first item is its title.
     _chooseButton.menu.delegate = self;
     _chooseButton.menu.autoenablesItems = NO; // refresh and updateFilterMenu enable each item.
     // A chosen item does not tick itself: only Auto-Reload While Window Is Open
     // has a tick, which watchToggled: sets.
     static_cast<NSPopUpButtonCell*>(_chooseButton.cell).altersStateOfSelectedItem = NO;
-    _chooseButton.accessibilityLabel = @"Choose Filter";
+    _chooseButton.accessibilityLabel = @(words::choose_filter);
     _chooseButton.toolTip = ns(choose_help(false)); // The whole pull-down opens the menu.
     [_chooseButton setContentHuggingPriority:NSLayoutPriorityRequired
                               forOrientation:NSLayoutConstraintOrientationHorizontal];
     [_chooseButton setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                             forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSMenuItem* choose = [_chooseButton.menu addItemWithTitle:@"Choose File…"
+    NSMenuItem* choose = [_chooseButton.menu addItemWithTitle:@(words::choose_file)
                                                        action:@selector(chooseFilter:)
                                                 keyEquivalent:@""];
     choose.target = self;
@@ -446,7 +449,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                          keyEquivalent:@""];
     _reloadItem.target = self;
     _reloadItem.toolTip = @(reload_help);
-    _watchItem = [_chooseButton.menu addItemWithTitle:@"Auto-Reload While Window Is Open"
+    _watchItem = [_chooseButton.menu addItemWithTitle:@(words::auto_reload)
                                                action:@selector(watchToggled:)
                                         keyEquivalent:@""];
     _watchItem.target = self;
@@ -516,7 +519,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _explanationView.horizontallyResizable = NO;
     _explanationView.textContainer.containerSize = NSMakeSize(text_width, CGFLOAT_MAX);
     _explanationView.textContainer.widthTracksTextView = YES;
-    _explanationView.accessibilityLabel = @"Filter status details"; // DIAG-30
+    _explanationView.accessibilityLabel = @(words::status_details); // DIAG-30
     // A file dropped on the text goes to the window, not into the text.
     [_explanationView unregisterDraggedTypes];
     scroll_.documentView = _explanationView;
@@ -598,7 +601,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSTextField* heading = label([NSFont systemFontOfSize:[NSFont systemFontSize]
                                                    weight:NSFontWeightSemibold],
                                  [NSColor labelColor]);
-    heading.stringValue = @"Host and signal"; // DIAG-28
+    heading.stringValue = @(words::host_and_signal); // DIAG-28
     heading.selectable = NO;
     [self add:heading after:4];
     audio_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 3);
@@ -614,13 +617,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceButton.title = @"";
     _referenceButton.target = self;
     _referenceButton.action = @selector(referenceToggled:);
-    _referenceButton.accessibilityLabel = @"Technical details";
+    _referenceButton.accessibilityLabel = @(words::technical_details);
     NSTextField* caption = label(small_font(), secondary_text());
-    caption.stringValue = @"Technical details";
+    caption.stringValue = @(words::technical_details);
     caption.selectable = NO;
     // Copy Diagnostics and Show Log on the same row as the section they
     // belong with, Show Log rightmost, rather than in a bar along the bottom.
-    _diagnosticsButton = [NSButton buttonWithTitle:@"Copy Diagnostics"
+    _diagnosticsButton = [NSButton buttonWithTitle:@(words::copy_diagnostics)
                                             target:self
                                             action:@selector(putDiagnosticsOnPasteboard:)];
     _diagnosticsButton.toolTip = @(diagnostics_help);
@@ -639,7 +642,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _referenceField = wrapping(small_font(), secondary_text(), inner);
     _referenceField.allowsEditingTextAttributes = YES; // Keeps the tab stops when selected.
     _referenceField.hidden = YES;
-    _referenceField.accessibilityLabel = @"Technical details"; // DIAG-28: as its disclosure.
+    _referenceField.accessibilityLabel = @(words::technical_details); // DIAG-28: as its disclosure.
     fixed_width(_referenceField, inner);
     [self add:_referenceField after:0];
 
@@ -1061,15 +1064,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         recent = [recent arrayByAddingObject:item];
     }
     if (recent.count == 0) {
-        [menu addItemWithTitle:@"No Recent Filters" action:nil keyEquivalent:@""].enabled = NO;
+        [menu addItemWithTitle:@(words::no_recent_filters) action:nil keyEquivalent:@""].enabled =
+            NO;
         return;
     }
-    [menu addItemWithTitle:@"Recent Filters" action:nil keyEquivalent:@""].enabled =
+    [menu addItemWithTitle:@(words::recent_filters) action:nil keyEquivalent:@""].enabled =
         NO; // A heading.
     for (NSMenuItem* item in recent)
         [menu addItem:item];
     [menu addItem:[NSMenuItem separatorItem]];
-    [menu addItemWithTitle:@"Clear Recent Filters" action:@selector(clearRecent:) keyEquivalent:@""]
+    [menu addItemWithTitle:@(words::clear_recent_filters)
+                    action:@selector(clearRecent:)
+             keyEquivalent:@""]
         .target = self;
 }
 
@@ -1205,7 +1211,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // press: an earlier press's timer leaves it (ROBUST-14), as the Windows
     // window restarts its timer.
     NSButton* pressed = _diagnosticsButton;
-    pressed.title = @"Copied";
+    pressed.title = @(words::copied);
     // DIAG-30: VoiceOver says so too, as the title change alone is silent.
     NSAccessibilityPostNotificationWithUserInfo(
         pressed, NSAccessibilityAnnouncementRequestedNotification, @{
@@ -1220,8 +1226,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
                      NSButton* button = weakPressed;
-                     if (view && view->copies_ == press && [button.title isEqualToString:@"Copied"])
-                         button.title = @"Copy Diagnostics";
+                     if (view && view->copies_ == press &&
+                         [button.title isEqualToString:@(words::copied)])
+                         button.title = @(words::copy_diagnostics);
                    });
 }
 
