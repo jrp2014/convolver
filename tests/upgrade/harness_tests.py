@@ -12,6 +12,7 @@ render is shared only between checks given the same files (CI-78). They run
 in pre-commit.
 """
 
+import base64
 import contextlib
 import importlib.util
 import io
@@ -273,6 +274,83 @@ class SharedRenders(unittest.TestCase):
             results, calls = self.checks([(HERE / '0.22.79', 0), (copy, 0)])
         self.assertEqual(results, [None, None])
         self.assertEqual(calls, 2)
+
+
+class ReaperProject(unittest.TestCase):
+    """The state run_upgrade.py takes out of 0.22.87's REAPER project, and the preset it makes."""
+
+    FOLDER = HERE / '0.22.87'
+    RECORD = json.loads((FOLDER / 'reaper.json').read_text(encoding='utf-8'))
+    CASE = RECORD['cases'][0]
+
+    def project(self):
+        return (self.FOLDER / self.CASE['project']).read_text(encoding='utf-8')
+
+    def test_the_state_is_the_one_recorded(self):
+        states = run_upgrade.reaper_states(self.project())
+        self.assertEqual(len(states), 1)
+        state = states[0]
+        self.assertEqual(struct.unpack_from('<I', state)[0], len(state) - 4)
+        self.assertEqual(state[4:8], b'CNVS')
+        spec = importlib.util.spec_from_file_location('capture_reaper', HERE / 'capture_reaper.py')
+        capture_reaper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(capture_reaper)
+        self.assertEqual(capture_reaper.settings(state), (self.CASE['filter_name'], self.CASE['settings']))
+
+    def test_a_damaged_block_is_refused(self):
+        project = self.project()
+        lines = project.splitlines()
+        first = next(i for i, line in enumerate(lines) if line.strip().startswith('<VST')) + 1
+        damages = {
+            'another plug-in number': project.replace(' 2085337909{', ' 2085337908{'),
+            'another class': project.replace(
+                '{' + run_upgrade.PROCESSOR_CLASS_ID + '}', '{' + run_upgrade.PROCESSOR_CLASS_ID[:-1] + 'X}'
+            ),
+            'not base64': '\n'.join([*lines[:first], '!' + lines[first].strip(), *lines[first + 1 :]]),
+            'cut short': '\n'.join([*lines[: first + 100], '>']),
+        }
+        for name, damaged in damages.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                run_upgrade.reaper_states(damaged)
+
+    def test_chunks_that_end_in_padding_are_read(self):
+        # REAPER encodes its header, the plug-in's states and the program's
+        # name as three base64 chunks, each padded on its own and starting a
+        # line. The kept project's states happen to need no padding; a state
+        # 1 or 2 bytes longer does, which reading the lines as one stream
+        # refuses.
+        project = self.project()
+        state = run_upgrade.reaper_states(project)[0]
+        lines = project.splitlines()
+        first = next(i for i, line in enumerate(lines) if line.strip().startswith('<VST')) + 1
+        last = next(i for i in range(first + 1, len(lines)) if len(lines[i].strip()) < 128)
+        indent = lines[first][: len(lines[first]) - len(lines[first].lstrip())]
+        header = bytearray(base64.b64decode(lines[first].strip()))
+        body = b''.join(base64.b64decode(line.strip()) for line in lines[first + 1 : last + 1])
+        self.assertEqual(struct.unpack_from('<I', header, len(header) - 12)[0], len(body))
+        for extra in (1, 2):
+            with self.subTest(extra=extra):
+                longer = body + bytes(extra)
+                struct.pack_into('<I', header, len(header) - 12, len(longer))
+                text = base64.b64encode(longer).decode('ascii')
+                self.assertTrue(text.endswith('='))
+                wrapped = [indent + text[i : i + 128] for i in range(0, len(text), 128)]
+                head = indent + base64.b64encode(bytes(header)).decode('ascii')
+                padded = '\n'.join([*lines[:first], head, *wrapped, *lines[last + 1 :]])
+                self.assertEqual(run_upgrade.reaper_states(padded), [state])
+
+    def test_the_preset_holds_the_state_as_its_component(self):
+        state = run_upgrade.reaper_states(self.project())[0]
+        preset = run_upgrade.vstpreset(run_upgrade.PROCESSOR_CLASS_ID, state)
+        self.assertEqual(preset[:4], b'VST3')
+        self.assertEqual(struct.unpack_from('<i', preset, 4)[0], 1)
+        self.assertEqual(preset[8:40].decode('ascii'), run_upgrade.PROCESSOR_CLASS_ID)
+        list_at = struct.unpack_from('<q', preset, 40)[0]
+        self.assertEqual(preset[list_at : list_at + 4], b'List')
+        self.assertEqual(struct.unpack_from('<i', preset, list_at + 4)[0], 1)
+        chunk, offset, size = struct.unpack_from('<4sqq', preset, list_at + 8)
+        self.assertEqual((chunk, preset[offset : offset + size]), (b'Comp', state))
+        self.assertEqual(len(preset), list_at + 8 + 20)
 
 
 if __name__ == '__main__':

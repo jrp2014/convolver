@@ -22,6 +22,10 @@ kernels. A later version's engine may round differently within the bound.
 A folder's lv2.json, where a release shipped the LV2 plug-in, lists LV2
 state that release saved through lilv; each is restored as a host reopens a
 session, ports included, and must reproduce the release's own render.
+A folder's reaper.json lists REAPER projects saved with the release; each
+project's Convolver component state is taken out of it, wrapped in a
+.vstpreset and restored through this build's VST3 plug-in, and must
+reproduce the release's own render of that state (vst3 checks).
 A folder's au.json lists the ClassInfo the release's Audio Unit saved; on
 macOS, with this build's unit installed for the user, avaudioengine_render
 (the Audio Unit tests' AVAudioEngine host, built with `xcrun swiftc`)
@@ -36,9 +40,11 @@ Only the standard library is used.
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import math
+import re
 import struct
 import subprocess
 import sys
@@ -55,6 +61,12 @@ EPSILON = 2.0**-23  # Single-precision machine epsilon, for the report.
 # 2026: it may move by up to about 1 dB), so a state saved in Estimated plays
 # its release's audio at another level. The level may differ by this much.
 ESTIMATED_LEVEL_DB = 1.0
+# REAPER's own header for a VST3 plug-in's saved state starts with the
+# plug-in's number from the <VST line and then this word.
+REAPER_VST3_MAGIC = 0xFEED5EEE
+PROCESSOR_CLASS_ID = json.loads((HERE.parents[1] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))['vst3'][
+    'processor_class_id'
+]
 
 
 def bound(expected):
@@ -333,6 +345,90 @@ def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen, ren
     return compare(label, actual, expected, exact, worst_seen)
 
 
+def reaper_states(project):
+    """Each Convolver VST3 component state in a REAPER project's text, in order.
+
+    REAPER keeps a VST3 plug-in's state as base64 lines inside its <VST
+    block, in three chunks each encoded and padded on its own and each
+    starting a line: REAPER's header (the plug-in's number from the <VST
+    line, then REAPER_VST3_MAGIC and the pin mappings), the plug-in's
+    component and controller states, each after REAPER's own size words, and
+    the program's name. So each line is decoded on its own. The component
+    state is what the processor's getState() wrote: a 4-byte length and the
+    CNVS state it counts (the VST3 adapter's write_state()). It is found by that
+    length and magic after REAPER's header, and REAPER's size for it, the
+    word 8 bytes before, must agree, as in the project REAPER 7.86 saved
+    with 0.22.87. Raises ValueError for a block that does not read so.
+    """
+    states = []
+    lines = project.splitlines()
+    for at, line in enumerate(lines):
+        start = line.strip()
+        if not start.startswith('<VST "VST3: Convolver'):
+            continue
+        ids = re.search(r' (\d+)\{([0-9A-F]{32})\}', start)
+        if not ids or ids.group(2) != PROCESSOR_CLASS_ID:
+            raise ValueError(f"line {at + 1}: the <VST line does not name Convolver's processor")
+        text = []
+        for body in lines[at + 1 :]:
+            if body.strip() == '>':
+                break
+            text.append(body.strip())
+        states.append(
+            reaper_component(b''.join(base64.b64decode(t, validate=True) for t in text), int(ids.group(1)), at + 1)
+        )
+    return states
+
+
+def reaper_component(data, number, line):
+    """The component state in one decoded REAPER VST3 block, as reaper_states() describes."""
+
+    def word(offset):
+        if offset < 0 or offset + 4 > len(data):
+            raise ValueError(f'line {line}: the state ends at byte {len(data)}')
+        return struct.unpack_from('<I', data, offset)[0]
+
+    if word(0) != number or word(4) != REAPER_VST3_MAGIC:
+        raise ValueError(f'line {line}: no REAPER VST3 header')
+    offset = 8
+    for _ in range(2):  # Input pins, then output pins: a count and 8 bytes for each.
+        offset += 4 + 8 * word(offset)
+    magic = data.find(b'CNVS', offset + 4)
+    if magic < 0:
+        raise ValueError(f'line {line}: no Convolver state')
+    length = word(magic - 4)
+    if word(magic - 12) != length + 4 or magic + length > len(data):
+        raise ValueError(f"line {line}: the Convolver state's length does not match REAPER's")
+    return data[magic - 4 : magic + length]
+
+
+def vstpreset(class_id, component):
+    """A .vstpreset holding only a component state, as the VST3 SDK's PresetFile reads it."""
+    header = 4 + 4 + 32 + 8  # 'VST3', the format version, the class ID, the chunk list's offset.
+    head = b'VST3' + struct.pack('<i', 1) + class_id.encode('ascii') + struct.pack('<q', header + len(component))
+    return head + component + b'List' + struct.pack('<i', 1) + b'Comp' + struct.pack('<qq', header, len(component))
+
+
+def check_reaper(folder, case, render, bundle, exact, work, worst_seen, renders=None):
+    """A REAPER project's Convolver state, restored through this build's VST3 plug-in."""
+    label = f'{folder.name} {case["name"]} reaper'
+    try:
+        states = reaper_states((folder / case['project']).read_text(encoding='utf-8'))
+    except ValueError as error:
+        return f'{label}: {error}'
+    if len(states) <= case['fx']:
+        return f'{label}: the project holds {len(states)} Convolver states, not number {case["fx"] + 1}'
+    # A folder of its own, so that the render shared between checks (Renders)
+    # is keyed by this state's bytes alone.
+    place = work / 'reaper' / folder.name / case['name']
+    place.mkdir(parents=True, exist_ok=True)
+    preset = place / 'state.vstpreset'
+    preset.write_bytes(vstpreset(PROCESSOR_CLASS_ID, states[case['fx']]))
+    return check_vst3(
+        folder, dict(case, preset=preset), case['check'], render, bundle, exact, work, worst_seen, renders
+    )
+
+
 def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} lv2'
@@ -542,6 +638,16 @@ def main(argv=None):
                         )
                     else:
                         continue
+                    if failure:
+                        failures.append(failure)
+            reaper_path = folder / 'reaper.json'
+            if args.vst3_render and args.vst3_bundle and reaper_path.is_file():
+                reaper_record = json.loads(reaper_path.read_text(encoding='utf-8'))
+                failures += check_files(folder, reaper_record)
+                for case in reaper_record['cases']:
+                    failure = check_reaper(
+                        folder, case, args.vst3_render, args.vst3_bundle, vst3_exact, work, worst_seen, renders
+                    )
                     if failure:
                         failures.append(failure)
             lv2_path = folder / 'lv2.json'

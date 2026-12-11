@@ -448,4 +448,4 @@ fi
 say ""
 say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
 say "Keep $SAVED: it is the project saved with $PREVIOUS."
-say "Done. Send $LOG and $DIR/convolver-log.txt to Claude (pbcopy < \"$LOG\")."
+say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\")."
