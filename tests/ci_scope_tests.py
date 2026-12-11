@@ -9,6 +9,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -762,6 +763,41 @@ class Workflows(unittest.TestCase):
         self.assertIn('persist-credentials: false', draft)
         self.assertIn('ref: ${{ github.sha }}', draft)
         self.assertIn(check + '\n          (cd build/candidate && gh release create', draft)
+
+    def test_publish_dry_run_keeps_drafts_off_macos_and_windows(self):
+        """CI-97: a draft's dry run runs the Linux clean machines alone, and
+        marking it ready, a release and the real run keep all nine (one
+        rehearsal found real failures on all nine)."""
+        text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
+        self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
+        workflow = jobs(text)
+        prepare, clean = workflow['prepare'], workflow['clean-machines']
+        self.assertIn('machines: ${{ steps.machines.outputs.machines }}', prepare)
+        self.assertIn('include: ${{ fromJSON(needs.prepare.outputs.machines) }}', clean)
+        listed = re.search(r'MACHINES: \|\n(.*?)\n        run:', prepare, re.DOTALL)[1]
+        machines = json.loads(listed)
+        self.assertEqual(len(machines), 9)
+        self.assertEqual({machine['container'] != '' for machine in machines if 'ubuntu' in machine['os']}, {True})
+        self.assertEqual({machine['container'] for machine in machines if 'ubuntu' not in machine['os']}, {''})
+        self.assertIn("DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}", prepare)
+        step = re.search(r'        run: \|\n((?:          .*\n)+)', prepare[prepare.index('id: machines') :])[1]
+        script = '\n'.join(line[10:] for line in step.splitlines())
+        if not shutil.which('jq'):
+            self.skipTest('jq is not installed')
+        for draft, count in (('true', 4), ('false', 9)):
+            with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / 'output'
+                environment = dict(
+                    CLEAN,
+                    DRAFT=draft,
+                    MACHINES=listed,
+                    GITHUB_OUTPUT=str(output),
+                    GITHUB_STEP_SUMMARY=str(Path(temporary) / 'summary'),
+                )
+                subprocess.run(['bash', '-ec', script], env=environment, check=True)
+                chosen = json.loads(output.read_text(encoding='utf-8').split('=', 1)[1])
+                self.assertEqual(len(chosen), count)
+                self.assertTrue(all(machine['os'] == 'ubuntu-latest' for machine in chosen[:4]))
 
     def test_every_named_workflow_exists(self):
         for name in ci_scope.WORKFLOWS:

@@ -500,6 +500,8 @@ full releases only. Its merge makes the tag.
    shows the notes and links to the draft. A pull request that changes the
    workflow or its scripts runs a dry run on the newest candidate run on a
    tag: every check, the clean-machine jobs and the notes, but no draft.
+   While the pull request is a draft, the dry run takes only the four Linux
+   clean machines; marking it ready runs all nine (CI-97).
 5. Read the draft as a user would, and check its notes against the tag and
    the attached files: the version, what changed, the known limitations and
    the download links. The automated tag CI check ends at draft creation.
