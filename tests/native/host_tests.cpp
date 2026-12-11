@@ -3475,6 +3475,171 @@ int exit_with_a_filter_to_free() {
     return 0;
 }
 
+// PLUG-10: the output meters follow what the host receives. A three-output
+// crossover-like filter, loud enough on one output to go over full scale,
+// quiet on another and silent on the third, played in uneven callbacks on
+// the audio thread (where nothing may allocate); the peaks and the counts of
+// samples over full scale match the direct double-precision oracle's output.
+template <class T> void output_meters() {
+    std::mt19937 random(0x91a10);
+    std::uniform_real_distribution<float> sample(-.5f, .5f);
+    constexpr std::size_t b = 64;
+    Configuration c{48000, 1, 3, 0, {}, {}, {}};
+    for (const auto& [out, scale] :
+         {std::pair{std::size_t(0), 6.f}, std::pair{std::size_t(1), .05f}}) {
+        FilterPath p;
+        p.impulse.resize(3 * b + 7);
+        for (auto& x : p.impulse)
+            x = sample(random) * scale / 8;
+        p.inputs = {{0, 1}};
+        p.outputs = {{out, 1}};
+        c.paths.push_back(std::move(p));
+    }
+    HostProcessor host(filter_playback(c), 300, b);
+    {
+        const auto fresh = host.meters();
+        require(fresh.outputs.size() == 3 && fresh.frames == 0 && fresh.sample_rate == 48000 &&
+                    fresh.outputs[0] == HostOutputMeter{},
+                "meters before any audio");
+    }
+    std::vector<float> input;
+    std::vector<T> output; // Interleaved, three channels.
+    std::vector<T> in_block(300), out_block(3 * 300);
+    auto play = [&](std::size_t frames, bool silent) {
+        for (std::size_t done = 0; done < frames;) {
+            const std::size_t n = std::min<std::size_t>(frames - done, 1 + random() % 300);
+            for (std::size_t t = 0; t < n; ++t)
+                in_block[t] = silent ? T(0) : T(sample(random));
+            const T* in[] = {in_block.data()};
+            T* out[] = {out_block.data(), out_block.data() + 300, out_block.data() + 600};
+            audio_thread = true;
+            const bool ok = host.process(in, out, n);
+            audio_thread = false;
+            require(ok, "host refused a callback");
+            for (std::size_t t = 0; t < n; ++t) {
+                input.push_back(static_cast<float>(in_block[t]));
+                for (std::size_t k = 0; k < 3; ++k)
+                    output.push_back(out[k][t]);
+            }
+            done += n;
+        }
+    };
+    // What the oracle says each output peaked at, and how many of its
+    // samples are surely over full scale and how many may be (within the
+    // tests' tolerance of it).
+    auto expect = [&](std::size_t from) {
+        const std::vector<float> after(input.begin() + std::ptrdiff_t(from), input.end());
+        const auto expected = test::oracle(c, after, b);
+        std::array<double, 3> peak{};
+        std::array<std::uint64_t, 3> surely{}, maybe{};
+        for (std::size_t i = 0; i < output.size() - 3 * from && i < expected.size(); ++i) {
+            const auto k = i % 3;
+            const auto m = std::abs(expected[i]);
+            require(std::abs(output[3 * from + i] - expected[i]) <= 2e-5 * (1 + m),
+                    "output differs from the oracle");
+            peak[k] = std::max(peak[k], m);
+            surely[k] += m > 1 + 2e-5 ? 1 : 0;
+            maybe[k] += m > 1 - 2e-5 ? 1 : 0;
+        }
+        const auto meters = host.meters();
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto& got = meters.outputs[k];
+            require(std::abs(got.peak - peak[k]) <= 2e-5 * (1 + peak[k]),
+                    "output " + std::to_string(k) + "'s peak " + std::to_string(got.peak) +
+                        " is not the oracle's " + std::to_string(peak[k]));
+            require(got.overs >= surely[k] && got.overs <= maybe[k],
+                    "output " + std::to_string(k) + "'s count over full scale");
+        }
+        require(meters.frames == input.size() - from, "frames measured");
+        return peak;
+    };
+    play(4800, false);
+    play(600, true); // The tail ends within the meters' frames.
+    const auto peak = expect(0);
+    require(peak[0] > 1.2 && peak[1] > 1e-3 && peak[1] < .1 && peak[2] == 0,
+            "the test's filter: loud, quiet and silent outputs");
+    {
+        const auto m = host.meters();
+        require(m.outputs[0].overs > 0 && m.outputs[1].overs == 0 &&
+                    m.outputs[2] == HostOutputMeter{},
+                "overs only where the output went over");
+        // The level now has been falling through the silence since the tail.
+        require(m.outputs[0].level > 0 && m.outputs[0].level < m.outputs[0].peak,
+                "the level falls after the audio stops");
+    }
+    // Silence for a second: the level falls by output_meter_fall_db, the
+    // peak holds.
+    {
+        const auto before = host.meters().outputs[0];
+        play(48000, true);
+        const auto after = host.meters().outputs[0];
+        const auto fallen = 20 * std::log10(before.level / after.level);
+        require(std::abs(fallen - output_meter_fall_db) < .01 && after.peak == before.peak &&
+                    after.overs == before.overs,
+                "the level falls by " + std::to_string(fallen) + " dB in a second");
+    }
+    // Reset starts the peaks, counts and frames afresh, without allocating.
+    audio_thread = true;
+    host.reset_meters();
+    audio_thread = false;
+    {
+        const auto m = host.meters();
+        require(m.frames == 0 && m.outputs[0].peak == 0 && m.outputs[0].overs == 0 &&
+                    m.outputs[0].level > 0,
+                "reset_meters() keeps only the level now");
+    }
+    const auto from = input.size();
+    play(2400, false);
+    play(600, true);
+    expect(from);
+    // A host stop: nothing plays until it starts again.
+    host.reset();
+    require(host.meters().outputs[0].level == 0 && host.meters().outputs[0].peak > 0,
+            "the level after the host stops");
+    // Bypass: the meters measure what the host receives. One output for
+    // each input, so bypass passes the input.
+    HostProcessor passing(filter_playback(mono(.5f)), 64, 8);
+    passing.set_bypass(true);
+    std::array<T, 64> loud{};
+    loud.fill(T(1.5));
+    const T* in[] = {loud.data()};
+    std::array<T, 64> heard{};
+    T* out[] = {heard.data()};
+    for (int k = 0; k < 4; ++k) {
+        audio_thread = true;
+        passing.process(in, out, 64);
+        audio_thread = false;
+    }
+    const auto bypassed = passing.meters().outputs[0];
+    require(bypassed.peak == 1.5f && bypassed.overs == 4 * 64 - 8,
+            "bypass's output measured (" + std::to_string(bypassed.overs) + " over)");
+}
+// PLUG-10: an accepted load starts the playing processor's meters afresh;
+// a refused one keeps them.
+void meters_reset_by_load() {
+    const HostLayout layout{48000, 1, 1};
+    HostProcessor host(filter_playback(mono(4)), 64, 8);
+    std::array<float, 64> data{};
+    data.fill(1);
+    const float* in[] = {data.data()};
+    float* out[] = {data.data()};
+    require(host.process(in, out, 64) && host.meters().outputs[0].overs > 0, "a loud call");
+    HostFilter f(8);
+    auto other_rate = mono();
+    other_rate.sample_rate = 44100;
+    bool refused = false;
+    try {
+        f.load(HostState{other_rate}, layout, {}, {}, &host);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "a filter at another rate was accepted");
+    require(host.meters().outputs[0].overs > 0, "a refused load reset the meters");
+    f.load(HostState{mono(2)}, layout, [&](const HostPlayback& p) { host.play(p); }, {}, &host);
+    const auto m = host.meters();
+    require(m.outputs[0].peak == 0 && m.outputs[0].overs == 0 && m.frames == 0,
+            "an accepted load kept the meters");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -3513,6 +3678,9 @@ int main(int argc, char** argv) {
             {"request_changes", request_changes},
             {"long_callbacks_chunked", long_callbacks_chunked},
             {"costly_moments_against_oracle", costly_moments_against_oracle},
+            {"output_meters<float>", output_meters<float>},
+            {"output_meters<double>", output_meters<double>},
+            {"meters_reset_by_load", meters_reset_by_load},
         },
         [] {
             audio_thread = false;

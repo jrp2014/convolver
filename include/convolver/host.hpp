@@ -606,6 +606,31 @@ struct HostFaults {
 // What happened, why and what to change, for the log: one sentence per kind
 // of fault. Empty when there are none.
 std::string fault_message(const HostFaults&);
+// PLUG-10: what one output actually played, measured by HostProcessor::process()
+// on the audio thread from the samples it writes (bypass and Mix included),
+// without locking or allocating. Magnitudes are linear: 1 is full scale.
+struct HostOutputMeter {
+    // The largest magnitude since the meters were last reset (the peak hold).
+    float peak = 0;
+    // The level now: the largest magnitude, falling by output_meter_fall_db
+    // a second as a peak meter's needle falls, so a window that reads twice
+    // a second still sees a short burst.
+    float level = 0;
+    // Samples beyond full scale (magnitude above 1) since the reset.
+    std::uint64_t overs = 0;
+    bool operator==(const HostOutputMeter&) const = default;
+};
+inline constexpr double output_meter_fall_db = 20;
+struct HostMeters {
+    std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
+    // Frames measured since the reset, so a reader can say how long the
+    // peak was held and tell that the host has stopped calling process():
+    // the count stays the same between two reads.
+    std::uint64_t frames = 0;
+    int sample_rate = 0; // The processor's rate.
+    bool operator==(const HostMeters&) const = default;
+};
+
 enum class HostStatus;
 // What HostFilter::observe() found: the faults no earlier call returned.
 // `changed`: an accepted load came between the last call and this one, and
@@ -867,7 +892,8 @@ class HostFilter {
     // plays is then always what is saved, even when memory runs out. `request` says where the state
     // came from (numbered if 0). `counting`: the processor that plays (if any). An accepted load
     // clears its fault baseline (HostProcessor::clear_faults()) and observes from the same
-    // snapshot, so faults shown afterwards are only the new filter's. `check` says what a filter
+    // snapshot, so faults shown afterwards are only the new filter's, and resets its meters
+    // (HostProcessor::reset_meters(), PLUG-10). `check` says what a filter
     // that does not suit `host` means (HostLoadCheck).
     HostChange load(HostState, const std::optional<HostLayout>& host,
                     const std::function<void(const HostPlayback&)>& install = {},
@@ -1365,6 +1391,15 @@ class HostProcessor {
     }
     std::size_t latency_frames() const noexcept;
     std::size_t tail_frames() const noexcept;
+    // PLUG-10: the output meters (HostMeters). Control side: allocates. Each
+    // value is read on its own, so a snapshot taken during a call may hold
+    // part of it.
+    HostMeters meters() const;
+    // PLUG-10, any thread, without locking or allocating: the peaks, the
+    // counts of samples over full scale and the frames start afresh (the
+    // window's Reset; HostFilter::load() after an accepted load). The level
+    // now carries on.
+    void reset_meters() noexcept;
     // DIAG-1: the faults process() has counted since construction. Any thread,
     // also while audio runs: each count is read on its own, so a snapshot
     // taken during a call may show one count of it and not another.
