@@ -229,7 +229,8 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
             // reach too.
             a.cause = detail::windows_path_length_problem(path);
             a.fix = detail::windows_path_length_fix;
-        } else if (mode == SFM_WRITE && !std::filesystem::is_directory(folder, ec)) {
+        } else if (mode == SFM_WRITE && !std::filesystem::is_directory(folder, ec) &&
+                   ec == std::errc::no_such_file_or_directory) {
             a.cause = "Its folder " + detail::utf8_string(folder) + " does not exist.";
             a.fix = "Create the folder, or choose an output in an existing folder.";
         } else if (mode == SFM_WRITE) {

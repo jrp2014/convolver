@@ -287,9 +287,10 @@ std::unique_ptr<SoundFile> open_raw_file(const std::filesystem::path& path, RawS
     validate_audio_info(spec);
     require_file(path);
     // Opened first, so a file the sandbox hides is reported as that.
-    if (!std::ifstream(path, std::ios::binary))
+    if (const auto error = open_error(path))
         throw AdvisedError<std::runtime_error>(
-            open_refusal(path, OpenRefusal::access, {}, sandbox_hint));
+            open_refusal(path, access_refused(error) ? OpenRefusal::access : OpenRefusal::other,
+                         error.message(), sandbox_hint));
     std::error_code ec;
     const auto bytes = std::filesystem::file_size(path, ec);
     if (ec)

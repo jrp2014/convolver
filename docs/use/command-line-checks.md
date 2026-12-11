@@ -64,7 +64,8 @@ convolver --inspect room.cfg --syntax-only --json
   validation fails. Diagnostics are also printed to stderr. New keys may be
   added within schema 1; removing or changing the meaning of one raises it.
 - `convolver --inspect --help` lists every inspection option.
-- Exit status: 0 valid, 1 invalid or unreadable, 2 invalid usage.
+- Exit status: 0 valid, 1 invalid, unreadable or unable to write the report,
+  2 invalid usage.
   `--warnings-as-errors` makes warnings fail.
 
 A report gives, per inspected configuration, the rate, channel counts and raw
@@ -160,5 +161,5 @@ convolver --compare host-render.wav examples/first-use/stereo/expected.wav
   first, within that limit, before anything is compared, and the lengths
   shown are those read; two pipes that one program writes in turn
   therefore work.
-- Exit status: 0 the files match, 1 they differ or a file cannot be read,
-  2 invalid usage. `convolver --compare --help` summarises it.
+- Exit status: 0 the files match, 1 they differ, a file cannot be read or the
+  report cannot be written, 2 invalid usage. `convolver --compare --help` summarises it.

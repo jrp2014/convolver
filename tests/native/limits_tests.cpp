@@ -250,6 +250,12 @@ void access_causes(const fs::path& dir) {
             "the system's reason, in parentheses");
 #ifndef _WIN32
     const auto locked = dir / "unreadable.cfg";
+    // A second lookup might report a different failure or succeed.
+    const auto full = std::make_error_code(std::errc::too_many_files_open);
+    const auto original = open_failure(locked, full);
+    require(original && original->cause.find(system_detail(full)) != std::string::npos &&
+                original->fix != permissions_fix,
+            "a failed open was replaced by a later path lookup");
     text_file(locked, "48000 1 1 0\n0\n0\n");
     fs::permissions(locked, fs::perms::none);
     if (!std::ifstream(locked)) {

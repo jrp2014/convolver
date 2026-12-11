@@ -164,11 +164,12 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 } // namespace
 
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
-    std::ifstream file(path, std::ios::binary);
+    std::error_code read_error;
+    const auto file = open_input_file(path, read_error);
     if (!file) {
         // ROBUST-14: without throwing, so the error stays a ConfigurationError
         // that the loaders explain.
-        auto failure = open_failure(path);
+        auto failure = open_failure(path, read_error);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
@@ -178,14 +179,15 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
                        "case-sensitive macOS volumes).",
              {}});
     }
-    auto text = bounded_read(file, max_text_bytes, 64 * 1024,
+    auto text = bounded_read(file.get(), read_error, max_text_bytes, 64 * 1024,
                              stop_at_binary ? not_configuration_text : nullptr);
-    if (file.bad())
-        throw ConfigurationError("unreadable", {path, 0, 0},
-                                 {"reading this file failed",
-                                  "The system reported an error part way through the file.",
-                                  "Copy the file to a local disk and try again.",
-                                  {}});
+    if (read_error)
+        throw ConfigurationError(
+            "unreadable", {path, 0, 0},
+            {"reading this file failed",
+             "Reading stopped part way through the file" + system_detail(read_error) + ".",
+             "Copy the file to a local disk and try again.",
+             {}});
     return text;
 }
 
@@ -808,6 +810,13 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      service ? std::move(service->fix) : std::string(permissions_fix),
                      {}});
             }
+            if (status_error && status_error != std::errc::no_such_file_or_directory)
+                throw ConfigurationError(
+                    "unreadable-asset", path.ir.location,
+                    {"cannot check IR file '" + path.ir.spelling + "'",
+                     "The system could not check " + where + system_detail(status_error) + ".",
+                     "Check the path and the drive, then try again.",
+                     {}});
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(
                 "missing-asset", path.ir.location,

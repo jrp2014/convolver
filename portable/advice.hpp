@@ -2,6 +2,7 @@
 #pragma once
 #include "convolver/advice.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -13,7 +14,6 @@
 #ifdef _WIN32
 #include <cstdio>
 #else
-#include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <unistd.h>
@@ -48,6 +48,13 @@ inline bool access_refused(const std::error_code& error) {
 // the code itself, not only what Convolver made of it.
 inline std::string system_reason(const std::error_code& error) {
     return error ? " (" + error.message() + ")" : std::string();
+}
+// Read immediately after the failing operation, before any cleanup or probe.
+inline std::error_code file_error() noexcept {
+    return {errno, std::generic_category()};
+}
+inline std::string system_detail(const std::error_code& error) {
+    return error ? " (" + error.message() + ", error " + std::to_string(error.value()) + ")" : "";
 }
 // AU-22: what opening `path` for reading reports now, for the system's own
 // reason after a read failed: no error when it opens. Non-blocking, so a
@@ -137,23 +144,27 @@ inline std::optional<AccessAdvice> hosting_service_advice(const std::filesystem:
 // nor there. Wherever there is a cause, access is worth checking. AU-22:
 // the system's own reason ends the cause, and a folder Apple's Audio Unit
 // hosting process never reads says so, with the fix that works there.
-inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& path) {
+inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& path,
+                                                std::error_code original = {}) {
     std::error_code error;
     const bool there = std::filesystem::exists(path, error);
-    if (!there && !error)
+    if (original == std::errc::no_such_file_or_directory || (!original && !there && !error))
         return std::nullopt;
-    const auto refusal = there ? open_error(path) : error;
-    if (!refusal || access_refused(refusal))
-        if (auto advice = hosting_service_advice(path, system_reason(refusal)))
-            return advice;
+    // Fall back to a probe only for APIs which did not supply a reason.
+    const auto refusal = original ? original : (there ? open_error(path) : error);
+    if (refusal && !access_refused(refusal))
+        return AccessAdvice{"The system could not open the file" + system_detail(refusal) + ".",
+                            "Check the path and the drive, then try again."};
+    if (auto advice = hosting_service_advice(path, system_reason(refusal)))
+        return advice;
     if (there)
         return AccessAdvice{"The file is there, but the system did not let this program read it" +
                                 system_reason(refusal) + ".",
                             std::string(permissions_fix)};
-    if (access_refused(error))
+    if (access_refused(refusal))
         return AccessAdvice{"The system did not let this program look inside a folder that holds "
                             "it, so it cannot tell whether the file is there" +
-                                system_reason(error) + ".",
+                                system_reason(refusal) + ".",
                             std::string(permissions_fix)};
     return AccessAdvice{"This program cannot tell whether the file is there" +
                             system_reason(error) + ".",
