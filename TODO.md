@@ -71,7 +71,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-32** | Keep file and host errors in diagnostics, then check the advice in GarageBand | Reports can currently lose the cause or claim success |
 | **AU-22** | One Choose File… from Downloads in GarageBand, to see the new explanation that asks for a copy in Music | The cause is known; a minute in the next smoke test |
 | **REL-43** | jrp opens the 1.2.7 installer again and reads its notice, to tell a cached read from a one-off | The notice tells a user what is installed; a minute on jrp's Mac |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
@@ -248,10 +247,6 @@ Media Foundation items are parked by owner decision instead.
   reach the same behaviour. **Done when** each is tested automatically or
   recorded from a host as [every report](docs/develop/host-testing.md#every-report)
   asks, and each defect found has its own item.
-- [ ] **DIAG-32 — Keep errors through to the window, log and CLI.**
-  **Done when** a failed open or save keeps the system reason, failed
-  diagnostic copies and reports say so, and missing smoke evidence cannot
-  pass as a clean log. Check the GarageBand advice with AU-22.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
