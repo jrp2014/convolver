@@ -72,7 +72,6 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **AU-22** | One Choose File… from Downloads in GarageBand, to see the new explanation that asks for a copy in Music | The cause is known; a minute in the next smoke test |
-| **REL-43** | jrp opens the 1.2.7 installer again and reads its notice, to tell a cached read from a one-off | The notice tells a user what is installed; a minute on jrp's Mac |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -102,7 +101,6 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 | --- | --- | --- |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
-| **ROBUST-16** | Repeated `reaper_check.py` runs under the same load as the silent one (`auval` in another process), now that the plug-in's log and the script's meters show a cause | jrp's Mac session |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
 | **VST3-12**, **HOST-4** | The Windows window in hosts and a screen reader; Equalizer APO on a real device | A Windows tester or device |
 | **LV2-4** | Desktop LV2 hosts and PipeWire on a real sound card | A Linux tester |
@@ -151,19 +149,6 @@ Media Foundation items are parked by owner decision instead.
 
 ## User experience and distribution
 
-- [ ] **REL-43 — The installer named the wrong installed version.** The
-  1.2.7 installer's notice listed the installed 1.0.0 plug-ins and tools
-  as 0.23.2 in jrp's smoke test
-  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
-  The notice's script reads each bundle's `Info.plist` and the tools'
-  receipt (`packaging/macos/Distribution.xml`), and 0.23.2 is what was
-  installed on that Mac before 1.0.0 (6 December), so reads served from a
-  cache kept since then are the likely cause, not the script; nothing
-  recorded shows it yet.
-  **Remains:** jrp's check that opening the 1.2.7 installer again names
-  0.23.2 or 1.2.7, which tells a lasting cache from a one-off.
-  **Done when** the cause is found and the notice names the installed
-  versions, with the signed installer check covering it.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Someone who
   wrote neither the code nor the guides follows the REL-2 journeys on their own
   machine with the newest package published when they start, using only its
@@ -394,27 +379,6 @@ upstream, or state support in FFmpeg's `lv2` filter
 
 ## Compatibility and robustness
 
-- [ ] **ROBUST-16 — A silent render after reopening, once.** In jrp's
-  smoke test of the signed 1.0.0 (6 December 2026,
-  [record](docs/archive/reviews/2026-12-06-release-evidence-1.0.0.md)), the first of
-  four `reaper_check.py` runs with the Apple silicon VST3 rendered the
-  reopened project as exact zeros, though Status read "Filter loaded" on
-  reopening and while playing, and Convolver's log and saved state matched
-  the passing runs'; the run overlapped `auval` in another process.
-  Zeros rather than the dry signal point at the plug-in holding back its
-  output, or at REAPER feeding it nothing. **Done when** a cause is found
-  and fixed with a regression test, or `reaper_check.py`, recording the
-  meter during the reopened playback, has passed repeated runs under the
-  same load and jrp closes it. Since 6 December 2026 the VST3 plug-in
-  accounts for the calls it answers without playing the filter, which left
-  Status and the log as in a good run: calls that do not match the host's
-  setup (more frames than its largest block, other channels than arranged)
-  show Audio fault, and audio while it is not running and calls with no
-  input or nowhere for the output are logged with how often; and
-  `reaper_check.py` records the peak meters while playing, the device's
-  block size, and on reopening whether Convolver is enabled or offline,
-  whether the track or item is muted, and the item's source. A repeat
-  should show which, if any, applied.
 - [ ] **CFG-1 — Verify other readers.** Run redistributable fixtures in
   Roon, JRiver or Audiolense workflows and record the subsets they accept
   ([compatibility](docs/use/other-programs.md)). The other direction counts
