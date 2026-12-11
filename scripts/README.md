@@ -54,4 +54,4 @@ and [releasing](../docs/develop/releasing.md). Their tests are in
 
 | Module | What it holds | Test |
 | --- | --- | --- |
-| [`helpers.py`](helpers.py) | What several scripts here, in `release/` and in `maintenance/` need: running `git` with one kind of error, reading GitHub's REST API, a file's SHA-256 and reading a `MAJOR.MINOR.PATCH` version. A script imports it after putting `scripts/` first on `sys.path` from its own location, as its opening comment shows | `tests/helpers_tests.py` |
+| [`helpers.py`](helpers.py) | What scripts here, in `release/` and in `maintenance/` share: running `git`, reading GitHub's REST API, writing a step's outputs, a file's SHA-256 and reading a `MAJOR.MINOR.PATCH` version. Its docstring shows how a script imports it | `tests/helpers_tests.py` |

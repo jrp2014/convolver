@@ -18,6 +18,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from helpers import git
 
+# How long a git command may take, in seconds, unless a call says otherwise.
+# Even a local one can reach the network: config --blob below fetches the
+# .gitmodules blob that a --filter=blob:none fetch left out.
+GIT_TIMEOUT = 180
+
 VERSION = re.compile(
     r'(?P<number>\d+(?:\.\d+)*)(?:[._-]build[._-](?P<build>\d+))?'
     r'(?:[._-]?(?P<suffix>alpha|beta|rc|pre|pl)(?P<suffix_number>\d*))?$'
@@ -144,8 +149,8 @@ def gitlinks(remote, tag, paths):
     """The commits a tag's tree records for its submodules at `paths`, and the
     submodule URLs from its .gitmodules, without downloading file contents."""
     with tempfile.TemporaryDirectory(prefix='convolver-gitlinks-') as temporary:
-        git('init', '--quiet', '--bare', temporary)
-        git('remote', 'add', 'origin', remote, cwd=temporary)
+        git('init', '--quiet', '--bare', temporary, timeout=GIT_TIMEOUT)
+        git('remote', 'add', 'origin', remote, cwd=temporary, timeout=GIT_TIMEOUT)
         git(
             'fetch',
             '--quiet',
@@ -157,7 +162,7 @@ def gitlinks(remote, tag, paths):
             timeout=300,
             cwd=temporary,
         )
-        tree = git('ls-tree', f'refs/tags/{tag}', '--', *paths, cwd=temporary)
+        tree = git('ls-tree', f'refs/tags/{tag}', '--', *paths, cwd=temporary, timeout=GIT_TIMEOUT)
         modules = git(
             'config',
             '--blob',
@@ -165,6 +170,7 @@ def gitlinks(remote, tag, paths):
             '--get-regexp',
             r'^submodule\..*\.(path|url)$',
             cwd=temporary,
+            timeout=GIT_TIMEOUT,
         )
     commits = {}
     for line in tree.splitlines():

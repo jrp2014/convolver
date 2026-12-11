@@ -48,7 +48,7 @@ repos:
           - clang-format
         pass_filenames: false
         files: >-
-          (\.(h|hpp|cpp|mm)|^\.clang-format(-ignore)?|^scripts/check_format\.py|^\.pre-commit-config\.yaml)$
+          (\.(h|hpp|cpp|mm)|^\.clang-format(-ignore)?|^scripts/(check_format|helpers)\.py|^\.pre-commit-config\.yaml)$
       - id: format-tool-tests
         name: Stable formatter discovery tests
         entry: python tests/format_tools_tests.py
@@ -115,7 +115,7 @@ repos:
         entry: python tests/fold_changes_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/fold_changes\.py|tests/fold_changes_tests\.py)$
+        files: ^(scripts/(fold_changes|helpers)\.py|tests/fold_changes_tests\.py)$
       - id: helpers-tests
         name: Helpers the scripts share (CI-93)
         entry: python tests/helpers_tests.py
@@ -217,7 +217,7 @@ repos:
         entry: python tests/reaper_check_tests.py
         language: python
         pass_filenames: false
-        files: ^(scripts/(reaper_check|helpers)\.py|tests/reaper_check_tests\.py)$
+        files: ^(scripts/reaper_check\.py|tests/reaper_check_tests\.py)$
       - id: mac-smoke-tests
         name: Mac release smoke script without a Mac (HOST-15)
         entry: python tests/mac_smoke_tests.py

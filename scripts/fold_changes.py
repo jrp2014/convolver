@@ -17,9 +17,11 @@ Uses only the standard library. Run from anywhere; --root names the checkout.
 import argparse
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import GitError, git
 
 FRAGMENTS = 'changes'
 CHANGELOG = 'CHANGELOG.md'
@@ -233,9 +235,10 @@ def fold_decision(lines, section, entries):
 
 
 def git_output(root, *args):
+    """What git prints, or '' when it fails or cannot run."""
     try:
-        return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+        return git(*args, cwd=root).strip()
+    except (OSError, GitError):
         return ''
 
 

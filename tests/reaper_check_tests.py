@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -171,6 +172,20 @@ def executable(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+class Standalone(unittest.TestCase):
+    def test_runs_without_the_repository(self):
+        # mac_smoke.sh downloads reaper_check.py alone, so it may import
+        # nothing from the repository, such as scripts/helpers.py (CI-93).
+        with tempfile.TemporaryDirectory() as folder:
+            copy = pathlib.Path(folder) / 'reaper_check.py'
+            shutil.copyfile(ROOT / 'scripts' / 'reaper_check.py', copy)
+            result = subprocess.run(
+                [sys.executable, '-I', str(copy), '--help'], cwd=folder, capture_output=True, text=True, check=False
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('usage:', result.stdout)
 
 
 class LuaText(unittest.TestCase):

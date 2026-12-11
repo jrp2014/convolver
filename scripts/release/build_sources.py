@@ -15,22 +15,19 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import resolve
 from contract import load_policy, sha256, with_records
+from helpers import GitError, git
 from sources import acquire, extract
 
 
 def assemble(policy_path, cache, output, *, fetch=False, revision='HEAD', lock=None, wanted=None, resolver=None):
     root = policy_path.resolve().parents[1]
     policy = load_policy(policy_path)
-    commit = subprocess.check_output(['git', '-C', str(root), 'rev-parse', revision + '^{commit}'], text=True).strip()
-    tracked_policy = subprocess.check_output(
-        ['git', '-C', str(root), 'show', commit + ':packaging/release-policy.json']
-    )
-    committed_policy = json.loads(tracked_policy)
-    committed_policy['version'] = subprocess.check_output(
-        ['git', '-C', str(root), 'show', commit + ':VERSION'], text=True
-    ).strip()
+    commit = git('rev-parse', revision + '^{commit}', cwd=root).strip()
+    committed_policy = json.loads(git('show', commit + ':packaging/release-policy.json', cwd=root, binary=True))
+    committed_policy['version'] = git('show', commit + ':VERSION', cwd=root).strip()
     if committed_policy != policy:
         raise ValueError(
             f'the release policy or VERSION differs from source commit {commit}; commit them first, '
@@ -141,5 +138,5 @@ if __name__ == '__main__':
             lock=args.lock,
             wanted=resolve.parse_wanted(args.version),
         )
-    except ValueError as error:
+    except (ValueError, GitError) as error:
         sys.exit(f'error: {error}')

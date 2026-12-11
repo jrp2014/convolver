@@ -724,10 +724,14 @@ and the owner's decision its row names, and keeps its
   the scope.
 
 - [ ] **CI-93 — Script helpers written once.** What CI-79 left. The
-  shared helpers are done: `git`, GitHub's REST API, a file's SHA-256 and
-  a `MAJOR.MINOR.PATCH` version each have one home,
+  shared helpers are done: running `git`, reading GitHub's REST API,
+  writing a step's outputs, a file's SHA-256 and reading a
+  `MAJOR.MINOR.PATCH` version each have one home,
   [`scripts/helpers.py`](scripts/helpers.py), which the scripts in
-  `scripts/`, `scripts/release/` and `scripts/maintenance/` import.
+  `scripts/`, `scripts/release/` and `scripts/maintenance/` import. Two
+  stay apart on purpose: `reaper_check.py` keeps its own `sha256`, as
+  `mac_smoke.sh` downloads that file alone, and `release/build_sources.py`
+  runs `git archive` itself, as it streams the archive to a file.
   **Remains:** `reaper_check.py` holds its REAPER Lua (about 640 lines) as
   Python strings, out of any linter's reach, and the repository's `.lua`
   files are not linted either; checking them needs a Lua linter in

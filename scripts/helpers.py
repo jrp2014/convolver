@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Helpers several scripts share (CI-93): running git, reading GitHub's REST
-API, a file's SHA-256 and reading a MAJOR.MINOR.PATCH version.
+API, writing a GitHub Actions step's outputs, a file's SHA-256 and reading a
+MAJOR.MINOR.PATCH version.
 
 A script imports it after putting `scripts/` first on `sys.path`, from its
 own file's location, so that it runs from any folder and a test can load it
@@ -26,27 +27,33 @@ VERSION_PATTERN = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 
 class GitError(RuntimeError):
-    """git ended with an error. The message names the command and gives
-    git's last line of error output, or its exit status when it wrote none."""
+    """git ended with an error. The message names the command and gives what
+    git wrote to standard error, without its hint: lines (advice on what to
+    try, which would hide the reason), or its exit status when that leaves
+    nothing."""
 
 
 def git(*args, cwd=None, timeout=None, input_text=None, binary=False):
     """git's standard output: text, or bytes with binary (for -z output and
-    file names in any encoding). input_text is written to its standard input.
+    file names in any encoding). input_text is written to its standard input;
+    without it, git's standard input is empty.
 
     Runs with the caller's environment, so a commit hook's index counts.
     Raises GitError when git fails, and subprocess.TimeoutExpired when it
     has not finished after timeout seconds.
     """
-    given = input_text.encode() if binary and input_text is not None else input_text
+    if input_text is None:
+        given = {'stdin': subprocess.DEVNULL}  # Nothing for git to wait for.
+    else:
+        given = {'input': input_text.encode() if binary else input_text}
     result = subprocess.run(
-        ['git', *args], cwd=cwd, input=given, capture_output=True, text=not binary, timeout=timeout, check=False
+        ['git', *args], cwd=cwd, capture_output=True, text=not binary, timeout=timeout, check=False, **given
     )
     if result.returncode:
         errors = result.stderr.decode(errors='replace') if binary else result.stderr
-        lines = errors.strip().splitlines()
-        reason = lines[-1] if lines else f'exit status {result.returncode}'
-        raise GitError(f'git {" ".join(args)} failed: {reason}')
+        lines = [line.strip() for line in errors.splitlines()]
+        reason = '; '.join(line for line in lines if line and not line.startswith('hint:'))
+        raise GitError(f'git {" ".join(args)} failed: {reason or f"exit status {result.returncode}"}')
     return result.stdout
 
 
@@ -66,6 +73,13 @@ def github(path):
     request = urllib.request.Request(url, headers=headers)  # noqa: S310 (GitHub's API URL, https://)
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
         return json.load(response)
+
+
+def step_outputs(path, values):
+    """Appends NAME=VALUE lines for a GitHub Actions step's outputs (the file
+    in GITHUB_OUTPUT) from a dict of strings."""
+    with Path(path).open('a', encoding='utf-8') as stream:
+        stream.writelines(f'{name}={value}\n' for name, value in values.items())
 
 
 def sha256(path):

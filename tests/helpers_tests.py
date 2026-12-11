@@ -9,13 +9,21 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import helpers  # noqa: E402
 
-# git without the user's or the system's configuration.
-CLEAN = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+# git without the user's or the system's configuration, with an author.
+CLEAN = {
+    'GIT_CONFIG_GLOBAL': os.devnull,
+    'GIT_CONFIG_NOSYSTEM': '1',
+    'GIT_AUTHOR_NAME': 'Test',
+    'GIT_AUTHOR_EMAIL': 'test@example.com',
+    'GIT_COMMITTER_NAME': 'Test',
+    'GIT_COMMITTER_EMAIL': 'test@example.com',
+}
 
 
 class GitTests(unittest.TestCase):
@@ -23,7 +31,10 @@ class GitTests(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
-        subprocess.run(['git', 'init', '-q', '-b', 'main'], cwd=self.root, env=CLEAN, check=True)
+        patcher = mock.patch.dict(os.environ, CLEAN)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        helpers.git('init', '-q', '-b', 'main', cwd=self.root)
 
     def test_text_and_bytes(self):
         self.assertEqual(helpers.git('symbolic-ref', '--short', 'HEAD', cwd=self.root), 'main\n')
@@ -58,9 +69,37 @@ class GitTests(unittest.TestCase):
             helpers.git('rev-parse', '--verify', '--quiet', 'no-such-branch', cwd=self.root)
         self.assertEqual(str(raised.exception), 'git rev-parse --verify --quiet no-such-branch failed: exit status 1')
 
+    def test_failure_keeps_the_reason_and_leaves_out_hints(self):
+        # A push that main has moved past: git's last lines are hints, and
+        # the reason (rejected, fetch first) comes before them.
+        remote, other = self.root / 'remote.git', self.root / 'other'
+        helpers.git('init', '-q', '--bare', '-b', 'main', str(remote))
+        helpers.git('clone', '-q', str(remote), str(other))
+        for folder in (self.root, other):
+            helpers.git('commit', '-q', '--allow-empty', '-m', folder.name, cwd=folder)
+        helpers.git('push', '-q', 'origin', 'main', cwd=other)
+        helpers.git('remote', 'add', 'origin', str(remote), cwd=self.root)
+        with self.assertRaises(helpers.GitError) as raised:
+            helpers.git('push', '--atomic', 'origin', 'main', cwd=self.root)
+        message = str(raised.exception)
+        self.assertTrue(message.startswith('git push --atomic origin main failed: '), message)
+        self.assertIn('[rejected]', message)
+        self.assertNotIn('hint:', message)
+        self.assertNotIn('\n', message)
+
     def test_timeout(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             helpers.git('hash-object', '--stdin', cwd=self.root, timeout=0)
+
+
+class StepOutputTests(unittest.TestCase):
+    def test_appends_name_value_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'output'
+            path.write_text('earlier=1\n', encoding='utf-8')
+            helpers.step_outputs(path, {'build': 'true', 'archive': 'C:/work/a b.zip'})
+            helpers.step_outputs(str(path), {})
+            self.assertEqual(path.read_text(encoding='utf-8'), 'earlier=1\nbuild=true\narchive=C:/work/a b.zip\n')
 
 
 class Sha256Tests(unittest.TestCase):
