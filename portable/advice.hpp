@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <exception>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -87,32 +88,38 @@ inline constexpr std::string_view music_folder_fix =
 // `path` when `program` is Apple's Audio Unit hosting process
 // (AUHostingService, which runs GarageBand's plug-ins), whose sandbox
 // profile denies those two folders to every plug-in, whatever a file
-// dialog or a drop grants. Nothing elsewhere, or without a home.
-inline std::optional<std::string> hosting_service_folder(const std::filesystem::path& path,
-                                                         std::string_view program,
-                                                         const std::filesystem::path& home) {
-    if (!program.starts_with("AUHostingService") || home.empty())
+// dialog or a drop grants. Each of `homes` is tried, since a sandboxed
+// process's HOME can be its container rather than the user's home folder;
+// an empty one is skipped. Nothing elsewhere.
+inline std::optional<std::string>
+hosting_service_folder(const std::filesystem::path& path, std::string_view program,
+                       std::initializer_list<std::filesystem::path> homes) {
+    if (!program.starts_with("AUHostingService"))
         return std::nullopt;
     const auto file = path.lexically_normal();
-    for (const char* name : {"Downloads", "Desktop"}) {
-        const auto folder = (home / name).lexically_normal();
-        if (std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first ==
-            folder.end())
-            return name;
+    for (const auto& home : homes) {
+        if (home.empty())
+            continue;
+        for (const char* name : {"Downloads", "Desktop"}) {
+            const auto folder = (home / name).lexically_normal();
+            if (std::mismatch(folder.begin(), folder.end(), file.begin(), file.end()).first ==
+                folder.end())
+                return name;
+        }
     }
     return std::nullopt;
 }
-// The same for this program, by its name and the user's home folder; only
-// on macOS.
+// The same for this program, by its name, with the user's home folder from
+// the user database first and HOME second; only on macOS.
 inline std::optional<std::string>
 hosting_service_refused_folder(const std::filesystem::path& path) {
 #ifdef __APPLE__
-    std::string home;
-    if (const char* variable = std::getenv("HOME"); variable && *variable)
-        home = variable;
-    else if (const passwd* user = getpwuid(getuid()); user && user->pw_dir)
-        home = user->pw_dir;
-    return hosting_service_folder(path, getprogname(), home);
+    std::filesystem::path account, variable;
+    if (const passwd* user = getpwuid(getuid()); user && user->pw_dir)
+        account = user->pw_dir;
+    if (const char* home = std::getenv("HOME"); home && *home)
+        variable = home;
+    return hosting_service_folder(path, getprogname(), {account, variable});
 #else
     static_cast<void>(path);
     return std::nullopt;
