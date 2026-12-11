@@ -656,7 +656,7 @@ In the 1.0.0 smoke test, one of four runs of
 [REAPER from one command](#reaper-from-one-command) rendered the reopened
 project as exact zeros while Status read Filter loaded; that run overlapped
 `auval` in another process (ROBUST-16, closed on 11 December 2026 after
-seven runs under that load passed:
+five runs under that load and two without passed:
 [record](../archive/reviews/2026-12-11-mac-todo-session.md#robust-16-reaper-from-one-command-under-load)). The
 [smoke test](#smoke-test-for-a-release) repeats the check three times, the
 first under that load. To repeat it on its own, with REAPER closed and its

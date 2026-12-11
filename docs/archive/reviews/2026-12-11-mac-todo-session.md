@@ -34,9 +34,10 @@ load under which 1.0.0's first run rendered a reopened project silent.
 Every run passed 8 of 8. Both renders of each run were within −135.52 dB of
 `expected.wav`. Status read Filter loaded on reopening. The master's peak
 meter read 0.527 to 0.534 while playing, before and after reopening, with
-the device at 48 kHz and 512 frames. Together with the three runs in the
-1.2.7 smoke test, seven runs under that load have passed and none has been
-silent. jrp closed ROBUST-16 on this run.
+the device at 48 kHz and 512 frames. With the 1.2.7 smoke test's three
+runs, the first of them under that load, seven runs have passed since
+1.2.7, five of them under that load, and none has been silent. jrp closed
+ROBUST-16 on this run.
 
 The `auval` processes logged Audio fault for its deliberate bad-frame-count
 render ("Bad Max Frames - Render should fail"), as in earlier sessions. The
