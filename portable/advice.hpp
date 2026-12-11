@@ -180,13 +180,11 @@ inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& pat
         return AccessAdvice{"The file is there, but the system did not let this program read it" +
                                 system_reason(refusal) + ".",
                             std::string(permissions_fix)};
-    if (access_refused(refusal))
-        return AccessAdvice{"The system did not let this program look inside a folder that holds "
-                            "it, so it cannot tell whether the file is there" +
-                                system_reason(refusal) + ".",
-                            std::string(permissions_fix)};
-    return AccessAdvice{"This program cannot tell whether the file is there" +
-                            system_reason(error) + ".",
+    // Here the refusal is an access error: every other reason returned
+    // above, and with none the file is there.
+    return AccessAdvice{"The system did not let this program look inside a folder that holds "
+                        "it, so it cannot tell whether the file is there" +
+                            system_reason(refusal) + ".",
                         std::string(permissions_fix)};
 }
 
