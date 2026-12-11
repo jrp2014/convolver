@@ -24,6 +24,185 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Plug-ins on macOS (AU-22): GarageBand runs plug-ins in Apple's Audio Unit
+  hosting process, whose sandbox never lets them read the Downloads or
+  Desktop folder, even a file chosen in the window. A filter, sound file or
+  preset refused there now says so and asks for a copy of the filter's
+  folder in your Music folder, for example `Music/Convolver`. See
+  [GarageBand](docs/use/plugin-hosts.md#garageband).
+- Diagnostics (AU-22): a file the system would not let Convolver read now
+  gives the system's own reason, such as "Operation not permitted" or
+  "Permission denied", at the end of its cause.
+- Plug-ins (PLUG-91): when two entries of a configuration list have files
+  of the same name, such as each folder's `filter.cfg`, the window's List
+  entry and the log name the entry with the folders that tell them apart,
+  such as `stereo/filter.cfg` and `crossover/filter.cfg`, not `filter.cfg`
+  for both. See [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-ins on macOS (AU-22): the window opens a file chosen in its dialog
+  or dropped on it through the file's security scope, which a host that
+  runs plug-ins in a sandbox may require; GarageBand's hosting process
+  still never reads the Downloads or Desktop folder (above). See [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+- Guides (DOC-82): the plug-in guide is split by task. [How the plug-ins
+  behave](docs/use/plugins.md) keeps the formats, channels, audio and
+  older projects and lists the other pages: [loading a
+  filter](docs/use/plugin-filters.md), [settings, latency and
+  bypass](docs/use/plugin-settings.md), [status and the Convolver
+  log](docs/use/plugin-status.md), [notes for particular
+  hosts](docs/use/plugin-hosts.md) and [the LV2
+  plug-in](docs/use/plugin-lv2.md).
+- Guides (DOC-82): the [command-line reference](docs/use/command-line.md)
+  keeps rendering, gain, input files, streams and limits; [output formats
+  and dither](docs/use/command-line-formats.md), [inspecting and
+  comparing files](docs/use/command-line-checks.md) and [FFTW plan
+  tuning](docs/use/command-line-fft-tuning.md) have pages of their own.
+  On every split page the wording is unchanged apart from its opening
+  summary, and each section keeps its heading.
+
+### Fixed
+
+- The tools distinguish an inaccessible destination from a file that
+  already exists. A failed write keeps the system error even when
+  Convolver removes an incomplete preset. A comparison reports when it
+  cannot write its verdict.
+- The plug-ins give more detail when saving fails. Copy Diagnostics
+  reports a failed copy and distinguishes an unreadable log from an empty
+  one. A failed read no longer lets a new entry replace the Recent list.
+- Plug-ins on Windows (ROBUST-20): when a host unloaded Convolver's
+  library while it still had an instance open, after a filter change, the
+  host could be ended at the moment the thread that frees replaced filters
+  finished, as Convolver waited for that thread from itself. It no longer
+  waits for the thread while the library unloads. A host that unloads the
+  library while the thread is still running was never held up: Windows
+  keeps the library loaded until the thread is done.
+
+### For contributors
+
+- The Mac smoke test fails if the log has no host evidence or the
+  installer cannot put the original plug-ins back.
+- Host layer (PLUG-92): a single filter and a configuration list share one
+  fit check (`fit()`) in `HostFilter::load()` and `HostFilter::activation()`,
+  so the two never decide differently, and a list that does not suit the
+  host is refused before its entries are analysed; one dry-signal rule,
+  `dry_signal_rule()`, takes the host as optional and keeps what holds
+  before the host's settings are known (`dry_signal_before_host()` is
+  gone). Nothing a user hears, saves or reads changes. See the
+  [implementation map](docs/develop/architecture.md#components-and-source-of-truth).
+- Plug-in windows (PLUG-93): the settings' edits (one host edit open at a
+  time, the box typed in, a reset, a setting held while a Gain mode plays,
+  typed text set or refused) are `SettingEdits` in the shared window model,
+  which `native.window_model` now tests on every system; the macOS and
+  Windows windows keep only how their controls report a drag, a click or
+  typing. The labels both windows write (Copy Diagnostics, Recent Filters
+  and the rest) are written once, in `words`. Nothing a user sees changes.
+  See [the shared macOS window](docs/develop/architecture.md#the-shared-macos-window).
+- Host tests (ROBUST-16): four more `reaper_check.py` runs with the
+  published 1.2.7 VST3, under the load of 1.0.0's one silent render
+  (`auval` in other processes), passed 8 of 8 with no silent render. That
+  makes seven runs since 1.2.7, five of them under that load, so the item
+  is closed
+  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#robust-16-reaper-from-one-command-under-load)).
+- Packaging (REL-43): the 1.2.7 installer, opened again on jrp's Mac, named
+  the installed plug-ins and tools 1.2.7, so the 0.23.2 shown on
+  10 December was a one-off stale read, not the notice's script
+  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#rel-43-the-installers-notice)).
+- Tests (COMPAT-1): the upgrade tests keep a REAPER project jrp saved with
+  the published 0.22.87 (the 48 kHz echo at Gain −3.03 dB). `vst3.upgrade`
+  takes the Convolver state out of it as REAPER stores it, restores it
+  through this build's VST3 plug-in and compares the render with 0.22.87's
+  own render of that state; `tests/upgrade/capture_reaper.py` keeps such a
+  project, and the release steps now keep the one each smoke test saves with
+  the previous release
+  ([files from released builds](tests/upgrade/README.md)).
+- Lint (CI-93): pre-commit checks the Lua that REAPER and Ardour run with
+  Selene 0.33.0. `reaper_check.py`'s ReaScripts moved out of Python strings
+  into `scripts/reaper/` (`common.lua` and one file for each stage), which
+  the script reads from beside itself and the Mac smoke test downloads with
+  it; the scripts it writes for REAPER are unchanged apart from two licence
+  comment lines and the fixes Selene asked for: an unused pair of arguments and two names that hid
+  others. Selene's crates.io build reads only Lua 5.1's syntax, so the
+  REAPER scripts test the play state with `% 2` instead of `& 1`. See
+  [lint checks](CONTRIBUTING.md#lint-checks).
+- Scripts (CI-93): running `git`, reading GitHub's REST API, writing a
+  GitHub Actions step's outputs, a file's SHA-256 and reading a
+  `MAJOR.MINOR.PATCH` version each have one home,
+  [`scripts/helpers.py`](scripts/helpers.py), tested by
+  `tests/helpers_tests.py`; the scripts in `scripts/`, `scripts/release/`
+  and `scripts/maintenance/` use it instead of their own copies. A failing
+  `git` now says, in every script that runs it through `helpers.py`, which
+  command failed and what git gave as the reason, without its hints.
+  `host_doctor.py` no longer reads a version with leading zeros
+  (`01.2.3`), which no Convolver version has. `reaper_check.py` keeps its
+  own copy of `sha256`, since the Mac smoke test downloads that file alone;
+  a test now runs it alone. See
+  [where a script goes](docs/develop/architecture.md#where-a-script-goes).
+- Workflow (DOC-83): a documentation-only pull request still gets only Lint
+  CI, but its author first checks that each command or script it adds or
+  changes, and each one naming something it renames or removes, still works
+  on the branch. See the
+  [verification table](docs/develop/workflow.md#verification-for-each-kind-of-change).
+  `AGENTS.md` is shorter: its summary of taking on work and its list of
+  pages now point to the workflow guide and the reading tables instead of
+  repeating them, and keep every rule that applies everywhere.
+- Cloud sessions (CI-95): Claude Code cloud sessions now build with the
+  newest LLVM release's `clang++`, as CI does, in place of the older Clang
+  the Ubuntu image carries, and with the newest CMake from PyPI in place of
+  Ubuntu's. The setup hook installs Clang from apt.llvm.org when the
+  session's network allows that host. When a step fails, the hook keeps
+  what the image has and says so. It records what it installed, and each
+  step that failed, in `~/.cache/convolver-setup.txt`, which `AGENTS.md`
+  asks agents to read before building. See
+  [compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines).
+- Tests (ROBUST-20): `vst3.unload` plays a preset, restores another while
+  it plays and unloads the bundle without releasing the instance, as a
+  host that leaked it would; on Windows it then lets the freeing thread
+  finish and waits for the library to unload on it. On the code before the
+  fix it ended with exit code 0xc0000409 on Windows x64 and x86 (vst3 run
+  48666642615); its first form, which stopped at the unload, passed there
+  (run 48661185826), which is how the item's described hang was found not
+  to happen with Microsoft's C runtime.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.2.7, its LV2 and Audio Unit state included. They match 1.0.0's byte for
+  byte, apart from the records of the release, the new first-use formats
+  example, and the crossover example's render in Gain mode Estimated, whose
+  figure PLUG-87 changed
+  ([files from released builds](tests/upgrade/README.md)).
+- CI (CI-94): the pluginval step unpacks with Python's `zipfile` where the
+  runner has no `unzip`, as the Windows image of 7 December 2026 has none in
+  Git Bash; Linux and macOS still use `unzip`, which keeps the executable
+  bit. The VST3 Windows job had failed at that step on PR #600.
+- Repository checks (DOC-82): a tool's options may be described on any
+  page of its split reference; `TOOL_GUIDES` in
+  `scripts/check_repository.py` lists them all.
+- Releases (REL-3): 1.2.7 was published on 10 December 2026. The README,
+  the status page and TODO name it; the status page keeps its results and
+  1.0.0's moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  The finished EDGE-1 plan moved to
+  [archived plans](docs/archive/plans/2026-12-05-edge-1-portable-filter-lists.md).
+- Releases (REL-3): 1.2.7's release evidence, from jrp's run of the guided
+  Mac smoke test on the signed candidates, is in
+  `packaging/evidence/1.2.7.json` and its
+  [record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md).
+  The smoke test's check for Audio fault in the Convolver log leaves out
+  `auval`'s lines, which come from calls it makes on purpose (a new test in
+  `tests/mac_smoke_tests.py` covers it), and its GarageBand step chooses
+  the installed example, as the guide does. The guides no longer say that
+  GarageBand always keeps the Convolver log in its container: with
+  GarageBand 10.4.15 on macOS 27.2 it was in the usual file.
+- Agent setup (DOC-81): the rules jrp had given agents only in conversation
+  now live in the repository: fewer, larger pull requests; listing a pull
+  request's jobs by name before calling it green; reporting each CI failure
+  when first seen; naming the surviving test before retiring one; commands
+  for jrp written for an interactive zsh; user pages that let a capable
+  reader skip the basics. The full CI rules in the
+  [workflow guide](docs/develop/workflow.md#full-ci-runs) are shorter, a
+  `release` skill links Claude Code sessions to the
+  [releasing guide](docs/develop/releasing.md), and `AGENTS.md` asks agents
+  to search the decisions log rather than read it whole.
+
 ## [1.2.7] - 2026-12-10
 
 ### Added

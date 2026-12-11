@@ -411,6 +411,18 @@ ask "G1. Does the window say $VERSION and No filter loaded?"
 # (AU-22).
 pause "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
 ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
+# AU-22, about a minute: GarageBand's Audio Unit hosting process never reads
+# the Downloads folder, and Convolver should say so and keep playing. A copy
+# goes there whatever FOLDER is, and is removed straight after.
+DOWNLOADS_COPY="$HOME/Downloads/convolver-smoke-$VERSION"
+rm -rf "$DOWNLOADS_COPY"
+if mkdir -p "$DOWNLOADS_COPY" && cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
+  pause "Turn the plug-in's bypass off and play. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg."
+  ask "G3. Did the window refuse it, saying that macOS never lets read the Downloads folder, and to copy it into Music/Convolver? Did the echo from G2 keep playing? Type the message's first line."
+  rm -rf "$DOWNLOADS_COPY"
+else
+  say "Could not copy the example into $DOWNLOADS_COPY: G3 skipped."
+fi
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {

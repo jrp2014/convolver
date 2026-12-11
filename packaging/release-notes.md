@@ -125,12 +125,6 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
-- Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
-  the VST3 plug-in rendered silence although its window said the filter was
-  loaded; three later tries rendered correctly, and so did three tries
-  with 1.2.7, the first while Apple's `auval` checked the Audio Unit in
-  another process, as in the silent one. If it happens to you,
-  please report it with Copy Diagnostics.
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
