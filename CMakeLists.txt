@@ -742,6 +742,10 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME native.inspection_cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/inspection_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(native.inspection_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
+        # LV2-15: the PipeWire filter-chain configuration convolver prints.
+        add_test(NAME native.pipewire_config COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/pipewire_config_tests.py" "$<TARGET_FILE:convolver_cli>")
+        set_tests_properties(native.pipewire_config PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
         add_test(NAME native.compare_cli COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/compare_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(native.compare_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)

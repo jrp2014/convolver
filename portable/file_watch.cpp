@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "file_stamp.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -31,7 +32,7 @@ namespace {
 using Path = std::filesystem::path;
 using Paths = std::vector<Path>;
 
-HostFileStamp basic_stamp(const Path& path) {
+HostFileStamp attributes(const Path& path) {
 #ifdef __APPLE__
     // One lookup gives both primary fields and the identity. Save ctime
     // as a fallback for volumes without a generation counter.
@@ -58,6 +59,14 @@ HostFileStamp basic_stamp(const Path& path) {
         return {};
     return {static_cast<std::uint64_t>(modified.time_since_epoch().count()), size, true};
 #endif
+}
+
+HostFileStamp basic_stamp(const Path& path) {
+    auto stamp = attributes(path);
+    std::error_code error;
+    if (stamp.available && std::filesystem::is_symlink(path, error))
+        stamp.target = utf8_string(std::filesystem::weakly_canonical(path, error));
+    return stamp;
 }
 
 void identify(const Path& path, HostFileStamp& stamp) {

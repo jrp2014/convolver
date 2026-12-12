@@ -496,6 +496,7 @@ struct HostFileStamp {
     // Identity catches replacement. The generation (or change time) can
     // distinguish two writes between scans even when mtime is restored.
     std::uint64_t volume = 0, file = 0, generation = 0;
+    std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
     bool operator==(const HostFileStamp&) const = default;
 };
 struct HostRequest {

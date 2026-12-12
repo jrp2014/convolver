@@ -16,6 +16,8 @@ shares with the other formats is in
   list, in hosts that show LV2 file parameters, such as Ardour and Jalv.
 - It has no window or Status text: its `status` port and the host's log say
   what it is doing.
+- Without a plug-in host, Jalv plays it through JACK or PipeWire; keep its
+  Latency at 0 there.
 - A saved session holds the whole filter, so it sounds the same after the
   file changes or disappears.
 
@@ -113,3 +115,18 @@ only if the saved filter cannot be used does it load the file again.
 **PipeWire.** PipeWire's `filter-chain` (1.6.2 or later) starts the plug-in
 with a file path alone, which is how to filter everything a Linux computer
 plays ([system-wide filtering with PipeWire](pipewire.md)).
+
+**Jalv.** To play a filter on Linux without a plug-in host or a session,
+run Convolver in Jalv, which opens a window with every port and the Filter
+chooser and connects through JACK, or through PipeWire's JACK layer
+(`pw-jack`). The stereo layout, for example:
+
+```sh
+jalv.gtk3 -g 'https://github.com/jrp2014/convolver/lv2#discrete-2-2'
+```
+
+Connect its ports with a JACK patchbay, then choose the filter. Keep
+Latency at 0 in Jalv: Jalv 1.6 tells JACK the plug-in's latency on the
+wrong ports, so other programs do not allow for it. Jalv 1.10 plays
+correctly but shows no status or meters, and Jalv 1.8 crashes as it starts
+Convolver; Jalv 1.6 (Ubuntu 24.04's package) works best.

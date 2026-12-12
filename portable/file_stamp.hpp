@@ -12,7 +12,8 @@ namespace convolver::detail {
 HostFileStamp file_stamp(const std::filesystem::path& path);
 
 inline bool same_basic_stamp(const HostFileStamp& a, const HostFileStamp& b) noexcept {
-    return a.available == b.available && a.modified == b.modified && a.size == b.size;
+    return a.available == b.available && a.modified == b.modified && a.size == b.size &&
+           a.target == b.target;
 }
 
 // Owned exclusively by the sampler thread. A poll drains notifications

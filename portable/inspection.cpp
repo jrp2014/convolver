@@ -598,7 +598,10 @@ class Inspector {
         return listings_.emplace(dir, std::move(names)).first->second;
     }
     std::vector<std::pair<std::string, std::string>>
-    portability_problems(const std::filesystem::path& owner, const std::string& spelling) {
+    portability_problems(const std::filesystem::path& named_owner, const std::string& spelling) {
+        // CFG-5: names in a linked file are checked beside the real file,
+        // where they resolve, not beside the link.
+        const auto owner = detail::real_owner(named_owner);
         std::vector<std::pair<std::string, std::string>> found;
         const auto quoted = "'" + spelling + "'";
         for (const char bad : std::string_view("<>\"|?*"))
@@ -615,8 +618,9 @@ class Inspector {
             return found;
         }
         std::error_code ec;
-        const auto root =
-            std::filesystem::absolute(report_.path, ec).parent_path().lexically_normal();
+        const auto root = std::filesystem::absolute(detail::real_owner(report_.path), ec)
+                              .parent_path()
+                              .lexically_normal();
         const auto target =
             std::filesystem::absolute(owner.parent_path() / lexical, ec).lexically_normal();
         const auto inside = target.lexically_relative(root);
