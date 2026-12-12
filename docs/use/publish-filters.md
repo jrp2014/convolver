@@ -20,14 +20,15 @@ check their own setup.
   after the folder has gone.
 - Use paths relative to the list, and file names in plain ASCII letters,
   digits, `-` and `_`, spelled exactly as they are on disk.
-- One command checks the whole package and fails if it would not travel:
+- One command checks that every entry loads and that no path is tied to
+  your computer:
   `convolver --validate LIST --all-configurations --profile portable-paths --warnings-as-errors`.
 - Add plug-in presets, made with `convolver-preset`, for hosts where the
   plug-in has no window, and a test input with its expected render so users
   can check their host with `convolver --compare`.
-- Keep the whole collection under the plug-in's limit of about 16.7 million
-  samples, counted over the IR files of every entry, since a project saves
-  all of them.
+- Keep the whole collection under the plug-in's limit of just under 16.8
+  million samples, counted over the IR files of every entry, since a
+  project saves all of them.
 
 Contents: [lay out the package](#lay-out-the-package) ·
 [check the package](#check-the-package) ·
@@ -37,8 +38,10 @@ Contents: [lay out the package](#lay-out-the-package) ·
 
 The commands below run in the folder of the collection you are packaging.
 `convolver` and `convolver-preset` are in the `bin/` folder of the ZIP
-package for your computer ([tools in a package](README.md#tools-in-a-package)):
-give each its full path, or add that folder to your `PATH`.
+package for your computer ([tools in a package](README.md#tools-in-a-package)),
+or of the installed `Application Support/Convolver` folder on a Mac and
+`C:\Program Files\Convolver` on Windows ([install](install.md)): give each
+its full path, or add that folder to your `PATH`.
 
 ## Lay out the package
 
@@ -73,8 +76,9 @@ hall-96000.wav
   ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)).
   Anything else, such as a crossover's routes, gains and per-driver delays,
   goes in a [`.cfg`](configuration.md) that the list names instead of the
-  IR file. A list can hold entries for several channel layouts too; at
-  each rate the first entry that suits the track plays.
+  IR file. A list can hold entries for several channel layouts too: at
+  each rate, an entry made for the track's channels plays before one that
+  only fits them ([channels](plugins.md#channels)).
 - **Sample format.** Use WAV, at 16 or 24 bits or as 32-bit float: every
   Convolver package reads it, while the packaged tools and the Linux and
   Windows plug-ins read no FLAC or Ogg files
@@ -82,8 +86,8 @@ hall-96000.wav
   the samples as 32-bit floats whatever the file holds, so a narrower file
   makes the download smaller, not the projects. Use 32-bit float for a
   filter whose quiet tail or exact gain needs more than 16 bits.
-- **Size.** A plug-in saves every IR file the list names in the project,
-  at most 16,776,192 samples counted over all of them
+- **Size.** A plug-in saves the IR files of every entry the list keeps in
+  the project, just under 16,776,192 samples counted over all of them
   ([size limit](plugin-filters.md#when-a-filter-does-not-fit)). Add up
   frames × channels for each file: the three 2-second stereo files above
   come to about 0.75 million. A list too large for that is refused when it
@@ -98,14 +102,15 @@ From the package folder:
 convolver --validate hall.txt --all-configurations --profile portable-paths --warnings-as-errors
 ```
 
-It prints `valid: hall.txt` and exits with status 0 when every entry loads
-and every reference will survive being copied to another computer.
-Otherwise it names each problem with its file and line and exits with
-status 1, so a script or CI job can run it before every upload. The
-[`portable-paths` warnings](other-programs.md#check-that-a-configuration-will-travel)
-catch an absolute path, a path that leaves the folder, and a name whose
-letter case differs from the file's, which works on macOS and Windows but
-not on Linux.
+It prints `valid: hall.txt` and exits with status 0 when every entry
+loads and no reference uses an absolute path, leaves the folder, differs
+in letter case from the file's name (which works on macOS and Windows but
+not on Linux) or uses a name Windows cannot store. Otherwise it names each
+problem with its file and line and exits with status 1, so a script or CI
+job can run it before every upload
+([`portable-paths` warnings](other-programs.md#check-that-a-configuration-will-travel)).
+It checks paths only: it does not check that names are plain ASCII, so
+keep to that yourself.
 
 To see which entry a host at a given rate and channel count would play:
 
@@ -129,9 +134,15 @@ mkdir presets
 for rate in 44100 48000 96000; do convolver-preset --sample-rate "$rate" --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2"; done
 ```
 
+In PowerShell:
+
+```powershell
+mkdir presets
+foreach ($rate in 44100, 48000, 96000) { convolver-preset.exe --sample-rate $rate --input-channels 2 --name "Example Hall $rate" hall.txt "presets/hall-$rate.vstpreset" "presets/hall-$rate.aupreset" "presets/hall-$rate.preset.lv2" }
+```
+
 Each line of output names a preset it wrote. Every output must be a new
-path: delete `presets/` first to make them again. The PowerShell form, and
-where each host looks for presets, are in [plug-in presets](presets.md).
+path: delete `presets/` first to make them again.
 
 ## Add a check for your users
 
@@ -166,12 +177,16 @@ In your README, give these steps:
 1. Add Convolver to a track with as many channels as the filter has outputs
    ([add Convolver to a track](add-to-a-track.md)).
 2. In Convolver's window, choose **Choose Filter** > **Choose File…** and
-   pick `hall.txt`. On Linux, load a preset from `presets/` with the host's
-   preset menu, or `hall.txt` with the LV2 plug-in's file chooser.
-3. Save the project. It keeps the whole collection, so it plays at every
-   rate you made, on another computer too, without the files.
+   pick `hall.txt`. On Linux, choose `hall.txt` with the LV2 plug-in's file
+   chooser, or install the preset for your rate from `presets/` and load it
+   from the host's preset menu
+   ([load a preset in a host](presets.md#load-it-in-a-host)).
+3. Save the project. With `hall.txt` chosen it keeps the whole
+   collection, so it plays at every rate you made, on another computer too,
+   without the files; a preset plays only at its own rate.
 
 The window's **Technical details** name the entry that plays. If the track
-is silent, the window and [Status](plugin-status.md) say why: most often a
-host rate the list has no entry for, or a track with the wrong number of
-channels ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
+is silent, the window, [Status](plugin-status.md) or, for LV2, the host's
+log says why: most often a host rate the list has no entry for, or a track
+with the wrong number of channels
+([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
