@@ -3,8 +3,9 @@
 
 ## Changed
 
-- The plug-in guide explains how a VST3 host's block size affects fast
-  Gain and Mix automation (DOC-85).
+- Documentation (DOC-85): The [plug-in settings guide](../docs/use/plugin-settings.md#settings)
+  explains how block size affects Gain and Mix automation in VST3,
+  Audio Unit and LV2, including during export.
 
 ## Done
 
