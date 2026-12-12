@@ -738,6 +738,11 @@ void window(const fs::path& picture) {
         const auto spoken = spoken_name(control);
         require(spoken == name, "UI Automation name " + utf8(spoken) + ", not " + utf8(name));
     }
+    // PLUG-10: the meter rows are read as they are, every output's reading.
+    if (!under_wine()) {
+        const auto spoken = spoken_name(item(shown, win::output_rows));
+        require(spoken.find(L"Out 1: ") == 0, "UI Automation reads the meters as " + utf8(spoken));
+    }
 
     // Tab moves from control to control, in reading order: Choose Filter,
     // then the Gain row's Gain mode list, its trackbar and its box.

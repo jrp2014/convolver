@@ -3643,6 +3643,84 @@ template <class T> void output_meters() {
     require(bypassed.peak == 1.5f && bypassed.overs == 4 * 64 - 8,
             "bypass's output measured (" + std::to_string(bypassed.overs) + " over)");
 }
+// PLUG-10 (Codex review, 12 December 2026): Reset Peaks pressed while audio
+// plays never gives a reading that contradicts itself (samples over full
+// scale with no peak, or counts without frames), and one pressed while the
+// host is stopped shows at once and lasts.
+void meters_reset_while_playing() {
+    HostProcessor host(filter_playback(mono(1)), 64, 8);
+    std::atomic<bool> done{false};
+    std::thread audio([&] {
+        std::array<float, 64> loud{};
+        loud.fill(1.5f); // Every sample over full scale once the filter plays.
+        std::array<float, 64> heard{};
+        const float* in[] = {loud.data()};
+        float* out[] = {heard.data()};
+        audio_thread = true;
+        for (int k = 0; k < 200000 && !done.load(std::memory_order_relaxed); ++k)
+            host.process(in, out, 64);
+        audio_thread = false;
+        done = true;
+    });
+    std::uint64_t readings = 0, wrong = 0;
+    std::string first;
+    while (!done.load(std::memory_order_relaxed)) {
+        host.reset_meters();
+        for (int k = 0; k < 4; ++k) {
+            const auto m = host.meters();
+            const auto& o = m.outputs[0];
+            ++readings;
+            if (o.overs > m.frames || (o.overs && !(o.peak > 1)) ||
+                (m.frames == 0 && (o.peak != 0 || o.overs != 0))) {
+                if (!wrong++)
+                    first = "peak " + std::to_string(o.peak) + ", " + std::to_string(o.overs) +
+                            " over in " + std::to_string(m.frames) + " frames";
+            }
+        }
+    }
+    audio.join();
+    require(wrong == 0, std::to_string(wrong) + " of " + std::to_string(readings) +
+                            " readings contradict themselves, first: " + first);
+    // The host stopped: Reset Peaks shows at once, for as long as it stays
+    // stopped, with the level now kept; the next audio starts afresh. (Loud
+    // audio first, after the loop's last Reset Peaks.)
+    {
+        std::array<float, 64> loud{}, heard{};
+        loud.fill(1.5f);
+        const float* in[] = {loud.data()};
+        float* out[] = {heard.data()};
+        audio_thread = true;
+        for (int k = 0; k < 4; ++k)
+            host.process(in, out, 64);
+        audio_thread = false;
+    }
+    const auto before = host.meters();
+    require(before.frames > 0 && before.outputs[0].overs > 0, "the loud input was measured");
+    host.reset_meters();
+    for (int k = 0; k < 2; ++k) {
+        const auto m = host.meters();
+        require(m.frames == 0 && m.outputs[0].peak == 0 && m.outputs[0].overs == 0 &&
+                    m.outputs[0].level == before.outputs[0].level,
+                "Reset Peaks while stopped");
+    }
+    audio_thread = true;
+    const auto overs = host.output_overs();
+    std::array<float, 8> quiet{}, played{};
+    quiet.fill(.5f);
+    const float* in[] = {quiet.data()};
+    float* out[] = {played.data()};
+    host.process(in, out, 8);
+    audio_thread = false;
+    const auto after = host.meters();
+    // Only those 8 frames counted (the filter's latency still plays the
+    // loud input through them).
+    require(overs == 0 && after.frames == 8 && after.outputs[0].overs <= 8 &&
+                before.outputs[0].overs > 8,
+            "the first audio after Reset Peaks: " + std::to_string(overs) + " over before it, " +
+                std::to_string(after.outputs[0].overs) + " over and peak " +
+                std::to_string(after.outputs[0].peak) + " in " + std::to_string(after.frames) +
+                " frames");
+}
 // PLUG-10: an accepted load starts the playing processor's meters afresh;
 // a refused one keeps them.
 void meters_reset_by_load() {
@@ -3710,6 +3788,7 @@ int main(int argc, char** argv) {
             {"output_meters<float>", output_meters<float>},
             {"output_meters<double>", output_meters<double>},
             {"meters_reset_by_load", meters_reset_by_load},
+            {"meters_reset_while_playing", meters_reset_while_playing},
         },
         [] {
             audio_thread = false;
