@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -1861,6 +1862,27 @@ void meters_property() {
     require(m && m->outputs.size() == 2 && m->frames == 8 * 512 && m->sample_rate == 48000 &&
                 m->outputs[0].peak > 0 && m->outputs[1].peak > 0,
             "meters after rendering");
+    // Copy Diagnostics carries them, between the report and the log lines.
+    {
+        CFTypeRef value = nullptr;
+        UInt32 size = sizeof value;
+        check(AudioUnitGetProperty(unit.get(), au::diagnostics_property, kAudioUnitScope_Global, 0,
+                                   &value, &size),
+              "diagnostics property");
+        require(value && CFGetTypeID(value) == CFStringGetTypeID(), "the diagnostics are not text");
+        const auto string = static_cast<CFStringRef>(value);
+        std::string text(static_cast<std::size_t>(CFStringGetMaximumSizeForEncoding(
+                             CFStringGetLength(string), kCFStringEncodingUTF8)) +
+                             1,
+                         '\0');
+        CFStringGetCString(string, text.data(), static_cast<CFIndex>(text.size()),
+                           kCFStringEncodingUTF8);
+        CFRelease(value);
+        text.resize(std::strlen(text.c_str()));
+        require(text.find("Output meters, since") != std::string::npos &&
+                    text.find("Out 2: peak ") != std::string::npos,
+                "Copy Diagnostics without the meters:\n" + text);
+    }
     const UInt32 any = 1;
     check(AudioUnitSetProperty(unit.get(), au::reset_meters_property, kAudioUnitScope_Global, 0,
                                &any, sizeof any),

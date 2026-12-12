@@ -914,8 +914,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto c = meterReader_.read(_meterSource());
     if (metersShown_ && *metersShown_ == c)
         return;
-    const BOOL refit = was_hidden || !metersShown_ || metersShown_->rows.size() != c.rows.size() ||
-                       metersShown_->advice.empty() != c.advice.empty();
+    // Fitted again only when the section now needs another height (more
+    // rows, advice shown or gone, or a summary that wraps differently).
+    const CGFloat before = was_hidden ? -1 : ceil(output_.fittingSize.height);
     metersShown_ = c;
     // Samples over full scale: a warning sign before the summary, which
     // says how many in words too.
@@ -931,7 +932,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _resetPeaksButton.enabled = c.available && _meterReset != nil;
     _resetPeaksButton.toolTip =
         @"Starts the peaks and the counts of samples over full scale afresh.";
-    if (refit)
+    if (ceil(output_.fittingSize.height) != before)
         [self fit];
 }
 

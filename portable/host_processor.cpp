@@ -839,7 +839,12 @@ struct HostProcessor::Impl {
                 }
                 if (!zero && c < 64)
                     silent &= ~(std::uint64_t{1} << c);
-                measure(c, peak, overs, fall);
+                // A channel the host gave no buffer for reaches nobody, so
+                // it reads as silence.
+                if (to)
+                    measure(c, peak, overs, fall);
+                else
+                    measure(c, 0, 0, fall);
             }
             if (block)
                 dry_position = (dry_position + n) % block;

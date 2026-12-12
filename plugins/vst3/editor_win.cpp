@@ -1655,9 +1655,6 @@ void Editor::show_meters() {
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
     if (c == meters_)
         return;
-    const bool relayout = c.rows.size() != meters_.rows.size() ||
-                          c.advice.empty() != meters_.advice.empty() ||
-                          c.summary.empty() != meters_.summary.empty();
     meters_ = c;
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.
@@ -1674,7 +1671,19 @@ void Editor::show_meters() {
     set_text(output_rows_, rows);
     set_tip(output_rows_, wide(c.help));
     EnableWindow(reset_peaks_, c.available);
-    if (relayout) {
+    // Laid out again only when a text now needs another height (more rows,
+    // advice shown or gone, or a summary that wraps differently), as
+    // arrange() gives each its wrapped height.
+    const auto needs = [&](HWND control, HFONT font) {
+        RECT r{};
+        GetWindowRect(control, &r);
+        const auto text = window_text(control);
+        const int height = text.empty() ? 0 : wrapped_height(font, text, r.right - r.left);
+        const bool shown = (GetWindowLongPtrW(control, GWL_STYLE) & WS_VISIBLE) != 0;
+        return shown ? height != r.bottom - r.top : height > 0;
+    };
+    if (needs(output_summary_, body_) || needs(output_advice_, small_) ||
+        needs(output_rows_, small_)) {
         arrange(true);
         follow_size();
     }

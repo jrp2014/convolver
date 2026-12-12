@@ -3611,6 +3611,20 @@ template <class T> void output_meters() {
     host.reset();
     require(host.meters().outputs[0].level == 0 && host.meters().outputs[0].peak > 0,
             "the level after the host stops");
+    // An output the host gives no buffer for reaches nobody: not measured.
+    {
+        const auto before = host.meters();
+        for (std::size_t t = 0; t < 300; ++t)
+            in_block[t] = T(sample(random));
+        const T* in[] = {in_block.data()};
+        T* out[] = {nullptr, out_block.data() + 300, out_block.data() + 600};
+        audio_thread = true;
+        const bool ok = host.process(in, out, 300);
+        audio_thread = false;
+        const auto after = host.meters();
+        require(ok && after.outputs[0] == before.outputs[0] && after.outputs[1].level > 0,
+                "an output without a buffer measured");
+    }
     // Bypass: the meters measure what the host receives. One output for
     // each input, so bypass passes the input.
     HostProcessor passing(filter_playback(mono(.5f)), 64, 8);

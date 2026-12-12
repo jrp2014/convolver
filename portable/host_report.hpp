@@ -255,13 +255,15 @@ std::string measured_time(const HostMeters&);
 // says what they cover, the loudest output's peak and the samples over full
 // scale, then one line for each output ("Out 2: peak −3.2 dBFS, 14 samples
 // over full scale, level −10.1 dBFS when copied"). Without meters (no
-// processor plays: the host has not started the plug-in), one line saying so.
-std::string meters_text(const std::optional<HostMeters>&);
+// processor plays: the host has not started the plug-in), one line saying so;
+// `busy` (the Audio Unit could not read them while a load or the Latency
+// work held its lock), one line saying that and to copy again.
+std::string meters_text(const std::optional<HostMeters>&, bool busy = false);
 
 // For Copy diagnostics: report_text(), the output meters (meters_text(),
 // PLUG-10) and this instance's recent lines from the Convolver log
 // (host_log_recent), ready to paste into a report. Reads the log file, so it
 // is built only when asked for, never on the audio thread.
 std::string diagnostics_text(const HostReport&, const std::string& format,
-                             const std::optional<HostMeters>& meters);
+                             const std::optional<HostMeters>& meters, bool meters_busy = false);
 } // namespace convolver

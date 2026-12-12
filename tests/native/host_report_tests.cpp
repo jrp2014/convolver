@@ -1222,8 +1222,9 @@ void diagnostics() {
     const auto loop = folder / "log-loop";
     std::filesystem::create_symlink(loop.filename(), loop);
     set_log_variable(loop.string());
-    require(contains(diagnostics_text(r, "Test #7"), "Could not read the Convolver log"),
-            "an unreadable log was reported as empty");
+    require(
+        contains(diagnostics_text(r, "Test #7", std::nullopt), "Could not read the Convolver log"),
+        "an unreadable log was reported as empty");
     // The log turned off on purpose.
     set_log_variable(std::string());
     r = host_report(f, facts(std::nullopt));
@@ -2315,6 +2316,8 @@ void meters_words() {
     HostMeters m;
     m.sample_rate = 48000;
     for (const auto& [frames, words] : {std::pair<std::uint64_t, const char*>{24000, "0.5 s"},
+                                        {475200, "9.9 s"},
+                                        {477600, "10 s"},
                                         {48000 * 12, "12 s"},
                                         {48000 * 185, "3 min 5 s"},
                                         {48000 * 7440ULL, "2 h 4 min"}}) {
@@ -2326,8 +2329,8 @@ void meters_words() {
                  {.peak = 1.5f, .level = .1f, .overs = 14},
                  {.peak = 0, .level = 0, .overs = 0}};
     const auto text = meters_text(m);
-    require(text == "Output meters, since the filter or the host's audio settings changed or "
-                    "Reset was pressed (12 s of audio):\n"
+    require(text == "Output meters, since the host last started the plug-in, a filter was "
+                    "loaded or Reset Peaks was pressed (12 s of audio):\n"
                     "Peak: +3.5 dBFS on Out 2; 14 samples over full scale\n"
                     "Out 1: peak −6.0 dBFS, level −12.0 dBFS when copied\n"
                     "Out 2: peak +3.5 dBFS, 14 samples over full scale, level −20.0 dBFS when "
@@ -2361,6 +2364,12 @@ void meters_words() {
     require(copied.find("Output meters, since") > copied.find(report_text(r)) &&
                 copied.find("Output meters, since") < copied.find("Recent Convolver log lines"),
             "meters between the report and the log:\n" + copied);
+    // The Audio Unit could not read them: says so, and never that the host
+    // has not started the plug-in.
+    const auto busy = diagnostics_text(r, "Test #8", std::nullopt, true);
+    require(contains(busy, "Output meters: not read, as a filter was loading") &&
+                !contains(busy, "has not started"),
+            "meters not read:\n" + busy);
 }
 int main() {
     if (convolver::test::run_cases({

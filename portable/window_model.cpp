@@ -484,10 +484,11 @@ FileWatch::Stamps FileWatch::stamps() const {
     return now;
 }
 
-OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters) {
+OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
+                                           Clock::time_point now) {
     OutputMeterContent content;
     content.help = "What the plug-in's outputs actually played, measured on the samples the host "
-                   "receives, since the filter or the host's audio settings changed or " +
+                   "receives, since the host last started the plug-in, a filter was loaded or " +
                    std::string(words::reset_peaks) +
                    " was pressed. The theoretical peak in the Audio facts is the most the filter "
                    "could reach; these are what the audio reached.";
@@ -497,9 +498,12 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         return content;
     }
     const auto& m = *meters;
-    // Unchanged since the last read: the host is not calling the plug-in now.
-    const bool stopped = frames_ && *frames_ == m.frames;
-    frames_ = m.frames;
+    // Unchanged for meter_stop_ms: the host is not calling the plug-in now.
+    if (!frames_ || *frames_ != m.frames) {
+        frames_ = m.frames;
+        changed_ = now;
+    }
+    const bool stopped = now - changed_ >= std::chrono::milliseconds(meter_stop_ms);
     content.available = true;
     std::size_t loudest = 0;
     std::uint64_t overs = 0;
@@ -529,7 +533,9 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];
         OutputMeterRow row;
-        row.active = !stopped && o.level >= active;
+        // Just after Reset Peaks the level can still be high from before
+        // it: an output is receiving audio only once it has played since.
+        row.active = !stopped && o.peak > 0 && o.level >= active;
         row.over = o.overs != 0;
         row.text = "Out " + std::to_string(c + 1) + ": ";
         if (o.peak == 0) {
@@ -546,7 +552,8 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         OutputMeterRow more;
         const auto rest = m.outputs.size() - meter_rows;
         for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
-            more.active = more.active || (!stopped && m.outputs[c].level >= active);
+            more.active =
+                more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
             more.over = more.over || m.outputs[c].overs != 0;
         }
         more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +

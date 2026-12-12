@@ -8,6 +8,7 @@
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
 #include "host_report.hpp"
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -380,6 +381,11 @@ inline constexpr const char* reset_peaks = "Reset Peaks";
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
+// Meters that have measured no more audio for this long mean the host has
+// stopped calling the plug-in: longer than the window's refresh_ms and than
+// any host's block, so a refresh between two blocks, or one made at once
+// after Reset Peaks or a load, does not show a playing output as stopped.
+inline constexpr int meter_stop_ms = 1000;
 // At most this many outputs get a line of their own; the rest are counted
 // in one more line, and Copy Diagnostics lists them all.
 inline constexpr std::size_t meter_rows = 16;
@@ -407,14 +413,19 @@ struct OutputMeterContent {
     bool operator==(const OutputMeterContent&) const = default;
 };
 // Reads the meters each time the window refreshes, and remembers how many
-// frames they had measured, so a host that has stopped calling the plug-in
-// (the count stays the same) shows no audio now rather than the last level.
+// frames they had measured and when that count last changed, so a host that
+// has stopped calling the plug-in (the count stays the same for
+// meter_stop_ms) shows no audio now rather than the last level.
 class OutputMeterReader {
   public:
-    // `meters`: the playing processor's, or nullopt when none plays.
-    OutputMeterContent read(const std::optional<HostMeters>& meters);
+    using Clock = std::chrono::steady_clock;
+    // `meters`: the playing processor's, or nullopt when none plays. `now`
+    // is for tests.
+    OutputMeterContent read(const std::optional<HostMeters>& meters,
+                            Clock::time_point now = Clock::now());
 
   private:
     std::optional<std::uint64_t> frames_;
+    Clock::time_point changed_;
 };
 } // namespace convolver::view

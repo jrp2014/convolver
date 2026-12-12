@@ -611,7 +611,11 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
                 value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
                                      static_cast<CFIndex>(bytes.size()));
             } else {
-                value = cf_string(diagnostics_text(r, core_.tag())).release();
+                // PLUG-10: the output meters too, or a line saying they
+                // could not be read while a load held the lock.
+                bool busy = false;
+                const auto m = meters(busy);
+                value = cf_string(diagnostics_text(r, core_.tag(), m, busy)).release();
             }
         } catch (...) { // Out of memory.
         }

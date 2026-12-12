@@ -583,19 +583,27 @@ void meter_tests() {
             playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false, false},
         "rows: " + playing.rows[0].text + " | " + playing.rows[1].text + " | " +
             playing.rows[2].text + " | " + playing.rows[3].text);
-    // The same frames at the next read: the host stopped calling.
-    const auto stopped = reader.read(m);
+    // The same frames at a read soon after (between two of the host's
+    // blocks, or at once after a load): still playing.
+    auto now = OutputMeterReader::Clock::now();
+    m.frames += 4800;
+    require(reader.read(m, now).rows[0].active, "a host that plays");
+    require(reader.read(m, now + std::chrono::milliseconds(meter_stop_ms - 1)).rows[0].active,
+            "a refresh between two blocks shown as stopped");
+    // The same frames for meter_stop_ms: the host stopped calling.
+    const auto stopped = reader.read(m, now + std::chrono::milliseconds(meter_stop_ms));
     require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false, false},
             "a stopped host: " + stopped.rows[0].text);
     m.frames += 4800;
-    require(reader.read(m).rows[0].active, "a host that plays again");
+    now += std::chrono::seconds(5);
+    require(reader.read(m, now).rows[0].active, "a host that plays again");
     // After Reset Peaks: nothing over, nothing yet.
     m.outputs = {{}, {.peak = 0, .level = .5f, .overs = 0}};
     m.frames = 0;
-    const auto reset = reader.read(m);
+    const auto reset = reader.read(m, now);
     require(!reset.over && reset.advice.empty() &&
                 reset.summary == "No audio in 0.0 s; no samples over full scale" &&
-                reset.rows[1].text == "Out 2: no audio yet",
+                reset.rows[1] == OutputMeterRow{"Out 2: no audio yet", false, false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.
     m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});

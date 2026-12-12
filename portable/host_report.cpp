@@ -1209,9 +1209,9 @@ std::string measured_time(const HostMeters& m) {
     if (m.sample_rate <= 0)
         return {};
     const double seconds = static_cast<double>(m.frames) / m.sample_rate;
-    if (seconds < 10)
+    if (std::round(seconds * 10) < 100) // Not "10.0 s" for 9.95 s.
         return detail::fixed_text(seconds, 1) + " s";
-    const auto whole = static_cast<std::uint64_t>(seconds);
+    const auto whole = static_cast<std::uint64_t>(std::llround(seconds));
     if (whole < 60)
         return std::to_string(whole) + " s";
     if (whole < 3600)
@@ -1225,12 +1225,16 @@ std::string overs_words(std::uint64_t overs) {
 }
 } // namespace
 
-std::string meters_text(const std::optional<HostMeters>& meters) {
+std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
+    if (busy)
+        return "Output meters: not read, as a filter was loading or the Latency was changing "
+               "when this was copied. Copy again once it has finished.\n";
     if (!meters)
         return "Output meters: none, as the host has not started the plug-in.\n";
     const auto& m = *meters;
-    auto text = "Output meters, since the filter or the host's audio settings changed or Reset "
-                "was pressed (" +
+    // "Reset Peaks": the window's button (view::words::reset_peaks).
+    auto text = "Output meters, since the host last started the plug-in, a filter was loaded or "
+                "Reset Peaks was pressed (" +
                 measured_time(m) + " of audio):\n";
     std::size_t loudest = 0;
     std::uint64_t overs = 0;
@@ -1262,9 +1266,9 @@ std::string meters_text(const std::optional<HostMeters>& meters) {
 }
 
 std::string diagnostics_text(const HostReport& r, const std::string& format,
-                             const std::optional<HostMeters>& meters) {
-    auto text =
-        report_text(r) + meters_text(meters) + "\nRecent Convolver log lines for " + format + ":\n";
+                             const std::optional<HostMeters>& meters, bool meters_busy) {
+    auto text = report_text(r) + meters_text(meters, meters_busy) +
+                "\nRecent Convolver log lines for " + format + ":\n";
     const auto recent = host_log_recent(format);
     return text + (recent.empty() ? "(none found)\n" : recent);
 }

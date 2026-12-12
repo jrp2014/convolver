@@ -433,7 +433,8 @@ format.
   a worker, the next save, restore, activation or deactivation does.
 
 - **Output meters** (PLUG-10). `HostProcessor::process()` measures each
-  output on the samples it writes, bypass and Mix included: the largest
+  output on the samples it writes, bypass and Mix included (an output the
+  host gives no buffer for counts as silence): the largest
   magnitude since the meters were reset (the peak hold), the samples whose
   magnitude is above 1 (over full scale), and a level that falls by
   `output_meter_fall_db` (20 dB) a second, as a peak meter does. The audio
@@ -444,14 +445,17 @@ format.
   `meters()` reads them on the control side; `output_level()` and
   `output_overs()` give LV2's ports their totals on the audio thread. An
   accepted `HostFilter::load()` resets them with the fault baseline, and a
-  new processor (a host start, a new Latency) starts at zero. The window
+  new processor (a host start, a new Latency) starts at zero; the old
+  filter's crossfade after a load is measured as the new filter's start. The window
   reads them at each refresh, apart from the report, which seldom changes:
   `view::OutputMeterReader` words them for both windows and takes a frame
-  count that has not moved since its last read as a host no longer calling
-  the plug-in, which then shows no audio now. VST3's controller reads them
+  count that has not moved for `meter_stop_ms` (a second) as a host no
+  longer calling the plug-in, which then shows no audio now; an output
+  shows audio now only once it has played since the last reset. VST3's controller reads them
   through the processor (`ProcessorLink::meters()`, `reset_meters()`), the
   Audio Unit's window through properties 64004 and 64005, and Copy
-  Diagnostics lists every output (`meters_text()`). LV2 writes the loudest
+  Diagnostics lists every output (`meters_text()`; the Audio Unit's says
+  they were not read when a load held its lock). LV2 writes the loudest
   level in dBFS and the total over full scale to its `output_peak` and
   `overs` ports at every `run()` (jrp, 11 December 2026).
 

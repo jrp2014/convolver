@@ -291,9 +291,12 @@ From the top, the window has:
   for 48000 Hz`.
 - **Output**: what the outputs actually played, measured on the samples
   the host receives (Theoretical peak, above, is the most the filter could
-  reach). The measurements start afresh when a filter loads, when the host
-  starts the plug-in again or changes the Latency, and when you press
-  **Reset Peaks**, at the end of the heading.
+  reach); an output the host gives no channel for counts as silent. The
+  measurements start afresh when a filter loads, when the host starts the
+  plug-in again (as it does after a change of Latency or of its audio
+  settings), and when you press **Reset Peaks**, at the end of the heading.
+  Just after a filter loads they include the previous filter's sound
+  fading out.
   - The first line gives the loudest output's peak since then and how many
     samples went over full scale: `Peak −3.2 dBFS on Out 2 in 12 s; no
     samples over full scale`. When samples went over, the line is red,
@@ -303,9 +306,9 @@ From the top, the window has:
     Manual Gain, then press Reset Peaks.
   - Then a line for each output: its level now and its own peak, such as
     `Out 1: −12.0 dBFS now, peak −3.5 dBFS`. An output whose level is below
-    −80 dBFS, or one the host has stopped sending audio through, reads `no
-    audio now`, in grey; one that has had none since the reset reads `no
-    audio yet`. For a crossover this shows which outputs receive audio. The
+    −80 dBFS, or one the host has stopped sending audio through for a
+    second, reads `no audio now` (in grey on macOS); one that has had none
+    since the reset reads `no audio yet`. For a crossover this shows which outputs receive audio. The
     level falls 20 dB a second after the audio stops, like a peak meter.
     Past 16 outputs, one line counts the rest, and Copy Diagnostics lists
     them all.
