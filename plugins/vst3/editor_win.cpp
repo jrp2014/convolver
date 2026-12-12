@@ -2110,7 +2110,7 @@ void Editor::choose_filter() {
     constexpr COMDLG_FILTERSPEC types[] = {
         {L"All files", L"*.*"},
         {L"Configurations and lists", L"*.cfg;*.txt"},
-        {L"Impulse responses", L"*.wav;*.wave;*.aif;*.aiff;*.flac;*.caf;*.w64;*.rf64"},
+        {L"Impulse responses", L"*.wav;*.wave;*.aif;*.aiff;*.caf;*.w64;*.rf64"},
         {L"Convolver presets", L"*.vstpreset"}};
     dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
     dialog->SetTitle(wide(words::choose_filter).c_str());
