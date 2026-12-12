@@ -34,6 +34,7 @@ GATE = re.compile(
     re.MULTILINE,
 )
 # What gates a job to every platform (CI-54): a draft pull request skips it.
+MANUAL_ONLY = re.compile(r"^    if: >-\n      github\.event_name == 'workflow_dispatch' && ", re.MULTILINE)
 FULL_GATE = re.compile(r"^    if: .*needs\.scope\.outputs\.full == 'true'$", re.MULTILINE)
 SCOPED_MATRIX = re.compile(
     r'^        include: \$\{\{ fromJSON\(needs\.scope\.outputs\.([a-z0-9]+)\) \}\}$', re.MULTILINE
@@ -696,9 +697,10 @@ class Workflows(unittest.TestCase):
                 for name, body in found.items():
                     runner = re.search(r'^    runs-on: (.+)$', body, re.MULTILINE).group(1)
                     # A manual-only job, and an unconditional job that needs it,
-                    # already skip every pull request, regardless of their matrix.
+                    # already skip every pull request, regardless of their matrix
+                    # (signing; REL-44's responsiveness, whose condition is folded).
                     manual = "    if: github.event_name == 'workflow_dispatch' && inputs.sign_macos"
-                    if manual in body.splitlines():
+                    if manual in body.splitlines() or MANUAL_ONLY.search(body):
                         continue
                     if not re.search(r'^    if:', body, re.MULTILINE):
                         dependency = re.search(r'^    needs: ([-a-z0-9_]+)$', body, re.MULTILINE)
@@ -829,6 +831,7 @@ FORMAT_REFERENCES = {
         'scripts/release/installers.py': "finds the VST3 build's moduleinfo.json reader, in the candidates (REL-31)",
         'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
         'tests/release/clean_machine.py': 'runs the VST3 validator on installed Windows packages (CI-88)',
+        'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',
@@ -838,6 +841,7 @@ FORMAT_REFERENCES = {
         'tests/release/macos_installer.py': "runs au.bundle's checks on the installed component, in the candidates",
         '.github/workflows/publish.yml': 'a dry-run trigger path (macOS clean machines); runs only on its own paths',
         'tests/release/source_build.py': 'a local check of the source archive; CI does not run it',
+        'scripts/release/responsiveness.py': "times the candidate source's Audio Unit, on manual tag runs (REL-44)",
     },
     'editor': {
         'plugins/vst3/CMakeLists.txt': 'compiles the window on macOS; editor changes run VST3',

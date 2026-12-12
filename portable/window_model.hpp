@@ -446,7 +446,6 @@ struct OutputMeterRow {
     // "Out 3: no audio now, peak −40.0 dBFS"; "Out 6: no audio yet".
     std::string text;
     bool active = false; // Receiving audio now (meter_active_db).
-    bool over = false;   // Samples over full scale since the reset.
     bool operator==(const OutputMeterRow&) const = default;
 };
 struct OutputMeterContent {

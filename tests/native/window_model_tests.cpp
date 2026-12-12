@@ -789,15 +789,13 @@ void meter_tests() {
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&
-            playing.rows[0] ==
-                OutputMeterRow{"Out 1: −12.0 dBFS now, peak −6.0 dBFS", true, false} &&
+            playing.rows[0] == OutputMeterRow{"Out 1: −12.0 dBFS now, peak −6.0 dBFS", true} &&
             playing.rows[1] ==
                 OutputMeterRow{"Out 2: −20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale",
-                               true, true} &&
+                               true} &&
             // −100 dBFS is below meter_active_db.
-            playing.rows[2] ==
-                OutputMeterRow{"Out 3: no audio now, peak −40.0 dBFS", false, false} &&
-            playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false, false},
+            playing.rows[2] == OutputMeterRow{"Out 3: no audio now, peak −40.0 dBFS", false} &&
+            playing.rows[3] == OutputMeterRow{"Out 4: no audio yet", false},
         "rows: " + playing.rows[0].text + " | " + playing.rows[1].text + " | " +
             playing.rows[2].text + " | " + playing.rows[3].text);
     // The same frames at a read soon after (between two of the host's
@@ -809,7 +807,7 @@ void meter_tests() {
             "a refresh between two blocks shown as stopped");
     // The same frames for meter_stop_ms: the host stopped calling.
     const auto stopped = reader.read(m, now + std::chrono::milliseconds(meter_stop_ms));
-    require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false, false},
+    require(stopped.rows[0] == OutputMeterRow{"Out 1: no audio now, peak −6.0 dBFS", false},
             "a stopped host: " + stopped.rows[0].text);
     m.frames += 4800;
     now += std::chrono::seconds(5);
@@ -820,17 +818,17 @@ void meter_tests() {
     const auto reset = reader.read(m, now);
     require(!reset.over && reset.advice.empty() &&
                 reset.summary == "No audio in 0.0 s; no samples over full scale" &&
-                reset.rows[1] == OutputMeterRow{"Out 2: no audio yet", false, false},
+                reset.rows[1] == OutputMeterRow{"Out 2: no audio yet", false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.
     m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});
     m.outputs.back().overs = 2;
     m.frames = 100;
     const auto many = reader.read(m);
-    require(
-        many.rows.size() == meter_rows + 1 && many.rows.back().over && many.rows.back().active &&
-            many.rows.back().text == "Out 17 to Out 20: 4 more outputs, listed by Copy Diagnostics",
-        "many outputs: " + many.rows.back().text);
+    require(many.rows.size() == meter_rows + 1 && many.rows.back().active &&
+                many.rows.back().text ==
+                    "Out 17 to Out 20: 4 more outputs, listed by Copy Diagnostics",
+            "many outputs: " + many.rows.back().text);
     // The help never claims to be the theoretical figure.
     require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
 }

@@ -175,9 +175,10 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
         Controller* c = held->controller;
         return c ? c->meters() : std::nullopt;
     };
-    view_.meterReset = ^{
+    view_.meterReset = ^BOOL {
       if (Controller* c = held->controller)
           c->reset_meters();
+      return YES; // The processor waits for its lock.
     };
     [view_ refresh];
     // The view has fitted itself to its content: the size the host asks for

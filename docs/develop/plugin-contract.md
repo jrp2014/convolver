@@ -1312,8 +1312,8 @@ How each adapter meets the contract where its format differs:
   `latency_frames` (an enumeration of `host_latencies`, `pprops:notAutomatic`
   and `pprops:expensive`; another value counts as the nearest), after the
   atom ports so the earlier ports keep their numbers, then `gain_mode`
-  (PLUG-10, an enumeration of the three modes, also not automatic and
-  expensive). `run()` hands Gain, Mix and the Gain mode to the processor on
+  (PLUG-10, an enumeration of the three modes, also not automatic, but not
+  expensive, since a new mode plays at once). `run()` hands Gain, Mix and the Gain mode to the processor on
   every call, and `run()` plays the new mode at once with the figure the
   filter brought (PLUG-87). A new Gain mode is also a worker request, one
   queued at a time as for Latency, whose `work()` logs it; `activate()`

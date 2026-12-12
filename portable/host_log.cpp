@@ -4,6 +4,7 @@
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "host_common.hpp"
+#include "immortal.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -565,8 +566,10 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
             os_log(OS_LOG_DEFAULT, "Convolver %{public}s: %{public}s", format, message.c_str());
 #endif
         // One writer at a time within the process; each line is one write.
-        static std::mutex writing;
-        std::lock_guard lock(writing);
+        // ROBUST-21: never destroyed, as a host's thread may log while the
+        // process exits.
+        static detail::Immortal<std::mutex> writing;
+        std::lock_guard lock(writing.get());
         // The execution line, once per process in the file and once on the
         // fall-back route, so the file still gets it after a failed start.
         static bool session_in_file = false, session_in_fall_back = false;

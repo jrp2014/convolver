@@ -156,7 +156,11 @@ against the SDK headers.
   `kAudioUnitProperty_AudioChannelLayout` and
   `kAudioUnitProperty_SupportedChannelLayoutTags`; discrete uses
   `kAudioChannelLayoutTag_DiscreteInOrder`.
-- **LV2:** ports are fixed per plug-in URI. Named layouts use port groups and
+- **LV2:** ports are fixed per plug-in URI: a port added later goes after
+  the existing ones, is `lv2:connectionOptional`, and needs a higher
+  `lv2:minorVersion`, so a `version:minor` step
+  ([LV2 versions](versioning.md#lv2-versions); PLUG-10's meter ports, 1.3.0).
+  Named layouts use port groups and
   `lv2:designation` (for example `pg:FivePointOneGroup`); discrete ports have no
   designation.
 
