@@ -118,7 +118,7 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
 }
 } // namespace
 
-WindowContent window_content(const HostReport* report, bool can_load) {
+WindowContent window_content(const HostReport* report, bool can_load, bool examples) {
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
@@ -170,10 +170,14 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         if (status == HostStatus::no_filter && can_load) {
             c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
-            // REL-32: the fix's last sentence, which the button does not say.
+        }
+        // REL-32, PLUG-94: with nothing loaded, where filters to try are,
+        // which the button does not say; only where the menu lists them.
+        const bool unloaded = status == HostStatus::no_filter ||
+                              (status == HostStatus::fault && !refused && r.filter_rate.empty());
+        if (unloaded && can_load && examples)
             c.note = c.note.empty() ? std::string(host_examples_hint)
                                     : c.note + " " + host_examples_hint;
-        }
         c.facts_shown = !c.filter_rate.empty();
     }
     // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
@@ -448,11 +452,14 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
     return false;
 }
 
-void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
-    path_ = std::move(path);
-    if (files == files_)
+void FileWatch::follow(std::string path, const std::vector<std::string>& files,
+                       const std::filesystem::path& examples) {
+    const bool example = is_try_example(path, examples);
+    path_ = example ? std::string() : std::move(path);
+    const auto& followed = example ? std::vector<std::string>() : files;
+    if (followed == files_)
         return;
-    files_ = files;
+    files_ = followed;
     watched_.clear();
     for (const auto& file : files_)
         if (!file.empty())

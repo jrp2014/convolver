@@ -937,6 +937,9 @@ void window(const fs::path& picture) {
     require(handler.dirty == tried + 1 && text(item(shown, win::status)) == L"Active",
             "Echo from Try an Example: " + utf8(text(item(shown, win::status))));
     require(convolver::recent_files() == recent, "an example joined Recent Filters");
+    // PLUG-94: the bundled list never changes, so it is not watched.
+    require(text(item(shown, win::watch_note)).empty(),
+            "an example is watched: " + utf8(text(item(shown, win::watch_note))));
     menu(win::menu_example_first + 100);
     require(handler.dirty == tried + 1, "an example the menu lacks loaded");
     // A host that destroys its window before removing the view.
