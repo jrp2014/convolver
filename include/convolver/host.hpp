@@ -625,7 +625,7 @@ struct HostMeters {
     std::vector<HostOutputMeter> outputs; // One for each output the processor writes.
     // Frames measured since the reset, so a reader can say how long the
     // peak was held and tell that the host has stopped calling process():
-    // the count stays the same between two reads.
+    // the count stays the same for a while (view::meter_stop_ms).
     std::uint64_t frames = 0;
     int sample_rate = 0; // The processor's rate.
     bool operator==(const HostMeters&) const = default;

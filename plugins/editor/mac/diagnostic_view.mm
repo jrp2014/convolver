@@ -910,7 +910,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 // PLUG-10: the Output section from the meters as they are now; the window
-// fits again only when the section's lines change in number.
+// fits again only when the section's fitting height changes.
 - (void)showMeters {
     const BOOL hidden = _meterSource == nil;
     const BOOL was_hidden = output_.hidden;

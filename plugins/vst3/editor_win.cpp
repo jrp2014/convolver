@@ -1671,7 +1671,7 @@ void Editor::refresh() {
 
 // PLUG-10: the Output section from the meters as they are now, read at
 // every refresh since they change while audio plays; the window is laid out
-// again only when the section's lines change in number.
+// again only when a text needs another wrapped height.
 void Editor::show_meters() {
     if (!hwnd_)
         return;
