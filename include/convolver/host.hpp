@@ -489,10 +489,13 @@ enum class HostRequestKind {
     chosen_file,
 };
 // A transient observation for the editor, never part of saved project state.
-// The time is a file-clock tick count used only for equality on the same host.
+// The time is a tick count used only for equality on the same host.
 struct HostFileStamp {
     std::uint64_t modified = 0, size = 0;
     bool available = false;
+    // Identity catches replacement. The generation (or change time) can
+    // distinguish two writes between scans even when mtime is restored.
+    std::uint64_t volume = 0, file = 0, generation = 0;
     bool operator==(const HostFileStamp&) const = default;
 };
 struct HostRequest {

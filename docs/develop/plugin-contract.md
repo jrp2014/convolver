@@ -1209,14 +1209,25 @@ How each adapter meets the contract where its format differs:
   with other timers. On both systems a worker checks the timestamps
   and sizes for Auto-Reload. Each tick collects any completed check and
   requests another if the worker is free. The loader records each file’s
-  size and modification time before its first read. The accepted request
+  size, modification time and available identity and generation data
+  before its first read. The accepted request
   passes these observations to the window in the private report, so the
   first scan can detect a change. Even a new load of the same path
   supersedes an unfinished scan. Enabling Auto-Reload without a new load
   starts a fresh baseline in the background. Disabling the watch, clearing
   the filter or detaching the view stops the worker after its current
-  call without waiting in the window. The worker owns only copied paths
-  and results. The Microsoft runtime holds the DLL during thread exit.
+  call without waiting in the window. Only the worker owns notification
+  handles. It checks size and modification time first. A change there
+  needs no extra identity lookup. It drains notifications on each scan
+  and counts a write even if those two fields stayed the same. Further
+  writes restart the two-observation wait. The worker compares identity
+  and generation on the first matching scan, every 30 such scans to
+  catch silent losses, and on matching scans with incomplete coverage.
+  macOS watches up to 128 vnodes with `kqueue` and reopens after a rename
+  or deletion. Windows uses asynchronous `ReadDirectoryChangesW` for up
+  to 32 parent folders, filtering names and treating a lost batch as a
+  possible edit. The next settled reload reads the filter again. The
+  Microsoft runtime holds the DLL during thread exit.
   Other builds join any outstanding workers at module unload. A report equal to the last one is not made into text
   again, and only the settings and Bypass are read (PERF-33). The
   processor builds the report only when its count (`HostReportCount`,

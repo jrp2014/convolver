@@ -479,6 +479,79 @@ void touch(const fs::path& file, const std::string& text, fs::file_time_type whe
     fs::last_write_time(file, when);
 }
 
+// PLUG-97: compare the worker's two paths independently. A normal
+// edit needs only time and size. A change before registration needs the
+// identity recorded by the loader, even if the first event queue is empty.
+void notification_tests(const fs::path& dir) {
+    const auto when = fs::file_time_type::clock::now() - std::chrono::hours(1);
+    const auto ir = dir / "monitored.wav";
+    const auto temp = dir / "replacement.wav";
+    const std::vector<fs::path> paths{ir};
+    touch(ir, "a", when);
+    std::uint64_t writes = 0;
+    {
+        detail::FileEvents events(paths);
+        events.baseline({detail::file_stamp(ir)});
+        touch(ir, "longer", when);
+        const auto stamps = events.scan(paths, writes);
+        require(stamps[0].size == 6, "missed the size-only change");
+#ifdef _WIN32
+        require(stamps[0].file == 0 && stamps[0].generation == 0,
+                "ordinary edit opened the file for an identity check");
+#endif
+    }
+#if defined(__APPLE__) || defined(_WIN32)
+    // No notification for a change that precedes registration.
+    const auto loaded = detail::file_stamp(ir);
+    touch(temp, "change", when);
+    fs::rename(temp, ir);
+    detail::FileEvents events(paths);
+    events.baseline({loaded});
+    writes = 0;
+    auto current = events.scan(paths, writes);
+    require(current[0].size == loaded.size && current[0].modified == loaded.modified &&
+                current[0] != loaded && writes == 0,
+            "lost replacement before watch registration");
+    require(events.covered(), "native notifications unavailable on the local test folder");
+    touch(temp, "unrelated", when);
+    require(events.scan(paths, writes) == current && writes == 0,
+            "writing a neighbouring file signalled a change");
+
+    const auto expect_event = [&](const char* reason) {
+        const auto before = writes;
+        for (int i = 0; i < 2000 && writes == before; ++i) {
+            current = events.scan(paths, writes);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(writes != before && current[0].size == loaded.size &&
+                    current[0].modified == loaded.modified,
+                reason);
+    };
+    touch(ir, "second", when);
+    expect_event("no write event with the original timestamp restored");
+    touch(temp, "switch", when);
+    fs::rename(temp, ir);
+    expect_event("no event for replacement");
+    events.scan(paths, writes); // Reopen the name, even before a successful reload.
+    touch(ir, "edited", when);
+    expect_event("still monitoring the old file after replacement");
+
+    // Simulate a silently lost event with a stale cached file ID. The
+    // worker should use its cache until the next periodic verification.
+    const auto before = detail::file_stamp(ir);
+    detail::FileEvents quiet(paths);
+    quiet.baseline({before});
+    std::uint64_t serial = 0;
+    require(quiet.scan(paths, serial)[0] == before, "false first-scan change");
+    auto obsolete = before;
+    ++obsolete.file;
+    quiet.baseline({obsolete});
+    for (int n = 1; n < 30; ++n)
+        require(quiet.scan(paths, serial)[0] == obsolete, "unexpected extra identity lookup");
+    require(quiet.scan(paths, serial)[0] == before && !serial, "missed a silent identity change");
+#endif
+}
+
 void watch_tests(const fs::path& dir) {
     const auto cfg = dir / "watch.cfg";
 #ifdef _WIN32
@@ -520,6 +593,29 @@ void watch_tests(const fs::path& dir) {
     touch(wav, "bbbb", start + std::chrono::minutes(3));
     require(!check_now(), "still changing");
     require(check_now(), "settled");
+
+#if defined(__APPLE__) || defined(_WIN32)
+    // A burst on one dependency with the original size and mtime.
+    // Use the real timer path and acknowledge the load as both editors do.
+    const auto dependency = detail::file_stamp(wav);
+    touch(wav, "cccc", start + std::chrono::minutes(3));
+    touch(wav, "dddd", start + std::chrono::minutes(3));
+    const auto edited = detail::file_stamp(wav);
+    require(edited.modified == dependency.modified && edited.size == dependency.size,
+            "same-stamp fixture changed size or time");
+    const auto refresh = [&] { watch.follow(cfg.string(), {cfg.string(), wav.string()}); };
+    require(!watch.reload_due(refresh), "notification bypassed the two checks");
+    std::optional<std::string> reload;
+    for (int i = 0; i < 2000 && !reload; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        reload = watch.reload_due(refresh);
+    }
+    require(reload == cfg.string(), "missed an equal-size edit to an IR");
+    watch.follow(cfg.string(), {cfg.string(), wav.string()}, 10, {detail::file_stamp(cfg), edited});
+    require(!check_now() && !check_now(), "reloaded an event from an older request");
+    watch.follow(cfg.string(), {cfg.string(), wav.string()});
+    wait_for_baseline();
+#endif
 
     // settle() takes the files as they are: a change made while watching
     // was off is not reloaded.
@@ -712,6 +808,7 @@ int main() {
         choose_tests();
         setting_edit_tests();
         recent_tests(dir);
+        notification_tests(dir);
         watch_tests(dir);
         std::cout << "window model checks passed\n";
     } catch (const std::exception& e) {

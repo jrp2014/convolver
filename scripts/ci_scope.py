@@ -184,6 +184,7 @@ PORTABLE = (
 # runs every platform, so the affected platform's jobs check it before merge.
 # Files with a suffix in PLATFORM_SUFFIXES count too.
 PLATFORM_FILES = (
+    'portable/file_watch.cpp',  # macOS and Windows file notifications.
     'portable/audio_toolbox.cpp',  # macOS: reads sound files with AudioToolbox.
     'portable/fft_accelerate.cpp',  # macOS: the Accelerate backend.
     'plugins/vst3/editor.mm',  # macOS window.

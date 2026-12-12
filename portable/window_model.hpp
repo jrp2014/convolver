@@ -402,11 +402,16 @@ class FileWatch {
     using Stamps = std::vector<HostFileStamp>;
     std::uint64_t request_ = 0;
     using Paths = std::vector<std::filesystem::path>;
-    static Stamps stamps(const Paths&);
+    struct Observation {
+        Stamps files;
+        std::uint64_t writes = 0;
+        bool operator==(const Observation&) const = default;
+    };
     std::optional<bool> poll() noexcept;
-    bool stable(Stamps now);
+    bool stable(Observation now);
     void acknowledge() noexcept;
     struct Sampler;
+    void start(Stamps initial) noexcept;
     void stop() noexcept;
     std::shared_ptr<Sampler> sampler_;
     bool enabled_ = true;
@@ -414,8 +419,8 @@ class FileWatch {
     std::string path_;
     std::vector<std::string> files_;
     Paths watched_;
-    Stamps loaded_;                 // When it was loaded.
-    std::optional<Stamps> changed_; // A change waiting to settle.
+    Observation loaded_;                 // When it was loaded.
+    std::optional<Observation> changed_; // A change waiting to settle.
 };
 
 // PLUG-10: the window's Output section, under the Audio facts: what the

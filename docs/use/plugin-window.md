@@ -175,8 +175,11 @@ From the top, the window has:
   that make up the filter that plays (for a list, the lists and
   `.cfg` files it reads and the IR files of the entries it keeps, not those
   of entries it never uses, which need not be installed), and reloads once a
-  change appears in two successive checks. Slow drives can delay the
-  reload. Waiting for the second check makes it less likely to
+  change appears in two successive checks. On macOS and Windows,
+  Convolver also listens for file changes and can detect a replacement
+  or rewrite that keeps the same size and modification time. Slow drives
+  can delay the reload. Some drives and sync services can miss changes.
+  If you know the file changed but the filter did not, choose **Reload**. Waiting for the second check makes it less likely to
   read a file still being written, but cannot rule it out: a program that
   pauses while writing, or writes a filter's files one after another, can
   still be caught part-way. A script or tool that writes filters for

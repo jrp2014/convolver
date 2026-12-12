@@ -460,10 +460,15 @@ struct FileWatch::Sampler {
     std::mutex mutex;
     std::condition_variable wake;
     Paths next;
-    std::optional<Stamps> result;
+    std::optional<Observation> result;
+    std::optional<Stamps> restart;
     bool busy = false, stopped = false;
 
     void run() {
+        // Declare these before the lock so teardown (including cancellation
+        // of Windows directory I/O) never holds the mailbox mutex.
+        std::optional<detail::FileEvents> events;
+        std::uint64_t writes = 0;
         std::unique_lock lock(mutex);
         for (;;) {
             wake.wait(lock, [this] { return stopped || !next.empty(); });
@@ -471,10 +476,18 @@ struct FileWatch::Sampler {
                 return;
             Paths paths;
             paths.swap(next);
+            auto reset = std::exchange(restart, std::nullopt);
             lock.unlock();
-            std::optional<Stamps> scan;
+            std::optional<Observation> scan;
             try {
-                scan = stamps(paths);
+                if (reset || !events) {
+                    events.emplace(paths);
+                    if (reset)
+                        events->baseline(std::move(*reset));
+                    writes = 0;
+                }
+                auto files = events->scan(paths, writes);
+                scan = Observation{std::move(files), writes};
             } catch (...) {
                 // No observation. Retry on the next timer tick.
             }
@@ -521,16 +534,18 @@ struct FileWatch::Sampler {
         return state;
     }
 
-    void request(const Paths& files) {
+    void request(const Paths& files, std::optional<Stamps> reset = std::nullopt) {
         Paths copy = files;
         std::lock_guard lock(mutex);
         next.swap(copy);
+        if (reset)
+            restart = std::move(reset);
         result.reset();
         busy = true;
         wake.notify_one();
     }
 
-    std::optional<Stamps> collect(const Paths& files) {
+    std::optional<Observation> collect(const Paths& files) {
         {
             std::lock_guard lock(mutex);
             if (busy)
@@ -580,18 +595,17 @@ void FileWatch::follow(std::string path, const std::vector<std::string>& files,
     path_ = std::move(path);
     watched_ = std::move(paths);
     request_ = request;
-    settle();
-    // The first background result is an observation, not a new baseline:
-    // an edit since the loader opened an IR must survive even a slow scan.
-    if (enabled_ && !initial.empty()) {
-        loaded_ = std::move(initial);
-        baseline_ = true;
-    }
+    start(std::move(initial));
 }
 
 void FileWatch::settle() noexcept {
+    start({});
+}
+
+void FileWatch::start(Stamps initial) noexcept {
     changed_.reset();
-    baseline_ = false;
+    loaded_ = {std::move(initial), 0};
+    baseline_ = !loaded_.files.empty();
     if (!enabled_ || path_.empty() || watched_.empty()) {
         stop();
         return;
@@ -599,9 +613,10 @@ void FileWatch::settle() noexcept {
     try {
         if (!sampler_)
             sampler_ = Sampler::start();
-        sampler_->request(watched_);
+        sampler_->request(watched_, loaded_.files);
     } catch (...) {
-        stop(); // A worker or a path copy could not be allocated. Retry later.
+        stop(); // Retry later without losing the loader's baseline.
+        baseline_ = !loaded_.files.empty();
     }
 }
 
@@ -611,7 +626,7 @@ bool FileWatch::settled() noexcept {
     try {
         if (!sampler_) {
             sampler_ = Sampler::start();
-            sampler_->request(watched_);
+            sampler_->request(watched_, loaded_.files);
         }
         if (baseline_)
             return true;
@@ -647,7 +662,7 @@ std::optional<bool> FileWatch::poll() noexcept {
     return std::nullopt;
 }
 
-bool FileWatch::stable(Stamps now) {
+bool FileWatch::stable(Observation now) {
     if (now == loaded_) {
         changed_.reset();
         return false;
@@ -656,7 +671,7 @@ bool FileWatch::stable(Stamps now) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
-    if (std::all_of(now.begin(), now.end(), [](const auto& s) { return s.available; }))
+    if (std::all_of(now.files.begin(), now.files.end(), [](const auto& s) { return s.available; }))
         return true;
     acknowledge(); // Keep playing the loaded filter while a file is missing.
     return false;
@@ -691,14 +706,6 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
         // A timer must never propagate an allocation or report error to the host.
     }
     return std::nullopt;
-}
-
-FileWatch::Stamps FileWatch::stamps(const Paths& paths) {
-    Stamps now;
-    now.reserve(paths.size());
-    for (const auto& file : paths)
-        now.push_back(detail::file_stamp(file));
-    return now;
 }
 
 OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& meters,
