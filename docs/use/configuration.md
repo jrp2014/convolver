@@ -302,7 +302,7 @@ gives.
 
 | Field | Accepts | When it is wrong |
 | --- | --- | --- |
-| Sample rate (line 1) | A whole number of Hz, 1 to 768000 | `syntax`: 0, negative or above 768000 |
+| Sample rate (line 1) | A whole number of Hz, 1 to 768000 | `syntax`: 0, negative, above 768000, or a number with a fraction ([see below](#telling-a-list-from-a-cfg)) |
 | Input and output channel counts (line 1) | Whole numbers, 1 to 256 | `syntax`: out of range or 0 |
 | Speaker mask (line 1) | Hexadecimal, up to 8 digits, with or without `0x`; `0` for none | `syntax`: not hexadecimal, or a header without all four values |
 | Input delays (line 2) | One number of milliseconds per input channel, 0 or more | `syntax`: the wrong count of values, a negative delay, a comma for the decimal point, or more than 16777216 frames at the configuration's rate |
@@ -322,11 +322,16 @@ name, not delays, is reported as a configuration from before Convolver 3.0,
 with the two delay lines to add. A plug-in preset (`.vstpreset` or
 `.aupreset`) given as a filter is named as one.
 
+<a id="telling-a-list-from-a-cfg"></a>
+
 Convolver tells a `.cfg` from a configuration list by the first word of its
 first line, after comments: a word of only digits and the signs `+` and `-`
-makes a `.cfg`, and anything else a list. So a header whose sample rate has a decimal point,
-such as `48000.5`, makes the file read as a list whose first entry is that
-whole line, and the message says that no file has that name.
+makes a `.cfg`, and anything else a list. One exception: a first line that
+can only be a header with a fractional sample rate, such as `48000.5 2 2 3`
+(a number with a decimal point, two whole channel counts and a hexadecimal
+mask) followed by a line of delays, is reported as a `.cfg` whose sample
+rate must be a whole number. Any other first line that is not a number is
+read as the first entry of a list.
 
 <a id="filter-files"></a>
 

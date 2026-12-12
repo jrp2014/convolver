@@ -123,6 +123,24 @@ int main() {
                 "delay count with CRLF");
         located("48000 1 1 0\n-1\n0\nir.wav\n0\n0\n0\n", 2, 1, "negative delay");
         located("48000 999 1 0\n0\n0\nir.wav\n0\n0\n0\n", 1, 7, "channel count limit");
+        {
+            // DIAG-35: a sample rate with a fraction is named, not read as a
+            // configuration list, where the header cannot be anything else.
+            located("// c\n48000.5 2 2 0x3\n0 0\n0 0\nir.wav\n0\n0\n0\n", 2, 1,
+                    "decimal sample rate");
+            const auto a = rejected("44100. 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice();
+            require(a.problem.ends_with("the sample rate '44100.' is not a whole number") &&
+                        a.fix.find("such as 44100, on line 1") != std::string::npos,
+                    "decimal sample rate advice");
+            require(rejected("0.5 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice().fix ==
+                        "Write the rate the filter was made for as a whole number, on line 1.",
+                    "no whole rate to suggest");
+            // Anything else stays a list entry, as before.
+            for (const auto* text : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
+                                     "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})
+                require(parse_configuration_text(text, "l").kind == ParsedDocument::Kind::list,
+                        "a list whose first entry only looks like a header");
+        }
         located("48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\nb.wav\n0\n", 8, 1,
                 "incomplete second path points at its first line");
         located("48000 1 1 0\n0\n0\nir.wav\n256\n0\n0\n", 5, 1, "IR channel limit");

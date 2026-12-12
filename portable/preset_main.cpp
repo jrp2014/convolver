@@ -54,6 +54,7 @@ constexpr const char* usage =
     "  --help, -h   show this help\n"
     "  --version    show this program's version\n"
     "Options may come before or after the file names.\n"
+    "Exit status: 0 success, 1 failure (a file or filter problem), 2 invalid usage.\n"
     "See docs/use/presets.md.\n";
 
 // Options are ASCII; anything else cannot match one.
@@ -86,7 +87,7 @@ std::string default_name(const fs::path& output, Format format) {
 // taken from a file name keeps the documented fallback.
 void check_given_name(const std::string& name) {
     if (name.size() > convolver::max_preset_name_bytes)
-        throw convolver::detail::AdvisedError<std::invalid_argument>(
+        throw convolver::detail::UsageError(
             {"the preset name given with --name is " + std::to_string(name.size()) +
                  " bytes long; a preset keeps at most " +
                  std::to_string(convolver::max_preset_name_bytes),
@@ -99,16 +100,15 @@ void check_given_name(const std::string& name) {
         return;
     if (std::any_of(name.begin(), name.end(),
                     [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
-        throw convolver::detail::AdvisedError<std::invalid_argument>(
+        throw convolver::detail::UsageError(
             {"the preset name given with --name contains control characters",
              "Presets cannot store tabs, line breaks or other control characters in a name.",
              "Give a plain name with --name.",
              {}});
-    throw convolver::detail::AdvisedError<std::invalid_argument>(
-        {"the preset name given with --name cannot be stored",
-         "It is not valid Unicode text (UTF-8).",
-         "Give a plain name with --name.",
-         {}});
+    throw convolver::detail::UsageError({"the preset name given with --name cannot be stored",
+                                         "It is not valid Unicode text (UTF-8).",
+                                         "Give a plain name with --name.",
+                                         {}});
 }
 int make_presets(const fs::path& named_input, const std::vector<fs::path>& outputs,
                  const convolver::ConfigurationSelection& selection, bool selected,
@@ -125,7 +125,7 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
         for (const auto& output : outputs) {
             auto format = convolver::presets::format_for(output);
             if (!format)
-                throw convolver::detail::AdvisedError<std::invalid_argument>(
+                throw convolver::detail::UsageError(
                     {utf8_string(output) + ": the preset format is not known from this name",
                      "convolver-preset chooses the format by the name's ending.",
                      "End the name with .vstpreset (VST3), .aupreset (AU) or .preset.lv2 (an LV2 "
@@ -142,13 +142,28 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                      "Choose another name, or remove the old preset first.",
                      {}});
         }
+        // The name hosts show for AU and LV2 presets (hosts show a .vstpreset
+        // by its file name): by default the first of those outputs' file
+        // names.
+        for (std::size_t i = 0; name.empty() && i < outputs.size(); ++i)
+            if (formats[i] != Format::vst3)
+                name = default_name(outputs[i], formats[i]);
+        // DIAG-35: a name AU or LV2 presets cannot store comes from the command
+        // line (--name or an output's file name), so it is refused as a usage
+        // mistake before the filter is read.
+        try {
+            for (const auto format : formats)
+                convolver::presets::check_listed_name(format, name);
+        } catch (const std::invalid_argument& e) {
+            throw convolver::detail::UsageError(advice_of(e));
+        }
         convolver::HostState state;
         // PLUG-31: the name a .vstpreset keeps for the window, as a file chosen
         // there gives it (PLUG-22): the file's name with its extension.
         std::string filter_file_name;
         if (convolver::presets::format_for(input) == Format::vst3) {
             if (selected)
-                throw convolver::detail::AdvisedError<std::invalid_argument>(
+                throw convolver::detail::UsageError(
                     {"--sample-rate, --input-channels and --output-channels cannot choose from a "
                      ".vstpreset",
                      "A .vstpreset is converted as it is, whether it holds one filter or a whole "
@@ -190,12 +205,6 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
                           << "' read as mono f32le at " << state.configuration->sample_rate
                           << " Hz; convert raw filters in other sample types to WAV first\n";
         }
-        // The name hosts show for AU and LV2 presets (hosts show a .vstpreset
-        // by its file name): by default the first of those outputs' file
-        // names.
-        for (std::size_t i = 0; name.empty() && i < outputs.size(); ++i)
-            if (formats[i] != Format::vst3)
-                name = default_name(outputs[i], formats[i]);
         // PLUG-53: the preset's own name in its state, the same in every
         // format, which heads the plug-in window: that name, or with only
         // .vstpreset outputs the first one's file name. A name from a file
@@ -251,7 +260,9 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
             advice.note +=
                 std::string(advice.note.empty() ? "" : " ") + "No presets were kept from this run.";
         std::cerr << cli_error("convolver-preset", advice_text(advice));
-        return 1;
+        // DIAG-35: 2 for a mistake on the command line itself, as the option
+        // errors in run() give; 1 for a file or filter problem.
+        return dynamic_cast<const convolver::detail::UsageError*>(&e) ? 2 : 1;
     }
 }
 
