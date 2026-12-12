@@ -1,0 +1,54 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Overnight full CI
+
+# CI-98 (jrp, 11 December 2026): every night after code or tests changed on
+# main, every gated workflow runs in full on main, started by hand so that
+# nothing is carried forward or scoped. A failure opens, or adds to, an
+# issue assigned to NIGHTLY_OWNER, with the failed jobs, their artifacts,
+# the last night that passed in full and the commits since; the next full
+# pass closes it. The watchdog (nightly-watchdog.yml) reports a night that
+# did not start or finish (docs/develop/ci.md#overnight-full-ci).
+'on':
+  schedule:
+    # After the day's merges, before the Monday runs at 06:23 UTC.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overnight-full-ci
+  cancel-in-progress: false
+
+env:
+  # Who each incident is assigned to: jrp, initially.
+  NIGHTLY_OWNER: jrp2014
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    # The run waits up to 4.5 hours for the workflows it starts.
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Decide whether main changed since the last full pass
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/nightly.py decide --head "$(git rev-parse HEAD)" --github-output "$GITHUB_OUTPUT"
+      # Later nights compare main with the commit of the newest run whose
+      # step of this name passed (scripts/nightly.py TESTING_STEP).
+      - name: 'Nightly: every workflow in full on main'
+        if: steps.decide.outputs.run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.decide.outputs.since }}
+        run: python3 scripts/nightly.py run --head "$(git rev-parse HEAD)" --since "$SINCE"

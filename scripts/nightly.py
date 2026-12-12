@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Overnight full CI on main, with an owner, alerts and a watchdog (CI-98).
+
+jrp's arrangements of 11 December 2026: every night after main has changed,
+every gated workflow runs in full on main; a failure opens, or adds to, a
+GitHub issue assigned to the named owner (jrp, initially), with the failed
+jobs, their logs and artifacts, the last commit that passed and the changes
+since; the next full pass closes it; and a watchdog, outside the overnight
+workflow, opens an issue when the expected run did not start or finish.
+
+Subcommands, each run by a workflow with the run's token:
+
+- decide: whether tonight's run tests main (the nightly workflow's first
+  step). It does when anything but documentation changed on main since the
+  last night that passed in full, when there is no such night, or when an
+  incident is open, so that a fix closes it.
+- run: starts every workflow in ci_scope.WORKFLOWS by hand on main, waits
+  for them, and reports: an incident on any failure, or closing the open
+  ones on a full pass. It exits 1 when a workflow failed, so the nightly run
+  shows the failure too.
+- watch: the watchdog (its own workflow, on a schedule and on every push to
+  main). It opens an incident when the newest scheduled nightly run is
+  missing or older than MISSING_HOURS, when one has run for longer than
+  STUCK_HOURS, or when one failed without opening an incident.
+
+An incident is an open issue whose body holds MARKER; KIND_FAILED and
+KIND_MISSING tell the two apart. See docs/develop/ci.md#overnight-full-ci.
+"""
+
+import argparse
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_scope
+from helpers import github, step_outputs
+
+NIGHTLY = 'nightly.yml'
+# The nightly workflow's step that runs every workflow; a run whose step
+# passed is a full pass, and later nights compare main with its commit.
+TESTING_STEP = 'Nightly: every workflow in full on main'
+MARKER = '<!-- nightly-ci -->'
+KIND_FAILED = '<!-- nightly-ci: failed -->'
+KIND_MISSING = '<!-- nightly-ci: missing -->'
+BOT = 'github-actions[bot]'
+# Inputs for a run started by hand that keep a workflow's everyday length:
+# the fuzz targets run 60 seconds each, as after a merge, not the 600 of a
+# manual campaign; Monday's scheduled run keeps the longer ones.
+INPUTS = {'fuzz': {'seconds': '60'}}
+# The nightly runs at 03:17 UTC; the watchdog allows a day and some delay.
+MISSING_HOURS = 27
+STUCK_HOURS = 6
+POLL_SECONDS = 60
+RUNS_LOOKED_AT = 30
+CHANGES_LISTED = 50
+
+
+def changed_paths(api, repository, old, new):
+    """Files changed on main from old to new (both names of a rename), or
+    None when GitHub cannot list them (not an ancestor, too many files)."""
+    comparison = api(f'/repos/{repository}/compare/{old}...{new}')
+    if comparison.get('status') not in ('ahead', 'identical'):
+        return None
+    files = comparison.get('files') or []
+    if len(files) >= ci_scope.COMPARE_LIMIT:
+        return None
+    paths = set()
+    for entry in files:
+        paths.add(entry['filename'])
+        if entry.get('previous_filename'):
+            paths.add(entry['previous_filename'])
+    return paths
+
+
+def code_changed(paths):
+    """Whether anything but documentation changed. The version bot's VERSION
+    commit follows every merge and is left out, as on main (ci_scope.py)."""
+    return any(ci_scope.classify(path) != 'documentation' for path in paths if path != 'VERSION')
+
+
+def nightly_runs(api, repository):
+    """The nightly workflow's newest runs on main, newest first."""
+    query = urllib.parse.urlencode({'branch': 'main', 'per_page': RUNS_LOOKED_AT})
+    return api(f'/repos/{repository}/actions/workflows/{NIGHTLY}/runs?{query}')['workflow_runs']
+
+
+def tested(api, repository, run):
+    """How a nightly run's testing step ended: 'success', 'failure',
+    'skipped' (nothing to test), or None when it has not run."""
+    jobs = api(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
+    for job in jobs:
+        for step in job.get('steps') or []:
+            if step.get('name') == TESTING_STEP:
+                return step.get('conclusion')
+    return None
+
+
+def last_full_pass(api, repository, runs):
+    """The newest nightly run whose testing step passed, or None."""
+    for run in runs:
+        if run.get('status') == 'completed' and tested(api, repository, run) == 'success':
+            return run
+    return None
+
+
+def incidents(api, repository, kind=None):
+    """Open incident issues, oldest first, of one kind or of either."""
+    query = urllib.parse.urlencode({'state': 'open', 'creator': BOT, 'per_page': 100, 'direction': 'asc'})
+    found = []
+    for issue in api(f'/repos/{repository}/issues?{query}'):
+        body = issue.get('body') or ''
+        if 'pull_request' in issue or MARKER not in body:
+            continue
+        if kind is None or kind in body:
+            found.append(issue)
+    return found
+
+
+def decide(api, repository, head):
+    """Whether tonight tests main at head: (run, why, the commit of the last
+    full pass or None)."""
+    if incidents(api, repository):
+        last = last_full_pass(api, repository, nightly_runs(api, repository))
+        return True, 'an overnight CI incident is open; a full pass closes it', last and last['head_sha']
+    last = last_full_pass(api, repository, nightly_runs(api, repository))
+    if last is None:
+        return True, 'no earlier night passed in full', None
+    if last['head_sha'] == head:
+        return False, f'main is still at {head[:12]}, which passed in full in run {last["id"]}', last['head_sha']
+    paths = changed_paths(api, repository, last['head_sha'], head)
+    if paths is None:
+        return True, f'the changes since {last["head_sha"][:12]} cannot be listed', last['head_sha']
+    if code_changed(paths):
+        return True, f'code or tests changed on main since {last["head_sha"][:12]}', last['head_sha']
+    return False, f'only documentation changed on main since {last["head_sha"][:12]}', last['head_sha']
+
+
+def dispatch(api, repository, workflows=ci_scope.WORKFLOWS):
+    """Start each workflow by hand on main; returns their run ids by name."""
+    started = {}
+    for name in workflows:
+        body = {'ref': 'main', 'return_run_details': True}
+        if name in INPUTS:
+            body['inputs'] = INPUTS[name]
+        answer = api(f'/repos/{repository}/actions/workflows/{name}.yml/dispatches', body=body) or {}
+        run = answer.get('workflow_run_id')
+        if not run:
+            raise RuntimeError(f'GitHub started {name}.yml but did not say which run it is: {answer!r}')
+        started[name] = run
+    return started
+
+
+def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=time.monotonic):
+    """Each started run once it has finished, by workflow name; a run still
+    going when the time is up is returned as it stands."""
+    deadline = clock() + limit_hours * 3600
+    runs = {}
+    while True:
+        for name, number in started.items():
+            if runs.get(name, {}).get('status') != 'completed':
+                runs[name] = api(f'/repos/{repository}/actions/runs/{number}')
+        if all(run.get('status') == 'completed' for run in runs.values()) or clock() >= deadline:
+            return runs
+        sleep(POLL_SECONDS)
+
+
+def failed_jobs(api, repository, run):
+    """The jobs of a run that did not pass or get skipped, with their links."""
+    jobs = api(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
+    return [job for job in jobs if job.get('conclusion') not in ('success', 'skipped', 'neutral')]
+
+
+def artifacts(api, repository, run):
+    answer = api(f'/repos/{repository}/actions/runs/{run["id"]}/artifacts?per_page=100')
+    return [item for item in answer.get('artifacts', []) if not item.get('expired')]
+
+
+def changes(api, repository, since, head):
+    """The commits on main from since to head, as Markdown lines."""
+    if not since:
+        return ['- No earlier night passed in full, so there is nothing to compare with.']
+    if since == head:
+        return [f'- None: main is still at `{head[:12]}`.']
+    comparison = api(f'/repos/{repository}/compare/{since}...{head}')
+    commits = comparison.get('commits') or []
+    lines = [
+        f'- [`{commit["sha"][:12]}`]({commit["html_url"]}) {commit["commit"]["message"].splitlines()[0]}'
+        for commit in commits[-CHANGES_LISTED:]
+    ]
+    if len(commits) > CHANGES_LISTED:
+        lines.insert(0, f'- … {len(commits) - CHANGES_LISTED} older commits not listed')
+    url = f'https://github.com/{repository}/compare/{since[:12]}...{head[:12]}'
+    lines.append(f'- All changes: {url}')
+    return lines
+
+
+def report(api, repository, runs, since, head, *, nightly_url=''):
+    """The incident text for this night's runs: (passed, Markdown)."""
+    failed = {name: run for name, run in runs.items() if run.get('conclusion') != 'success'}
+    lines = [f'Overnight CI on main at `{head[:12]}`' + (f' ({nightly_url})' if nightly_url else '') + ':', '']
+    for name, run in sorted(runs.items()):
+        state = run.get('conclusion') or f'still {run.get("status", "unknown")}'
+        lines.append(f'- {name}: **{state}**, [run {run["id"]}]({run.get("html_url", "")})')
+        if run.get('head_sha') and run['head_sha'] != head:
+            lines.append(f'  (tested `{run["head_sha"][:12]}`: main moved while the runs started)')
+    for name, run in sorted(failed.items()):
+        if run.get('status') != 'completed':
+            continue
+        lines += ['', f'### {name}', '']
+        jobs = failed_jobs(api, repository, run)
+        lines += [f'- Job [{job["name"]}]({job["html_url"]}): {job.get("conclusion")}' for job in jobs]
+        if not jobs:
+            lines.append('- No job failed: the run itself did not pass; open it for the reason.')
+        kept = artifacts(api, repository, run)
+        if kept:
+            listed = ', '.join(f'[{item["name"]}]({run["html_url"]}/artifacts/{item["id"]})' for item in kept)
+            lines.append(f'- Artifacts: {listed}')
+    lines += [
+        '',
+        '### Since the last night that passed in full',
+        '',
+        f'Last full pass: `{since[:12]}`.' if since else 'Last full pass: none recorded.',
+        '',
+    ]
+    lines += changes(api, repository, since, head)
+    return not failed, '\n'.join(lines)
+
+
+def open_or_add(api, repository, kind, title, text, owner):
+    """Add text to the open incident of this kind, or open one assigned to
+    owner. Returns the issue's address."""
+    found = incidents(api, repository, kind)
+    if found:
+        issue = found[0]
+        api(f'/repos/{repository}/issues/{issue["number"]}/comments', body={'body': text})
+        return issue['html_url']
+    body = '\n'.join(
+        [
+            MARKER,
+            kind,
+            text,
+            '',
+            (
+                f'Owner: @{owner}. Investigate before merging further unrelated work; the next overnight run '
+                'that passes in full closes this issue (docs/develop/ci.md#overnight-full-ci).'
+            ),
+        ]
+    )
+    issue = api(f'/repos/{repository}/issues', body={'title': title, 'body': body, 'assignees': [owner]})
+    return issue['html_url']
+
+
+def close(api, repository, issues, text):
+    for issue in issues:
+        api(f'/repos/{repository}/issues/{issue["number"]}/comments', body={'body': text})
+        api(
+            f'/repos/{repository}/issues/{issue["number"]}',
+            body={'state': 'closed', 'state_reason': 'completed'},
+            method='PATCH',
+        )
+
+
+def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waiting):
+    """Start, wait for and report tonight's runs. Returns the exit status."""
+    try:
+        started = dispatch(api, repository)
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
+        text = f'The overnight run could not start every workflow on main at `{head[:12]}`: {error}'
+        url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner)
+        print(f'::error::{text} Incident: {url}')
+        return 1
+    print('Started: ' + ', '.join(f'{name} run {number}' for name, number in started.items()))
+    runs = wait(api, repository, started, **waiting)
+    passed, text = report(api, repository, runs, since, head, nightly_url=nightly_url)
+    print(text)
+    if passed:
+        close(api, repository, incidents(api, repository), text + '\n\nEvery workflow passed in full: closing.')
+        return 0
+    url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI failed on main at {head[:12]}', text, owner)
+    print(f'::error::Overnight CI failed; incident {url}')
+    return 1
+
+
+def parse_time(text):
+    return datetime.fromisoformat(text.replace('Z', '+00:00'))
+
+
+def watch(api, repository, owner, now=None):
+    """The watchdog's finding, or None when the nightly is in order; opens
+    or adds to an incident when it is not. Returns (finding or None)."""
+    now = now or datetime.now(timezone.utc)
+    scheduled = [run for run in nightly_runs(api, repository) if run.get('event') == 'schedule']
+    finding = None
+    if not scheduled:
+        workflow = api(f'/repos/{repository}/actions/workflows/{NIGHTLY}')
+        if now - parse_time(workflow['created_at']) > timedelta(hours=MISSING_HOURS):
+            finding = f'the overnight workflow has never run on its schedule since {workflow["created_at"]}'
+    else:
+        newest = scheduled[0]
+        age = now - parse_time(newest['created_at'])
+        if age > timedelta(hours=MISSING_HOURS):
+            finding = f'the newest scheduled overnight run, {newest["html_url"]}, started {age} ago'
+        elif newest.get('status') != 'completed' and age > timedelta(hours=STUCK_HOURS):
+            finding = f'the overnight run {newest["html_url"]} has not finished after {age}'
+        elif newest.get('conclusion') not in (None, 'success') and not incidents(api, repository, KIND_FAILED):
+            finding = (
+                f'the overnight run {newest["html_url"]} ended "{newest["conclusion"]}" without opening an incident'
+            )
+    if finding is None:
+        return None
+    text = f'Watchdog: {finding}.'
+    if incidents(api, repository, KIND_MISSING):
+        print(f'::warning::{text} An incident is already open.')
+        return finding
+    url = open_or_add(api, repository, KIND_MISSING, 'Overnight CI did not run as expected', text, owner)
+    print(f'::error::{text} Incident: {url}')
+    return finding
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n', 1)[0])
+    parser.add_argument('command', choices=('decide', 'run', 'watch'))
+    parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', ''))
+    parser.add_argument('--head', default=os.environ.get('GITHUB_SHA', ''), help='the main commit tested')
+    parser.add_argument('--since', default='', help='for run: the last full pass, from decide')
+    parser.add_argument('--owner', default=os.environ.get('NIGHTLY_OWNER', ''), help='who incidents are assigned to')
+    parser.add_argument('--github-output', help='for decide: append run=, why= and since= here')
+    args = parser.parse_args(argv)
+    if not args.repository:
+        parser.error('no repository: give --repository or set GITHUB_REPOSITORY')
+    if args.command != 'decide' and not args.owner:
+        parser.error('no owner: give --owner or set NIGHTLY_OWNER')
+    try:
+        if args.command == 'decide':
+            run, why, since = decide(github, args.repository, args.head)
+            print(f'Overnight CI {"runs" if run else "is skipped"}: {why}.')
+            if args.github_output:
+                step_outputs(args.github_output, {'run': str(run).lower(), 'why': why, 'since': since or ''})
+            return 0
+        if args.command == 'run':
+            server = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
+            run_id = os.environ.get('GITHUB_RUN_ID')
+            url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
+            return run_nightly(github, args.repository, args.head, args.since, args.owner, nightly_url=url)
+        return 1 if watch(github, args.repository, args.owner) else 0
+    except (OSError, urllib.error.URLError, KeyError, ValueError) as error:
+        print(f'::error::Overnight CI {args.command}: GitHub could not be read or written ({error}).')
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

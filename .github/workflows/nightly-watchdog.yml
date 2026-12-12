@@ -1,0 +1,42 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Overnight CI watchdog
+
+# CI-98: an alert inside the overnight workflow cannot report that the
+# workflow never started, so this one checks it from outside: each morning,
+# and on every push to main, so that a schedule GitHub stopped is still
+# noticed. It opens an issue assigned to NIGHTLY_OWNER when the newest
+# scheduled overnight run is missing or more than a day old, has not
+# finished after six hours, or failed without opening an incident
+# (docs/develop/ci.md#overnight-full-ci).
+'on':
+  schedule:
+    - cron: '47 9 * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overnight-ci-watchdog
+  cancel-in-progress: false
+
+env:
+  NIGHTLY_OWNER: jrp2014
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the overnight run started and finished
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/nightly.py watch

@@ -282,6 +282,10 @@ RECORD_CHECKS = (
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
     'tests/helpers_tests.py',
+    # The overnight full CI and its watchdog (CI-98): only their own
+    # workflows run the script, and lint's pre-commit its tests.
+    'scripts/nightly.py',
+    'tests/nightly_tests.py',
     # Selene's settings for the Ardour scripts (CI-93): only Lint reads them.
     'tests/plugins/ardour.yml',
     'tests/plugins/selene.toml',

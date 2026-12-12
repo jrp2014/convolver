@@ -162,7 +162,10 @@ only when it changes what the fuzz targets are built from
 ([below](#when-pull-requests-run-the-fuzz-targets)). The workload
 measurement workflow runs only when started by hand, as on each preview's
 tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
-([supported workloads](fft-measurements.md#supported-workloads)). A commit pushed to a branch that has a pull request runs
+([supported workloads](fft-measurements.md#supported-workloads)). After
+code changed on `main`, the overnight workflow runs every building workflow
+in full on it each night, and its watchdog checks that it did
+([below](#overnight-full-ci)). A commit pushed to a branch that has a pull request runs
 once, as part of that pull request; a branch without one gets no automatic
 run, so open the draft pull request early ([workflow](workflow.md#before-you-start))
 or use Actions, then "Run workflow" on the branch. A draft pull request runs
@@ -538,6 +541,7 @@ unlisted header.
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |
+| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run | 60 |
 | Started by hand ("Run workflow" on any branch) | Run | the `seconds` input, 600 by default |
 
 The committed seeds and regression inputs still replay through each harness,
@@ -549,6 +553,37 @@ pull-request runs of 10 to 18 November 2026 included 37 complete fuzz runs
 of their 118 runner-minutes, would have been skipped. The job was never the
 last to finish, so the saving is in Linux runners and jobs, not in the time
 to a result.
+
+### Overnight full CI
+
+Every night at 03:17 UTC, when code or tests changed on `main` since the
+last night that passed in full, the overnight workflow
+([`nightly.yml`](../../.github/workflows/nightly.yml), CI-98) starts every
+workflow that builds (native, VST3, LV2, Audio Unit, fuzz and the
+candidates) by hand on `main`, so each runs in full on every platform with
+nothing carried forward or scoped, and waits for them. It runs on the
+commit `main` was at; if a merge lands while the workflows start, the
+report names the commit each one tested. Only documentation since the last
+full pass, or `main` unchanged, skips the night, unless an incident is
+open.
+
+The arrangements are jrp's (11 December 2026):
+
+| Responsibility | Arrangement |
+| --- | --- |
+| Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
+| Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
+| Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening an incident; its own run then fails |
+| Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
+| Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night runs |
+
+The nightly runs alongside the full post-merge run for at least a week
+before anything is taken off `main` (jrp). The incidents are issues opened
+by `github-actions[bot]` whose text holds `<!-- nightly-ci -->`;
+[`nightly.py`](../../scripts/nightly.py) finds them by that, and its tests
+are `tests/nightly_tests.py`. To run a night by hand, start "Overnight full
+CI" from Actions on `main`.
 
 ### Which configurations run which tests
 
