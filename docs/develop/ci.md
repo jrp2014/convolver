@@ -706,7 +706,10 @@ objects. One build fills far less: from a cold start on 12 December the
 Audio Unit job wrote 48 MB into a 2 GB cache and the two Linux Clang parts
 110 MB together. Since CI-102 each job drops, before saving, every object it
 neither compiled nor reused (`evict-old-files: job`), so a saved cache holds
-one build. A full macOS cache had not cost hits: in four runs on `main` on
+one build. A pull request whose base is behind `main` therefore recompiles
+the files `main` has changed since, and a job that fails part-way saves only
+what it reached. The job's log prints ccache's statistics before this
+eviction; the size saved is the total in the "Sent … of N" lines that follow. A full macOS cache had not cost hits: in four runs on `main` on
 11 and 12 December, the macOS native job reused 53 to 85 % of its
 compilations and the Linux Clang job, whose cache was under half full, 40 to
 85 %, both rising and falling with how much code had changed.
