@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -541,11 +542,21 @@ void watch_tests(const fs::path& dir) {
     require(!watch.reload_due(same) && reads == 0, "nothing due, nothing read");
     touch(cfg, "aa", start + std::chrono::minutes(6));
     require(!watch.reload_due(same) && reads == 0, "a change waits one check");
-    require(watch.reload_due(same) == cfg.string() && reads == 1, "the file that still plays");
+    const auto wait_for_check = [&](const auto& reread) {
+        for (int i = 0; i < 2000; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (const auto path = watch.reload_due(reread))
+                return *path;
+            if (watch.path() != cfg.string())
+                break;
+        }
+        return std::string{};
+    };
+    require(wait_for_check(same) == cfg.string() && reads == 1, "the file that still plays");
+    watch.settle(); // Ignore the pending scan, even if it has already completed.
     touch(cfg, "aaa", start + std::chrono::minutes(7));
     const auto replaced = [&] { watch.follow(wav.string(), {wav.string()}); };
-    require(!watch.reload_due(replaced) && !watch.reload_due(replaced) &&
-                watch.path() == wav.string(),
+    require(wait_for_check(replaced).empty() && watch.path() == wav.string(),
             "the host replaced the filter: nothing reloads");
 }
 

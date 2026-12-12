@@ -347,7 +347,18 @@ void window() {
                  ofItemAtPath:room
                         error:nil],
             "touch the file");
-    require(![shown checkForChanges] && [shown checkForChanges] && handler.dirty == 3,
+    const auto await_check = [&](bool replaced_by_host) {
+        for (int i = 0; i < 2000; ++i) {
+            [NSThread sleepForTimeInterval:0.001];
+            if ([shown checkForChanges])
+                return !replaced_by_host;
+            if (replaced_by_host &&
+                [shown.filterNameField.stringValue isEqualToString:@"other.wav"])
+                return true;
+        }
+        return false;
+    };
+    require(![shown checkForChanges] && await_check(false) && handler.dirty == 3,
             "a changed file was not reloaded");
     require(![shown checkForChanges], "reloaded again without a change");
     [menu performActionForItemAtIndex:[menu indexOfItem:shown.watchItem]]; // Off.
@@ -386,7 +397,7 @@ void window() {
                 setAttributes:@{NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:180]}
                  ofItemAtPath:room
                         error:nil] &&
-                ![shown checkForChanges] && [shown checkForChanges] && handler.dirty == listed + 2,
+                ![shown checkForChanges] && await_check(false) && handler.dirty == listed + 2,
             "a list with a missing unused filter was not reloaded");
 
     // The filter replaced without the window reading the report (a preset
@@ -400,7 +411,7 @@ void window() {
                 setAttributes:@{NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:240]}
                  ofItemAtPath:room
                         error:nil] &&
-                ![shown checkForChanges] && ![shown checkForChanges] && handler.dirty == replaced &&
+                ![shown checkForChanges] && await_check(true) && handler.dirty == replaced &&
                 [shown.filterNameField.stringValue isEqualToString:@"other.wav"],
             "a change to the old file replaced the newer filter: " +
                 text(shown.filterNameField.stringValue));

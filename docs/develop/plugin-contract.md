@@ -1206,7 +1206,12 @@ How each adapter meets the contract where its format differs:
   polls the report twice a second while it is on screen and the filter's
   files once a second while it is open, with window timers on the host's
   thread, each allowed a tenth of its interval so Windows can wake for it
-  with other timers. A report equal to the last one is not made into text
+  with other timers. On both systems a worker checks the timestamps
+  and sizes for Auto-Reload. Each tick collects any completed check and
+  requests another if the worker is free. Loading a filter or toggling
+  Auto-Reload still takes a synchronous baseline and invalidates pending
+  results. The window joins its worker at destruction, which may wait for
+  an outstanding filesystem call. A report equal to the last one is not made into text
   again, and only the settings and Bypass are read (PERF-33). The
   processor builds the report only when its count (`HostReportCount`,
   raised by any change to the filter's state or to what the report says

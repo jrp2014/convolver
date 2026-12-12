@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -355,7 +356,7 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 
 // Auto-Reload While Window Is Open: follows the filter that plays, as the report
 // names it, with its files' modification times and sizes when it was
-// loaded. Once a second the window asks due(): the files changed and the
+// loaded. Once a second the window asks reload_due(): the files changed and the
 // change has stayed the same for one check. That debounce makes reading a
 // file still being written less likely; it cannot rule it out, since a
 // writer may pause for longer than a check or write a filter's files one
@@ -364,6 +365,8 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 // and the loading.
 class FileWatch {
   public:
+    FileWatch();
+    ~FileWatch();
     // The playing filter as the report gives it now (empty when
     // there is none). A new list of UTF-8 file paths starts
     // watching them as they are now; the same list keeps what was recorded.
@@ -383,7 +386,8 @@ class FileWatch {
     // still there. A moved or deleted file is not reloaded (the filter that
     // plays stays), and its change is then taken as seen.
     bool due();
-    // PLUG-73: the window's whole check: due(), then `reread` (the window
+    // PLUG-96: the window collects a completed background check and
+    // requests the next without waiting. If due, call reread (the window
     // reads the report again, which calls follow()). The file to reload, or
     // nullopt when nothing is due or the report now names another filter:
     // the host may have replaced it (a preset, an undo) while the window was
@@ -398,10 +402,14 @@ class FileWatch {
     };
     // Each watched file's stamp, or nullopt when it is not there.
     using Stamps = std::vector<std::optional<Stamp>>;
-    Stamps stamps() const;
+    using Paths = std::vector<std::filesystem::path>;
+    static Stamps stamps(const Paths&);
+    bool due(Stamps now);
+    struct Sampler;
+    std::unique_ptr<Sampler> sampler_;
     std::string path_;
     std::vector<std::string> files_;
-    std::vector<std::filesystem::path> watched_;
+    Paths watched_;
     Stamps loaded_;                 // When it was loaded.
     std::optional<Stamps> changed_; // A change waiting to settle.
 };

@@ -167,11 +167,13 @@ From the top, the window has:
     system's reason, and Choose File… works.
 
   **Auto-Reload While Window Is Open** works even behind other windows:
-  once a second it checks the file and, for a `.cfg` or list, the files it
+  once a second it requests a background check of the file and, for a
+  `.cfg` or list, the files it
   names that make up the filter that plays (for a list, the lists and
   `.cfg` files it reads and the IR files of the entries it keeps, not those
   of entries it never uses, which need not be installed), and reloads once a
-  change has stayed the same for a second. That makes it less likely to
+  change appears in two successive checks. Slow drives can delay the
+  reload. Waiting for the second check makes it less likely to
   read a file still being written, but cannot rule it out: a program that
   pauses while writing, or writes a filter's files one after another, can
   still be caught part-way. A script or tool that writes filters for

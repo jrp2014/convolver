@@ -6,10 +6,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <locale>
+#include <mutex>
 #include <sstream>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace convolver::view {
@@ -448,10 +451,69 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
     return false;
 }
 
+// At most one scan per window. Only the worker's own copy of the paths
+// crosses threads. No calls back into a view or host, and the lock is
+// always free during filesystem access. Join before unloading plug-in code.
+struct FileWatch::Sampler {
+    std::mutex mutex;
+    std::condition_variable wake;
+    Paths paths;
+    std::optional<Stamps> result;
+    bool busy = false, discard = false, stop = false;
+    std::thread worker{[this] {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            wake.wait(lock, [this] { return busy || stop; });
+            if (stop)
+                return;
+            lock.unlock();
+            std::optional<Stamps> scan;
+            try {
+                scan = stamps(paths);
+            } catch (...) {
+                // No observation. Retry on the next timer tick.
+            }
+            lock.lock();
+            if (!discard)
+                result = std::move(scan);
+            busy = false;
+        }
+    }};
+
+    ~Sampler() {
+        {
+            std::lock_guard lock(mutex);
+            stop = true;
+        }
+        wake.notify_one();
+        worker.join();
+    }
+
+    void invalidate() {
+        std::lock_guard lock(mutex);
+        discard = true;
+        result.reset();
+    }
+
+    std::optional<Stamps> poll(const Paths& files) {
+        std::lock_guard lock(mutex);
+        if (busy)
+            return std::nullopt;
+        paths = files;
+        discard = false;
+        busy = true;
+        wake.notify_one();
+        return std::exchange(result, std::nullopt);
+    }
+};
+
+FileWatch::FileWatch() = default;
+FileWatch::~FileWatch() = default;
+
 void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
-    path_ = std::move(path);
-    if (files == files_)
+    if (path == path_ && files == files_)
         return;
+    path_ = std::move(path);
     files_ = files;
     watched_.clear();
     for (const auto& file : files_)
@@ -461,14 +523,19 @@ void FileWatch::follow(std::string path, const std::vector<std::string>& files) 
 }
 
 void FileWatch::settle() {
-    loaded_ = stamps();
+    if (sampler_)
+        sampler_->invalidate();
+    loaded_ = stamps(watched_);
     changed_.reset();
 }
 
 bool FileWatch::due() {
     if (path_.empty() || watched_.empty())
         return false;
-    auto now = stamps();
+    return due(stamps(watched_));
+}
+
+bool FileWatch::due(Stamps now) {
     if (now == loaded_) {
         changed_.reset();
         return false;
@@ -483,7 +550,17 @@ bool FileWatch::due() {
 }
 
 std::optional<std::string> FileWatch::reload_due(const std::function<void()>& reread) {
-    if (!due())
+    if (path_.empty() || watched_.empty())
+        return std::nullopt;
+    if (!sampler_) {
+        try {
+            sampler_ = std::make_unique<Sampler>();
+        } catch (const std::system_error&) {
+            return std::nullopt; // Try again if no thread was available.
+        }
+    }
+    auto now = sampler_->poll(watched_);
+    if (!now || !due(std::move(*now)))
         return std::nullopt;
     const auto path = path_;
     const auto files = files_;
@@ -494,10 +571,10 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
     return path;
 }
 
-FileWatch::Stamps FileWatch::stamps() const {
+FileWatch::Stamps FileWatch::stamps(const Paths& paths) {
     Stamps now;
-    now.reserve(watched_.size());
-    for (const auto& file : watched_) {
+    now.reserve(paths.size());
+    for (const auto& file : paths) {
         std::error_code time_error, size_error;
         const auto modified = std::filesystem::last_write_time(file, time_error);
         const auto size = std::filesystem::file_size(file, size_error);

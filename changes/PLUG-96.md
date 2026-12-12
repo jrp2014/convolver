@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# PLUG-96
+
+## Changed
+
+- Auto-Reload checks for changes to filter files in the background
+  while the plug-in window is open (PLUG-96).
+
+## Done
+
+- [x] **PLUG-96 — Keep periodic file checks off the window thread.**
+  12 December 2026 ([plug-in window](../docs/use/plugin-window.md)).
