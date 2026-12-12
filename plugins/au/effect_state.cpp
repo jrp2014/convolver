@@ -312,7 +312,6 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }
-        latency = publish_timing();
         accepted = installed.has_value();
         if (accepted) {
             if (const auto& applied = installed->change.settings) {
@@ -321,6 +320,11 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
             }
+        }
+        // ROBUST-21: after the restored settings, so that uninitialized the
+        // restored Latency is what the host reads at once.
+        latency = publish_timing();
+        if (accepted) {
             // PLUG-62: as every format says it, with the saved failure it
             // restored, not an older failure found at initialization. Hosts
             // such as GarageBand restore a project after starting the unit,

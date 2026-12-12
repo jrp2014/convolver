@@ -516,6 +516,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     SettingEdits edits_{host_edits()};
     ChooseRequests choose_requests_;
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
+    int modal_ = 0;                 // The file dialog or the menu is open (ROBUST-21).
     FileWatch watch_;
     bool watching_ = true; // Auto-Reload While Window Is Open, in the Choose Filter menu.
     const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
@@ -641,8 +642,10 @@ void Editor::add_setting(ParamID tag, const char* name, const char* unit) {
 }
 
 // The window is made when the host attaches the view, and goes when it
-// removes it.
-tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
+// removes it. ROBUST-21: no exception (memory running out) leaves a call
+// the host makes on the view; a window that could not be made whole is
+// closed, and the host told the view did not attach.
+tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue || !shared().window_class)
         return kResultFalse;
     if (hwnd_)
@@ -673,12 +676,21 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     SetCoalescableTimer(hwnd_, win::files_timer, static_cast<UINT>(files_ms), nullptr,
                         static_cast<ULONG>(files_ms / 10));
     return result;
+} catch (...) {
+    close_window();
+    parent_ = nullptr;
+    EditorView::removed();
+    return kResultFalse;
 }
 
-tresult PLUGIN_API Editor::removed() {
+tresult PLUGIN_API Editor::removed() try {
     // A file chosen for this window, or a drag it no longer sees, ends here.
     stop_choosing();
     edits_.close();
+    close_window();
+    parent_ = nullptr;
+    return EditorView::removed();
+} catch (...) { // ROBUST-21: the window goes all the same.
     close_window();
     parent_ = nullptr;
     return EditorView::removed();
@@ -736,22 +748,48 @@ void Editor::forget_controls() {
     if (tips_ && IsWindow(tips_))
         DestroyWindow(tips_);
     tips_ = nullptr;
+    // ROBUST-21: the controls went with the window, so no handle to one is
+    // kept: Windows may give it to another window, which a layout before
+    // the next attach (setContentScaleFactor()) would read or move. What
+    // was typed in a box went with it, so the next window's box is not
+    // taken for typed in.
+    title_ = bypass_ = name_ = status_ = nullptr;
+    fact_headings_ = {};
+    fact_values_ = {};
+    choose_ = watch_note_ = nullptr;
+    filter_note_ = message_ = note_label_ = note_ = nullptr;
+    mix_note_ = audio_heading_ = nullptr;
+    reference_toggle_ = diagnostics_ = log_ = reference_ = nullptr;
+    output_heading_ = reset_peaks_ = output_summary_ = output_advice_ = output_rows_ = nullptr;
+    for (std::size_t i = 0; i < settings_.size(); ++i) {
+        auto& s = settings_[i];
+        s.label = s.control = s.value = s.unit_label = s.low_label = s.high_label = nullptr;
+        edits_.drop_typing(i);
+    }
 }
 
-tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
-    if (!(factor > 0))
+tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) try {
+    if (!(factor > 0) || !std::isfinite(factor)) // ROBUST-21: nor infinite.
         return kInvalidArgument;
     host_scale_ = factor;
     // A window that knows its DPI follows the DPI; the host's factor sizes
     // the view before it is attached. PLUG-93: on purpose, since hosts
     // differ in what they send: some send 1 whatever the screen's scaling
     // (Cubase 10 and REAPER, as JUCE's forum reports), others the screen's
-    // own, which the DPI already gives.
-    scale_to(hwnd_ ? GetDpiForWindow(hwnd_) / 96.0 : factor);
+    // own, which the DPI already gives. An unchanged scale makes no fonts
+    // and lays nothing out again (ROBUST-21).
+    const double scale = hwnd_ ? GetDpiForWindow(hwnd_) / 96.0 : factor;
+    if (!hwnd_ || scale != scale_)
+        scale_to(scale);
     return kResultTrue;
+} catch (...) { // ROBUST-21: out of memory laying the window out.
+    return kInternalError;
 }
 
-LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+// ROBUST-21: no exception (memory running out) leaves a window procedure,
+// which would unwind through Windows' own code into the host; the message
+// gets Windows' default handling instead.
+LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM l) try {
     if (message == WM_NCCREATE) {
         const auto* create = reinterpret_cast<CREATESTRUCTW*>(l);
         SetWindowLongPtrW(window, GWLP_USERDATA,
@@ -771,11 +809,18 @@ LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM
     if (!editor || editor->hwnd_ != window)
         return DefWindowProcW(window, message, w, l);
     return editor->handle(message, w, l);
+} catch (...) {
+    return DefWindowProcW(window, message, w, l);
 }
 
 LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     switch (message) {
     case WM_TIMER:
+        // ROBUST-21: nothing loads or resizes the view under the file
+        // dialog or the menu, whose modal loops still deliver timers; the
+        // next tick after they close does it.
+        if (modal_ && (w == win::refresh_timer || w == win::files_timer))
+            return 0;
         if (w == win::refresh_timer) {
             // The report only while the window is on screen: a host that
             // keeps a hidden window does not have it polled.
@@ -855,7 +900,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
                                             : blend(tone_colour(content_.message_tone()),
                                                     GetSysColor(COLOR_WINDOW), 0.4);
             SetDCPenColor(dc, edge);
-            const auto old_brush = SelectObject(dc, tint_);
+            // ROBUST-21: in high contrast the box is the window's colour, as
+            // the text inside it is (WM_CTLCOLORSTATIC), not the tint.
+            const auto old_brush =
+                SelectObject(dc, contrast_ ? GetSysColorBrush(COLOR_WINDOW) : tint_);
             RoundRect(dc, box_.left, box_.top, box_.right, box_.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
         }
@@ -904,12 +952,14 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
 // the value) and Escape (show the setting again), a click on a slider drops
 // what was typed in its box, and Ctrl-click puts its default back.
 LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPARAM l, UINT_PTR,
-                                      DWORD_PTR data) {
+                                      DWORD_PTR data) try {
     auto* editor = reinterpret_cast<Editor*>(data);
     if (message == WM_NCDESTROY)
         RemoveWindowSubclass(control, control_proc, 1);
     else if (editor && editor->hwnd_ && editor->control_key(control, message, w))
         return 0;
+    return DefSubclassProc(control, message, w, l);
+} catch (...) { // ROBUST-21, as window_proc().
     return DefSubclassProc(control, message, w, l);
 }
 
@@ -2137,7 +2187,9 @@ void Editor::choose_filter() {
     dialog_ = dialog;
     addRef();
     std::wstring path;
+    ++modal_;
     result = dialog->Show(GetAncestor(hwnd_, GA_ROOT));
+    --modal_;
     if (SUCCEEDED(result)) {
         IShellItem* item = nullptr;
         result = dialog->GetResult(&item);
@@ -2218,8 +2270,10 @@ void Editor::filter_menu() {
     RECT button;
     GetWindowRect(choose_, &button);
     addRef(); // The menu runs a modal loop, as the file dialog does.
+    ++modal_;
     const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
                                       button.left, button.bottom, 0, hwnd_, nullptr);
+    --modal_;
     DestroyMenu(menu);
     if (hwnd_ && chosen >= win::menu_recent_first &&
         static_cast<std::size_t>(chosen - win::menu_recent_first) < entries.size()) {

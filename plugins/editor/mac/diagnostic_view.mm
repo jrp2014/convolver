@@ -791,6 +791,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     static_cast<void>(notification);
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
 }
 
 // The timer runs while the view is in a window and reads only while that
@@ -804,6 +805,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the window no longer sees ends its edit.
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping];
     [[NSNotificationCenter defaultCenter] removeObserver:self
                                                     name:NSWindowWillCloseNotification
                                                   object:nil];
