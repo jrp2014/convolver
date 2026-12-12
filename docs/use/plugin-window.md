@@ -214,8 +214,8 @@ From the top, the window has:
   Diagnostics** for a fault in Convolver itself.
 
   After a refused choice, the note names the attempted file or preset when
-  known. The box gives the reason in bold (`The filter is for 44100 Hz, and
-  the host runs at 48000 Hz.`), then what plays now (the previous filter,
+  known. The box gives the reason in bold (`filter.cfg cannot be used with
+  this host: its sample rate is 44100 Hz, not 48000 Hz.`), then what plays now (the previous filter,
   or silence), then the quickest fix: on a stereo track, for example,
   “Choose a mono, stereo or true-stereo filter for this stereo track.” Open
   **Technical details** for the whole explanation (its **Failed load

@@ -71,7 +71,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **AU-22** | One Choose File… from Downloads in GarageBand, to see the new explanation that asks for a copy in Music | The cause is known; a minute in the next smoke test |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published previews and 1.0.0 | No code |
 
 ### Order after 1.0
@@ -99,6 +98,7 @@ EDGE-1 part 1 with PLUG-84, and PERF-35 and PERF-55 beside it.
 
 | Item | What remains | Waits for |
 | --- | --- | --- |
+| **DIAG-33** | The red box names the Downloads or Desktop folder GarageBand refused, not only Technical details | 1.2.19 published (jrp, 12 December 2026) |
 | **REL-3** | The independent walkthrough of the newest published package; an external review of 4 December 2026 suggests a Windows volunteer first, from download to first sound and then saving, reopening and rendering their own filter | A tester, whom jrp chooses; after 1.0, which it no longer holds back (jrp, 5 December 2026) |
 | **HOST-1**, **VST3-11**, **AU-4**, **AU-6**, **PERF-2** | [Checks left](docs/project/status.md#checks-left-before-publication) 1 to 5, 8 and 9 | jrp's Mac session; after 1.0, apart from what each preview's short smoke test covers (jrp, 5 December 2026) |
 | **PERF-2**, after its session | The CPU indication beside the Latency menu | Check 9 |
@@ -320,28 +320,24 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
-- [ ] **AU-22 — A filter chosen from Downloads refused in GarageBand.** In
-  jrp's 1.2.7 smoke test GarageBand's Audio Unit could not read a
-  `filter.cfg` chosen in the window from Downloads, while a copy in
-  `/private/tmp` loaded
-  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md)).
-  The cause, found by jrp on 11 December 2026: Apple's sandbox profile for
-  its Audio Unit hosting process (`com.apple.audio.AUHostingService.sb`)
-  denies every read of `~/Downloads` and `~/Desktop`, whatever the window's
-  security scope grants, so a `.cfg`, an IR file and a `.vstpreset` there
-  all fail with `EPERM` in GarageBand, with main's 1.2.12 and the signed
-  1.2.7 alike, and the same `filter.cfg` in Music loads. The window's
-  explanation now says that the host never lets Convolver read that folder
-  and asks for a copy in Music, and every refused file's cause ends with the
-  system's reason. **Remains:** seeing that explanation in GarageBand (one
-  Choose File… from Downloads, in the next smoke test).
-  **Done when** the window offers what works, checked in GarageBand.
+- [ ] **DIAG-33 — Say in the red box why GarageBand refused a file in
+  Downloads.** In jrp's 1.2.19 smoke test the window refused a `filter.cfg`
+  chosen from Downloads in GarageBand with "filter.cfg: cannot read this
+  file." and the advice to copy it into `Music/Convolver`; the reason, that
+  Apple's Audio Unit hosting process never lets a plug-in read Downloads or
+  the Desktop, was only under Technical details
+  ([record](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md)).
+  jrp, 12 December 2026: track the clearer red message after the release.
+  **Done when** the red box itself names the folder the host never lets
+  Convolver read, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421 as jrp chose on 29 November
   2026 ([decision](docs/project/decisions.md#plug-in-behaviour);
   [Convolver's window](docs/use/plugin-window.md)). **Remains:**
   jrp's checks, with the window near the bottom of a laptop display and the
-  recovery done from the keyboard. **Done when** in REAPER (VST3),
+  recovery done from the keyboard, and a new
+  `docs/use/images/window-refused-rate.jpg` (the guide's shows a refused
+  file's earlier wording, before 1.2.19). **Done when** in REAPER (VST3),
   GarageBand (the Audio Unit) and the Windows VST3 the sequence (load a valid filter, refuse a
   replacement, load a valid filter again) keeps the name and Choose Filter
   in place, says what is actually audible after the refusal and leaves no
@@ -766,7 +762,7 @@ finished since the last fold are still there
 
 - [x] **DIAG-32 — Keep errors through to the window, log and CLI.**
   11 December 2026, PR #608 ([diagnostics](docs/develop/plugin-diagnostics.md)).
-  The GarageBand check of the wording remains under AU-22.
+  The GarageBand check of the wording was AU-22's.
 - [x] **PLUG-92 — Remove the duplicated rules in the host layer.** 11
   December 2026, PR #607 ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
 - [x] **PLUG-93 — The windows' setting edits and labels written once.**

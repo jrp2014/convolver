@@ -340,8 +340,8 @@ Linux or an unsigned build:
    in the Convolver log.`; set it back and the echo returns. Then choose a
    filter for another rate in Convolver's window: the echo keeps playing,
    the badge stays Active, a note says `Could not load …` and a red box
-   gives the reason (`The filter is for 44100 Hz, and the host runs at 48000
-   Hz.`); the host's Status parameter reads `Load failed, previous filter
+   gives the reason (`filter.cfg cannot be used with this host: its sample
+   rate is 44100 Hz, not 48000 Hz.`); the host's Status parameter reads `Load failed, previous filter
    kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in
    the Convolver log.` until a filter loads. Record what the host itself
    displays, and copy the Convolver log into the report.

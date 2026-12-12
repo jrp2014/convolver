@@ -17,7 +17,7 @@ checks on the tag.
 > format on each architecture, on the files an installer installed, which
 > count for the ZIP whose files the installer installs byte for byte. The
 > logs stay with his release evidence. Audio results come from renders,
-> exports, meters and captures of the Mac's output; nobody listened.
+> meters and captures of the Mac's output; nobody listened.
 
 ### Files
 
@@ -51,8 +51,8 @@ byte, and `auval` passed.
   process; every render within −135.52 dB of `expected.wav`. The project
   saved with 1.2.7 reopened at −3 dB with its echo, the meter's peaks
   halving 0.3 s apart as before the upgrade. Auto (Estimated) set +0.8 dB
-  and the peaks rose with it, and bypass left the dry click alone and
-  brought the echo back. On a quick second change of the gain mode, the
+  and the peaks rose with it, bypass left the dry click alone, and
+  switching it off again brought the echo back. On a quick second change of the gain mode, the
   first read of the window through accessibility still gave the old value
   before it refreshed.
 - **REAPER 7.86, VST3, a list that follows the format (EDGE-1).** A list of
@@ -85,7 +85,7 @@ byte, and `auval` passed.
   ([AU-22](../../../TODO.md#plug-ins-vst3-lv2-and-au)).** The same echo,
   copied into a new folder in Downloads and chosen in the window, was
   refused; the badge stayed Active and the echo played on. The red box read
-  "filter.cfg: cannot read this file. The filter "filter.cfg" keeps
+  "filter.cfg: cannot read this file. The filter “filter.cfg” keeps
   playing." and suggested a copy in `Music/Convolver`; Technical details,
   under Failed load details, said: "The host runs plug-ins in Apple's Audio
   Unit hosting process, which macOS never lets read the Downloads folder,
