@@ -68,7 +68,7 @@ failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
-`native.journeys`,
+`native.journeys`, `native.try_examples`,
 `vst3.adapter` and `au.adapter` use it. To run a long case as a CTest test
 of its own, beside the others, pass the program's arguments through
 `select_cases()` in the same header: names run those cases, `--except` and
@@ -590,6 +590,14 @@ cases.
   accents, no path with a line break, nothing left beside the list after
   it is replaced, a list with Windows line ends, Clear Recent Filters, and no list
   with the log turned off.
+- `native.try_examples` (PLUG-45): the Try an Example lists the build
+  generates, loaded as the window loads them: the entry each plays at each
+  rate for one, two and six channels and for a mono input to stereo outputs
+  (Reservoir on stereo only, and refused elsewhere), a refusal at 192 kHz,
+  Identity's single sample of exactly 1 and Echo's exact taps, each whole
+  list's saved size within the 64 MiB state limit (half of it for all but
+  Reservoir), the menu table against the generator's `examples.json`, and
+  the submenu's entries.
 - `native.window_model`: what every system's window does (PLUG-34), from
   a typed report: the content for each status (tone, symbol, message,
   box, the fix's button with and without loading, no drop hint under the

@@ -138,6 +138,8 @@ if(fft_backend STREQUAL "PFFFT")
     list(APPEND au_fft_notices COMMAND "${CMAKE_COMMAND}" -E copy
         "${pffft_dir}/PFFFT.txt" "${au_licenses}/PFFFT.txt")
 endif()
+# PLUG-45: the Try an Example filters the window lists.
+convolver_try_examples_copy(convolver_au au_try_examples "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>")
 add_custom_command(TARGET convolver_au POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>/Resources/licenses"
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.txt"
@@ -147,6 +149,7 @@ add_custom_command(TARGET convolver_au POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy "${CONVOLVER_AU_SDK}/LICENSE.txt"
         "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>/Resources/licenses/AudioUnitSDK-LICENSE.txt"
     ${au_fft_notices}
+    ${au_try_examples}
     COMMAND codesign --force --sign - --timestamp=none "$<TARGET_BUNDLE_DIR:convolver_au>"
     VERBATIM)
 
