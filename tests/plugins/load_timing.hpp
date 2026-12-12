@@ -65,6 +65,7 @@
 #include <iosfwd>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace convolver::plugin_test::load_timing {
@@ -173,6 +174,9 @@ struct CallbackRecord {
     double returned = 0; // When the plug-in returned.
     double cpu = -1;     // The thread's CPU time in the call; -1 where not measured.
     bool ok = true;      // The call succeeded and did not throw.
+    // HOST-17: a task the test gave the audio thread (a reset) ran in this
+    // callback, just before the plug-in's audio call, and is timed with it.
+    bool task = false;
 };
 
 // What the audio thread saw in one phase, from its records. A callback is
@@ -190,6 +194,11 @@ struct Callbacks {
     double worst_wake = 0;                     // Seconds from due to the start, at worst.
     double longest = 0;      // Seconds from start to return (any hold-back included).
     double longest_call = 0; // Seconds in the plug-in.
+    // HOST-17: where the longest call was (an index into the records), its
+    // CPU time (-1 where not measured), and the callback that ran a task.
+    std::size_t longest_at = 0;
+    double longest_cpu = -1;
+    std::optional<std::size_t> task_at;
 };
 Callbacks summarise(const std::vector<CallbackRecord>&, double period);
 
@@ -208,7 +217,35 @@ struct Phase {
     std::vector<CallbackRecord> callbacks;
     std::size_t dropped = 0; // Callbacks beyond what the renderer could record.
     std::string error;       // The first exception a callback threw.
+    // PERF-16, for a load: the plug-in's own account of its stages, the
+    // load_time_sentence() its Convolver log line ended with ("Preparing it
+    // took 41.3 ms (checks …)"), when it logged one (VST3 and the Audio
+    // Unit, with CONVOLVER_LOG set; LV2 logs none for an accepted load), and
+    // that time in seconds. The rest of `held` is reading the file or state
+    // and logging.
+    std::string stages;
+    std::optional<double> prepared;
+    // PERF-16: seconds from the start of the load's call until the new
+    // filter was heard in full (heard_after()), when it can be told.
+    std::optional<double> heard;
 };
+
+// PERF-16: the "Preparing it took 41.3 ms (…)." sentence in `log`, the last
+// if there are several, and its total in seconds; empty and none when there
+// is none.
+std::pair<std::string, std::optional<double>> stages_in(const std::string& log);
+// PERF-16: how long after a load's call began (`begun`, in the run's seconds)
+// the filter it published was heard in full, at most: from the first
+// callback that entered after the call returned (`ended`; one entering
+// earlier may have taken it sooner), through the replacement's crossfade
+// (`crossfade` frames at zero Latency, which starts in that callback), to
+// the return of the callback in which it ends. None if the callbacks stop
+// first.
+std::optional<double> heard_after(const std::vector<CallbackRecord>&, double begun, double ended,
+                                  std::size_t block, std::size_t crossfade);
+// The replacement's crossfade at `rate`: 5.33 ms, 256 frames at 48 kHz
+// (crossfade_at_reference in portable/host_processor.cpp).
+std::size_t crossfade_frames(int rate);
 // Everything one run of an entry recorded, for its verdict and its report.
 struct RunRecord {
     std::string workload, entry;

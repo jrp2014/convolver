@@ -96,6 +96,18 @@ void lines_kept_and_left_out() {
             "news was not logged each time and line by line, or a repeat that was not the last "
             "line was left out");
     require(lines.empty() && lines.take().empty(), "take() left lines queued");
+    // PERF-16: a kept problem repeated with another preparation time is
+    // still a repeat; a different problem with the same time is not.
+    lines.add("Request 5: kept c.wav. Preparing it took 1.0 ms (checks 1.0 ms, gain figures "
+              "0.0 ms).");
+    lines.add("Request 6: kept c.wav. Preparing it took 2.5 ms (checks 2.5 ms, gain figures "
+              "0.0 ms).");
+    lines.add("Request 7: kept d.wav. Preparing it took 2.5 ms (checks 2.5 ms, gain figures "
+              "0.0 ms).");
+    const auto third = texts(lines.take());
+    require(third.size() == 2 && third[1].starts_with("Request 7: kept d.wav."),
+            "a problem repeated with another preparation time was logged again, or another "
+            "was left out");
 }
 
 // ROBUST-19: a line that cannot be built, because memory ran out or its
