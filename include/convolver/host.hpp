@@ -962,10 +962,8 @@ class HostFilter {
     // still playing from an earlier start, if any, whose fault signal is held
     // to match (failure_shown()).
     void fail_activation(std::string why, HostProcessor* playing = nullptr) noexcept;
-    // The same for the exception building the processor threw: its reason is
-    // the problem of the advice it carries, without its cause or fix, so no
-    // adapter picks that part; null, for one that is not a std::exception, a
-    // reason that says the processor could not be built.
+    // An exception's problem goes in the headline. Its cause, fix and note
+    // keep their own fields. A null pointer means no reason was available.
     void fail_activation(const std::exception* error, HostProcessor* playing = nullptr) noexcept;
     // DIAG-1: processing faults since the filter that plays was accepted or
     // the instance last started (activate()), whichever is later. host_status()

@@ -264,17 +264,23 @@ def bundle_version(bundle):
 def log_size():
     try:
         return LOG.stat().st_size
-    except OSError:
+    except FileNotFoundError:
         return 0
+    except OSError as error:
+        return f'(could not check the Convolver log before the run: {error})'
 
 
 def new_log_lines(start):
     """What the Convolver log gained during the run (all of it if it was
     emptied or rotated meanwhile)."""
+    if isinstance(start, str):
+        return start
     try:
         data = LOG.read_bytes()
-    except OSError:
+    except FileNotFoundError:
         return f'(no Convolver log at {LOG})'
+    except OSError as error:
+        return f'(could not read the Convolver log: {error})'
     if len(data) < start:
         start = 0
     return data[start:].decode('utf-8', errors='replace').strip() or '(nothing written)'

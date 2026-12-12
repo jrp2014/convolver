@@ -159,8 +159,11 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
     if (!out)
         return kAudioUnitErr_InvalidPropertyValue;
     // DIAG-1: hosts may not say that saving failed, so the log does.
-    const auto failed = [this](OSStatus status) noexcept {
-        this->log(save_failure_message);
+    const auto failed = [this](OSStatus status, const char* why) noexcept {
+        this->log([&] {
+            return std::string(save_failure_message) + " " + why + " (Audio Unit status " +
+                   std::to_string(status) + ").";
+        });
         return status;
     };
     cf_owned<CFMutableDataRef> data;
@@ -201,8 +204,10 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
         encode_host_state(
             view,
             std::span(reinterpret_cast<std::byte*>(CFDataGetMutableBytePtr(data.get())), size));
+    } catch (const std::exception& e) {
+        return failed(kAudioUnitErr_InvalidPropertyValue, e.what());
     } catch (...) {
-        return failed(kAudioUnitErr_InvalidPropertyValue);
+        return failed(kAudioUnitErr_InvalidPropertyValue, "Cannot encode the filter");
     }
     if (faults) {
         core_.write_log();
@@ -211,7 +216,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
     // AU-7: AUBase writes the parameter values (Gain, Mix and Latency, and
     // Status, which RestoreState ignores) under "data".
     if (const auto result = AUBase::SaveState(out); result != noErr)
-        return failed(result);
+        return failed(result, "Cannot save the Audio Unit parameters");
     // AUBase::SaveState creates a mutable dictionary.
     auto* dict = static_cast<CFMutableDictionaryRef>(const_cast<void*>(*out));
     CFDictionarySetValue(dict, state_key(), data.get());
@@ -221,7 +226,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
     if (!latency) {
         CFRelease(*out);
         *out = nullptr;
-        return failed(kAudioUnitErr_InvalidPropertyValue);
+        return failed(kAudioUnitErr_InvalidPropertyValue, "Cannot save Latency");
     }
     CFDictionarySetValue(dict, latency_key(), latency.get());
     // PLUG-53: the filter file's name, which the window shows while the

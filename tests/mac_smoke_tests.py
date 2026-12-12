@@ -41,6 +41,8 @@ PLUGIN_TEXTS = (
     'Choose File...',
     'Copy Diagnostics',
     'Auto (Estimated)',
+    'never lets read the ',
+    'Music/Convolver',
 )
 
 
@@ -104,23 +106,45 @@ class ScriptText(unittest.TestCase):
     def test_audio_fault_check_leaves_out_auval_only(self):
         # jrp's 1.2.7 run failed on 39 lines that auval's deliberate calls
         # make; a host's line, GarageBand's plug-in process included, still fails.
-        function = re.search(r'^no_audio_fault\(\) \{.*\}$', TEXT, re.MULTILINE).group(0)
+        function = re.search(r'^no_audio_fault\(\) \{.*?^\}$', TEXT, re.MULTILINE | re.DOTALL).group(0)
+        function = 'VERSION=1.2.7 COMMIT=abcdef1234567890\n' + function
         prefix = '2026-12-10 20:12:49 Convolver 1.2.7 '
         auval = prefix + 'Audio Unit #2 in auval (process 9334): Audio fault: more frames than its largest block.'
         cases = {
-            (auval,): 0,
+            (): 1,
+            (auval,): 1,
+            (auval, prefix.replace('1.2.7', '1.2.6') + 'VST3 #1 in REAPER (process 3): Filter loaded.'): 1,
+            (prefix.replace('1.2.7', '1.2.7+gabcdef123456') + 'VST3 #1 in REAPER (process 3): Filter loaded.',): 0,
+            (prefix.replace('1.2.7', '1.2.7+g111111111111') + 'VST3 #1 in REAPER (process 3): Filter loaded.',): 1,
+            ('no host here',): 1,
             (auval, prefix + 'VST3 #1 in REAPER (process 3): Filter loaded.'): 0,
             (auval, prefix + 'VST3 #1 in REAPER (process 3): Audio fault: no input.'): 1,
             (prefix + 'Audio Unit #1 in AUHostingServiceXPC_arrow (process 7): Audio fault: no output.',): 1,
         }
         with tempfile.TemporaryDirectory() as folder:
             log = pathlib.Path(folder) / 'convolver-log.txt'
+            missing = subprocess.run(['bash', '-c', f'{function}\nno_audio_fault "$1"', 'check', str(log)], check=False)
+            self.assertNotEqual(missing.returncode, 0)
             for lines, expected in cases.items():
                 log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
                 result = subprocess.run(
                     ['bash', '-c', f'{function}\nno_audio_fault "$1"', 'check', str(log)], check=False
                 )
                 self.assertEqual(result.returncode != 0, bool(expected), lines)
+
+    def test_failed_transcript_does_not_prevent_restoration(self):
+        functions = TEXT[TEXT.index('LOG_FAILED=0') : TEXT.index('pause() {')]
+        functions += re.search(r'^restore_arm\(\) \{.*?^\}', TEXT, re.MULTILINE | re.DOTALL).group(0)
+        stubs = """
+LOG=log VERSION=1 ARM_PKG=arm.pkg SYS_VST3=vst SYS_AU=au INTEL_INSTALLED=yes
+tee() { cat >/dev/null; return 1; }
+sudo() { echo "$1" >>calls; }
+reset_au_cache() { :; }
+restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED"
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(['bash', '-uc', functions + '\n' + stubs], cwd=folder, check=True)
+            self.assertEqual((pathlib.Path(folder) / 'calls').read_text().splitlines(), ['rm', 'installer'])
 
     def test_parts_run_in_the_order_the_header_gives(self):
         parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)

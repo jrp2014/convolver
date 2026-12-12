@@ -297,12 +297,16 @@ std::string hex(std::uint32_t n) {
 }
 } // namespace
 
-Advice preparation_message(const std::string& what) {
-    return {"the filter could not be prepared" + (what.empty() ? std::string() : ": " + what),
-            "Memory may have run out, or the filter is too long for this computer.",
-            "Close other projects or programs, then load the filter again; a shorter filter needs "
-            "less memory. If it keeps failing, copy the diagnostics and report it.",
-            {}};
+Advice preparation_message(Advice why) {
+    why.problem = "the filter could not be prepared" +
+                  (why.problem.empty() ? std::string() : ": " + why.problem);
+    if (why.cause.empty())
+        why.cause = "Memory may have run out, or the filter is too long for this computer.";
+    if (why.fix.empty())
+        why.fix =
+            "Close other projects or programs, then load the filter again. A shorter filter needs "
+            "less memory. If it keeps failing, copy the diagnostics and report it.";
+    return why;
 }
 
 // Built when the library loads, not at its first use: a failure recorded
@@ -1025,8 +1029,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             } catch (const SupersededRequest&) {
                 throw; // Abandoned: nothing recorded or changed.
             } catch (const std::exception& e) {
-                refuse(HostFailureKind::preparation,
-                       preparation_message(detail::advice_of(e).problem), request, carried);
+                refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
+                       request, carried);
             }
         }
     } catch (const Refused&) {
@@ -1184,8 +1188,15 @@ void HostFilter::fail_activation(const std::exception* error, HostProcessor* pla
     if (playing)
         playing->hold_fault_signal(failure_shown());
     try {
-        explain_activation(error ? detail::advice_of(*error).problem
-                                 : std::string("the processor could not be built."));
+        auto reason =
+            error ? detail::advice_of(*error) : Advice{"the processor could not be built."};
+        explain_activation(std::move(reason.problem));
+        auto& message = start_failure_->message;
+        if (!reason.cause.empty())
+            message.cause = std::move(reason.cause);
+        if (!reason.fix.empty())
+            message.fix = std::move(reason.fix);
+        message.note = std::move(reason.note);
     } catch (...) { // Out of memory for the reason: the record stands.
     }
 }
@@ -1232,9 +1243,7 @@ void HostFilter::explain_activation(std::string why) {
     auto& f = *start_failure_;
     Advice message{"the filter could not be started when the host started the plug-in" +
                        (why.empty() ? std::string() : ": " + why),
-                   why.empty() ? "Memory may have run out."
-                               : "Usually memory has run out; the words after the colon are the "
-                                 "reason given.",
+                   "Memory may have run out.",
                    "Close other projects or programs, then restart playback or load the filter "
                    "again. If it keeps failing, copy the diagnostics and report it.",
                    {}};

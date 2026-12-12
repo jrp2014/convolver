@@ -152,6 +152,14 @@ def failure_message_tests(d):
     """DIAG-1: each failure names the file or value and says what to change."""
     ir = d / 'msg-ir.wav'
     pcm(ir, [16384])
+    if os.name == 'posix':
+        directory = subprocess.run([EXE, '--inspect', d, '--syntax-only'], capture_output=True, text=True, check=False)
+        assert directory.returncode and '[unreadable]' in directory.stderr, directory
+        # Failure can surface only at the final flush of a short report.
+        for report in (['--compare', ir, ir], ['--validate', ir], ['--inspect', ir, '--json']):
+            with Path(os.devnull).open('rb') as sink:
+                result = subprocess.run([EXE, *report], stdout=sink, stderr=subprocess.PIPE, check=False)
+            assert result.returncode == 1 and b'cannot write the report' in result.stderr.lower(), result
     stereo_ir = d / 'msg-ir2.wav'
     pcm(stereo_ir, [16384, 16384], channels=2)
     good = d / 'msg-in.wav'

@@ -854,7 +854,12 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
             // Faults counted since run() asked are covered too.
             if (!p.stopping.load(std::memory_order_relaxed))
                 p.faults_reported.store(p.log_faults(), std::memory_order_relaxed);
+        } catch (const std::exception& e) {
+            p.log_error([&] {
+                return std::string("The LV2 worker could not report audio faults. ") + e.what();
+            });
         } catch (...) {
+            p.log_error("The LV2 worker could not report audio faults.");
         }
         p.fault_report_queued.store(false, std::memory_order_release);
         return LV2_WORKER_SUCCESS;
@@ -865,7 +870,12 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
             p.retire();
             if (!p.stopping.load(std::memory_order_relaxed))
                 apply_gain_mode(p);
+        } catch (const std::exception& e) {
+            p.log_error([&] {
+                return std::string("The LV2 worker could not apply Gain mode. ") + e.what();
+            });
         } catch (...) {
+            p.log_error("The LV2 worker could not apply Gain mode.");
         }
         // After `gain_mode_setting.settled`: a mode chosen meanwhile asks again.
         p.gain_mode_setting.queued.store(false, std::memory_order_release);
@@ -877,7 +887,11 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
             p.retire();
             if (!p.stopping.load(std::memory_order_relaxed))
                 apply_latency(p);
+        } catch (const std::exception& e) {
+            p.log_error(
+                [&] { return std::string("The LV2 worker could not apply Latency. ") + e.what(); });
         } catch (...) {
+            p.log_error("The LV2 worker could not apply Latency.");
         }
         // After `latency_setting.settled`: a Latency chosen meanwhile asks again.
         p.latency_setting.queued.store(false, std::memory_order_release);
@@ -1352,7 +1366,10 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
         const auto status = store(state, p.uris.state_key, bytes.data(), bytes.size(), p.uris.chunk,
                                   LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
         if (status != LV2_STATE_SUCCESS) {
-            p.log_error(save_failure_message); // DIAG-1: the host may not say so.
+            p.log_error([&] {
+                return std::string(save_failure_message) + " LV2 status " + std::to_string(status) +
+                       ".";
+            });
             return status;
         }
         embedded = true;
@@ -1362,11 +1379,25 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
         // Restore prefers the embedded copy above, so the filter is saved
         // even if this fails.
         const auto path = Paths(features).abstract(source);
-        return store(state, p.uris.filter_key, path.c_str(), path.size() + 1, p.uris.path,
-                     LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+        const auto path_status = store(state, p.uris.filter_key, path.c_str(), path.size() + 1,
+                                       p.uris.path, LV2_STATE_IS_POD | LV2_STATE_IS_PORTABLE);
+        if (path_status != LV2_STATE_SUCCESS)
+            p.log_error([&] {
+                return "The filter was embedded, but its path could not be saved. LV2 status " +
+                       std::to_string(path_status) + ".";
+            });
+        return path_status;
+    } catch (const std::exception& e) {
+        p.log_error([&] {
+            return std::string(embedded
+                                   ? "The filter was embedded, but its path could not be saved."
+                                   : save_failure_message) +
+                   " " + e.what();
+        });
+        return LV2_STATE_ERR_UNKNOWN;
     } catch (...) {
-        if (!embedded)
-            p.log_error(save_failure_message); // DIAG-1: the host may not say so.
+        p.log_error(embedded ? "The filter was embedded, but its path could not be saved."
+                             : save_failure_message);
         return LV2_STATE_ERR_UNKNOWN;
     }
 }

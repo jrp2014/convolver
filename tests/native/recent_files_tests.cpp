@@ -73,6 +73,15 @@ void run(const fs::path& dir) {
     require(forget_recent_files() && recent_files().empty(), "Clear Menu");
 
 #ifndef _WIN32 // Setting a variable empty removes it on Windows.
+    const auto list = recent_files_path();
+    fs::remove(list);
+    fs::create_symlink(list.filename(), list);
+    require(!remember_recent_file("/filters/test.cfg") && fs::is_symlink(list),
+            "overwrote an unreadable list");
+    fs::remove(list);
+    fs::create_directory_symlink(dir, list);
+    require(!remember_recent_file("/filters/next.cfg") && fs::is_symlink(list),
+            "replaced a list after a failed read");
     set_log_variable("");
     require(recent_files_path().empty() && recent_files().empty() &&
                 !remember_recent_file("/filters/a.cfg"),

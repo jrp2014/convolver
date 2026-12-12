@@ -10,7 +10,6 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -324,15 +323,16 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
                                                         "It is a folder, not a preset file.",
                                                         "Choose the .vstpreset file itself.",
                                                         {}});
-    std::ifstream file(path, std::ios::binary);
+    std::error_code read_error;
+    const auto file = detail::open_input_file(path, read_error);
     if (!file) {
-        auto cause = detail::open_failure_cause(path); // ROBUST-14
+        auto failure = detail::open_failure(path, read_error); // ROBUST-14, AU-22
         throw detail::AdvisedError<std::runtime_error>(
             {"cannot open " + name,
-             cause ? std::move(*cause) : "There is no file at that path.",
-             cause ? std::string(detail::permissions_fix)
-                   : "Check the name and folder (letter case counts on Linux and on "
-                     "case-sensitive macOS volumes).",
+             failure ? std::move(failure->cause) : "There is no file at that path.",
+             failure ? std::move(failure->fix)
+                     : "Check the name and folder (letter case counts on Linux and on "
+                       "case-sensitive macOS volumes).",
              {}});
     }
     // Read a regular file in one operation, and a pipe in pieces that double.
@@ -342,11 +342,12 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
             ? std::size_t{64 * 1024}
             : static_cast<std::size_t>(std::min<std::uintmax_t>(size, max_vst3_preset_file_bytes)) +
                   1;
-    const auto text = detail::bounded_read(file, max_vst3_preset_file_bytes, chunk, nullptr, true);
-    if (file.bad())
+    const auto text = detail::bounded_read(file.get(), read_error, max_vst3_preset_file_bytes,
+                                           chunk, nullptr, true);
+    if (read_error)
         throw detail::AdvisedError<std::runtime_error>(
             {"cannot read " + name,
-             "Reading the file failed part-way through.",
+             "Reading the file failed part-way through" + detail::system_detail(read_error) + ".",
              "Check the disk or network share it is on, then try again.",
              {}});
     if (text.size() > max_vst3_preset_file_bytes)
@@ -672,8 +673,7 @@ void PresetData::write(Format format, const std::filesystem::path& path,
     case Format::lv2: {
         const auto preset = lv2_text(*lv2_layout_, encoded_, name_);
         std::error_code error;
-        if (!detail::create_new_folder(path, error))
-            throw std::runtime_error("cannot create the LV2 preset folder");
+        detail::create_new_folder(path);
         try {
             detail::write_new_file(path / "manifest.ttl", bytes(preset.manifest));
             detail::write_new_file(path / "preset.ttl", bytes(preset.preset));

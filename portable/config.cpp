@@ -164,28 +164,30 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 } // namespace
 
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
-    std::ifstream file(path, std::ios::binary);
+    std::error_code read_error;
+    const auto file = open_input_file(path, read_error);
     if (!file) {
         // ROBUST-14: without throwing, so the error stays a ConfigurationError
         // that the loaders explain.
-        auto cause = open_failure_cause(path);
+        auto failure = open_failure(path, read_error);
         throw ConfigurationError(
             "unreadable", {path, 0, 0},
             {"cannot read this file",
-             cause ? std::move(*cause) : "There is no file at " + utf8_string(path) + ".",
-             cause ? std::string(permissions_fix)
-                   : "Check the name and folder (letter case counts on Linux and on "
-                     "case-sensitive macOS volumes).",
+             failure ? std::move(failure->cause) : "There is no file at " + utf8_string(path) + ".",
+             failure ? std::move(failure->fix)
+                     : "Check the name and folder (letter case counts on Linux and on "
+                       "case-sensitive macOS volumes).",
              {}});
     }
-    auto text = bounded_read(file, max_text_bytes, 64 * 1024,
+    auto text = bounded_read(file.get(), read_error, max_text_bytes, 64 * 1024,
                              stop_at_binary ? not_configuration_text : nullptr);
-    if (file.bad())
-        throw ConfigurationError("unreadable", {path, 0, 0},
-                                 {"reading this file failed",
-                                  "The system reported an error part way through the file.",
-                                  "Copy the file to a local disk and try again.",
-                                  {}});
+    if (read_error)
+        throw ConfigurationError(
+            "unreadable", {path, 0, 0},
+            {"reading this file failed",
+             "Reading stopped part way through the file" + system_detail(read_error) + ".",
+             "Copy the file to a local disk and try again.",
+             {}});
     return text;
 }
 
@@ -794,13 +796,26 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                 throw folder();
             std::error_code status_error;
             static_cast<void>(std::filesystem::status(resolved, status_error));
-            if (access_refused(status_error))
+            if (access_refused(status_error)) {
+                // AU-22: a folder Apple's Audio Unit hosting process never reads.
+                auto service = hosting_service_advice(resolved, system_reason(status_error));
                 throw ConfigurationError(
                     "unreadable-asset", path.ir.location,
                     {"IR file '" + path.ir.spelling + "' cannot be read: permission denied",
-                     "The system did not let this program look at " + where +
-                         " or a folder above it, so it cannot tell whether the file is there.",
-                     std::string(permissions_fix),
+                     service ? std::move(service->cause)
+                             : "The system did not let this program look at " + where +
+                                   " or a folder above it, so it cannot tell whether the file "
+                                   "is there" +
+                                   system_reason(status_error) + ".",
+                     service ? std::move(service->fix) : std::string(permissions_fix),
+                     {}});
+            }
+            if (status_error && status_error != std::errc::no_such_file_or_directory)
+                throw ConfigurationError(
+                    "unreadable-asset", path.ir.location,
+                    {"cannot check IR file '" + path.ir.spelling + "'",
+                     "The system could not check " + where + system_detail(status_error) + ".",
+                     "Check the path and the drive, then try again.",
                      {}});
             const auto owner = utf8_string(doc.source.filename());
             throw ConfigurationError(

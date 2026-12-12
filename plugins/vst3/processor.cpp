@@ -853,7 +853,10 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
             state = saved_state();
             if (host())
                 host()->collect();
+        } catch (const std::exception& e) {
+            log([&] { return std::string("Cannot prepare the project data. ") + e.what(); });
         } catch (...) {
+            log("Cannot prepare the project data.");
         }
     }
     // PERF-26 (jrp's review of 7bd024f): encoded and written outside the
@@ -862,9 +865,15 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
     if (saving_for_tests)
         saving_for_tests();
     try {
-        if (state)
+        if (state) {
             result = write_state(stream, state->view()) ? kResultOk : kResultFalse;
+            if (result != kResultOk)
+                log("The host did not accept the complete VST3 data stream.");
+        }
+    } catch (const std::exception& e) {
+        log([&] { return std::string("Cannot encode the VST3 state. ") + e.what(); });
     } catch (...) {
+        log("Cannot encode the VST3 state.");
     }
     if (result != kResultOk) // DIAG-1: the host may not say that saving failed.
         log(save_failure_message);

@@ -350,6 +350,19 @@ Contents: [direction](#direction) · [releases](#releases) ·
   any issues, rather than just giving empty or generic diagnostics". A
   simplification keeps or improves what the Status, the window and the log
   say.
+- **4 December 2026.** Group work into fewer, larger pull requests, since
+  each full CI run takes long, weighing the risk of what is grouped. See
+  [full CI runs](../develop/workflow.md#full-ci-runs).
+- **11 December 2026.** An external review's "heavy portable files" item
+  (`host.cpp`, `host.hpp`, `host_report.cpp`) is answered by removing
+  duplicated rules inside the files, not by splitting them: a split of
+  `host.hpp` or `host.cpp` needs a demonstrable improvement in dependency
+  boundaries, and a file's line count alone does not establish one (most of
+  `host.hpp` is comments). Such refactors keep audio, saved state and
+  diagnostic text unchanged; the Audio Unit's report codec stays, as its
+  property crosses as bytes. This confirms the 13 November 2026 decision.
+  jrp: "Simplify only, no split." See the
+  [implementation map](../develop/architecture.md#components-and-source-of-truth).
 
 ## Releases
 
@@ -1259,8 +1272,15 @@ Contents: [direction](#direction) · [releases](#releases) ·
   that keeps one is saved as versions 1 to 5, which 1.0 reads), at most 256
   entries, and each entry labelled with its file name, at most 255 bytes,
   without folders (the label part replaced on 10 December 2026, PLUG-91:
-  see the [change fragment](../../changes/PLUG-91.md) until it is folded). Which entry plays is never saved. See the
+  see the next entry). Which entry plays is never saved. See the
   [state format](../develop/plugin-state-format.md#host-state).
+- **10 December 2026.** A saved list entry's label keeps a file name that
+  no other entry shares as it is; when file names repeat, it saves just
+  enough of the parent folders to tell them apart, within the 255-byte
+  limit, so that `stereo/filter.cfg` and `crossover/filter.cfg` still tell
+  which filter plays after a project is reopened without its files. This
+  replaces the label part of the 7 December 2026 decision ("without
+  folders"). See the [state format](../develop/plugin-state-format.md#host-state).
 
 ## Configuration and sound
 
@@ -1631,6 +1651,11 @@ were recorded in the repository; this log is their first written record.
   Apple's attribution. The 1.0 candidate needs only a check that its
   packages hold the same dependencies. See
   [licences](../use/install.md#licences).
+- **11 December 2026.** jrp chose Selene, with `reaper_check.py`'s Lua
+  moved into files, to lint the REAPER and Ardour scripts in pre-commit,
+  over luacheck (which needs Lua and LuaRocks installed), moving the Lua
+  without a linter, or leaving it in Python strings. See
+  [lint checks](../../CONTRIBUTING.md#lint-checks).
 
 ## Documentation
 
@@ -1755,3 +1780,7 @@ were recorded in the repository; this log is their first written record.
   GitHub", with `install.md`'s macOS, Windows and Linux sections as the
   first check. See
   [the user-guide website](../develop/documentation.md#the-user-guide-website).
+- **10 December 2026.** jrp still approves and merges documentation-only pull
+  requests himself; they get light CI (Lint) once the author has checked that
+  the scripts in the changed documentation are still valid. See the
+  [verification table](../develop/workflow.md#verification-for-each-kind-of-change).

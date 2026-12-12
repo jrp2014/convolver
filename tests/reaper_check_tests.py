@@ -291,6 +291,16 @@ class LuaText(unittest.TestCase):
 
 
 class Records(unittest.TestCase):
+    def test_log_read_error_is_distinct_from_no_log(self):
+        with mock.patch.object(reaper_check, 'LOG') as log:
+            log.stat.side_effect = PermissionError('blocked')
+            self.assertIn('blocked', reaper_check.new_log_lines(reaper_check.log_size()))
+            log.read_bytes.assert_not_called()
+            log.read_bytes.side_effect = OSError('offline')
+            self.assertIn('offline', reaper_check.new_log_lines(0))
+            log.read_bytes.side_effect = FileNotFoundError()
+            self.assertIn('no Convolver log', reaper_check.new_log_lines(0))
+
     def test_lua_escapes_are_undone(self):
         results = reaper_check.parse_results('status\tNo filter.\\nLoad\\ta \\\\ preset\nempty\t\n')
         self.assertEqual(results, {'status': 'No filter.\nLoad\ta \\ preset', 'empty': ''})

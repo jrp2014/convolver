@@ -28,7 +28,7 @@ file's peak (-80 dB), or by two 16-bit steps (0.000061) if that is larger,
 which allows for rounding and 16-bit dither. When they differ, Convolver says
 whether the output is silent, shifted in time, shorter, louder or quieter, or
 inverted.
-Exit status: 0 the files match, 1 they differ or cannot be read, 2 invalid usage.
+Exit status: 0 the files match, 1 mismatch or read/write failure, 2 invalid usage.
 )";
 // 64 Mi samples (256 MiB) per file: over ten minutes of 48 kHz stereo. The
 // first pass reads both files a block at a time (PERF-39); only the
