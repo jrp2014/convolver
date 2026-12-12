@@ -150,7 +150,7 @@ uninstall_for_all_users() {
   local item found=""
   for item in "$SYS_VST3" "$SYS_AU" "$SYS_SUPPORT/uninstall.sh"; do
     [ -e "$item" ] || continue
-    [ -n "$found" ] || say "Convolver is also installed for all users, where hosts would find it as well as the copy this session installs in your own Library:"
+    [ -n "$found" ] || say "Convolver is also installed for all users. Hosts may load it instead of the copy this session installs in your own Library:"
     found=yes
     case "$item" in
       */uninstall.sh) say "  $SYS_SUPPORT (tools and examples)" ;;
@@ -160,15 +160,16 @@ uninstall_for_all_users() {
   [ -n "$found" ] || return 0
   say "Removing them needs an administrator, so sudo asks once for your Mac login password"
   say "(typing shows nothing). It runs the uninstaller in $SYS_SUPPORT, then removes any plug-in left."
-  run sudo -p "Mac login password, to remove Convolver from /Library: " /bin/sh -c \
+  if ! run sudo -p "Mac login password, to remove Convolver from /Library: " /bin/sh -c \
     'if [ -f "$1/uninstall.sh" ]; then /bin/sh "$1/uninstall.sh"; fi; rm -rf "$2" "$3"' \
-    uninstall-convolver "$SYS_SUPPORT" "$SYS_VST3" "$SYS_AU"
-  reset_au_cache
-  if [ -e "$SYS_VST3" ] || [ -e "$SYS_AU" ]; then
-    say "Could not remove Convolver from /Library. Remove it (sudo sh \"$SYS_SUPPORT/uninstall.sh\") and run the script again."
+    uninstall-convolver "$SYS_SUPPORT" "$SYS_VST3" "$SYS_AU" ||
+    [ -e "$SYS_VST3" ] || [ -e "$SYS_AU" ] || [ -e "$SYS_SUPPORT/uninstall.sh" ]; then
+    say "Could not remove Convolver from /Library. Remove it in Finder, or with"
+    say "sudo sh \"$SYS_SUPPORT/uninstall.sh\" if that file is there, and run the script again."
     return 1
   fi
-  [ ! -e "$SYS_SUPPORT" ] || say "Left $SYS_SUPPORT: it holds files the uninstaller did not install, which hosts never load."
+  reset_au_cache
+  [ ! -e "$SYS_SUPPORT" ] || say "Left $SYS_SUPPORT, which holds files no uninstaller removes; hosts never load them."
 }
 no_copies_for_all_users() { [ ! -e "$SYS_VST3" ] && [ ! -e "$SYS_AU" ]; }
 AUVAL_PID=""
@@ -180,11 +181,25 @@ stop_auval() {
   wait "$AUVAL_PID" 2>/dev/null
   AUVAL_PID=""
 }
-# Your own copy goes back in place of the one the session installed there,
-# which its installer can put back.
+# True when version $1 is newer than $2, by their first three numbers.
+newer_version() {
+  local IFS=. i
+  local -a a b
+  read -r -a a <<<"${1%%[!0-9.]*}"
+  read -r -a b <<<"${2%%[!0-9.]*}"
+  for i in 0 1 2; do
+    if [ "${a[i]:-0}" -gt "${b[i]:-0}" ]; then return 0; fi
+    if [ "${a[i]:-0}" -lt "${b[i]:-0}" ]; then return 1; fi
+  done
+  return 1
+}
+# Your own copy goes back in place of the one the session installed there
+# only if it is newer, or its version cannot be read: the session leaves the
+# candidate in ~/Library, and the next release's run parks it like your own
+# (HOST-19). An older copy stays parked, and the script says where.
 restore_parked() {
   [ -d "$PARKED" ] || return 0
-  local failed=0 bundle target
+  local failed=0 bundle target own session
   for bundle in "$PARKED"/*; do
     case "$bundle" in
       *.vst3) target="$USER_VST3_DIR/${bundle##*/}" ;;
@@ -192,7 +207,13 @@ restore_parked() {
       *) continue ;;
     esac
     if [ -e "$target" ]; then
-      say "Your own $target ($(version_of "$bundle")) goes back in place of the session's ($(version_of "$target"))."
+      own=$(version_of "$bundle")
+      session=$(version_of "$target")
+      if [ "$own" != none ] && ! newer_version "$own" "$session"; then
+        say "Kept the session's $target ($session): your own copy ($own) is no newer. It stays in $PARKED; delete it when you like."
+        continue
+      fi
+      say "Your own $target ($own) goes back in place of the session's ($session)."
       if ! run rm -rf "$target"; then
         failed=1
         continue
