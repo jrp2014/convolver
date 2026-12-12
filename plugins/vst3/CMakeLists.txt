@@ -225,6 +225,10 @@ if(CONVOLVER_BUILD_TESTS)
             COMPILE_DEFINITIONS "${vst3_view_classes}"
             INCLUDE_DIRECTORIES "${mac_editor}")
         target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting)
+        # PLUG-45: the Try an Example filters, to list and load.
+        target_compile_definitions(convolver_vst3_editor_tests PRIVATE
+            "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
+        add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     elseif(WIN32)
@@ -234,6 +238,10 @@ if(CONVOLVER_BUILD_TESTS)
         convolver_vst3_test_program(convolver_vst3_editor_tests
             "${PROJECT_SOURCE_DIR}/tests/vst3/editor_win_tests.cpp")
         target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting gdi32 user32)
+        # PLUG-45: the Try an Example filters, to list and load.
+        target_compile_definitions(convolver_vst3_editor_tests PRIVATE
+            "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
+        add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
             "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
@@ -458,9 +466,16 @@ get_target_property(vst3_bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
 if(APPLE)
     set(vst3_bundle "$<TARGET_BUNDLE_DIR:convolver_vst3>")
 endif()
+# PLUG-45: the Try an Example filters, where the window has the menu that
+# lists them (macOS and Windows), before the bundle is signed.
+set(vst3_try_examples)
+if(APPLE OR WIN32)
+    convolver_try_examples_copy(convolver_vst3 vst3_try_examples "${vst3_bundle}/Contents")
+endif()
 add_custom_command(TARGET convolver_vst3 POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt"
         "${vst3_bundle}/Contents/Resources/NOTICE.txt"
+    ${vst3_try_examples}
     VERBATIM)
 # Preview candidates keep the plug-in's debugging symbols outside the bundle
 # (CONVOLVER_DEBUG_SYMBOLS), before the bundle is signed below.

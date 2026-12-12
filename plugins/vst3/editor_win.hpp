@@ -43,13 +43,15 @@ inline constexpr int setting_stride = 10;
 // PLUG-50: the Choose Filter menu's commands, which the window also takes
 // as WM_COMMAND (so a test need not open the menu): Choose File…, Reload,
 // Auto-Reload While Window Is Open (ticked by default), Clear Recent Filters, and the
-// recent files from menu_recent_first in the menu's order.
+// recent files from menu_recent_first in the menu's order. PLUG-45: the
+// Try an Example submenu's examples from menu_example_first, in its order.
 enum MenuCommand : int {
     menu_choose = 990,
     menu_reload,
     menu_watch,
     menu_clear_recent,
     menu_recent_first = 1000,
+    menu_example_first = 1100,
 };
 
 // Timers: the report twice a second while the window is on screen, and the

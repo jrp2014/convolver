@@ -423,6 +423,31 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
     return entries;
 }
 
+std::vector<RecentEntry> try_entries(const std::filesystem::path& folder) {
+    std::vector<RecentEntry> entries;
+    if (folder.empty())
+        return entries;
+    for (const auto& example : try_examples) {
+        const auto path = folder / detail::utf8_path(example.file);
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error))
+            continue;
+        entries.push_back(
+            {std::string(example.name) + " — " + example.description, detail::utf8_string(path)});
+    }
+    return entries;
+}
+
+bool is_try_example(const std::string& path, const std::filesystem::path& folder) {
+    if (path.empty() || folder.empty())
+        return false;
+    const auto chosen = detail::utf8_path(path);
+    for (const auto& example : try_examples)
+        if (chosen == folder / detail::utf8_path(example.file))
+            return true;
+    return false;
+}
+
 void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
     path_ = std::move(path);
     if (files == files_)
