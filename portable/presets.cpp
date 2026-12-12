@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -358,7 +359,7 @@ Vst3PresetFile read_vst3_preset_file(const std::filesystem::path& path) {
         if (!read_error)
             check_vst3_header(std::as_bytes(std::span(text)));
     }
-    if (!read_error) {
+    if (!read_error && !std::feof(file.get())) {
         const auto chunk = sized ? static_cast<std::size_t>(size) + 1 : std::size_t{64 * 1024};
         text = detail::bounded_read(file.get(), read_error, max_vst3_preset_file_bytes, chunk,
                                     nullptr, true, std::move(text));
