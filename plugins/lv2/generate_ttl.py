@@ -225,7 +225,7 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:symbol "gain_mode" ;
 \t\tlv2:name "Gain mode" ;
 \t\trdfs:comment "Which gain plays: Manual plays Gain; Estimated and Clip-safe play the filter's own figure." ;
-\t\tlv2:portProperty lv2:integer , lv2:enumeration , pprops:notAutomatic , pprops:expensive ;
+\t\tlv2:portProperty lv2:integer , lv2:enumeration , pprops:notAutomatic ;
 \t\tlv2:default {GAIN_MODES[0][0]} ;
 \t\tlv2:minimum {GAIN_MODES[0][0]} ;
 \t\tlv2:maximum {GAIN_MODES[-1][0]} ;
@@ -272,7 +272,8 @@ def plugin(base, layout, vendor, version):
 \tlv2:minorVersion {minor} ;
 \tlv2:microVersion {micro} ;
 \tlv2:requiredFeature urid:map ;
-\tlv2:optionalFeature lv2:hardRTCapable , log:log , opts:options , work:schedule ;
+\tlv2:optionalFeature lv2:hardRTCapable , log:log , opts:options , state:freePath , state:mapPath ,
+\t\twork:schedule ;
 \topts:supportedOption bufsz:maxBlockLength ;
 \tlv2:extensionData state:interface , work:interface ;
 \tpatch:writable <{base}{FILTER}> ;

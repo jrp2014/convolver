@@ -20,6 +20,12 @@
 namespace convolver::detail {
 enum class FilterLayout; // config_parse.hpp
 // One open filter file, read once from the start.
+// ROBUST-21: a frame count a file declares, as std::size_t; the largest
+// size_t for one a 32-bit build cannot hold, so the limit on decoded samples
+// still refuses the file before anything is read or reserved.
+constexpr std::size_t declared_count(std::uint64_t frames) noexcept {
+    return frames > SIZE_MAX ? SIZE_MAX : static_cast<std::size_t>(frames);
+}
 class SoundFile {
   public:
     virtual ~SoundFile() = default;

@@ -1357,6 +1357,24 @@ void wave64_tests(const fs::path& dir) {
         reader.close();
         rejects([&] { reader.read(got); });
     }
+    // ROBUST-21: a file cut short after it was opened, on a whole frame (as
+    // while a program writes or replaces it), is refused, not read as
+    // shorter. 64-bit samples, so the audio chunk needs no padding. POSIX
+    // only: Windows may not shorten a file that is open.
+#ifndef _WIN32
+    {
+        const auto cut = dir / "float64-cut-later.w64";
+        convolver::test::extensible_wave64(cut, 1, 3, 64,
+                                           convolver::test::wave64_samples({1, .5, .25, .125}, 64));
+        AudioReader reader(cut);
+        fs::resize_file(cut, fs::file_size(cut) - 16);
+        std::vector<float> got(8);
+        const auto why = message([&] { reader.read(got); });
+        require(why.find("its audio ends before the length its header records") !=
+                    std::string::npos,
+                "a Wave64 file cut short after opening is read as shorter: " + why);
+    }
+#endif
 #ifndef _WIN32
     // Through a pipe the header cannot be looked at first: a Wave64 file
     // that libsndfile reports as integer PCM is refused, as an extensible

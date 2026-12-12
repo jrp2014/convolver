@@ -432,6 +432,7 @@ class Effect final : public ausdk::AUBase {
         refused_format,
         refused_bus,
         refused_incomplete,
+        refused_buffer_size, // ROBUST-21: a buffer short of the frames, or interleaved.
     };
     std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
@@ -464,6 +465,11 @@ class Effect final : public ausdk::AUBase {
     // frames); 0 while a processor plays, whose tail is at the host's rate.
     std::atomic<HostTail> tail_{};
     static_assert(std::atomic<HostTail>::is_always_lock_free);
+    // ROBUST-21: the output's sample rate, for what reads it without the
+    // control lock (GetLatency, GetTailTime, a Latency value's name) while
+    // the host may set the format (AUBase stores it unguarded). Written by
+    // ChangeStreamFormat; AUBase's default until then.
+    std::atomic<double> host_rate_{kAUDefaultSampleRate};
     // PLUG-10, under the control lock: the Gain mode the queue last applied and
     // logged. The parameter is the mode Render plays, so this record says
     // whether the queue has caught up with it (PLUG-89: LV2 keeps the same

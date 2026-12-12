@@ -184,6 +184,10 @@ class HostProcessor::Reclaimer {
             return;
 #else
         std::unique_lock lock(mutex_);
+        // ROBUST-21: a processor's leave() may be joining the thread outside
+        // the lock (stop()); the library may not go until it has ended.
+        closed_ = true;
+        joined_.wait(lock, [this] { return !joining_; });
 #endif
         closed_ = true;
         std::vector<Impl*>().swap(watched_);
@@ -213,21 +217,25 @@ class HostProcessor::Reclaimer {
         stopping_ = true;
         wake_.notify_one();
         auto worker = std::move(worker_);
+        joining_ = true;
         lock.unlock();
         worker.join();
         lock.lock();
+        joining_ = false;
+        joined_.notify_all();
         stopping_ = false;
         // A processor built meanwhile may have asked for it.
         if (!watched_.empty() && !closed_)
             start();
     }
     std::mutex mutex_;
-    std::condition_variable wake_;
+    std::condition_variable wake_, joined_;
     std::vector<Impl*> watched_;
     std::size_t living_ = 0;
     // The thread has work or is waking for it; once nothing is watched it
     // returns, so the last processor to go seldom has to wait for it.
     bool stopping_ = false, running_ = false, closed_ = false;
+    bool joining_ = false; // stop() waits for the thread outside the lock.
     std::thread worker_;
 };
 struct HostProcessor::Impl {

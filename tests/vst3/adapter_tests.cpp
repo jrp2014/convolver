@@ -2211,6 +2211,24 @@ void settings_parameters() {
                         c.getParamNormalized(id) == before,
                     "a value that is not a number is refused");
         }
+        // ROBUST-21: an infinite value is no normalized value either: read
+        // as the default, refused, and never handed to std::lround.
+        const auto inf = std::numeric_limits<ParamValue>::infinity();
+        for (const ParamID id : {gain_id, mix_id, latency_id, gain_mode_id, bypass_id, status_id}) {
+            require(text(id, inf) == text(id, nan) && text(id, -inf) == text(id, nan) &&
+                        c.plainParamToNormalized(id, inf) == c.plainParamToNormalized(id, nan),
+                    "an infinite value reads and converts as the default");
+            if (id == status_id)
+                continue;
+            const auto before = c.getParamNormalized(id);
+            require(c.setParamNormalized(id, inf) == kInvalidArgument &&
+                        c.setParamNormalized(id, -inf) == kInvalidArgument &&
+                        c.getParamNormalized(id) == before,
+                    "an infinite value is refused");
+        }
+        require(status_index(inf) == status_index(1) && status_index(-inf) == 0 &&
+                    status_index(nan) == 0,
+                "a Status value out of range is the nearest end");
     }
     // PLUG-44: Latency's text names the time once the host's rate is known,
     // so typed text is read by the frames that start it; only a value in the
@@ -4610,6 +4628,32 @@ void saved_filter_name() {
         report = reopened.c.report();
         require(shown(report).filter_name == "Saved filter (no name)",
                 "a saved name shown for another filter");
+    }
+    {
+        // ROBUST-21: a stream whose last read brings the bytes left and
+        // reports the end of the stream (kResultFalse) still gives the name,
+        // as transfer() reads the processor's state.
+        struct Ending : MemoryStream {
+            tresult PLUGIN_API read(void* buffer, int32 bytes, int32* got) override {
+                int64 at = 0;
+                tell(&at);
+                const auto result = MemoryStream::read(buffer, bytes, got);
+                return result == kResultOk && at + bytes >= getSize() ? kResultFalse : result;
+            }
+        } ending;
+        controller.seek(0, IBStream::kIBSeekSet, nullptr);
+        std::vector<char> copy(static_cast<std::size_t>(controller.getSize()));
+        int32 read = 0;
+        controller.read(copy.data(), static_cast<int32>(copy.size()), &read);
+        ending.write(copy.data(), read, nullptr);
+        ending.seek(0, IBStream::kIBSeekSet, nullptr);
+        NamedInstance reopened;
+        component.seek(0, IBStream::kIBSeekSet, nullptr);
+        require(reopened.p.setState(&component) == kResultOk &&
+                    reopened.c.setState(&ending) == kResultOk,
+                "reopen with a stream that ends on its last read");
+        require(shown(reopened.c.report()).filter_name == "room.wav",
+                "the name was lost from a stream that ends on its last read");
     }
     // A refused preset (jrp's v0.12.8 REAPER check): the host sends its
     // controller state too, which names a filter that never played. The
