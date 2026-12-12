@@ -1395,6 +1395,11 @@ class HostProcessor {
     // value is read on its own, so a snapshot taken during a call may hold
     // part of it.
     HostMeters meters() const;
+    // PLUG-10, any thread, without locking or allocating (LV2's meter ports,
+    // written in run()): the loudest output's level now, and the samples
+    // over full scale on every output since the reset.
+    float output_level() const noexcept;
+    std::uint64_t output_overs() const noexcept;
     // PLUG-10, any thread, without locking or allocating: the peaks, the
     // counts of samples over full scale and the frames start afresh (the
     // window's Reset; HostFilter::load() after an accepted load). The level

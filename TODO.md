@@ -243,10 +243,6 @@ headers over `HostProcessor`, following the
 [shared adapter contract](docs/develop/plugin-contract.md). Shared work,
 done once for all three formats:
 
-- [ ] **PLUG-10 — Meters.** The output peak and a clipped-sample count,
-  kept as audio-thread counters and shown in each window and in Copy
-  Diagnostics. **Done when** each format shows them since the last filter
-  change, with an oracle-backed test and nothing new allocating or locking.
 - [ ] **PLUG-11 — FFT planning in FFTW-built plug-ins (optional).** A Quick
   or Measured planning choice, only in plug-ins built with FFTW, applied
   while preparing. **Worth doing when** a workload needs it: with estimate

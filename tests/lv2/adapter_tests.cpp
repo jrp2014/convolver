@@ -303,6 +303,19 @@ void bundle(host::World& world) {
                   uri + ": " + name + " is control input " + std::to_string(index) +
                       " with PLUG-10's range and default");
         }
+        // PLUG-10: the meters, control outputs after the settings.
+        for (const auto& [index, name, low, high] :
+             {std::tuple{lv2::output_peak_port(ni, no), "output_peak",
+                         static_cast<double>(lv2::meter_floor_db),
+                         static_cast<double>(lv2::meter_ceiling_db)},
+              std::tuple{lv2::overs_port(ni, no), "overs", 0.0,
+                         static_cast<double>(lv2::most_overs)}}) {
+            const auto r = range(index);
+            check(symbol(index) == name && lilv_port_is_a(p, port(index), control) &&
+                      lilv_port_is_a(p, port(index), output) && r[1] == low && r[2] == high,
+                  uri + ": " + name + " is control output " + std::to_string(index) +
+                      " with its range");
+        }
         {
             LilvScalePoints* choices =
                 lilv_port_get_scale_points(p, port(lv2::latency_frames_port(ni, no)));
@@ -2332,12 +2345,19 @@ void settings_ports(host::World& world, const fs::path& work) {
         settle(*p);
         check(close_to(play_constant(*p, 4096).back(), .5),
               "settings: the defaults play as before");
+        // PLUG-10: the meter ports follow what the outputs play.
+        check(std::abs(p->output_peak - 20 * std::log10(.5f)) < .01f && p->overs == 0,
+              "meters: the output peak " + std::to_string(p->output_peak) + " dBFS, " +
+                  std::to_string(p->overs) + " over full scale");
         p->gain = -6;
         check(close_to(play_constant(*p, 4096).back(), .5 * from_db(-6)),
               "settings: Gain -6 dB scales the filtered signal");
         p->gain = 1000;
         check(close_to(play_constant(*p, 4096).back(), .5 * from_db(max_gain_db)),
               "settings: Gain above its range plays at " + std::to_string(max_gain_db) + " dB");
+        check(p->output_peak > 17.9f && p->overs > 0,
+              "meters: a loud output's peak " + std::to_string(p->output_peak) + " dBFS, " +
+                  std::to_string(p->overs) + " over full scale");
         p->gain = 0;
         p->mix = 0;
         check(close_to(play_constant(*p, 4096).back(), 1), "settings: Mix 0% plays the input");

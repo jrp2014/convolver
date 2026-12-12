@@ -224,12 +224,16 @@ format.
   transport, which `decode_report()` reads back whole or not at all
   (PLUG-39 step 5: one codec, so no window parses text lines back),
   `report_text()` gives it as plain text, and `diagnostics_text()` adds
+  the output meters (`meters_text()`, PLUG-10, below) and
   this instance's recent log lines (`host_log_recent()`, at most the last
   64 KiB of the file). Built on the control side; reading the log happens
   only when diagnostics are asked for. Audio Unit (AU-6): global custom
   properties 64000 (`encode_report()`'s bytes as a `CFData`) and 64001
   (the diagnostics text as a `CFString`), read-only, values released by the
-  caller, with a property-change notification for 64000 wherever the Status
+  caller, and for the window's Output section (PLUG-10) 64004
+  (`encode_meters()`'s bytes as a `CFData`, empty while no processor plays;
+  an error while a load or Latency change holds the unit) and 64005
+  (write-only: Reset Peaks), with a property-change notification for 64000 wherever the Status
   parameter's event is sent. They are internal between the unit and its own
   window, which ship together, so they are not permanent identities.
   Audio Unit listeners (AU-17): the unit's own notifications of the
@@ -425,6 +429,29 @@ format.
   generation 0, never answered; one at a time, and only for faults no
   report covered yet), whose `work()` logs through `log:log`; without
   a worker, the next save, restore, activation or deactivation does.
+
+- **Output meters** (PLUG-10). `HostProcessor::process()` measures each
+  output on the samples it writes, bypass and Mix included: the largest
+  magnitude since the meters were reset (the peak hold), the samples whose
+  magnitude is above 1 (over full scale), and a level that falls by
+  `output_meter_fall_db` (20 dB) a second, as a peak meter does. The audio
+  thread raises lock-free atomics (a peak by compare-and-swap, a count by
+  `fetch_add`), so `reset_meters()` can zero them from any thread without a
+  lock; nothing allocates (`native.host` `output_meters`, which also
+  compares the peaks and counts with the double-precision oracle).
+  `meters()` reads them on the control side; `output_level()` and
+  `output_overs()` give LV2's ports their totals on the audio thread. An
+  accepted `HostFilter::load()` resets them with the fault baseline, and a
+  new processor (a host start, a new Latency) starts at zero. The window
+  reads them at each refresh, apart from the report, which seldom changes:
+  `view::OutputMeterReader` words them for both windows and takes a frame
+  count that has not moved since its last read as a host no longer calling
+  the plug-in, which then shows no audio now. VST3's controller reads them
+  through the processor (`ProcessorLink::meters()`, `reset_meters()`), the
+  Audio Unit's window through properties 64004 and 64005, and Copy
+  Diagnostics lists every output (`meters_text()`). LV2 writes the loudest
+  level in dBFS and the total over full scale to its `output_peak` and
+  `overs` ports at every `run()` (jrp, 11 December 2026).
 
 LV2 keeps its own routes (the `status` port, whose values are Active, No
 filter, Load failed, Loading and Audio fault, and `log:log`) and does not write

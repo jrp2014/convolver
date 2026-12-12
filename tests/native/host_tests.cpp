@@ -3563,6 +3563,14 @@ template <class T> void output_meters() {
         require(m.outputs[0].overs > 0 && m.outputs[1].overs == 0 &&
                     m.outputs[2] == HostOutputMeter{},
                 "overs only where the output went over");
+        // LV2's ports read the totals on the audio thread.
+        audio_thread = true;
+        const auto level = host.output_level();
+        const auto overs = host.output_overs();
+        audio_thread = false;
+        require(level == std::max(m.outputs[0].level, m.outputs[1].level) &&
+                    overs == m.outputs[0].overs,
+                "the loudest level and the total over full scale");
         // The level now has been falling through the silence since the tail.
         require(m.outputs[0].level > 0 && m.outputs[0].level < m.outputs[0].peak,
                 "the level falls after the audio stops");

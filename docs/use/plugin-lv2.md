@@ -45,7 +45,13 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 | then | `gain` | Control input | Gain, −100 to +24 dB (default 0) |
 | then | `mix` | Control input | Mix, 0 to 100% (default 100) |
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
-| last | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
+| then | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
+| then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second; −100 for silence, at most +24 |
+| last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+
+The LV2 plug-in has no window, so its two meter ports take the place of the
+other formats' [Output section](plugin-window.md#what-the-window-shows):
+hosts such as Ardour and Carla show output ports as meters or numbers.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. It also shows for a kept filter that does not

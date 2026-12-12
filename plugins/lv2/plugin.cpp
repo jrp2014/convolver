@@ -178,6 +178,8 @@ struct Instance {
     const float* mix_in = nullptr;       // Percent.
     const float* latency_in = nullptr;   // Frames.
     const float* gain_mode_in = nullptr; // PLUG-10: a GainMode.
+    float* output_peak = nullptr;        // PLUG-10: the meters.
+    float* overs = nullptr;
     std::array<const float*, max_channels> in{};
     std::array<float*, max_channels> out{};
     const LV2_Atom_Sequence* control_in = nullptr;
@@ -541,6 +543,10 @@ void connect_port(LV2_Handle handle, std::uint32_t port, void* data) {
         p.latency_in = static_cast<const float*>(data);
     else if (port == gain_mode_port(ni, no))
         p.gain_mode_in = static_cast<const float*>(data);
+    else if (port == output_peak_port(ni, no))
+        p.output_peak = static_cast<float*>(data);
+    else if (port == overs_port(ni, no))
+        p.overs = static_cast<float*>(data);
 }
 
 // LV2-7: the settings ports' values, kept for the next processor. Called by
@@ -1199,6 +1205,15 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     // After processing, so a fault in this call shows at once.
     if (p.status)
         *p.status = static_cast<float>(shown_status(p));
+    // PLUG-10: the meters, from atomics the processor wrote (no allocation).
+    if (p.output_peak) {
+        const float level = host ? host->output_level() : 0.f;
+        *p.output_peak = level > 0
+                             ? std::clamp(20 * std::log10(level), meter_floor_db, meter_ceiling_db)
+                             : meter_floor_db;
+    }
+    if (p.overs)
+        *p.overs = host ? std::min(static_cast<float>(host->output_overs()), most_overs) : 0.f;
     report_faults(p);
     write_notification(p);
     p.playing = nullptr; // `held` lets it go now.

@@ -1077,6 +1077,19 @@ HostMeters HostProcessor::meters() const {
     m.sample_rate = impl_->rate;
     return m;
 }
+float HostProcessor::output_level() const noexcept {
+    float loudest = 0;
+    for (std::size_t c = 0; c < impl_->outputs; ++c)
+        loudest = std::max(
+            loudest, std::bit_cast<float>(impl_->meters[c].level.load(std::memory_order_relaxed)));
+    return loudest;
+}
+std::uint64_t HostProcessor::output_overs() const noexcept {
+    std::uint64_t overs = 0;
+    for (std::size_t c = 0; c < impl_->outputs; ++c)
+        overs += impl_->meters[c].overs.load(std::memory_order_relaxed);
+    return overs;
+}
 void HostProcessor::reset_meters() noexcept {
     for (std::size_t c = 0; c < impl_->outputs; ++c) {
         impl_->meters[c].peak.store(0, std::memory_order_relaxed);
