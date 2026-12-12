@@ -922,7 +922,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         report_ ? report_() : std::optional<convolver::HostReport>();
     std::optional<WindowContent> changed;
     if (!shown_ || report != read_) {
-        changed = window_content(report ? &*report : nullptr, loader_ != nil);
+        // PLUG-94: the note names Try an Example only when the menu lists it.
+        changed = window_content(report ? &*report : nullptr, loader_ != nil,
+                                 !try_entries([self examplesFolderPath]).empty());
     }
     // The settings first, so the Mix note is in place when the window fits.
     [self readSettings:changed ? *changed : *shown_];
@@ -1015,7 +1017,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
     _logButton.enabled = logPath_.length > 0;
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps,
+                  [self examplesFolderPath]);
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
     NSString* reload = ns(reload_title(watch_.path()));

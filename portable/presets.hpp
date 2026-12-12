@@ -100,6 +100,10 @@ struct ChannelLimit : std::invalid_argument {
 // message otherwise (channel limits, as ChannelLimit; LV2 layouts, preset
 // names, the saved state's size).
 void check_writable(Format, const HostState&, std::string_view name);
+// The part of check_writable about the name AU and LV2 presets are listed
+// by, which needs no filter: convolver-preset checks it before reading one,
+// as a command-line mistake (DIAG-35). Nothing to check for a .vstpreset.
+void check_listed_name(Format, std::string_view name);
 // PERF-28: one state to write as presets in several formats, checked once
 // for each format (check_writable, which throws as it does) and encoded
 // once, before any file is created; every container then holds the same

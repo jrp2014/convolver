@@ -452,6 +452,12 @@ void window() {
     require(handler.dirty == tried + 1 && [shown.statusField.stringValue isEqualToString:@"Active"],
             "Echo not loaded: " + text(shown.explanationView.string));
     require(convolver::recent_files() == recent, "an example joined Recent Filters");
+    // PLUG-94: the bundled list never changes, so it is neither watched nor
+    // reloaded.
+    require(!shown.reloadItem.enabled && !shown.watchItem.enabled &&
+                [shown.reloadItem.title isEqualToString:@"Reload"] &&
+                shown.watchNoteField.stringValue.length == 0,
+            "an example is watched: " + text(shown.watchNoteField.stringValue));
     std::filesystem::remove_all(folder);
 
     // Copy Diagnostics puts the report and the log lines on the pasteboard.

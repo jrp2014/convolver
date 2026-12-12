@@ -16,9 +16,10 @@ Convolver applies that response continuously to every input sample.
 | Use Convolver: filter files, use the plug-ins, or filter everything Windows or Linux plays | [Using Convolver](use/README.md) |
 | Filter my first file | [Your first filter](use/first-filter.md) |
 | Hear the plug-in in a host | [Install](use/install.md), then [your first sound in a host](use/first-sound-in-a-host.md) |
-| Write a filter configuration | [Configuration files](use/configuration.md) |
+| Write a filter configuration | [Configuration files](use/configuration.md), [configuration examples](use/configuration-examples.md) |
 | Use a configuration from Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](use/other-programs.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](use/free-impulse-responses.md) |
+| Share filters I made or recorded with other people | [Publish filters for Convolver](use/publish-filters.md) |
 | Fix a filter that does not load or play | [Troubleshooting](use/troubleshooting.md) |
 | Report a problem or give feedback | [Report a problem](use/report-a-problem.md) |
 | Filter the audio of a video with FFmpeg | [FFmpeg pipe example](use/command-line.md#with-ffmpeg); a built-in filter was [planned](project/plans/2026-10-21-ffmpeg-filter.md) and is parked |
@@ -47,6 +48,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | --- | --- | --- |
 | [Using Convolver](use/README.md) | How-to | Choosing how to run it; the tools in a package |
 | [Concepts](use/concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
+| [How Convolver processes audio](use/processing.md) | Background | Partitioned convolution, latency and processor time, precision, cost and how to lower it, measuring it, sample rates and clocks |
 | [Your first filter](use/first-filter.md) | Tutorial | The bundled examples with the command-line tool |
 | [Your first sound in a host](use/first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
 | [Check a stereo filter in a host](use/check-a-stereo-filter.md) | Tutorial | Download to checked host render: checksum, install, render, `--compare`, save and reopen, a preset that does not fit |
@@ -59,7 +61,9 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Equalizer APO export](use/equalizer-apo.md) | How-to | `convolver-equalizer-apo`: system-wide filtering on Windows, how a filter is chosen, installation and troubleshooting |
 | [System-wide filtering with PipeWire](use/pipewire.md) | How-to | The LV2 plug-in in PipeWire's `filter-chain` on Linux: the PipeWire version it needs, the configuration, a filter per rate, what it adds over PipeWire's own convolver |
 | [Other programs](use/other-programs.md) | How-to | Path portability, what other programs read, configurations from the old Windows Convolver |
+| [Configuration examples](use/configuration-examples.md) | How-to | A unit filter, swapping, polarity, time alignment, mono and mid/side mixes, gains above 1, a 2.1 subwoofer feed, a 2 × 2 matrix |
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
+| [Publish filters for Convolver](use/publish-filters.md) | How-to | Packaging a filter collection for other people: a list for every rate, ASCII relative paths, the size limit, `--validate` with `portable-paths`, presets per rate, a `--compare` check for users |
 | [Troubleshooting](use/troubleshooting.md) | How-to | Symptoms, causes and fixes for plug-ins, configurations and tools |
 | [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and feedback |
 | [Command-line reference](use/command-line.md) | Reference | Rendering with `convolver`: gain, output safety, input files, streams and FFmpeg, limits, and the map of the command-line pages |
@@ -75,6 +79,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Notes for particular hosts](use/plugin-hosts.md) | Reference | What sets Audacity, GarageBand, REAPER and Ardour apart |
 | [The LV2 plug-in](use/plugin-lv2.md) | Reference | Channel layouts, ports, the Filter parameter, saved sessions |
 | [Limits](use/limits.md) | Reference | What Convolver does not do, and what to do instead |
+| [Index](use/index-of-terms.md) | Reference | Options, settings, `.cfg` fields, message codes and terms, A to Z, each linked to its page |
 
 ### For people building, embedding or changing Convolver (people and agents)
 

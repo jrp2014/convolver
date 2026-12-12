@@ -95,8 +95,10 @@ struct WindowContent : HostWindowFacts {
 
 // What to show for `report` (nullptr: the plug-in could not give one).
 // `can_load` says whether this window can load a file (Choose File…, a drop): it
-// keeps the Choose action.
-WindowContent window_content(const HostReport* report, bool can_load);
+// keeps the Choose action. `examples` says whether its Choose Filter menu
+// lists Try an Example (try_entries() found some): only then does the
+// window point to it with no filter loaded (PLUG-94).
+WindowContent window_content(const HostReport* report, bool can_load, bool examples);
 
 // The time a Latency choice of `frames` adds at the host's rate ("Adds 5.3
 // ms"), and "pending: the previous latency still plays" while `waits`, or
@@ -369,8 +371,10 @@ class FileWatch {
     ~FileWatch();
     // A fresh accepted request supplies the pre-read stamps even when
     // reloading the same paths. Repeated reports keep the current watch.
+    // Bundled examples are read-only and have no Reload or watch note.
     void follow(std::string path, const std::vector<std::string>& files, std::uint64_t request = 0,
-                const std::vector<HostFileStamp>& stamps = {});
+                const std::vector<HostFileStamp>& stamps = {},
+                const std::filesystem::path& examples = {});
     const std::string& path() const {
         return path_;
     }

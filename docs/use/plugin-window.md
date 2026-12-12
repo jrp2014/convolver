@@ -148,7 +148,8 @@ From the top, the window has:
     host's rate and channels. One loads as Choose File… loads a list, and
     the project saves it as any chosen filter, but it is not added to
     Recent Filters, and the file dialog keeps the folder it last showed.
-    The same lists are in the package's `examples/try/`.
+    The examples never change, so Reload and Auto-Reload are dimmed while
+    one plays. The same lists are in the package's `examples/try/`.
   - **Reload** reads the file again, for example after changing it in DRC,
     REW or a text editor; the item names the file (`Reload room.cfg`). It
     works for a file loaded in the window since the host opened the
@@ -222,7 +223,14 @@ From the top, the window has:
   known. The box gives the reason in bold (`filter.cfg cannot be used with
   this host: its sample rate is 44100 Hz, not 48000 Hz.`), then what plays now (the previous filter,
   or silence), then the quickest fix: on a stereo track, for example,
-  “Choose a mono, stereo or true-stereo filter for this stereo track.” Open
+  “Choose a mono, stereo or true-stereo filter for this stereo track.” When
+  the fix is the file's own, such as copying it out of Downloads in
+  GarageBand, the box also gives the cause it answers (“…which macOS never
+  lets read the Downloads folder…”). When the refused file and the filter
+  that keeps playing have the same name, each is named with its folder
+  (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
+  from Convolver keeps playing.`), or, for the same file, the one that plays
+  “as it was last loaded”. Open
   **Technical details** for the whole explanation (its **Failed load
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
@@ -243,7 +251,8 @@ From the top, the window has:
   there is no message: the heading and the Host and signal section say what plays.
   With no filter loaded, Choose Filter is highlighted and the message says
   what plays at the current settings, and that **Try an Example** in the
-  Choose Filter menu has filters to try.
+  Choose Filter menu has filters to try (when the menu has it: a build
+  without the examples leaves out both).
 - **Gain** and **Mix**: a slider, the value in a box beside it and its unit.
   Most of the Gain slider's travel is between −30 and +12 dB, where gains
   are set, with the rest of its range (down to −100 dB and up to +24 dB)
