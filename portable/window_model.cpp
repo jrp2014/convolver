@@ -498,13 +498,16 @@ FileWatch::Stamps FileWatch::stamps() const {
     Stamps now;
     now.reserve(watched_.size());
     for (const auto& file : watched_) {
-        std::error_code time_error, size_error;
+        std::error_code time_error, size_error, link_error;
         const auto modified = std::filesystem::last_write_time(file, time_error);
         const auto size = std::filesystem::file_size(file, size_error);
+        std::filesystem::path target;
+        if (std::filesystem::is_symlink(file, link_error))
+            target = std::filesystem::weakly_canonical(file, link_error);
         if (time_error || size_error)
             now.emplace_back();
         else
-            now.emplace_back(Stamp{modified, size});
+            now.emplace_back(Stamp{modified, size, std::move(target)});
     }
     return now;
 }

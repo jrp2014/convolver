@@ -371,6 +371,13 @@ and mixed separators work in relative references. Native absolute paths work
 on their own platform; Windows drive/UNC paths are not mapped onto macOS/Linux.
 Prefer relative paths and match the stored spelling and letter case exactly.
 
+A `.cfg` or list reached through a symbolic link is read as if it were opened
+directly: its relative names are resolved beside the file the link leads to,
+never beside the link, at every level of a list. So a link such as
+`~/current.cfg` pointing at `~/filters/room.cfg` plays `~/filters/room.wav`,
+whatever is beside the link. Some LV2 hosts, such as Carla, hand the plug-in
+such a link to the file you chose, so this keeps those filters working.
+
 A configuration list is a text file containing one configuration, IR file or
 nested list filename per nonblank line:
 

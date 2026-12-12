@@ -1584,6 +1584,73 @@ void shared_filter_files(const fs::path& dir) {
          {"three.wav", "other.wav", "shared.cfg", "shared-range.cfg", "shared-pipe.cfg"})
         fs::remove(dir / name);
 }
+// CFG-5 (jrp, 12 December 2026): a configuration or list reached through a
+// link names its files beside the file itself, at every level of a list,
+// never beside the link, even where the link's folder has a file of the
+// same name; absolute names are unchanged.
+void linked_configurations(const fs::path& base) {
+#ifdef _WIN32
+    (void)base; // Links need a privilege on Windows; the rule is the same code.
+#else
+    const auto dir = base / "linked";
+    const auto real = dir / "real", beside = dir / "beside", lists = dir / "lists",
+               list_link = dir / "list-link";
+    for (const auto& folder : {real, beside, lists, list_link})
+        fs::create_directories(folder);
+    const auto cfg = [](const std::string& ir) {
+        return "48000 1 1 0\n0\n0\n" + ir + "\n0\n0\n0\n";
+    };
+    wave(real / "room.wav", 48000, 1, {.5f, 0});
+    wave(beside / "room.wav", 48000, 1, {.25f, 0});
+    wave(beside / "only-beside.wav", 48000, 1, {.125f, 0});
+    text_file(real / "room.cfg", cfg("room.wav"));
+    fs::create_symlink(real / "room.cfg", beside / "room.cfg");
+    const auto first = [](const Configuration& c) { return c.paths.at(0).impulse.at(0); };
+
+    // The IR beside the file the link leads to, not the one beside the link.
+    std::vector<fs::path> sources;
+    const auto linked = load_configuration(beside / "room.cfg", {}, &sources);
+    require(first(linked) == .5f, "a linked .cfg reads the IR beside the real file");
+    const auto watched = [&](const fs::path& p) {
+        return std::find(sources.begin(), sources.end(), p) != sources.end();
+    };
+    require(watched(fs::canonical(real / "room.cfg")) &&
+                watched(fs::canonical(real / "room.wav")) &&
+                watched(fs::absolute(beside / "room.cfg").lexically_normal()) &&
+                !watched(fs::canonical(beside / "room.wav")),
+            "the sources hold the real files and the link, not the IR beside the link");
+
+    // Every level of a list: a linked list names a linked .cfg beside the real list.
+    text_file(lists / "list.txt", "room.cfg\n");
+    fs::create_symlink(real / "room.cfg", lists / "room.cfg");
+    fs::create_symlink(lists / "list.txt", list_link / "list.txt");
+    text_file(list_link / "room.cfg", cfg("../beside/room.wav"));
+    require(first(load_configuration(list_link / "list.txt", {})) == .5f,
+            "a linked list's entries, and their IRs, resolve beside the real files");
+
+    // An absolute name is used as it is.
+    text_file(real / "absolute.cfg", cfg(fs::absolute(beside / "room.wav").string()));
+    fs::create_symlink(real / "absolute.cfg", list_link / "absolute.cfg");
+    require(first(load_configuration(list_link / "absolute.cfg", {})) == .25f,
+            "an absolute IR name is unchanged");
+
+    // No fallback: an IR only beside the link is not found, and the message
+    // says where names are looked for.
+    text_file(real / "missing.cfg", cfg("only-beside.wav"));
+    fs::create_symlink(real / "missing.cfg", beside / "missing.cfg");
+    std::string why;
+    try {
+        load_configuration(beside / "missing.cfg", {});
+    } catch (const std::exception& e) {
+        why = detail::advice_text(detail::advice_of(e));
+    }
+    require(why.find("not found") != std::string::npos &&
+                why.find("not to the link") != std::string::npos &&
+                why.find((real / "missing.cfg").filename().string()) != std::string::npos,
+            "an IR only beside the link is not found, and the link is explained: " + why);
+#endif
+}
+
 void run(const fs::path& dir) {
     container_tests(dir);
     raw_encoding_tests(dir);
@@ -2292,6 +2359,7 @@ int main() {
         {"sound_file_header_tests", [&] { sound_file_header_tests(dir); }},
         {"reader_advice_tests", [&] { reader_advice_tests(dir); }},
         {"shared_filter_files", [&] { shared_filter_files(dir); }},
+        {"linked_configurations", [&] { linked_configurations(dir); }},
         {"wave64_tests", [&] { wave64_tests(dir); }},
         {"quantizer_memory_tests", quantizer_memory_tests},
         {"raw_block_tests", raw_block_tests},
