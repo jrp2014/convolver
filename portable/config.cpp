@@ -1296,15 +1296,30 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
     // Then the entries a host could play: each rate's winner for every count
     // of inputs and outputs a plug-in takes.
     std::vector<bool> kept(entries.size());
-    std::vector<int> rates;
-    for (const auto& e : entries)
-        if (std::find(rates.begin(), rates.end(), e.sample_rate) == rates.end())
-            rates.push_back(e.sample_rate);
-    for (const auto rate : rates)
+    // Keep source order within each rate so ties and the fallback
+    // rules stay with pick_entry. A single rate needs no extra index.
+    const auto select = [&](const auto& candidates, int rate, const auto& index) {
         for (std::size_t in = 1; in <= channels; ++in)
             for (std::size_t out = 1; out <= channels; ++out)
-                if (const auto pick = pick_entry(entries, rate, in, out))
-                    kept[pick->index] = true;
+                if (const auto pick = pick_entry(candidates, rate, in, out))
+                    kept[index(pick->index)] = true;
+    };
+    if (!entries.empty() && std::all_of(entries.begin(), entries.end(), [&](const auto& e) {
+            return e.sample_rate == entries.front().sample_rate;
+        })) {
+        select(entries, entries.front().sample_rate, [](std::size_t i) { return i; });
+    } else {
+        std::map<int, std::vector<std::size_t>> groups;
+        for (std::size_t i = 0; i < entries.size(); ++i)
+            groups[entries[i].sample_rate].push_back(i);
+        std::vector<ListCandidate> candidates;
+        for (const auto& [rate, indices] : groups) {
+            candidates.clear();
+            for (const auto i : indices)
+                candidates.push_back(entries[i]);
+            select(candidates, rate, [&](std::size_t i) { return indices[i]; });
+        }
+    }
     if (std::find(kept.begin(), kept.end(), true) == kept.end()) {
         // At most shown_entries of them (ROBUST-18: as ROBUST-2 limits the
         // other messages; a list can hold 4096 entries).
