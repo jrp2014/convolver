@@ -62,6 +62,7 @@ you need that proof.
 | Page | Kind | What it covers |
 | --- | --- | --- |
 | [Concepts](concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
+| [How Convolver processes audio](processing.md) | Background | How a filter is split into blocks, precision, what costs processor time and how to lower it, measuring it on your computer, clocks |
 | [Your first filter](first-filter.md) | Tutorial | The bundled example filters with the command-line tool |
 | [Your first sound in a host](first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |
