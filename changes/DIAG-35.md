@@ -28,7 +28,7 @@
 ## Done
 
 - [x] **DIAG-35 — The same exit statuses from every command-line tool, and a
-  message for a fractional sample rate.** 12 December 2026, PR #NNN
+  message for a fractional sample rate.** 12 December 2026, PR #643
   ([exit status](../docs/use/command-line.md#exit-status)).
 
 ## Decisions: Diagnostics
