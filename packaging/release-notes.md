@@ -45,8 +45,9 @@ pre-commit runs it whenever the file changes.
   lists]({docs}/plugin-filters.md#configuration-lists)).
 - GarageBand runs plug-ins in a sandbox that never lets them read the
   Downloads or Desktop folder. A filter, sound file or preset refused there
-  now says so, and asks for a copy of the filter's folder in your Music
-  folder, for example `Music/Convolver` ([GarageBand]({docs}/plugin-hosts.md#garageband)).
+  now asks for a copy of the filter's folder in your Music folder, for
+  example `Music/Convolver`, and the window's Technical details give the
+  reason ([GarageBand]({docs}/plugin-hosts.md#garageband)).
   A file the system will not let Convolver read now gives the system's own
   reason, such as "Operation not permitted", and on macOS the window opens
   a file chosen in its dialog or dropped on it through the file's security
@@ -128,7 +129,7 @@ pre-commit runs it whenever the file changes.
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
-  and choose it there; the window now says so ([GarageBand]({docs}/plugin-hosts.md#garageband)).
+  and choose it there, as the window now advises ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 
 ## Checks and earlier versions
 

@@ -417,7 +417,7 @@ ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a 
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
   pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Did the window refuse it, saying that macOS never lets read the Downloads folder, and to copy it into Music/Convolver? Badge still Active, and each click back 3 times on the meter? Type the sentence that names the Downloads folder."
+  ask "G3. Did the window refuse it, the red box suggesting a copy in Music/Convolver? Badge still Active, and each click back 3 times on the meter? Open Technical details: does Failed load details say that macOS never lets read the Downloads folder? Type that sentence."
   run rm -rf "$DOWNLOADS_COPY"
 else
   say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
@@ -478,7 +478,7 @@ ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and a m
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter). Then quit REAPER (don't save)."
-ask "I3. The staircase kept playing? The badge still Active, a note Could not load echo-44100-stereo, and a red box: The filter is for 44100 Hz, and the host runs at 48000 Hz?"
+ask "I3. The staircase kept playing? The badge still Active, a note Could not load filter.cfg (the name in quotes), and a red box: filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz, the list keeps playing, and to choose a filter made for 48000 Hz?"
 
 say ""
 say "== J. Your own copies back"
