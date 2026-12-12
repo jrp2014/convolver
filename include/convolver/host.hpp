@@ -628,6 +628,21 @@ struct HostMeters {
     // the count stays the same for a while (view::meter_stop_ms).
     std::uint64_t frames = 0;
     int sample_rate = 0; // The processor's rate.
+    // The output with the highest peak (the first of equals; 0 with none),
+    // and the samples over full scale on every output.
+    std::size_t loudest() const noexcept {
+        std::size_t loudest = 0;
+        for (std::size_t c = 1; c < outputs.size(); ++c)
+            if (outputs[c].peak > outputs[loudest].peak)
+                loudest = c;
+        return loudest;
+    }
+    std::uint64_t total_overs() const noexcept {
+        std::uint64_t overs = 0;
+        for (const auto& o : outputs)
+            overs += o.overs;
+        return overs;
+    }
     bool operator==(const HostMeters&) const = default;
 };
 
@@ -1389,18 +1404,20 @@ class HostProcessor {
     }
     std::size_t latency_frames() const noexcept;
     std::size_t tail_frames() const noexcept;
-    // PLUG-10: the output meters (HostMeters). Control side: allocates. Each
-    // value is read on its own, so a snapshot taken during a call may hold
-    // part of it.
+    // PLUG-10: the output meters (HostMeters), all of one moment: a reading
+    // that overlaps the audio thread's change of them is read again. Control
+    // side: allocates, and may wait briefly for the audio thread.
     HostMeters meters() const;
-    // PLUG-10, any thread, without locking or allocating (LV2's meter ports,
-    // written in run()): the loudest output's level now, and the samples
-    // over full scale on every output since the reset.
+    // PLUG-10, on the audio thread, without locking or allocating (LV2's
+    // meter ports, written in run()): the loudest output's level now, and
+    // the samples over full scale on every output since the reset.
     float output_level() const noexcept;
     std::uint64_t output_overs() const noexcept;
-    // PLUG-10, any thread, without locking or allocating: the peaks, the
-    // counts of samples over full scale and the frames start afresh (the
-    // window's Reset; HostFilter::load() after an accepted load). The level
+    // PLUG-10, any thread, without locking or allocating: asks for the peaks,
+    // the counts of samples over full scale and the frames to start afresh
+    // (the window's Reset Peaks; HostFilter::load() after an accepted load).
+    // The audio thread, their only writer, starts them at its next chunk;
+    // until then meters() and output_overs() give them as reset. The level
     // now carries on.
     void reset_meters() noexcept;
     // DIAG-1: the faults process() has counted since construction. Any thread,

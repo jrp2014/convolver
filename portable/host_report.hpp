@@ -250,6 +250,12 @@ std::string report_text(const HostReport&);
 // "+1.5 dBFS". Anything that rounds to 0.0 reads "0.0 dBFS"; 0 reads
 // "silent".
 std::string dbfs_text(float magnitude);
+// PLUG-10: "14 samples over full scale", "1 sample over full scale".
+std::string overs_words(std::uint64_t);
+// PLUG-10: the loudest output's peak and which output it is, as the window's
+// summary and Copy Diagnostics give it ("+3.5 dBFS on Out 2"); empty while
+// every output is silent.
+std::string loudest_words(const HostMeters&);
 // PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);

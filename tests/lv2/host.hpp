@@ -149,8 +149,10 @@ class Plugin {
     // LV2-7's settings ports, at their defaults: Gain in decibels, Mix in
     // percent and Latency in frames; PLUG-10's Gain mode (a GainMode).
     float gain = 0, mix = 100, latency_frames = 0, gain_mode = 0;
-    // PLUG-10's meter outputs.
+    // PLUG-10's meter outputs, connected at instantiation; connect_meters(false)
+    // leaves them unconnected, as lv2:connectionOptional allows.
     float output_peak = 1, overs = -1;
+    void connect_meters(bool connected);
     // The state interface, called directly with the property under <base>state.
     LV2_State_Status restore(std::span<const std::byte>, LV2_URID type);
     LV2_State_Status restore_empty(); // No properties at all.

@@ -410,6 +410,7 @@ FUZZED = (
     'portable/fft.hpp',
     'portable/fft_fftw.cpp',  # The runner's FFT backend.
     'portable/denormals.hpp',
+    'portable/immortal.hpp',  # Locks never destroyed (ROBUST-21).
     'portable/attenuation.hpp',  # Declares the tail found without reading taps (PERF-61).
     # The preset reader (vst3_preset, ROBUST-18), and the host code its
     # object file brings with it:

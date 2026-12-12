@@ -21,8 +21,9 @@ them.
   for changes, and a Release build for measurements.
 - A plug-in build adds one option and that format's SDK: see
   [plug-ins](#plug-ins). Plug-ins need no FFTW.
-- Configuration never downloads anything. Missing dependencies stop CMake with a
-  message naming what to install.
+- Configuration downloads nothing, except PFFFT's newest release in a fresh
+  PFFFT build ([FFT backend](#fft-backend)). Other missing dependencies stop
+  CMake with a message naming what to install.
 - CI and the preview packages keep every library, compiler, runner image and
   tool on its newest formal release; see
   [supporting libraries](#supporting-libraries) and
@@ -516,7 +517,11 @@ same host.
 
 Builds use the **newest release** of every SDK, library and tool they depend
 on, not a pinned one, so security and bug fixes arrive without anyone moving a
-pin. In exchange, every build records exactly what it used, and a recorded
+pin
+([decision](../project/decisions.md#licences-and-dependencies)). A release is
+a tag upstream publishes as stable: never a branch head, an untagged commit or
+a beta, and the archive fetched is the tag's own commit. In exchange, every
+build records exactly what it used, and a recorded
 build can be repeated exactly. The release policy
 ([`packaging/release-policy.json`](../../packaging/release-policy.json)) says
 only where each dependency comes from: its Git repository, how its tags name
@@ -527,6 +532,7 @@ releases, and where its archive is downloaded.
 | VST3 SDK (`vst3sdk` and its `base`, `cmake`, `pluginterfaces` and `public.sdk` submodules) | `vst3sdk` tags `v3.8.1_build_84` and so on; the submodule commits are the ones that tag records | VST3 builds, preview packages | Job summary, source and artifact manifests, Convolver log |
 | `lv2` headers | `lv2` tags | LV2 builds | Job summary, source manifest |
 | AudioUnitSDK | `AudioUnitSDK-` tags | AU builds | Job summary, source manifest, Convolver log |
+| PFFFT | `marton78/pffft` tags (`v1.3.2`); the archive of the tag's commit. CMake refuses a release older than 1.3.2, the first whose setup checks its allocations (FFT-2): a lower bound, not a pin | PFFFT builds, so the Linux and Windows plug-ins and their packages; a fresh build directory resolves it when CMake configures ([FFT backend](#fft-backend)) | CMake's output, `_deps/pffft/.convolver-source.json`, source and artifact manifests, the package's `PFFFT.txt` notice, `convolver --version` |
 | FFTW | `fftw3` tags; the archive from fftw.org | Source builds with the FFTW backend (none of the preview packages) | Job summary, source manifest |
 | libsndfile | `libsndfile` tags; the release archive, checked against the digest GitHub publishes | Preview packages and their candidates | Job summary, source and artifact manifests, `convolver --version` |
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
@@ -540,12 +546,33 @@ from the runner's package manager (apt, Homebrew or vcpkg) at its newest
 version, as a source build would. Their versions appear only in the job logs
 and in `convolver --version`, not in a manifest.
 
+A few things are not taken from a newest release, each for a stated reason:
+
+- **Ooura's FFT** is a copy of a 2001 package with no tagged releases,
+  adapted for Convolver
+  ([`portable/third_party/ooura/`](../../portable/third_party/ooura/README.md)).
+- **GitHub Actions and pre-commit's hook repositories** are pinned by commit
+  or revision; Dependabot moves the actions to each new release, and a
+  contributor moves the hooks by hand
+  ([compilers and CI machines](#compilers-and-ci-machines)).
+- **Benchmark kits** pin what they compare, so that a measurement can be
+  repeated: FFTConvolver in
+  [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh),
+  and the PFFFT commit of the November Mac trial. A benchmark record names
+  the commit it measured, not what a build uses
+  ([measurements](fft-measurements.md)).
+- **`historical/`** keeps its 2005–2006 libraries as they were; it is not
+  built here.
+
 For each dependency a build records the version, the tag, the commit the tag
 points at and the SHA-256 of the archive it downloaded:
 
 - every CI job lists them in its summary;
 - the corresponding source bundle's `source-manifest.json` holds the full
-  records, and the bundle carries the archives themselves;
+  records, and the bundle carries the archives themselves; each published
+  release attaches its bundle as `Convolver-source.tar.gz`, so that manifest
+  is the lasting record of what the release was built from
+  ([candidates](releasing.md#candidates));
 - each preview package's `artifact-manifest.json` and
   `licenses/DEPENDENCIES.json` list the ones it was built with;
 - the Convolver log's session line names the plug-in SDK, for example

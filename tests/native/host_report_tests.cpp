@@ -2341,6 +2341,15 @@ void meters_words() {
     m.outputs = {{}, {}};
     require(contains(meters_text(m), "Peak: silent on every output; 0 samples over full scale\n"),
             "silent meters:\n" + meters_text(m));
+    // Without a rate the time is left out, not shown empty.
+    auto no_rate = m;
+    no_rate.sample_rate = 0;
+    require(contains(meters_text(no_rate), "Reset Peaks was pressed:\n"),
+            "meters without a rate:\n" + meters_text(no_rate));
+    // A count no audio could reach in a lifetime still reads as a time.
+    no_rate.sample_rate = 1;
+    no_rate.frames = std::numeric_limits<std::uint64_t>::max();
+    require(measured_time(no_rate) == "8784 h 0 min", "a huge count: " + measured_time(no_rate));
     m.outputs[1].overs = 1;
     m.outputs[1].peak = 1.01f;
     require(contains(meters_text(m), "; 1 sample over full scale\n"), "one sample over");

@@ -229,11 +229,16 @@ namespace {
 const std::string damaged = "it is a damaged VST3 preset: ";
 constexpr auto past_the_end = "its saved data runs past the end of the file";
 // The first chunk `id` ("Comp" or "Cont") in a .vstpreset's chunk list, or
-// none. A missing list, or a chunk outside the file, is refused.
+// none. A missing list, or a chunk outside the file, is refused, and so
+// (ROBUST-21) is a list inside the header, which only a damaged file has.
+// As the VST3 SDK reads it (PresetFile::readChunkList), the list ends at
+// the last whole entry, whatever count it gives, and the version is not
+// checked.
 std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> bytes,
                                                      std::string_view id) {
     const auto list = read_le64(bytes.subspan(40));
-    if (list == 0 || list > bytes.size() - 8 || !equal_text(bytes.subspan(list), "List"))
+    if (list < vst3_header_bytes || list > bytes.size() - 8 ||
+        !equal_text(bytes.subspan(list), "List"))
         throw std::invalid_argument(damaged + "the list of what it holds is missing");
     auto entries = bytes.subspan(list + 4);
     const auto count = detail::read_le32(entries);

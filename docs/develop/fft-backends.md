@@ -389,12 +389,14 @@ backends.
 
 | Library | Integration fit | Recommendation |
 | --- | --- | --- |
-| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1) with ordered transforms behind `RealFft` and no new spectrum layout. |
+| [Maintained PFFFT fork](https://github.com/marton78/pffft/tree/237ffa283b17e5ef88ef8198b465f41b0268011d) | Small C API, CMake, single-precision SSE on x86 and NEON on ARM, explicit workspace, read-only prepared setup. BSD-like FFTPACK licence; retain its notices. | Adopted (v1.3.1 then; builds now take its newest release, 1.3.2 or later) with ordered transforms behind `RealFft` and no new spectrum layout. |
 | [PocketFFT C++](https://github.com/mreineck/pocketfft/tree/4d865cba24359b05b37da4e75aee24498c3b78e7) | Header-only C++11, BSD-3-Clause, broad sizes and multidimensional support. Its normal execution interface allocates temporary storage; optional plan caching takes a mutex. | Not a drop-in real-time backend. Prefer it only for a separate offline need, or after an upstream workspace API makes it a small integration. |
 | [KissFFT](https://github.com/mborgerding/kissfft) | Small C library with CMake/MSVC support and a real-transform half-spectrum close to ours. Choose float, static linkage, no OpenMP, separate input/output and prepared real-transform state. | A simplicity fallback if Ooura becomes unsuitable, not an evidenced speed upgrade. Audit generic-radix and in-place temporary allocation before adopting. |
 
 The inspected PFFFT fork's head was `237ffa283b17` (5 November); PocketFFT's
-C++ head was `4d865cba2435` (18 October). Both have older FFTPACK ancestry:
+C++ head was `4d865cba2435` (18 October). These are the commits this review
+read, not what a build uses
+([supporting libraries](build.md#supporting-libraries)). Both have older FFTPACK ancestry:
 recent maintenance and usable interfaces matter more than the age of the
 underlying algorithm. The PocketFFT concern is visible in its
 [header](https://github.com/mreineck/pocketfft/blob/4d865cba24359b05b37da4e75aee24498c3b78e7/pocketfft_hdronly.h):
