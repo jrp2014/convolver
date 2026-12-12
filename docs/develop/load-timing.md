@@ -36,7 +36,10 @@ show scheduling noise; one would not do, since on Windows
 CI on 5 November 2026 a quarter-second baseline was once on time by chance
 on a runner where every other phase had two or three late callbacks.
 
-The audio thread sleeps until 2 ms before each callback is due and waits
+On macOS the audio thread runs as a host's audio thread does, with the
+time-constraint policy for the callback's period, and sleeps until each
+callback is due (PERF-69, [below](#the-audio-threads-scheduling)).
+Elsewhere it sleeps until 2 ms before each callback is due and waits
 out the rest. On Windows it sleeps on a high-resolution waitable timer
 (PERF-62): an ordinary sleep wakes only at the scheduler's tick, about
 15.6 ms, so on the CI runners the thread woke as much as 12–15 ms after the
@@ -109,7 +112,13 @@ next two). A summary at the end lists every entry with every run that did
 not pass, so the failed attempts stay in the evidence; for an entry that
 did not pass after more than one run it names the run that met each limit;
 and its last line counts the entries that passed only after a run that did
-not. The test passes only when an entry passed and every other
+not. A qualification summary then lists the entries that passed, failed,
+were not qualified and were reported only (PERF-69), and warns when an
+entry could not be qualified in a build that enforces the limits and none
+failed. On GitHub Actions that warning is also an annotation on the run's
+page (the workflows' "Load timings" step prints it from CTest's log), and
+each timing test adds its verdicts, the bare scheduler probe and the audio
+thread's scheduling to the job's summary. The test passes only when an entry passed and every other
 passed or was reported only; it fails if one failed, and exits 77 when one
 was not qualified or none was judged, which CTest reports as skipped
 (`SKIP_RETURN_CODE`), never as passed. So sanitizer and debug jobs show the
@@ -178,6 +187,64 @@ added, the same machine could qualify none of the four: every slow call was
 off the CPU, using at most 0.30 ms of it. Deadlines while a full-history
 30 s filter plays at these buffers need a machine that qualifies, and
 remain part of HOST-17.
+
+## The audio thread's scheduling
+
+Before PERF-69 no macOS CI run qualified an entry. In the VST3 job on
+`main` at `a654cc0` (run 48892763331, 11 December 2026) no call into the
+plug-in in a judged phase took over 2 ms, but in every phase, the baselines
+included, the thread's latest wake was 11.7 to 59.1 ms after a callback was
+due, and 2 to 21 of each phase's 29 to 48 callbacks were late: 0 passed,
+6 not qualified. The
+Linux and Windows jobs of the same run passed 6 of 6. jrp's count across
+the 48 macOS timing tests of 7 to 11 December 2026: late callbacks in the
+first baseline of all 864 runs, 13,852 of 40,823 baseline callbacks late
+only because the thread woke late, and a median worst wake of 42.65 ms in
+a 10.67 ms period.
+
+The bare scheduler probe (`tests/plugins/audio_thread.hpp`) tells the
+machine from the harness. With no plug-in and nothing loading, it plays
+empty callbacks at the harness's pace for each way the thread can wait:
+
+| Waiting | How |
+| --- | --- |
+| `standard` | The thread as `std::thread` makes it, sleeping until 2 ms before each callback and waiting out the rest: every system before PERF-69, and Linux and Windows now |
+| `interactive` | The same at the user-interactive quality of service (macOS only) |
+| `realtime` | The time-constraint policy Core Audio gives the thread that calls an Audio Unit or a host's audio callback, with the callback's period, a computation of half of it and the period as its constraint, sleeping until each callback is due (macOS only) |
+| `spin` | Never sleeping: if it is late, the system took the processor from the thread |
+
+Each timing test runs it for 2 s each before its entries, prints a line
+for each and keeps every wake in its records. On the macOS jobs of PR #616
+(VST3 run 48902515973 and Audio Unit run 48902518883, 12 December 2026,
+Apple silicon runners), late of 188, and the wake after due:
+
+| Waiting | VST3 job: late | Median | 99% | Worst | AU job: late | Median | 99% | Worst |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `standard` | 56 | 7.36 ms | 67.5 ms | 70.4 ms | 54 | 6.34 ms | 32.9 ms | 44.2 ms |
+| `interactive` | 71 | 6.49 ms | 66.6 ms | 70.7 ms | 54 | 6.52 ms | 32.8 ms | 32.9 ms |
+| `realtime` | 0 | 0.03 ms | 2.0 ms | 2.8 ms | 0 | 0.03 ms | 5.3 ms | 5.3 ms |
+| `spin` | 0 | 0.00 ms | 6.2 ms | 9.6 ms | 11 | 0.01 ms | 47.6 ms | 60.7 ms |
+
+On these runners an ordinary thread's sleep ends tens of milliseconds late,
+and in the Audio Unit job even a thread that never slept lost the processor
+for up to 61 ms; the time-constraint policy wakes the thread on time and
+keeps the processor for it. So the way the harness's thread waited, not
+the plug-in, stopped macOS from qualifying. With the audio thread on that
+policy, the VST3 job passed all 6 entries (one after a run with one late
+wake, 12.7 ms) and the Audio Unit job all 6 on their first runs. The
+limits did not change. A host's audio thread on macOS runs with this
+policy, so the harness now measures what a host's thread would see.
+`--standard-thread` waits the old way, for comparison.
+
+`convolver_scheduler_probe`, built with the tests, runs the probe alone
+(`--seconds`, `--block`, `--rate`, `--json FILE` for every wake). It needs
+only its own source and the header, so it compiles on a Mac without a
+Convolver build:
+
+```sh
+c++ -std=c++20 -O2 tests/plugins/scheduler_probe.cpp -o scheduler_probe
+./scheduler_probe --seconds 10
+```
 
 <a id="32-bit-windows-perf-59"></a>
 

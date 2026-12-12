@@ -495,6 +495,27 @@ void scheduler() {
               std::string("probe ") + at::name(s) + ": " + std::to_string(p.callbacks) +
                   " callbacks");
     }
+    // The warning when an entry could not be qualified: only when none
+    // failed (a failure fails the test) and the limits are enforced.
+    timing::Result r;
+    timing::Options enforced;
+    enforced.enforce = true;
+    r.not_qualified = 6;
+    check(timing::qualification_warning(r, enforced).starts_with("no entry qualified (6 not"),
+          "warning, none qualified: " + timing::qualification_warning(r, enforced));
+    r.passed = 4;
+    r.not_qualified = 2;
+    check(timing::qualification_warning(r, enforced).starts_with("2 of 6 judged entries not"),
+          "warning, some qualified: " + timing::qualification_warning(r, enforced));
+    r.failed = 1;
+    check(timing::qualification_warning(r, enforced).empty(), "no warning beside a failure");
+    r.failed = 0;
+    r.not_qualified = 0;
+    check(timing::qualification_warning(r, enforced).empty(), "no warning when all qualified");
+    timing::Options reported;
+    reported.enforce = false;
+    r.not_qualified = 6;
+    check(timing::qualification_warning(r, reported).empty(), "no warning when not enforced");
     // Every system has these two; what it cannot give, it says, and waits
     // the standard way.
     check(at::available().front() == at::Scheduling::standard &&
@@ -526,6 +547,7 @@ timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false
     o.attempts = attempts;
     o.warm = warm;
     o.probe_seconds = probe_seconds;
+    o.github = false;
     // A short filter: the mock does not prepare it (half a second when warm,
     // so that a fill is 49 callbacks).
     const std::vector<timing::Workload> list{

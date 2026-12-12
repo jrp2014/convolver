@@ -682,18 +682,7 @@ void qualification(const std::string& format, const Result& r, const Options& o,
                    const std::array<std::vector<std::string>, 4>& entries) {
     static constexpr std::array<const char*, 4> names{"passed", "failed", "not qualified",
                                                       "reported only"};
-    const auto judged = r.passed + r.failed + r.not_qualified;
-    std::string warning;
-    if (!o.enforce)
-        warning = "";
-    else if (judged > 0 && r.passed == 0 && r.failed == 0)
-        warning = "no entry qualified (" + std::to_string(r.not_qualified) +
-                  " not qualified), so this run is no evidence that loading keeps audio on time "
-                  "on this machine";
-    else if (r.not_qualified)
-        warning = std::to_string(r.not_qualified) + " of " + std::to_string(judged) +
-                  " judged entries not qualified, so this run is no evidence of their timing on "
-                  "this machine";
+    const auto warning = qualification_warning(r, o);
     std::cout << format << " timing qualification (PERF-69): " << r.passed << " passed, "
               << r.failed << " failed, " << r.not_qualified << " not qualified, " << r.reported_only
               << " reported only\n";
@@ -708,7 +697,7 @@ void qualification(const std::string& format, const Result& r, const Options& o,
                   << ". The tables above say why each run could not be judged; the bare "
                      "scheduler lines say whether the machine alone woke the audio thread late\n";
     const char* actions = std::getenv("GITHUB_ACTIONS");
-    if (!actions || std::string(actions) != "true")
+    if (!o.github || !actions || std::string(actions) != "true")
         return;
     // A workflow command in the output becomes an annotation on the run's
     // page wherever a step prints it: the workflows' "Load timings" step
@@ -730,7 +719,7 @@ void qualification(const std::string& format, const Result& r, const Options& o,
         out << "| " << names[k] << " (" << entries[k].size() << ") | "
             << (entries[k].empty() ? "none" : join(entries[k])) << " |\n";
     if (!r.probes.empty()) {
-        out << "\nBare scheduler, no plug-in: worst wake after due, in ms\n\n"
+        out << "\nBare scheduler, no plug-in: how long after due the thread woke, in ms\n\n"
                "| Waiting | Callbacks | Late | Median | 99% | Worst |\n"
                "| --- | ---: | ---: | ---: | ---: | ---: |\n";
         for (const auto& p : r.probes) {
@@ -1132,6 +1121,20 @@ int met_on(std::vector<Run>::const_iterator first, std::vector<Run>::const_itera
     const auto k =
         std::find_if(first, last, [&](const Run& r) { return r.*limit == Verdict::passed; });
     return k == last ? 0 : k->attempt;
+}
+
+std::string qualification_warning(const Result& r, const Options& o) {
+    const auto judged = r.passed + r.failed + r.not_qualified;
+    // A failure fails the test, which is conspicuous already.
+    if (!o.enforce || r.failed || r.not_qualified == 0)
+        return "";
+    if (r.passed == 0)
+        return "no entry qualified (" + std::to_string(r.not_qualified) +
+               " not qualified), so this run is no evidence that loading keeps audio on time on "
+               "this machine";
+    return std::to_string(r.not_qualified) + " of " + std::to_string(judged) +
+           " judged entries not qualified, so this run is no evidence of their timing on this "
+           "machine";
 }
 
 int exit_code(const Result& r) {

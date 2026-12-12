@@ -143,6 +143,10 @@ struct Options {
     // PERF-69: seconds of the bare scheduler probe for each way of waiting,
     // before the entries run; 0 leaves it out.
     double probe_seconds = 2;
+    // PERF-69: on GitHub Actions, an annotation when an entry could not be
+    // qualified and a table in the job's summary (not for the harness's own
+    // tests, whose made-up runs would read as the job's).
+    bool github = true;
 };
 
 // Sets long_filters, warm and small_blocks from "--long", "--warm" and
@@ -293,6 +297,10 @@ void write_records(std::ostream&, const std::string& format, const Result&,
 
 // CTest's SKIP_RETURN_CODE for the timing tests: nothing failed, but not
 // every entry qualified, so the test is reported as skipped, not passed.
+// PERF-69: why a run is no evidence of timing, or empty: when an entry
+// could not be qualified in a build that enforces the limits and none failed.
+std::string qualification_warning(const Result&, const Options&);
+
 constexpr int not_qualified_exit = 77;
 // 1 if there were errors or an entry failed; not_qualified_exit if an entry
 // did not qualify, or none passed (every one reported only, or none ran);

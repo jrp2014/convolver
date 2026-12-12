@@ -229,9 +229,10 @@ choose and record releases in [build from source](build.md#supporting-libraries)
 ## Responsiveness qualification
 
 CI's timing tests run on shared runners. When they cannot judge (a late
-baseline, a thread that woke late) they report "not qualified", and CTest
-shows the test as skipped. A green CI run therefore does not show that
-loading a filter leaves the host responsive. Before a release, jrp (or
+baseline, a thread that woke late) they report "not qualified", CTest
+shows the test as skipped, and the job adds a warning to the run's page
+(PERF-69). A green CI run therefore does not show that loading a filter
+leaves the host responsive. Before a release, jrp (or
 whoever he names) qualifies it on a named machine (REL-6 in
 [TODO](../../TODO.md), from jrp's review of `db54160`):
 
