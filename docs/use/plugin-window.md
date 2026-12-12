@@ -167,9 +167,11 @@ From the top, the window has:
     system's reason, and Choose File… works.
 
   **Auto-Reload While Window Is Open** works even behind other windows:
-  once a second it requests a background check of the file and, for a
-  `.cfg` or list, the files it
-  names that make up the filter that plays (for a list, the lists and
+  it records the files’ sizes and modification times in the background
+  when you load the filter or turn Auto-Reload on. A change made before
+  this first check finishes can be missed. Use **Reload** if needed.
+  Once a second it checks the file and, for a `.cfg` or list, the files
+  that make up the filter that plays (for a list, the lists and
   `.cfg` files it reads and the IR files of the entries it keeps, not those
   of entries it never uses, which need not be installed), and reloads once a
   change appears in two successive checks. Slow drives can delay the

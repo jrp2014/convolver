@@ -681,6 +681,7 @@ void Editor::close_window() {
 // given to screen readers, the Audio rows, the colours, what the controls
 // show and where the window paints.
 void Editor::forget_controls() {
+    watch_.enable(false);
     if (hwnd_) {
         KillTimer(hwnd_, win::refresh_timer);
         KillTimer(hwnd_, win::files_timer);
@@ -1658,6 +1659,7 @@ void Editor::refresh() {
     }
     read_ = std::move(report);
     const WindowContent c = window_content(read_ ? &*read_ : nullptr, true);
+    watch_.enable(hwnd_ && watching_);
     watch_.follow(c.filter_path, c.filter_files);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
@@ -2232,7 +2234,7 @@ void Editor::menu_command(int id) {
         return;
     case win::menu_watch:
         watching_ = !watching_;
-        watch_.settle(); // Changes made while it was off are not reloaded.
+        watch_.enable(watching_);
         if (shown_) {
             const WindowContent c = *shown_;
             show(c); // The note beside Choose Filter says so (PLUG-76).

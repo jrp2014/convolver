@@ -1208,10 +1208,13 @@ How each adapter meets the contract where its format differs:
   thread, each allowed a tenth of its interval so Windows can wake for it
   with other timers. On both systems a worker checks the timestamps
   and sizes for Auto-Reload. Each tick collects any completed check and
-  requests another if the worker is free. Loading a filter or toggling
-  Auto-Reload still takes a synchronous baseline and invalidates pending
-  results. The window joins its worker at destruction, which may wait for
-  an outstanding filesystem call. A report equal to the last one is not made into text
+  requests another if the worker is free. Loading a filter or enabling
+  Auto-Reload requests a fresh baseline in the background. A newer
+  request supersedes an unfinished scan. Disabling the watch, clearing
+  the filter or detaching the view stops the worker after its current
+  call without waiting in the window. The worker owns only copied paths
+  and results. The Microsoft runtime holds the DLL during thread exit.
+  Other builds join any outstanding workers at module unload. A report equal to the last one is not made into text
   again, and only the settings and Bypass are read (PERF-33). The
   processor builds the report only when its count (`HostReportCount`,
   raised by any change to the filter's state or to what the report says

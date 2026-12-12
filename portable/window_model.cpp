@@ -8,6 +8,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
+#include <list>
 #include <locale>
 #include <mutex>
 #include <sstream>
@@ -451,21 +452,24 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
     return false;
 }
 
-// At most one scan per window. Only the worker's own copy of the paths
-// crosses threads. No calls back into a view or host, and the lock is
-// always free during filesystem access. Join before unloading plug-in code.
+// The worker owns its mailbox until its last filesystem call returns.
+// It sees copied paths only, never a window or a host. A replacement
+// baseline supersedes any scan in flight, even for the same file.
 struct FileWatch::Sampler {
     std::mutex mutex;
     std::condition_variable wake;
-    Paths paths;
+    Paths next;
     std::optional<Stamps> result;
-    bool busy = false, discard = false, stop = false;
-    std::thread worker{[this] {
+    bool busy = false, stopped = false;
+
+    void run() {
         std::unique_lock lock(mutex);
         for (;;) {
-            wake.wait(lock, [this] { return busy || stop; });
-            if (stop)
+            wake.wait(lock, [this] { return stopped || !next.empty(); });
+            if (stopped)
                 return;
+            Paths paths;
+            paths.swap(next);
             lock.unlock();
             std::optional<Stamps> scan;
             try {
@@ -474,65 +478,147 @@ struct FileWatch::Sampler {
                 // No observation. Retry on the next timer tick.
             }
             lock.lock();
-            if (!discard)
+            if (next.empty()) {
                 result = std::move(scan);
-            busy = false;
+                busy = false;
+            }
         }
-    }};
+    }
 
-    ~Sampler() {
-        {
-            std::lock_guard lock(mutex);
-            stop = true;
-        }
+    void cancel() noexcept {
+        std::lock_guard lock(mutex);
+        stopped = true;
         wake.notify_one();
-        worker.join();
     }
 
-    void invalidate() {
+    static std::shared_ptr<Sampler> start() {
+        auto state = std::make_shared<Sampler>();
+#if defined(_WIN32) && defined(_MSC_VER)
+        // As for the processor reclaimer, the Microsoft CRT holds the DLL
+        // through thread exit. Never join from the Windows loader lock.
+        std::thread([state] { state->run(); }).detach();
+#else
+        // Keep join handles outside the view. Collect finished threads
+        // on the next start and wait for any last scan at module unload.
+        struct Worker {
+            std::weak_ptr<Sampler> owner;
+            std::thread thread;
+            explicit Worker(const std::shared_ptr<Sampler>& s)
+                : owner(s), thread([s] { s->run(); }) {}
+            ~Worker() {
+                if (auto active = owner.lock())
+                    active->cancel();
+                thread.join();
+            }
+        };
+        static std::mutex guard;
+        static std::list<Worker> workers;
+        std::lock_guard lock(guard);
+        workers.remove_if([](const Worker& w) { return w.owner.expired(); });
+        workers.emplace_back(state);
+#endif
+        return state;
+    }
+
+    void request(const Paths& files) {
+        Paths copy = files;
         std::lock_guard lock(mutex);
-        discard = true;
+        next.swap(copy);
         result.reset();
-    }
-
-    std::optional<Stamps> poll(const Paths& files) {
-        std::lock_guard lock(mutex);
-        if (busy)
-            return std::nullopt;
-        paths = files;
-        discard = false;
         busy = true;
         wake.notify_one();
-        return std::exchange(result, std::nullopt);
+    }
+
+    std::optional<Stamps> collect(const Paths& files) {
+        {
+            std::lock_guard lock(mutex);
+            if (busy)
+                return std::nullopt;
+            if (result)
+                return std::exchange(result, std::nullopt);
+        }
+        request(files);
+        return std::nullopt;
     }
 };
 
 FileWatch::FileWatch() = default;
-FileWatch::~FileWatch() = default;
+FileWatch::~FileWatch() {
+    stop();
+}
+
+void FileWatch::stop() noexcept {
+    if (sampler_)
+        sampler_->cancel();
+    sampler_.reset();
+    changed_.reset();
+    baseline_ = false;
+}
+
+void FileWatch::enable(bool enabled) noexcept {
+    if (enabled_ != enabled) {
+        enabled_ = enabled;
+        settle();
+    }
+}
 
 void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
     if (path == path_ && files == files_)
         return;
-    path_ = std::move(path);
-    files_ = files;
-    watched_.clear();
-    for (const auto& file : files_)
+    Paths paths;
+    for (const auto& file : files)
         if (!file.empty())
-            watched_.push_back(detail::utf8_path(file));
+            paths.push_back(detail::utf8_path(file));
+    files_ = files;
+    path_ = std::move(path);
+    watched_ = std::move(paths);
     settle();
 }
 
-void FileWatch::settle() {
-    if (sampler_)
-        sampler_->invalidate();
-    loaded_ = stamps(watched_);
+void FileWatch::settle() noexcept {
     changed_.reset();
+    baseline_ = false;
+    if (!enabled_ || path_.empty() || watched_.empty()) {
+        stop();
+        return;
+    }
+    try {
+        if (!sampler_)
+            sampler_ = Sampler::start();
+        sampler_->request(watched_);
+    } catch (...) {
+        stop(); // A worker or a path copy could not be allocated. Retry later.
+    }
 }
 
-bool FileWatch::due() {
-    if (path_.empty() || watched_.empty())
+bool FileWatch::settled() noexcept {
+    if (!sampler_)
+        settle();
+    if (!sampler_ || baseline_)
+        return baseline_;
+    try {
+        if (auto first = sampler_->collect(watched_)) {
+            loaded_ = std::move(*first);
+            baseline_ = true;
+        }
+    } catch (...) {
+        stop();
+    }
+    return baseline_;
+}
+
+std::optional<bool> FileWatch::due() noexcept {
+    if (!enabled_ || path_.empty() || watched_.empty())
         return false;
-    return due(stamps(watched_));
+    if (!settled())
+        return std::nullopt;
+    try {
+        if (auto now = sampler_->collect(watched_))
+            return due(std::move(*now));
+    } catch (...) {
+        // No observation. Leave the last successful baseline alone.
+    }
+    return std::nullopt;
 }
 
 bool FileWatch::due(Stamps now) {
@@ -549,26 +635,26 @@ bool FileWatch::due(Stamps now) {
     return std::all_of(loaded_.begin(), loaded_.end(), [](const auto& s) { return s.has_value(); });
 }
 
-std::optional<std::string> FileWatch::reload_due(const std::function<void()>& reread) {
-    if (path_.empty() || watched_.empty())
-        return std::nullopt;
-    if (!sampler_) {
-        try {
-            sampler_ = std::make_unique<Sampler>();
-        } catch (const std::system_error&) {
-            return std::nullopt; // Try again if no thread was available.
+std::optional<std::string> FileWatch::reload_due(const std::function<void()>& reread) noexcept {
+    try {
+        const auto changed = due();
+        if (!changed)
+            return std::nullopt;
+        if (!*changed) {
+            if (sampler_)
+                sampler_->request(watched_); // One scan per timer interval.
+            return std::nullopt;
         }
+        auto path = path_;
+        const auto files = files_;
+        if (reread)
+            reread();
+        if (enabled_ && path_ == path && files_ == files)
+            return path;
+    } catch (...) {
+        // A timer must never propagate an allocation or report error to the host.
     }
-    auto now = sampler_->poll(watched_);
-    if (!now || !due(std::move(*now)))
-        return std::nullopt;
-    const auto path = path_;
-    const auto files = files_;
-    if (reread)
-        reread();
-    if (path_ != path || files_ != files)
-        return std::nullopt;
-    return path;
+    return std::nullopt;
 }
 
 FileWatch::Stamps FileWatch::stamps(const Paths& paths) {

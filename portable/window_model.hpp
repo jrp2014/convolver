@@ -380,19 +380,25 @@ class FileWatch {
     // Takes the times and sizes as they are now as what plays: after a load
     // (what was read is what plays) or when watching is turned on (changes
     // made while it was off are not reloaded).
-    void settle();
+    void settle() noexcept;
+    // Disabling or detaching cancels outstanding checks without waiting for I/O.
+    void enable(bool enabled) noexcept;
+    // Whether the background baseline has been collected.
+    bool settled() noexcept;
     // One check: whether the filter's files changed since it was loaded and
     // the change has stayed the same since the last check, with every file
     // still there. A moved or deleted file is not reloaded (the filter that
     // plays stays), and its change is then taken as seen.
-    bool due();
+    // No value while the worker is still checking. A completed check
+    // starts the next scan only when the next check is requested.
+    std::optional<bool> due() noexcept;
     // PLUG-96: the window collects a completed background check and
     // requests the next without waiting. If due, call reread (the window
     // reads the report again, which calls follow()). The file to reload, or
     // nullopt when nothing is due or the report now names another filter:
     // the host may have replaced it (a preset, an undo) while the window was
     // not reading the report, and only the file that still plays reloads.
-    std::optional<std::string> reload_due(const std::function<void()>& reread);
+    std::optional<std::string> reload_due(const std::function<void()>& reread) noexcept;
 
   private:
     struct Stamp {
@@ -406,7 +412,10 @@ class FileWatch {
     static Stamps stamps(const Paths&);
     bool due(Stamps now);
     struct Sampler;
-    std::unique_ptr<Sampler> sampler_;
+    void stop() noexcept;
+    std::shared_ptr<Sampler> sampler_;
+    bool enabled_ = true;
+    bool baseline_ = false;
     std::string path_;
     std::vector<std::string> files_;
     Paths watched_;

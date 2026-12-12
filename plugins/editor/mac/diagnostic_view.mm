@@ -324,6 +324,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     self = [super initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), width, 400)];
     if (!self)
         return nil;
+    watch_.enable(false); // Start with the first window attachment.
     _pasteboard = [NSPasteboard generalPasteboard];
     report_ = [report copy];
     diagnostics_ = [diagnostics copy];
@@ -787,6 +788,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // window ends ends here too (ROBUST-18: a drag cut short by the host closing
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
+    watch_.enable(false);
+    [timer_ invalidate];
+    timer_ = nil;
     static_cast<void>(notification);
     [self stopChoosing];
     [settings_ endGesture];
@@ -797,6 +801,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // it has closed the window, which need not remove the view.
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    watch_.enable(self.window && _watchItem.state == NSControlStateValueOn);
     [timer_ invalidate];
     timer_ = nil;
     // A file chosen for another window, or none, is not loaded, and a drag
@@ -1123,6 +1128,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         action == WindowAction::copy_diagnostics ? [NSColor controlAccentColor] : nil;
 }
 
+- (BOOL)fileWatchReady {
+    return watch_.settled();
+}
+
 - (BOOL)checkForChanges {
     if (!loader_ || _watchItem.state != NSControlStateValueOn)
         return NO;
@@ -1139,7 +1148,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)watchToggled:(NSMenuItem*)item {
     item.state =
         item.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
-    watch_.settle(); // Changes made while it was off are not reloaded.
+    watch_.enable(item.state == NSControlStateValueOn);
     [self showWatchNote];
 }
 
