@@ -4,7 +4,7 @@
   "captured": {
     "date": "2026-12-12",
     "by": "tests/upgrade/capture_reaper.py",
-    "saved": "jrp, 12 December 2026, in the 1.2.19 smoke test (part B): REAPER 7.86 on an Apple silicon Mac with the published 1.2.7 installed by its installer; a new 48 kHz project with the packaged transients clip on a stereo track, Convolver with the packaged echo-48000-stereo preset and Gain set to -3 dB",
+    "saved": "jrp, 12 December 2026, in the 1.2.19 smoke test (part B): REAPER 7.86 on an Apple silicon Mac with the published 1.2.7 installed by its installer; a new 48 kHz project with the packaged transients clip on a stereo track, Convolver with the packaged echo-48000-stereo preset and Gain set to about -3 dB",
     "host": "7.86/macOS-arm64",
     "original_sha256": "54301b8f132821e6656704008084e9a0579be3607a53c7baf730661bb89a9b77",
     "edited": "each media FILE path cut to its file name; nothing else changed",

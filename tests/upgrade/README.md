@@ -219,9 +219,9 @@ purpose, so the render is 0.02 dB louder, and within 0.3% of the bound once
 scaled to 1.0.0's level. Its package adds the first-use `formats/` example.
 A GCC 13.3 Release build of `main` at 2f71e366 (1.2.8) with FFTW
 reproduced every version's renders and LV2 state within 2.1% of the bound.
-1.2.19's renders and LV2 state match 1.2.7's byte for byte, their records
-apart; a Clang 18.1.3 Release build of `main` at 74c0e61c (1.2.24) with
-FFTW passed `upgrade.cli`, `vst3.upgrade` (the REAPER projects included)
+Every file of 1.2.19's, its Audio Unit state included, matches 1.2.7's
+byte for byte, its records apart; a Clang 18.1.3 Release build of `main`
+at 74c0e61c (1.2.24) with FFTW passed `upgrade.cli`, `vst3.upgrade` (the REAPER projects included)
 and `lv2.upgrade` on them.
 
 An identical-samples failure that stays within the bound means the audio is
