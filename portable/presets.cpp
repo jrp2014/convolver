@@ -229,8 +229,11 @@ namespace {
 const std::string damaged = "it is a damaged VST3 preset: ";
 constexpr auto past_the_end = "its saved data runs past the end of the file";
 // The first chunk `id` ("Comp" or "Cont") in a .vstpreset's chunk list, or
-// none. A missing list, one inside the header, one cut short, or a chunk
-// outside the file, is refused (ROBUST-21).
+// none. A missing list, or a chunk outside the file, is refused, and so
+// (ROBUST-21) is a list inside the header, which only a damaged file has.
+// As the VST3 SDK reads it (PresetFile::readChunkList), the list ends at
+// the last whole entry, whatever count it gives, and the version is not
+// checked.
 std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> bytes,
                                                      std::string_view id) {
     const auto list = read_le64(bytes.subspan(40));
@@ -240,9 +243,8 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
     auto entries = bytes.subspan(list + 4);
     const auto count = detail::read_le32(entries);
     entries = entries.subspan(4);
-    if (count > entries.size() / 20)
-        throw std::invalid_argument(damaged + "the list of what it holds is cut short");
-    for (std::uint32_t i = 0; i < count; ++i, entries = entries.subspan(20)) {
+    for (std::uint32_t i = 0; i < count && entries.size() >= 20;
+         ++i, entries = entries.subspan(20)) {
         if (!equal_text(entries, id))
             continue;
         const auto offset = read_le64(entries.subspan(4));
@@ -258,11 +260,6 @@ std::optional<std::span<const std::byte>> vst3_chunk(std::span<const std::byte> 
 HostState read_vst3_preset(std::span<const std::byte> bytes) {
     if (bytes.size() < vst3_header_bytes || !equal_text(bytes, "VST3"))
         throw std::invalid_argument("it is not a VST3 preset: it does not start as one does");
-    // ROBUST-21: version 1 is the only one the VST3 SDK writes, and it
-    // reads none below it.
-    if (const auto version = detail::read_le32(bytes.subspan(4)); version < 1)
-        throw std::invalid_argument(damaged + "the format version it records (" +
-                                    std::to_string(version) + ") is not one VST3 uses");
     std::string class_id;
     for (auto b : bytes.subspan(8, 32)) {
         const auto c = upper(static_cast<char>(b));

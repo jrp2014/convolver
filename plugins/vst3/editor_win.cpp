@@ -624,8 +624,10 @@ void Editor::add_setting(ParamID tag, const char* name, const char* unit) {
 }
 
 // The window is made when the host attaches the view, and goes when it
-// removes it.
-tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
+// removes it. ROBUST-21: no exception (memory running out) leaves a call
+// the host makes on the view; a window that could not be made whole is
+// closed, and the host told the view did not attach.
+tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue || !shared().window_class)
         return kResultFalse;
     if (hwnd_)
@@ -656,12 +658,21 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     SetCoalescableTimer(hwnd_, win::files_timer, static_cast<UINT>(files_ms), nullptr,
                         static_cast<ULONG>(files_ms / 10));
     return result;
+} catch (...) {
+    close_window();
+    parent_ = nullptr;
+    EditorView::removed();
+    return kResultFalse;
 }
 
-tresult PLUGIN_API Editor::removed() {
+tresult PLUGIN_API Editor::removed() try {
     // A file chosen for this window, or a drag it no longer sees, ends here.
     stop_choosing();
     edits_.close();
+    close_window();
+    parent_ = nullptr;
+    return EditorView::removed();
+} catch (...) { // ROBUST-21: the window goes all the same.
     close_window();
     parent_ = nullptr;
     return EditorView::removed();
@@ -739,7 +750,7 @@ void Editor::forget_controls() {
     }
 }
 
-tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
+tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) try {
     if (!(factor > 0) || !std::isfinite(factor)) // ROBUST-21: nor infinite.
         return kInvalidArgument;
     host_scale_ = factor;
@@ -753,6 +764,8 @@ tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
     if (!hwnd_ || scale != scale_)
         scale_to(scale);
     return kResultTrue;
+} catch (...) { // ROBUST-21: out of memory laying the window out.
+    return kInternalError;
 }
 
 // ROBUST-21: no exception (memory running out) leaves a window procedure,

@@ -60,9 +60,10 @@ class BypassParameter final : public Parameter {
 };
 
 } // namespace
-// ROBUST-21: no exception (memory running out) leaves a call the host makes,
-// as it would end the host: each such call that can throw returns
-// kInternalError instead (nullptr for a view, the kept value for a read).
+// ROBUST-21: no exception (memory running out) leaves a call the host makes
+// on the controller, as it would end the host: each such call that can
+// throw returns kInternalError instead (nullptr for a view, the kept value
+// for a read). The Windows view guards its own (editor_win.cpp).
 tresult PLUGIN_API Controller::setState(IBStream* stream) try {
     take_restore_from_other_thread(Announce::everything);
     if (!stream)

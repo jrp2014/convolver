@@ -181,9 +181,9 @@ Processor::Processor() : core_(max_bus_channels, next_tag()) {
 Processor::~Processor() {
     detach_bridge(); // If the host did not terminate first.
 }
-// ROBUST-21: no exception (memory running out) leaves a call the host makes,
-// as it would end the host: each such call that can throw returns
-// kInternalError instead.
+// ROBUST-21: no exception (memory running out) leaves a call the host makes
+// on the processor, as it would end the host: each such call that can throw
+// returns kInternalError instead.
 tresult PLUGIN_API Processor::initialize(FUnknown* context) try {
     auto result = AudioEffect::initialize(context);
     if (result == kResultOk) {

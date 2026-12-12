@@ -159,27 +159,19 @@ int main() {
         auto lost = file;
         put64(lost, 40, ~std::uint64_t{0});
         rejects([&] { presets::read_vst3_preset(lost); }, "list offset overflow");
-        // ROBUST-21: a format version below the SDK's 1, a list inside the
-        // header (in place of the version), and a list naming more
-        // entries than it holds are refused, each in the user's words.
-        auto unversioned = file;
-        put(unversioned, 4, std::string_view("\0\0\0\0", 4));
-        const auto version = rejects([&] { presets::read_vst3_preset(unversioned); }, "version 0");
-        require(plain(version) && version.find("version it records (0)") != std::string::npos,
-                "version 0: in the user's words: " + version);
+        // ROBUST-21: a list inside the header (in place of the version) is
+        // refused in the user's words; a list naming more entries than it
+        // holds ends at its last whole one, as the VST3 SDK reads it.
         auto inside = file;
         put(inside, 4, "List");
         put64(inside, 40, 4);
         require(rejects([&] { presets::read_vst3_preset(inside); }, "list in the header") ==
                     "it is a damaged VST3 preset: the list of what it holds is missing",
                 "list in the header: in the user's words");
-        auto short_list = file;
-        put(short_list, list_at + 4, std::string_view("\2\0\0\0", 4));
-        require(rejects([&] { presets::read_vst3_preset(short_list); }, "list cut short") ==
-                    "it is a damaged VST3 preset: the list of what it holds is cut short",
-                "list cut short: in the user's words");
-        require(presets::read_vst3_filter_name(short_list).name.empty(),
-                "list cut short: no filter name");
+        auto long_count = file;
+        put(long_count, list_at + 4, std::string_view("\2\0\0\0", 4));
+        require(same(presets::read_vst3_preset(long_count), stereo),
+                "a list naming more entries than it holds still reads");
 
         // PLUG-31: the filter file's name for the VST3 window, with the
         // filter's identity, as the 'Cont' chunk after 'Comp' (the

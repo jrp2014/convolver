@@ -184,12 +184,14 @@ class HostProcessor::Reclaimer {
             return;
 #else
         std::unique_lock lock(mutex_);
-        // ROBUST-21: a processor's leave() may be joining the thread outside
-        // the lock (stop()); the library may not go until it has ended.
-        closed_ = true;
-        joined_.wait(lock, [this] { return !joining_; });
 #endif
         closed_ = true;
+#ifndef _WIN32
+        // ROBUST-21: a processor's leave() may be joining the thread outside
+        // the lock (stop()); this waits until it has ended (closed_ first,
+        // so the joiner does not start another).
+        joined_.wait(lock, [this] { return !joining_; });
+#endif
         std::vector<Impl*>().swap(watched_);
         stop(lock);
 #endif
