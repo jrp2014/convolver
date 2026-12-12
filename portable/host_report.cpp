@@ -86,6 +86,12 @@ std::string file_name(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
+// The folder that holds `path`, as written ("/Users/me/Downloads"); empty
+// with none.
+std::string file_name_folder(const std::string& path) {
+    const auto slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+}
 // The heading's name for the accepted filter (PLUG-53): a named preset's
 // own name; otherwise a chosen file's name with its extension, or the name
 // saved beside state; `fallback` when it has none.
@@ -95,6 +101,35 @@ std::string heading_name(const HostRequest& accepted, const char* fallback) {
     if (accepted.source == HostFilterSource::file && !accepted.path.empty())
         return file_name(accepted.path);
     return accepted.name.empty() ? std::string(fallback) : accepted.name;
+}
+// DIAG-33: how a refused request and the filter kept after it are told
+// apart when the heading would give them the same name: by the folder of
+// each file ("from Downloads"; its whole path when the folders' names are
+// the same too), the kept one as last loaded when both are the same file,
+// and the kept one as saved when it came from a project or preset. Empty
+// when the names differ.
+struct SameNames {
+    std::string refused, kept;
+};
+SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
+    const auto name = heading_name(refused, "");
+    if (name.empty() || name != heading_name(kept, ""))
+        return {};
+    const auto is_file = [](const HostRequest& r) {
+        return r.source == HostFilterSource::file && !r.path.empty();
+    };
+    if (!is_file(kept))
+        return {is_file(refused) ? " from " + file_name(file_name_folder(refused.path)) : "",
+                ", saved with the project or preset,"};
+    if (!is_file(refused))
+        return {"", " from " + file_name(file_name_folder(kept.path))};
+    if (refused.path == kept.path)
+        return {"", ", as it was last loaded,"};
+    const auto refused_folder = file_name_folder(refused.path);
+    const auto kept_folder = file_name_folder(kept.path);
+    const bool alike = file_name(refused_folder) == file_name(kept_folder);
+    return {" from " + (alike ? refused_folder : file_name(refused_folder)),
+            " from " + (alike ? kept_folder : file_name(kept_folder))};
 }
 // Show the shortest way to a working choice at the host's current settings.
 std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
@@ -122,8 +157,10 @@ std::string first_remedy(const HostFailure& refusal, const std::optional<HostLay
 // verbatim, including the capitalization chosen by the user.
 std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
     const auto selected = heading_name(filter.accepted(), "");
+    const auto& refusal = filter.rejection();
+    const auto told = refusal ? same_names(refusal->request, filter.accepted()) : SameNames{};
     const std::string name =
-        selected.empty() ? "The previous filter" : "The filter “" + selected + "”";
+        selected.empty() ? "The previous filter" : "The filter “" + selected + "”" + told.kept;
     const auto& host = facts.host;
     const bool dry = host && dry_signal(filter, *host);
     if (filter.kept_unsuited()) {
@@ -834,7 +871,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                                    ? file_name(request.path)
                                    : heading_name(request, "");
         r.filter_note = attempted.empty() ? "Could not load the requested filter."
-                                          : "Could not load “" + attempted + "”.";
+                                          : "Could not load “" + attempted + "”" +
+                                                same_names(request, accepted).refused + ".";
         r.playback_status = detail::playback_status(filter, facts.host.has_value(), facts.bypassed);
         r.refusal_advice = first_remedy(*refusal, facts.host, r.fix);
     }

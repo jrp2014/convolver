@@ -290,8 +290,10 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   the Desktop, was only under Technical details
   ([record](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md)).
   jrp, 12 December 2026: track the clearer red message after the release.
-  **Done when** the red box itself names the folder the host never lets
-  Convolver read, checked in GarageBand.
+  **Remains:** the box now gives that cause, and tells apart a refused
+  file and the kept filter of the same name (PR #624); check it in
+  GarageBand by choosing a `filter.cfg` in Downloads while one from
+  `Music/Convolver` plays. **Done when** that check passes.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
   ([decision](docs/project/decisions.md#plug-in-behaviour);

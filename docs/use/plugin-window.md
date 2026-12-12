@@ -218,7 +218,14 @@ From the top, the window has:
   known. The box gives the reason in bold (`filter.cfg cannot be used with
   this host: its sample rate is 44100 Hz, not 48000 Hz.`), then what plays now (the previous filter,
   or silence), then the quickest fix: on a stereo track, for example,
-  “Choose a mono, stereo or true-stereo filter for this stereo track.” Open
+  “Choose a mono, stereo or true-stereo filter for this stereo track.” When
+  the fix is the file's own, such as copying it out of Downloads in
+  GarageBand, the box also gives the cause it answers (“…which macOS never
+  lets read the Downloads folder…”). When the refused file and the filter
+  that keeps playing have the same name, each is named with its folder
+  (`Could not load “filter.cfg” from Downloads.`, `The filter “filter.cfg”
+  from Convolver keeps playing.`), or, for the same file, the one that plays
+  “as it was last loaded”. Open
   **Technical details** for the whole explanation (its **Failed load
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.

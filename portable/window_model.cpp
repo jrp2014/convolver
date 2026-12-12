@@ -153,7 +153,12 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         c.plays = r.plays;
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
-            // box; the whole explanation stays under the details.
+            // box; the whole explanation stays under the details. DIAG-33:
+            // with the failure's own fix, its cause too, which that fix
+            // answers (a folder the host never lets Convolver read); a fix
+            // for the host's rate or channels answers the problem itself.
+            if (r.refusal_advice == r.fix)
+                c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {

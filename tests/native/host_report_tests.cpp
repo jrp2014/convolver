@@ -955,6 +955,50 @@ void cases() {
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg (request 2 in the log)",
             "refused file: " + rr.filter_note);
+    // DIAG-33: a refused file and the kept filter that share a name are
+    // told apart by folder, or the kept one as last loaded for the same
+    // file; a refusal with its own fix shows its cause in the box.
+    {
+        HostFilter same(8);
+        same.load(
+            HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
+        const detail::Advice unreadable{
+            "filter.cfg: cannot read this file",
+            "The host runs plug-ins in Apple's Audio Unit hosting process, which macOS never lets "
+            "read the Downloads folder.",
+            "Copy the file into your Music folder.",
+            {}};
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
+        const auto r1 = host_report(same, facts(stereo));
+        const auto w1 = view::window_content(&r1, true, true);
+        require(r1.filter_note == "Could not load “filter.cfg” from Downloads." &&
+                    r1.plays == "The filter “filter.cfg” from Convolver keeps playing." &&
+                    w1.cause == unreadable.cause && w1.fix == unreadable.fix &&
+                    w1.problem == "filter.cfg: cannot read this file.",
+                "same names, other folders: " + r1.filter_note + " / " + r1.plays + " / " +
+                    w1.cause);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Volumes/Old/Convolver/filter.cfg"});
+        const auto r2 = host_report(same, facts(stereo));
+        require(r2.filter_note == "Could not load “filter.cfg” from /Volumes/Old/Convolver." &&
+                    r2.plays ==
+                        "The filter “filter.cfg” from /Users/me/Music/Convolver keeps playing.",
+                "same names, same folder names: " + r2.filter_note + " / " + r2.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
+        const auto r3 = host_report(same, facts(stereo));
+        require(r3.filter_note == "Could not load “filter.cfg”." &&
+                    r3.plays == "The filter “filter.cfg”, as it was last loaded, keeps playing.",
+                "the same file: " + r3.filter_note + " / " + r3.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Downloads/other.cfg"});
+        const auto r4 = host_report(same, facts(stereo));
+        require(r4.filter_note == "Could not load “other.cfg”." &&
+                    r4.plays == "The filter “filter.cfg” keeps playing.",
+                "other names: " + r4.filter_note + " / " + r4.plays);
+    }
     // DIAG-28: state the host restored or chose (its preset menu) is a
     // refused preset, not a file, in the file lines.
     {
