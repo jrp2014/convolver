@@ -583,14 +583,15 @@ does not, so the next night tests. A night started by hand
 counts too.
 
 A workflow that failed for reasons outside the project has no verdict
-(jrp, 12 December 2026). That is a failed job that GitHub cancelled with
-an error of its own ("GitHub Actions has encountered an internal error",
-the note on all 39 cancelled jobs found in recent failed runs on
-12 December 2026), that lost its runner (no step failed), or
+(jrp, 12 December 2026). That is a failed job that was cancelled other
+than at its time limit (usually by GitHub's own error, "GitHub Actions has
+encountered an internal error", the note on all 39 cancelled jobs found in
+recent failed runs on 12 December 2026), that lost its runner (no step failed), or
 that failed in GitHub's own step (setting up or completing the job) or in
 another party's action: a `uses:` step such as checkout, an artifact
 upload or a cache, its `Post` step, or the local compiler-cache action,
-which only runs another's. A failure in a step the project runs, its local
+which only runs another's, unless an upload failed because a project step
+left it no file. A failure in a step the project runs, its local
 actions with steps of their own included, is a verdict, even when the same
 run also failed outside the project; so is a job stopped at its time limit,
 as a hang is the project's to fix. A package or SDK download that fails

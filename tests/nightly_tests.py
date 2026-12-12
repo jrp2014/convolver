@@ -534,8 +534,18 @@ class OutsideTheProject(unittest.TestCase):
             self.assertNotIn(name, outside)
 
     def test_which_failures_are_outside_the_project(self):
-        self.github.job_notes = {2: [GITHUB_ERROR], 3: [TIMED_OUT], 4: []}
-        outside = {'Run actions/checkout@v7', 'Post Run actions/checkout@v7', 'Compiler cache'}
+        self.github.job_notes = {
+            2: [GITHUB_ERROR],
+            3: [TIMED_OUT],
+            4: [],
+            5: ['No files were found with the provided path: build/evidence. No artifacts will be uploaded.'],
+        }
+        outside = {
+            'Run actions/checkout@v7',
+            'Post Run actions/checkout@v7',
+            'Compiler cache',
+            'Run actions/upload-artifact@v7',
+        }
         for failure, expected in (
             (job('Test'), False),
             (job('Build the VST3 plug-in'), False),
@@ -550,6 +560,8 @@ class OutsideTheProject(unittest.TestCase):
             # A job stopped at its time limit is the project's verdict.
             (job('Test', conclusion='cancelled', number=3), False),
             (job('Test', conclusion='timed_out', number=3), False),
+            # An upload a project step left without its file.
+            (job('Run actions/upload-artifact@v7', number=5), False),
         ):
             with self.subTest(step=failure['steps'][-1]['name'], conclusion=failure['conclusion'], job=failure['id']):
                 self.assertEqual(nightly.failed_outside(self.github, REPOSITORY, failure, outside), expected)

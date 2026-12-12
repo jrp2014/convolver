@@ -98,6 +98,9 @@ RERUN_ROUNDS = 2
 # a hang is the project's to fix (docs/develop/ci.md#intermittent-failures).
 GITHUB_STEPS = ('Set up job', 'Complete job')
 TIME_LIMIT = 'exceeded the maximum execution time'
+# An artifact upload that fails because a project step wrote no file
+# (if-no-files-found: error) is the project's failure, not the action's.
+NO_FILES = 'No files were found with the provided path'
 GITHUB_ROOT = Path(__file__).resolve().parent.parent / '.github'
 RUNS_LOOKED_AT = 30
 CHANGES_LISTED = 50
@@ -179,7 +182,12 @@ def failed_outside(api, repository, job, outside):
     if failed is None:
         return True
     name = failed.get('name', '')
-    return name in GITHUB_STEPS or name in outside
+    if name in GITHUB_STEPS:
+        return True
+    if name not in outside:
+        return False
+    notes = api(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+    return not any(NO_FILES in (note.get('message') or '') for note in notes)
 
 
 def no_verdict(api, repository, run, outside):
@@ -555,8 +563,8 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', run_id='
     if unsettled:
         text += (
             '\n\nNo verdict: ' + ', '.join(sorted(unsettled)) + " failed only outside the project (GitHub's own "
-            'steps, an action, a cancellation, a time limit or a lost runner), also when started again. The next '
-            'night tests this commit again.'
+            "steps, another party's action, a cancellation other than a time limit, or a lost runner), also when "
+            'started again. The next night tests this commit again.'
         )
     print(text)
     # Tested, passed or failed, and reported: a later scheduled night with
