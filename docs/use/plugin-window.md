@@ -184,10 +184,10 @@ From the top, the window has:
   Convolver should write each file under a temporary name in the same
   folder and then rename it over the old one, so the file is only ever
   seen whole, and rename all of a filter's files at the end, together.
-  A file that has gone (moved or deleted)
-  is not reloaded; the filter that plays stays, as it does when a reload
-  is refused (say, a `.cfg` that names a file not written yet): press
-  Reload once the file is ready. A filter the host has restored since
+  If a symbolic link points to a new file, Convolver reloads it even if
+  the old file has gone. If a file is missing or Convolver cannot load
+  the new filter, the current filter keeps playing. Press **Reload**
+  once the file is ready. A filter the host has restored since
   (a preset, an undo) is not replaced by a reload. Each reload tells the
   host the project has changed, as choosing the file does. A reloaded list
   is kept whole: an edit to an entry that is not playing is saved with

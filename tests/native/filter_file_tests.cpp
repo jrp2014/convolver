@@ -1143,6 +1143,17 @@ void linked_sources(const fs::path& dir) {
         std::vector<fs::path> sources;
         filter_file_state(named, ConfigurationSelection{48000, 1, 1}, detail::libsndfile_files(),
                           nullptr, true, false, &sources);
+        auto chosen =
+            read_chosen_request(detail::utf8_string(named), {}, detail::libsndfile_files());
+        require(chosen.state && chosen.request.stamps.size() == sources.size(),
+                "missing observations for a linked filter");
+        HostFilter filter;
+        filter.load(std::move(*chosen.state), HostLayout{48000, 1, 1}, {}, chosen.request);
+        const auto report = decode_report(encode_report(host_report(filter, HostReportFacts{})));
+        require(report && report->filter_stamps == chosen.request.stamps &&
+                    std::count_if(report->filter_stamps.begin(), report->filter_stamps.end(),
+                                  [](const auto& stamp) { return !stamp.target.empty(); }) == 2,
+                "the window lost the configuration or IR link target");
         const auto watched = [&](const fs::path& p) {
             return std::find(sources.begin(), sources.end(), p) != sources.end();
         };
