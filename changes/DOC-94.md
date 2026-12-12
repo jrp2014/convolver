@@ -19,6 +19,10 @@
   guides; the example folders' READMEs link their generators in the
   source repository, since packages do not ship them, and name every
   example folder.
+- Guides (DOC-94): a table of which settings a host can automate and how
+  each change sounds, Bypass and Status included, with when Gain and Mix
+  changes land within the host's blocks in each format, checked against
+  each format's code ([automation](../docs/use/plugin-settings.md#automation)).
 
 ## Done
 

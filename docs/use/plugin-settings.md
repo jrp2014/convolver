@@ -99,6 +99,36 @@ that is.
 | A reverb or another long filter | **Auto (Estimated)** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
 | A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
 
+### Automation
+
+Which settings a host can automate, and how a change sounds:
+
+| Setting | Automation | A change |
+| --- | --- | --- |
+| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play the filter's own figure, so automating Gain moves the control but not the level until you choose Manual |
+| **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for a crossover with more outputs than inputs, Mix stays at 100% ([bypass](#bypass)) |
+| **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
+| **Gain mode** | No: choose it from the menu | Fades like Gain |
+| **Latency** | No, except in LV2 hosts built on JUCE, which automate it anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
+| **Status** | No: it only reports | None |
+
+The fades last 1.3 ms at every sample rate (64 frames at 48 kHz, 128 at
+96 kHz), so automation does not click, in playback or in an export.
+
+The host hands Convolver audio in blocks, and Gain and Mix change at
+block boundaries:
+
+- **VST3:** when a block carries several Gain or Mix points, Convolver
+  fades to the last one from the start of that block, so a dip and return
+  within one block is not heard.
+- **Audio Unit and LV2:** Convolver reads each control once, at the start
+  of each block. Some hosts split a block to make a change land partway
+  through; others apply it from the next block.
+- When the timing matters, use a smaller host buffer, for offline
+  rendering too where the host sets that separately, and check the export.
+
+### Other notes
+
 - In a host's own controls (its generic window or parameter list), a
   Latency value reads as its frames, with `0 frames` for 0, and in
   VST3 and the Audio Unit, once the host has started the plug-in, the time
@@ -108,29 +138,7 @@ that is.
 - Hosts may leave settings that cannot be automated out of their own
   controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
   ([Ardour](plugin-hosts.md#ardour)).
-- Automating **Gain** changes the sound only when **Gain mode** is
-  **Manual**. Auto (Estimated) and Clip-safe (Static) use the filter's
-  own gain. Switch back to Manual to hear the automated Gain value.
-- Automating **Mix** changes the sound only when there is a dry signal.
-  Without one, for example when the filter has more outputs than inputs,
-  Mix stays at 100%.
-- Convolver fades each Gain or Mix change over 1.3 ms (64 samples at
-  48 kHz, 128 at 96 kHz) to avoid clicks during playback and export.
-- In VST3, the host sends audio in blocks. If it sends several Gain or Mix
-  points in one block, Convolver takes the last value for each control
-  as the target from the start of that block. A quick dip and return in
-  the same block can disappear.
-- Audio Unit and LV2 read one value per control at the start of each
-  block. Some hosts split a block to apply a change partway through.
-  Others apply it at the next block.
-- If the timing matters, try a smaller host buffer. Some hosts use a
-  different block size for offline rendering. Reduce that too if you
-  can, and check the exported audio.
-- Latency cannot be automated,
-  except in LV2 hosts built on JUCE, which automate it anyway; each change
-  leaves a gap ([latency and tail](#latency-and-tail)).
-- **Gain mode** cannot be automated either. A change fades like Gain,
-  and plays at once: the plug-in works out both figures when it loads a
+- **Gain mode** plays a change at once: the plug-in works out both figures when it loads a
   filter, in under a second even for a two-minute true-stereo one,
   so an export plays the chosen figure from its first sample, and the log
   names it. A filter whose taps add up to more than a floating-point
