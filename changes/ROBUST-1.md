@@ -21,6 +21,18 @@
   Gain mode and resetting; every output must be finite and within the
   filters' bound, and each block size's callback times are reported. See
   [native production tests](../docs/develop/testing.md#native-production-tests).
+- Evidence (ROBUST-1), 12 December 2026, a 4-CPU Linux cloud machine: a
+  30-minute campaign of `fuzz_host_transitions` ran 140,971 inputs from
+  the four seeds (coverage 5200 to 6101) and the other five targets ran
+  600 seconds each (169 thousand to 5.0 million inputs), with no failure.
+  `convolver_transition_stress --seconds 30 --seed 7` in a Release build
+  made about 4,700 loads at each block size with none refused; callbacks
+  took a median 1.2 µs, 99.9th percentile 35 µs at 64 frames and 7.6 and
+  236 µs at 512, and the worst at each size 5.7 and 6.8 ms. The worst are
+  of the order of the longest callbacks already measured on these machines
+  for long filters at full history (8 to 12 ms for 30 seconds,
+  [subnormal numbers](../docs/develop/architecture.md#subnormal-numbers)),
+  which the test reports but does not judge; HOST-17 part 1 judges them.
 
 ## Done
 
