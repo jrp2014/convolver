@@ -376,7 +376,7 @@ struct Engine::Impl {
     std::size_t inputs, outputs, latency, tail, first, planned, ring_mask, recent_mask;
     std::uint64_t time = 0; // Frames processed since construction or reset, plus start.
     // PERF-55: where time starts, a multiple of the first block below the
-    // largest (detail::stagger_schedule); 0 unless staggered.
+    // largest (detail::EngineAccess::stagger_schedule); 0 unless staggered.
     std::uint64_t start = 0;
     // EDGE-11: exactly silent input frames since the last nonzero one (or
     // since construction or reset), counted in whole chunks, and how many
@@ -680,7 +680,7 @@ struct Engine::Impl {
     }
     // PERF-7: where the frames come from and go to: interleaved spans
     // (Engine::process) or one buffer for each channel
-    // (detail::process_checked). Empty input, and a null input channel, is
+    // (detail::EngineAccess::process_checked). Empty input, and a null input channel, is
     // silence. Each channel's delay is its own, so reading a channel at a
     // time is the same as reading a frame at a time.
     struct Interleaved {

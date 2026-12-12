@@ -239,7 +239,7 @@ Test programs link what they test; `convolver_native_test()` in
    falls on the same callback, the one before each largest-block boundary;
    instances a host starts or resets together would all do it in the same
    callback. So each `HostProcessor` staggers its engines
-   (`detail::stagger_schedule`, PERF-55): the engine's schedule starts
+   (`detail::EngineAccess::stagger_schedule`, PERF-55): the engine's schedule starts
    part of the way through its largest block, as if after that much
    silence, chosen from the processor's number by the golden ratio. A
    processor takes the lowest number no living processor of the same
@@ -256,7 +256,7 @@ Test programs link what they test; `convolver_native_test()` in
    numbering, including after a replacement.
 9. `HostProcessor` checks the host's samples once, converts them to float
    in one buffer for each channel, and hands its engines those buffers
-   through `detail::process_checked` (PERF-7), which skips
+   through `detail::EngineAccess::process_checked` (PERF-7), which skips
    `Engine::process`'s checks and interleaving and cannot throw; a channel
    the host leaves null reaches the engine as null, which it reads as
    silence without scanning. Outside a ramp or crossfade, each callback's
@@ -278,7 +278,7 @@ cloud VM the LV2 plug-in's longest callbacks with a 30-second filter at full
 history took 37 to 43 ms with them and 8 to 12 ms without. Most hosts flush on their audio threads, but not all, and the
 CLI's thread never does, so Convolver does not rely on the caller.
 
-- `Engine::process`, `detail::process_checked` and `HostProcessor::process` each hold a
+- `Engine::process`, `detail::EngineAccess::process_checked` and `HostProcessor::process` each hold a
   `ScopedFlushDenormals` for the whole call: in `HostProcessor` that covers
   the sample conversion, gain, mixing and crossfades as well as the engines.
   The CLI holds one for its whole render, so `--gain-db` and quantization

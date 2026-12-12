@@ -774,7 +774,7 @@ void staggered_schedule() {
     require(std::adjacent_find(shifts.begin(), shifts.end()) == shifts.end(),
             "two of the first eight instances share a shift");
 }
-// PERF-7: detail::process_checked, HostProcessor's entry point, reads one
+// PERF-7: detail::EngineAccess::process_checked, HostProcessor's entry point, reads one
 // buffer for each input and writes one for each output, and must give the
 // same bits as Engine::process on the same samples interleaved: over random
 // routing, delays, latencies and callback sizes, with a channel the caller

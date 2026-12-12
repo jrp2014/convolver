@@ -58,7 +58,7 @@ static_assert(frames_at(8000, 64) == 11 && frames_at(768000, 256) == 4096);
 // processed in chunks of this many, so the scratch does not grow with the
 // host's largest block (up to max_block_frames).
 constexpr std::size_t process_chunk = 1024;
-// PERF-55: each processor's number for detail::stagger_schedule, so that
+// PERF-55: each processor's number for detail::EngineAccess::stagger_schedule, so that
 // instances playing together do their largest work in different callbacks.
 // A processor takes the lowest number no other living processor holds, so a
 // lone instance is number 0, unshifted, and plays as the command line does;
@@ -382,7 +382,7 @@ struct HostProcessor::Impl {
         meter_writes.store(sequence + 2, std::memory_order_release);
     }
     // PERF-7: one run of `chunk` frames for each channel, so the engines
-    // read and write them in place (detail::process_checked): the host's
+    // read and write them in place (detail::EngineAccess::process_checked): the host's
     // input, checked and as float, the new and old filters' output, and the
     // dry signal's delay line (`block` frames for each output).
     std::vector<float> input, wet, old_wet, dry;
