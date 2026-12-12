@@ -1784,9 +1784,10 @@ class CarryForward(unittest.TestCase):
                     self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
 
     def test_a_commanded_page_is_compared_with_the_commits_whose_results_are_carried(self):
-        """CI-96: DOC-80 (#590) and the 1.2.7 records (#599) changed prose in
-        README.md alone, yet each merge reran every workflow on main because a
-        carried page in COMMANDED counted as code. Its first-use commands are
+        """CI-96: DOC-80 (#590) and the 1.2.7 records (#599) changed
+        documentation, README.md the only page in COMMANDED among it, yet
+        each merge reran every workflow on main because a carried page in
+        COMMANDED counted as code. Its first-use commands are
         now compared with its text at the carried commits, as a guide's
         examples are (CI-69)."""
         page = 'README.md'
@@ -1806,8 +1807,20 @@ class CarryForward(unittest.TestCase):
         self.assertEqual(self.answer('pull_request', code, [page, 'TODO.md'])['build'], 'false')
         self.assertEqual(self.answer('push', None, [page, 'VERSION'])['build'], 'false')
         self.assertEqual(self.answer('push', None, [page, 'VERSION'], 'release')['package'], 'false')
-        # One page on docs/use/ that the candidates package: a guide, compared as a guide.
-        self.assertEqual(ci_scope.carried_kind('docs/use/first-filter.md', []), 'code')
+        # The page in docs/use/ is packaged too: with its commands the same
+        # it counts as a guide, whose examples and images decide the candidates.
+        guide = 'docs/use/first-filter.md'
+        text = Path(guide).read_text(encoding='utf-8')
+        self.contents[(guide, self.BASE)] = text.replace('\n', '\nEarlier prose.\n', 1)
+        self.contents[(guide, self.MAIN)] = text
+        self.assertEqual(ci_scope.carried_kind(guide, [self.BASE, self.MAIN]), 'packaged')
+        self.assertTrue(ci_scope.main_carries([guide], [self.BASE, self.MAIN]))
+        altered = text + '\n<!-- executable-example -->\n```sh\nconvolver --version\n```\n'
+        self.assertEqual(ci_scope.FIRST_USE.findall(altered), ci_scope.FIRST_USE.findall(text))
+        self.contents[(guide, self.MAIN)] = altered
+        self.assertEqual(ci_scope.carried_kind(guide, [self.BASE, self.MAIN]), 'packaged')
+        self.assertFalse(ci_scope.main_carries([guide], [self.BASE, self.MAIN]), 'its example changed')
+        self.assertEqual(ci_scope.carried_kind(guide, []), 'code')
 
         # Commands changed at either commit, a page missing from one, a
         # text that cannot be read, or no commits: code, as before.
@@ -1831,6 +1844,9 @@ class CarryForward(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(kind('README.md'), 'documentation')
         self.assertEqual(sum('/contents/README.md' in path for path in self.requests), 1)
+        # A push to main asks main_carries() with the same answers.
+        self.assertEqual(self.answer('push', None, ['README.md', 'VERSION'])['build'], 'false')
+        self.assertEqual(sum('/contents/README.md' in path for path in self.requests), 2)
 
     def test_carried_from_names_the_commits_relied_on(self):
         _, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())

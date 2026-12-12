@@ -252,7 +252,7 @@ or 300 files or more), nothing is carried. Merging `main` into the branch
 changes its code, so it runs again. Each `scope` job makes few API
 calls with the run's token (a list of runs, the jobs of the passed runs
 among the last ten, the notices of one job, two comparisons, and the
-earlier text of any changed guide). Every release and
+earlier text of any changed guide or first-use page). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 

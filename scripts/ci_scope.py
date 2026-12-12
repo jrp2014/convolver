@@ -985,7 +985,7 @@ def changed_between(repository, old, new):
     return paths
 
 
-def main_carries(since, commits):
+def main_carries(since, commits, kind=None):
     """Whether a push to main carries the last full run's result forward:
     only when everything changed since is documentation, packaged pages
     included, that the candidates need not run for (jrp, 21 November 2026:
@@ -993,9 +993,10 @@ def main_carries(since, commits):
     bot's VERSION commit after each merge starts no run, so it is always in
     the comparison; it is left out, and the tag's own runs test it before a
     release. A guide is compared with its text at COMMITS, the commits
-    whose results are carried (CI-69)."""
+    whose results are carried (CI-69), as is a page in COMMANDED (CI-96);
+    KIND, carried_kinds(commits) when not given, says what each file is."""
     paths = [path for path in since if path != 'VERSION']
-    kind = carried_kinds(commits)
+    kind = kind or carried_kinds(commits)
     return all(kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(paths, kind, commits)
 
 
@@ -1084,7 +1085,7 @@ def main(argv=None):
             commits = base['compared']
             kind = carried_kinds(commits)
             if args.event == 'push':
-                carried = main_carries(since, commits)
+                carried = main_carries(since, commits, kind)
             else:
                 carried = not since or not runs(decide(since, args.workflow, kind, commits))
             lines.append(
