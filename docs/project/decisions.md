@@ -670,7 +670,9 @@ Contents: [direction](#direction) · [releases](#releases) ·
   where they cannot judge, and responsiveness is qualified before each release
   on a named machine with the candidate's source, cold and from a full
   history, with the limits above unchanged (jrp's review of `db54160`: "The
-  proposed follow-up scope is right"; REL-6). See [Responsiveness
+  proposed follow-up scope is right"; REL-6). Replaced in part on 12
+  December 2026: the release's macOS CI job now qualifies each release, and
+  a named machine only when CI cannot (REL-44). See [Responsiveness
   qualification](../develop/releasing.md#responsiveness-qualification).
 - **8 November 2026.** The 18 example presets in the package are named after
   their folder (`KIND-RATE-LAYOUT.vstpreset`) before the first preview, so the

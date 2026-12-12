@@ -34,4 +34,7 @@ bool plays_silence(const Configuration&) noexcept;
 // HostFilter has it, so the bound is not computed again. Validates `c` as
 // estimate_attenuation() does; `worst_case_peak` must be worst_case_peak(c).
 AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak);
+// One uniform tap's contribution to s K'(s) - K(s), for t = s |h|
+// at least 0.01 and e = exp(-2t). The series handles smaller t.
+double saddle_exponent(double t, double e) noexcept;
 } // namespace convolver::detail

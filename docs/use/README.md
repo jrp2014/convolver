@@ -37,6 +37,7 @@ helps you choose how to run it and points to the page for each step.
 | Filter everything Windows plays | [Equalizer APO export](equalizer-apo.md) | |
 | Filter everything Linux plays | [Install](install.md), then [system-wide filtering with PipeWire](pipewire.md) | |
 | Use a filter made for Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](other-programs.md) | [Configuration files](configuration.md) |
+| Share filters I made or recorded with other people | [Publish filters for Convolver](publish-filters.md) | [Configuration files](configuration.md), [plug-in presets](presets.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](free-impulse-responses.md) | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 
 ## Common setups
@@ -77,6 +78,7 @@ you need that proof.
 | [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
 | [Configuration examples](configuration-examples.md) | How-to | Recipes for routing, polarity, delays, mixing, mid/side, a subwoofer feed and a 2 × 2 matrix |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
+| [Publish filters for Convolver](publish-filters.md) | How-to | Packaging a collection of filters for other people: one list for every rate, presets, and checks before publishing |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
 | [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, and the map of the command-line pages |
