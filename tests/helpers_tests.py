@@ -3,6 +3,8 @@
 """Tests for scripts/helpers.py (CI-93), the helpers several scripts share."""
 
 import hashlib
+import io
+import json
 import os
 import subprocess
 import sys
@@ -100,6 +102,43 @@ class GitTests(unittest.TestCase):
     def test_timeout(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             helpers.git('hash-object', '--stdin', cwd=self.root, timeout=0)
+
+
+class GitHubTests(unittest.TestCase):
+    """github() reads JSON and, with a body, sends it (CI-98)."""
+
+    def request(self, answer, *args, **kwargs):
+        sent = []
+
+        class Response(io.BytesIO):
+            def __exit__(self, *exception):
+                return False
+
+        def urlopen(request, timeout):
+            sent.append(request)
+            self.assertEqual(timeout, 30)
+            return Response(answer)
+
+        environment = {'GITHUB_API_URL': 'https://api.example.invalid', 'GITHUB_TOKEN': 'token', 'GH_TOKEN': ''}
+        with mock.patch.dict(os.environ, environment), mock.patch('urllib.request.urlopen', urlopen):
+            result = helpers.github('/repos/o/n', *args, **kwargs)
+        return result, sent[0]
+
+    def test_get(self):
+        result, request = self.request(b'{"name": "n"}')
+        self.assertEqual(result, {'name': 'n'})
+        self.assertEqual((request.get_method(), request.full_url), ('GET', 'https://api.example.invalid/repos/o/n'))
+        self.assertEqual(request.get_header('Authorization'), 'Bearer token')
+        self.assertIsNone(request.data)
+
+    def test_body_is_sent_as_json(self):
+        result, request = self.request(b'', body={'ref': 'main'})
+        self.assertIsNone(result)  # 204 No Content
+        self.assertEqual(request.get_method(), 'POST')
+        self.assertEqual(json.loads(request.data), {'ref': 'main'})
+        self.assertEqual(request.get_header('Content-type'), 'application/json')
+        _, request = self.request(b'{}', body={'state': 'closed'}, method='PATCH')
+        self.assertEqual(request.get_method(), 'PATCH')
 
 
 class StepOutputTests(unittest.TestCase):

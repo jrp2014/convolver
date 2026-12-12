@@ -9,6 +9,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -762,6 +763,41 @@ class Workflows(unittest.TestCase):
         self.assertIn('persist-credentials: false', draft)
         self.assertIn('ref: ${{ github.sha }}', draft)
         self.assertIn(check + '\n          (cd build/candidate && gh release create', draft)
+
+    def test_publish_dry_run_keeps_drafts_off_macos_and_windows(self):
+        """CI-97: a draft's dry run runs the Linux clean machines alone, and
+        marking it ready, a release and the real run keep all nine (one
+        rehearsal found real failures on all nine)."""
+        text = (WORKFLOWS / 'publish.yml').read_text(encoding='utf-8')
+        self.assertIn('    types: [opened, synchronize, reopened, ready_for_review]\n    paths:', text)
+        workflow = jobs(text)
+        prepare, clean = workflow['prepare'], workflow['clean-machines']
+        self.assertIn('machines: ${{ steps.machines.outputs.machines }}', prepare)
+        self.assertIn('include: ${{ fromJSON(needs.prepare.outputs.machines) }}', clean)
+        listed = re.search(r'MACHINES: \|\n(.*?)\n        run:', prepare, re.DOTALL)[1]
+        machines = json.loads(listed)
+        self.assertEqual(len(machines), 9)
+        self.assertEqual({machine['container'] != '' for machine in machines if 'ubuntu' in machine['os']}, {True})
+        self.assertEqual({machine['container'] for machine in machines if 'ubuntu' not in machine['os']}, {''})
+        self.assertIn("DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}", prepare)
+        step = re.search(r'        run: \|\n((?:          .*\n)+)', prepare[prepare.index('id: machines') :])[1]
+        script = '\n'.join(line[10:] for line in step.splitlines())
+        if not shutil.which('jq'):
+            self.skipTest('jq is not installed')
+        for draft, count in (('true', 4), ('false', 9)):
+            with self.subTest(draft=draft), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / 'output'
+                environment = dict(
+                    CLEAN,
+                    DRAFT=draft,
+                    MACHINES=listed,
+                    GITHUB_OUTPUT=str(output),
+                    GITHUB_STEP_SUMMARY=str(Path(temporary) / 'summary'),
+                )
+                subprocess.run(['bash', '-ec', script], env=environment, check=True)
+                chosen = json.loads(output.read_text(encoding='utf-8').split('=', 1)[1])
+                self.assertEqual(len(chosen), count)
+                self.assertTrue(all(machine['os'] == 'ubuntu-latest' for machine in chosen[:4]))
 
     def test_every_named_workflow_exists(self):
         for name in ci_scope.WORKFLOWS:
@@ -1625,7 +1661,9 @@ class CarryForward(unittest.TestCase):
             {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'},
         )
         # A page whose first-use commands a test runs counts as code once
-        # carried, whatever page_kind() says when comparing with main.
+        # carried unless its commands can be compared with the carried
+        # commits (CI-96, below), whatever page_kind() says when comparing
+        # with main: here GitHub has no earlier text.
         with mock.patch.object(ci_scope, 'commands_changed', return_value=False):
             self.assertEqual(self.answer('pull_request', code, ['README.md'])['build'], 'true')
         # A pull request this workflow does not need stays skipped.
@@ -1744,6 +1782,71 @@ class CarryForward(unittest.TestCase):
             for answer in ({'type': 'file', 'encoding': 'none', 'content': ''}, {'type': 'symlink'}, []):
                 with self.subTest(answer=answer), mock.patch.object(ci_scope, 'github', return_value=answer):
                     self.assertFalse(ci_scope.main_carries([guide], [self.BASE]))
+
+    def test_a_commanded_page_is_compared_with_the_commits_whose_results_are_carried(self):
+        """CI-96: DOC-80 (#590) and the 1.2.7 records (#599) changed
+        documentation, README.md the only page in COMMANDED among it, yet
+        each merge reran every workflow on main because a carried page in
+        COMMANDED counted as code. Its first-use commands are
+        now compared with its text at the carried commits, as a guide's
+        examples are (CI-69)."""
+        page = 'README.md'
+        now = Path(page).read_text(encoding='utf-8')
+        commands = ci_scope.FIRST_USE.search(now)
+        self.assertIsNotNone(commands, 'README.md has no marked first-use commands')
+        prose = now.replace('\n', '\nEarlier prose.\n', 1)
+        changed = now[: commands.start(1)] + 'convolver --help\n' + now[commands.start(1) :]
+        kind = ci_scope.classify(page)
+
+        # The same commands at the earlier run's commit and its main commit: documentation.
+        self.contents[(page, self.BASE)] = prose
+        self.contents[(page, self.MAIN)] = prose
+        self.assertEqual(ci_scope.carried_kind(page, [self.BASE, self.MAIN]), 'documentation')
+        self.assertTrue(ci_scope.main_carries([page, 'VERSION', 'TODO.md'], [self.BASE]))
+        code = ['portable/audio_toolbox.cpp']
+        self.assertEqual(self.answer('pull_request', code, [page, 'TODO.md'])['build'], 'false')
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'])['build'], 'false')
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'], 'release')['package'], 'false')
+        # The page in docs/use/ is packaged too: with its commands the same
+        # it counts as a guide, whose examples and images decide the candidates.
+        guide = 'docs/use/first-filter.md'
+        text = Path(guide).read_text(encoding='utf-8')
+        self.contents[(guide, self.BASE)] = text.replace('\n', '\nEarlier prose.\n', 1)
+        self.contents[(guide, self.MAIN)] = text
+        self.assertEqual(ci_scope.carried_kind(guide, [self.BASE, self.MAIN]), 'packaged')
+        self.assertTrue(ci_scope.main_carries([guide], [self.BASE, self.MAIN]))
+        altered = text + '\n<!-- executable-example -->\n```sh\nconvolver --version\n```\n'
+        self.assertEqual(ci_scope.FIRST_USE.findall(altered), ci_scope.FIRST_USE.findall(text))
+        self.contents[(guide, self.MAIN)] = altered
+        self.assertEqual(ci_scope.carried_kind(guide, [self.BASE, self.MAIN]), 'packaged')
+        self.assertFalse(ci_scope.main_carries([guide], [self.BASE, self.MAIN]), 'its example changed')
+        self.assertEqual(ci_scope.carried_kind(guide, []), 'code')
+
+        # Commands changed at either commit, a page missing from one, a
+        # text that cannot be read, or no commits: code, as before.
+        for base, main in ((changed, prose), (prose, changed), (None, prose), (OSError('refused'), prose)):
+            with self.subTest(base=base, main=main):
+                self.contents[(page, self.BASE)] = base
+                self.contents[(page, self.MAIN)] = main
+                self.assertEqual(ci_scope.carried_kind(page, [self.BASE, self.MAIN]), kind)
+                self.assertEqual(self.answer('pull_request', code, [page])['build'], 'true')
+        self.contents[(page, self.BASE)] = changed
+        self.assertFalse(ci_scope.main_carries([page, 'VERSION'], [self.BASE]))
+        self.assertEqual(self.answer('push', None, [page, 'VERSION'])['proving'], 'true')
+        self.assertEqual(ci_scope.carried_kind(page), kind)
+        with mock.patch.dict(os.environ, {'GITHUB_TOKEN': ''}):
+            self.contents[(page, self.BASE)] = prose
+            self.assertEqual(ci_scope.carried_kind(page, [self.BASE]), kind)
+
+    def test_carried_kinds_reads_each_page_once(self):
+        self.contents[('README.md', self.BASE)] = Path('README.md').read_text(encoding='utf-8')
+        kind = ci_scope.carried_kinds([self.BASE])
+        for _ in range(3):
+            self.assertEqual(kind('README.md'), 'documentation')
+        self.assertEqual(sum('/contents/README.md' in path for path in self.requests), 1)
+        # A push to main asks main_carries() with the same answers.
+        self.assertEqual(self.answer('push', None, ['README.md', 'VERSION'])['build'], 'false')
+        self.assertEqual(sum('/contents/README.md' in path for path in self.requests), 2)
 
     def test_carried_from_names_the_commits_relied_on(self):
         _, run = ci_scope.carried_from('vst3', 'pull_request', self.pull_request())

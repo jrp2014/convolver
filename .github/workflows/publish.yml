@@ -36,8 +36,11 @@ name: Draft preview release
         default: preview
   # A dry run on the newest such run when this workflow or its scripts
   # change: every check and the notes, for a preview and for a production
-  # release (listing the production gates not yet met), but no draft.
+  # release (listing the production gates not yet met), but no draft. A
+  # draft pull request runs the Linux clean machines alone; marking it ready
+  # runs every clean machine (CI-97).
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/publish.yml
       - packaging/release-policy.json
@@ -87,6 +90,7 @@ jobs:
       tag: ${{ steps.run.outputs.tag }}
       sha: ${{ steps.run.outputs.sha }}
       platforms: ${{ steps.built.outputs.platforms }}
+      machines: ${{ steps.machines.outputs.machines }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -152,6 +156,51 @@ jobs:
       - name: List the platforms the tag built
         id: built
         run: echo "platforms=$(jq -c '[.platforms[].id]' tagged/packaging/release-policy.json)" >> "$GITHUB_OUTPUT"
+      # REL-9: the exact Windows and Linux files on machines that never
+      # built Convolver: stock distribution images with only Python added,
+      # and Windows images other than the one that built the package, where
+      # the installer is installed and removed silently
+      # (tests/release/clean_machine.py). REL-11: the macOS files too, each
+      # installed with its .pkg and removed with its uninstall.sh, and
+      # Windows 11 as well as Windows Server. GitHub has no Windows 11 image
+      # for x86-64: its Windows 11 image is for Arm, where the x86-64
+      # package runs under Windows' own x64 emulation, as it would on a
+      # Windows 11 Arm computer, with x86-64 Python so that it can load the
+      # x86-64 plug-in. REL-28: the 32-bit package, with 32-bit Python, on
+      # 64-bit Windows, where 32-bit hosts run. Each macOS package runs on
+      # its minimum macOS version and architecture.
+      # CI-97: a draft pull request's dry run keeps the Linux containers
+      # alone, so that it holds no macOS or Windows runner; marking it ready
+      # runs them all, as a release does.
+      - name: List the clean machines
+        id: machines
+        env:
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          MACHINES: |
+            [
+              {"name": "Ubuntu 22.04", "os": "ubuntu-latest", "container": "ubuntu:22.04", "platform": "linux-x86_64"},
+              {"name": "Ubuntu 24.04", "os": "ubuntu-latest", "container": "ubuntu:24.04", "platform": "linux-x86_64"},
+              {"name": "Debian 12", "os": "ubuntu-latest", "container": "debian:12", "platform": "linux-x86_64"},
+              {"name": "Fedora", "os": "ubuntu-latest", "container": "fedora:latest", "platform": "linux-x86_64"},
+              {"name": "Windows Server 2025", "os": "windows-2025", "container": "", "platform": "windows-x86_64",
+               "install": "--install", "python": "python"},
+              {"name": "Windows 11 on Arm (x64 emulation)", "os": "windows-11-arm", "container": "",
+               "platform": "windows-x86_64", "install": "--install", "python": "python", "python_architecture": "x64"},
+              {"name": "Windows Server 2025 (32-bit package)", "os": "windows-2025", "container": "",
+               "platform": "windows-x86", "install": "--install", "python": "python", "python_architecture": "x86"},
+              {"name": "macOS 15 (Apple silicon)", "os": "macos-15", "container": "", "platform": "macos-arm64",
+               "install": "--install"},
+              {"name": "macOS 15 (Intel)", "os": "macos-15-intel", "container": "", "platform": "macos-x86_64",
+               "install": "--install"}
+            ]
+        run: |
+          filter='.'
+          if [ "$DRAFT" = true ]; then
+            filter='[.[] | select(.container != "")]'
+            echo "A draft pull request runs the Linux clean machines alone (CI-97);" \
+              "marking it ready runs every clean machine." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "machines=$(jq -c "$filter" <<<"$MACHINES")" >> "$GITHUB_OUTPUT"
       - name: Download the run's complete candidate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,12 +258,8 @@ jobs:
           path: build/release/*
           if-no-files-found: error
 
-  # REL-9: the exact Windows and Linux files on machines that never built
-  # Convolver: stock distribution images with only Python added, and
-  # Windows images other than the one that built the package, where the
-  # installer is installed and removed silently (tests/release/clean_machine.py).
-  # REL-11: the macOS files too, each installed with its .pkg and removed with
-  # its uninstall.sh, and Windows 11 as well as Windows Server.
+  # The clean machines listed in the prepare job (REL-9, REL-11, REL-28;
+  # CI-97 keeps a draft's dry run to the Linux ones).
   # A real run takes the scripts from the tag, as the files are; the dry run
   # for a pull request takes them from the pull request.
   clean-machines:
@@ -223,60 +268,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Ubuntu 22.04
-            os: ubuntu-latest
-            container: ubuntu:22.04
-            platform: linux-x86_64
-          - name: Ubuntu 24.04
-            os: ubuntu-latest
-            container: ubuntu:24.04
-            platform: linux-x86_64
-          - name: Debian 12
-            os: ubuntu-latest
-            container: debian:12
-            platform: linux-x86_64
-          - name: Fedora
-            os: ubuntu-latest
-            container: fedora:latest
-            platform: linux-x86_64
-          - name: Windows Server 2025
-            os: windows-2025
-            container: ''
-            platform: windows-x86_64
-            install: --install
-            python: python
-          # GitHub has no Windows 11 image for x86-64. Its Windows 11 image
-          # is for Arm, where the x86-64 package runs under Windows' own x64
-          # emulation, as it would on a Windows 11 Arm computer; Python is
-          # the x86-64 one too, so that it can load the x86-64 plug-in.
-          - name: Windows 11 on Arm (x64 emulation)
-            os: windows-11-arm
-            container: ''
-            platform: windows-x86_64
-            install: --install
-            python: python
-            python_architecture: x64
-          # REL-28: the 32-bit package, with 32-bit Python so that it can load
-          # the 32-bit plug-in, on 64-bit Windows, where 32-bit hosts run.
-          - name: Windows Server 2025 (32-bit package)
-            os: windows-2025
-            container: ''
-            platform: windows-x86
-            install: --install
-            python: python
-            python_architecture: x86
-          # Run each package on its minimum macOS version and architecture.
-          - name: macOS 15 (Apple silicon)
-            os: macos-15
-            container: ''
-            platform: macos-arm64
-            install: --install
-          - name: macOS 15 (Intel)
-            os: macos-15-intel
-            container: ''
-            platform: macos-x86_64
-            install: --install
+        include: ${{ fromJSON(needs.prepare.outputs.machines) }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 20

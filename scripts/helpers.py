@@ -57,10 +57,12 @@ def git(*args, cwd=None, timeout=None, input_text=None, binary=False):
     return result.stdout
 
 
-def github(path):
+def github(path, body=None, method=None):
     """GitHub's REST API answer for path (such as /repos/OWNER/NAME), read as
     JSON from GITHUB_API_URL (https://api.github.com when it is not set),
-    with the token in GITHUB_TOKEN or else GH_TOKEN when one is set.
+    with the token in GITHUB_TOKEN or else GH_TOKEN when one is set. With a
+    body, sends it as JSON (POST unless method says otherwise; CI-98), and
+    an answer with no content (204) is None.
 
     Raises urllib.error.HTTPError for an error answer and OSError when
     GitHub cannot be reached or does not answer within 30 seconds.
@@ -74,9 +76,15 @@ def github(path):
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
     if token:
         headers['Authorization'] = 'Bearer ' + token
-    request = urllib.request.Request(url, headers=headers)  # noqa: S310 (GitHub's API URL, https://)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+        method = method or 'POST'
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310 (GitHub's API URL)
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        return json.load(response)
+        content = response.read()
+    return json.loads(content) if content else None
 
 
 def step_outputs(path, values):

@@ -26,6 +26,8 @@ opening comment, and has a test under [`tests/`](../tests/).
 | --- | --- | --- | --- |
 | [`ci_scope.py`](ci_scope.py) | Decides which jobs a pull request needs from the files it changes ([CI triggers](../docs/develop/ci.md#ci-triggers)) | The `scope` job of each workflow that builds on pull requests | `tests/ci_scope_tests.py` |
 | [`ci_evidence.py`](ci_evidence.py) | Collects the logs and reports a failed test run leaves, for upload | The VST3, AU, LV2 and regression workflows | `tests/ci_evidence_tests.py` |
+| [`nightly.py`](nightly.py) | Runs every workflow in full on `main` overnight after code changed, reports a failure as an issue for the owner, closes it on the next full pass, and checks from outside that the night ran ([overnight full CI](../docs/develop/ci.md#overnight-full-ci)) | The overnight and watchdog workflows | `tests/nightly_tests.py` |
+| [`apt_install.sh`](apt_install.sh) | Installs Ubuntu packages, dropping a mirror that does not deliver the index or the packages within four minutes each and trying again ([dependency caches](../docs/develop/ci.md#action-versions-and-dependency-caches)) | Every workflow that installs Ubuntu packages | `tests/apt_install_tests.py` |
 | [`fuzz_campaigns.sh`](fuzz_campaigns.sh) | Runs the fuzz campaigns | The fuzz workflow | `tests/fuzz/scheduler_tests.py` |
 | [`version_source.py`](version_source.py) | Commits and tags the next version after a merge to `main` ([versioning](../docs/develop/versioning.md)) | The version workflow | `tests/versioning_tests.py` |
 
