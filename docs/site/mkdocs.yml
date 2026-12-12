@@ -59,6 +59,7 @@ nav:
       - Plug-in presets: presets.md
       - Equalizer APO export: equalizer-apo.md
       - System-wide filtering with PipeWire: pipewire.md
+      - Configuration examples: configuration-examples.md
       - Other programs: other-programs.md
       - Free impulse responses to try: free-impulse-responses.md
       - Troubleshooting: troubleshooting.md

@@ -75,6 +75,7 @@ you need that proof.
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |
 | [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
+| [Configuration examples](configuration-examples.md) | How-to | Recipes for routing, polarity, delays, mixing, mid/side, a subwoofer feed and a 2 × 2 matrix |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |

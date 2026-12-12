@@ -479,6 +479,13 @@ hall-48000.wav
 hall-96000.wav
 ```
 
+## More examples
+
+[Configuration examples](configuration-examples.md) has short recipes:
+swapping channels, inverting polarity, lining up speakers in time, mono and
+mid/side mixes, a gain above 1, a subwoofer fed from both sides and a
+2 × 2 matrix.
+
 ## Problems and compatibility
 
 [Troubleshooting](troubleshooting.md#filters-and-configurations) lists the
