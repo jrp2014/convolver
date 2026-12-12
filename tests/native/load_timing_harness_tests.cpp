@@ -23,6 +23,7 @@
 #include <vector>
 
 namespace timing = convolver::plugin_test::load_timing;
+namespace at = convolver::plugin_test::audio_thread;
 namespace lc = convolver::plugin_test::lifecycle;
 using namespace std::chrono_literals;
 using Ms = std::chrono::milliseconds;
@@ -380,6 +381,13 @@ void records_json() {
     result.runs.push_back(timing::judge(rec, {period, hold_limit, true, true}).run);
     result.records.push_back(rec);
     result.failed = 1;
+    // PERF-69: a bare scheduler probe, with its wakes, and the audio thread.
+    at::Probe probe;
+    probe.description = "a \"probe\"";
+    probe.wakes = {0.001, 0.002};
+    probe.callbacks = 2;
+    result.probes = {probe, probe};
+    result.scheduling = "the thread's standard scheduling";
     timing::Workload w{"10 s", {48000, 2, 2}, 10, 480, std::chrono::milliseconds(100)};
     timing::Options o;
     std::ostringstream out;
@@ -412,7 +420,12 @@ void records_json() {
     check(json.find("\"format\": \"mock\"") != std::string::npos &&
               json.find("\"result\": \"FAILED\"") != std::string::npos &&
               json.find("\"held\": 0.400000") != std::string::npos &&
-              json.find("a \\\"quoted\\\" error\\u000a") != std::string::npos,
+              json.find("a \\\"quoted\\\" error\\u000a") != std::string::npos &&
+              json.find("\"entries\": {\"passed\": 0, \"failed\": 1,") != std::string::npos &&
+              json.find("\"audio_thread\": \"the thread's standard scheduling\"") !=
+                  std::string::npos &&
+              json.find("\"thread\": \"a \\\"probe\\\"\"") != std::string::npos &&
+              json.find("\"wakes\": [0.001000, 0.002000]") != std::string::npos,
           "records: fields and escapes");
     // Each phase's callbacks less one separator each: 50 + 30 + 30 + 30 + 50.
     check(rows == 190 - 5, "records: every callback, " + std::to_string(rows) + " separators");
@@ -476,17 +489,77 @@ class Mock final : public lc::Driver {
     std::vector<std::byte> state_;
 };
 
+// PERF-69: the bare scheduler probe and the ways of waiting. Timing is not
+// judged here (a busy runner wakes threads late); only what the probe
+// records and what each way of waiting says it got.
+void scheduler() {
+    const at::Seconds period(512.0 / 48000);
+    for (const auto s : at::available()) {
+        const auto p = at::probe(s, period, at::Seconds(0.2));
+        const bool ordered = p.median <= p.p99 && p.p99 <= p.worst;
+        const bool on_or_after =
+            std::all_of(p.wakes.begin(), p.wakes.end(), [](double w) { return w >= 0; });
+        std::cout << "probe " << at::name(s) << ": " << p.callbacks << " callbacks, " << p.late
+                  << " late, worst wake " << p.worst * 1000 << " ms; " << p.description << '\n';
+        // 0.2 s of 10.67 ms periods: 19 callbacks, late or not.
+        check(p.callbacks == 19 && p.wakes.size() == 19 && p.late <= p.callbacks && ordered &&
+                  on_or_after && !p.description.empty(),
+              std::string("probe ") + at::name(s) + ": " + std::to_string(p.callbacks) +
+                  " callbacks");
+    }
+    // The warning when an entry could not be qualified: only when none
+    // failed (a failure fails the test) and the limits are enforced.
+    timing::Result r;
+    timing::Options enforced;
+    enforced.enforce = true;
+    r.not_qualified = 6;
+    check(timing::qualification_warning(r, enforced).starts_with("no entry qualified (6 not"),
+          "warning, none qualified: " + timing::qualification_warning(r, enforced));
+    r.passed = 4;
+    r.not_qualified = 2;
+    check(timing::qualification_warning(r, enforced).starts_with("2 of 6 judged entries not"),
+          "warning, some qualified: " + timing::qualification_warning(r, enforced));
+    r.failed = 1;
+    check(timing::qualification_warning(r, enforced).empty(), "no warning beside a failure");
+    r.failed = 0;
+    r.not_qualified = 0;
+    check(timing::qualification_warning(r, enforced).empty(), "no warning when all qualified");
+    timing::Options reported;
+    reported.enforce = false;
+    r.not_qualified = 6;
+    check(timing::qualification_warning(r, reported).empty(), "no warning when not enforced");
+    // Every system has these two; what it cannot give, it says, and waits
+    // the standard way.
+    check(at::available().front() == at::Scheduling::standard &&
+              at::available().back() == at::Scheduling::spin,
+          "the probe's ways of waiting");
+    std::thread([&] {
+        const at::Pacer pacer(at::Scheduling::realtime, period);
+#if defined(__APPLE__)
+        const bool expected = true;
+#else
+        const bool expected = pacer.got() == at::Scheduling::standard &&
+                              pacer.description().find("macOS's alone") != std::string::npos;
+#endif
+        check(expected && pacer.wanted() == at::Scheduling::realtime,
+              "realtime pacer: " + pacer.description());
+    }).join();
+}
+
 // A folder of its own, so that builds testing at once do not share one.
 std::filesystem::path scratch() {
     return ::convolver::test::private_temp("convolver-load-timing-harness");
 }
 
-timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false) {
+timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false,
+                   double probe_seconds = 0) {
     timing::Options o;
     o.work_directory = scratch();
     o.enforce = true;
     o.attempts = attempts;
     o.warm = warm;
+    o.probe_seconds = probe_seconds;
+    o.github = false;
     // A short filter: the mock does not prepare it (half a second when warm,
     // so that a fill is 49 callbacks).
     const std::vector<timing::Workload> list{
@@ -514,7 +587,7 @@ constexpr Ms passing_limit = 250ms;
 void integration() {
     {
         Mock mock;
-        const auto r = run(mock, 1, passing_limit);
+        const auto r = run(mock, 1, passing_limit, false, 0.1);
         const auto every_phase_heard = [&] {
             for (const auto& rec : r.records)
                 for (const auto& p : rec.phases)
@@ -533,6 +606,11 @@ void integration() {
                             return false;
             return true;
         };
+        // PERF-69: the bare scheduler probe ran first, once for each way
+        // of waiting this system has.
+        check(r.probes.size() == at::available().size() && !r.scheduling.empty(),
+              "quick adapter: " + std::to_string(r.probes.size()) +
+                  " bare scheduler probes; audio thread: " + r.scheduling);
         check(r.errors == 0 && r.runs.size() == 1 && r.records.size() == 1 &&
                   r.records[0].phases.size() == 5 && every_phase_heard() && records_consistent() &&
                   r.runs[0].hold == timing::Verdict::passed,
@@ -586,6 +664,7 @@ int main() {
         summaries();
         records();
         records_json();
+        scheduler();
         integration();
     } catch (const std::exception& e) {
         std::cout << "FAILED: " << e.what() << '\n';

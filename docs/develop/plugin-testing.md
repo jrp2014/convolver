@@ -252,8 +252,12 @@ while a filter of 1, 10 or 30 seconds loads, is replaced and is reset, and
 whether audio callbacks on another thread finish in time meanwhile. They
 judge only optimised builds without sanitizers; elsewhere, or when a quiet
 baseline shows the machine was busy, they report "not qualified" and CTest
-shows them as skipped, never as passed. `native.load_timing_harness` tests
-the verdict rules without timing. The method, the limits, the verdict rules
+shows them as skipped, never as passed. Each first runs a bare scheduler
+probe, empty callbacks with no plug-in, to tell a busy machine from the
+harness, and on macOS the audio thread uses the time-constraint policy a
+host's audio thread has (PERF-69). `native.load_timing_harness` tests
+the verdict rules without timing. The method, the limits, the verdict rules,
+the [audio thread's scheduling](load-timing.md#the-audio-threads-scheduling)
 and the JSON records are on [load timing](load-timing.md).
 
 ## Plug-in format tests
