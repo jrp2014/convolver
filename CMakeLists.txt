@@ -456,7 +456,7 @@ if(CONVOLVER_BUILD_NATIVE)
             set(pffft_test_c tests/native/pffft_allocation/pffft.c tests/native/pffft_allocation/pffft_common.c)
             convolver_native_test(native.pffft_allocation convolver_pffft_allocation_tests
                 SOURCES tests/native/pffft_allocation_tests.cpp portable/fft_pffft.cpp portable/fft_estimate_only.cpp
-                    ${ooura_source} ${pffft_test_c})
+                    portable/kernels.cpp ${ooura_source} ${pffft_test_c})
             target_include_directories(convolver_pffft_allocation_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
             target_compile_definitions(convolver_pffft_allocation_tests PRIVATE PFFFT_STATIC_DEFINE)
             target_compile_features(convolver_pffft_allocation_tests PRIVATE cxx_std_20)
