@@ -325,8 +325,8 @@ jobs:
       - uses: ./.github/actions/newest-compiler
         with:
           compiler: gcc
-      # Compiler cache: pull requests restore it; main and manual runs also
-      # save it (docs/develop/ci.md#compiler-cache).
+      # Compiler cache: every run restores main's; only runs on main save it
+      # (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
         uses: ./.github/actions/compiler-cache
         with:

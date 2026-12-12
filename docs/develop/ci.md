@@ -686,10 +686,25 @@ and the LV2 sanitizer jobs, compile through [ccache](https://ccache.dev/), set u
 CMake as the compiler launcher. ccache's own hash covers the compiler, every
 flag and every included header, so a cached object is reused only for an
 identical compilation; the cache key (workflow, job and matrix entry) only
-chooses which earlier cache to start from. Pull requests restore the cache that
-`main` saved and never save one, so the repository's 10 GB cache stays bounded
-and a pull request cannot change what `main` builds from; pushes to `main`,
-scheduled and manual runs save theirs. Each job's log ends with ccache's hit statistics.
+chooses which earlier cache to start from. Every run restores the cache that
+`main` saved, and only runs on `main` (pushes, the overnight CI, scheduled and
+manual runs there) save one, so a pull request cannot change what `main`
+builds from (CI-102). Each job's log ends with ccache's hit statistics.
+
+The repository's caches share 10 GB, and GitHub removes the least recently
+used once they exceed it, as well as any unused for seven days. Each save is a
+new entry, named by the time, so a full run on `main` adds about 4.5 GB
+(12 December 2026: the Audio Unit job 1.8 GB, the macOS native job 0.9 GB,
+the others 0.5 GB or less) and the cache holds about two such runs. Tag and
+branch runs restore `main`'s cache but do not save, because no other run
+could read what they save: before CI-102 a release tag's runs added another
+4.5 GB, and on 12 December the macOS VST3 job twice found its cache already
+removed and recompiled 204 or 205 of its 213 files. The macOS native and
+Audio Unit caches stay at their size limits (1 GB and 2 GB), but raising them
+would not help: in the same four runs on `main` on 11 and 12 December, the
+macOS native job reused 53 to 85 % of its compilations and the Linux Clang
+job, whose cache was under half full, 40 to 85 %, each following the code
+that had changed; larger entries would also leave room for fewer runs.
 
 The Windows jobs use the Visual Studio generator, which takes no compiler
 launcher, and the release candidates are built without a cache, from the
