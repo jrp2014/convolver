@@ -81,15 +81,21 @@ Which Gain mode to choose:
 - Hosts may leave settings that cannot be automated out of their own
   controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
   ([Ardour](plugin-hosts.md#ardour)).
-- To automate **Gain**, choose Manual. **Mix** works where the filter
-  allows a dry signal. To avoid clicks during playback, Convolver fades
-  each change over 1.3 ms (64 samples at 48 kHz, 128 at 96 kHz).
+- Automating **Gain** changes the sound only when **Gain mode** is
+  **Manual**. Auto (Estimated) and Clip-safe (Static) use the filter's
+  own gain. Switch back to Manual to hear the automated Gain value.
+- Automating **Mix** changes the sound only when there is a dry signal.
+  Without one, for example when the filter has more outputs than inputs,
+  Mix stays at 100%.
+- Convolver fades each Gain or Mix change over 1.3 ms (64 samples at
+  48 kHz, 128 at 96 kHz) to avoid clicks during playback and export.
 - In VST3, the host sends audio in blocks. If it sends several Gain or Mix
   points in one block, Convolver takes the last value for each control
   as the target from the start of that block. A quick dip and return in
   the same block can disappear.
 - Audio Unit and LV2 read one value per control at the start of each
-  block. The host can split a block to apply a change partway through.
+  block. Some hosts split a block to apply a change partway through.
+  Others apply it at the next block.
 - If the timing matters, try a smaller host buffer. Some hosts use a
   different block size for offline rendering. Reduce that too if you
   can, and check the exported audio.
