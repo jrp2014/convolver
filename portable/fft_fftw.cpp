@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/engine.hpp"
 #include "fft.hpp"
-#include "immortal.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdlib>
@@ -15,8 +14,9 @@ namespace {
 // Never destroyed: a plan freed at exit (by the plug-ins' reclaimer
 // thread, PERF-50) after static destruction still finds it.
 std::mutex& planner_mutex() {
-    static detail::Immortal<std::mutex> mutex;
-    return mutex.get();
+    alignas(std::mutex) static std::array<std::byte, sizeof(std::mutex)> storage;
+    static std::mutex* const mutex = ::new (static_cast<void*>(storage.data())) std::mutex;
+    return *mutex;
 }
 unsigned planning_flags(FftOptions options) {
     unsigned flags = 0;
