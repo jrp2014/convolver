@@ -69,8 +69,9 @@ function(convolver_sanitize)
 endfunction()
 # DIAG-1, CI-76: each test that loads a plug-in writes the Convolver log in
 # the build folder, never the user's, each in a folder of its own
-# (test-logs/<test>/convolver-tests.log, which CI's evidence collects). The
-# plug-ins keep the recent filters beside the log (recent-filters.txt), so
+# (test-logs/<test>/convolver-tests.log, which CI's evidence collects). With
+# CONVOLVER_LOG set, the plug-ins keep the recent filters beside the log
+# (recent-filters.txt; PLUG-29 puts them elsewhere only without it), so
 # tests that shared a folder shared that list too: vst3.editor, which counts
 # it, failed when another test (vst3.adapter and vst3.preset load lists)
 # added a filter meanwhile. With

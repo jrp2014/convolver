@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 #include <stdexcept>
@@ -13,6 +14,21 @@
 
 namespace convolver {
 namespace {
+constexpr const char* list_name = "recent-filters.txt";
+
+// PLUG-29: the list's file from 1.2 and earlier is removed once the list has
+// been saved where it now belongs, so it is read only once. A file that
+// cannot be removed is left: the saved list is read first from now on.
+void forget_earlier_list() noexcept {
+    try {
+        if (const auto earlier = earlier_recent_files_path(); !earlier.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(earlier, ignored);
+        }
+    } catch (...) {
+    }
+}
+
 // Writes `files` as the whole list, through a file beside it renamed over it.
 bool save(const std::vector<std::string>& files) {
     const auto path = recent_files_path();
@@ -60,22 +76,41 @@ bool save(const std::vector<std::string>& files) {
         std::filesystem::remove(temporary, ec);
         throw std::system_error(code, "cannot replace Recent Filters");
     }
+    forget_earlier_list();
     return true;
+}
+
+// The list's file beside the Convolver log: where CONVOLVER_LOG puts it, and
+// where 1.2 and earlier kept it.
+std::filesystem::path beside_log() {
+    const auto log = host_log_path();
+    return log.empty() ? log : log.parent_path() / list_name;
 }
 } // namespace
 
 std::filesystem::path recent_files_path() {
-    const auto log = host_log_path();
-    return log.empty() ? log : log.parent_path() / "recent-filters.txt";
+#ifdef __APPLE__
+    if (!std::getenv("CONVOLVER_LOG")) {
+        const char* home = std::getenv("HOME");
+        return home && *home ? std::filesystem::path(home) / "Library" / "Application Support" /
+                                   "Convolver" / list_name
+                             : std::filesystem::path();
+    }
+#endif
+    return beside_log();
+}
+
+std::filesystem::path earlier_recent_files_path() {
+    auto earlier = beside_log();
+    if (earlier.empty() || earlier == recent_files_path())
+        return {};
+    return earlier;
 }
 
 namespace {
-std::vector<std::string> read_recent() {
+std::vector<std::string> read_list(const std::filesystem::path& path, std::error_code& error) {
     std::vector<std::string> files;
-    const auto path = recent_files_path();
-    if (path.empty())
-        return files;
-    std::error_code error;
+    error.clear();
     auto in = detail::open_input_file(path, error);
     if (error == std::errc::no_such_file_or_directory)
         return files;
@@ -98,6 +133,40 @@ std::vector<std::string> read_recent() {
         if (ch == EOF)
             break;
         line.clear();
+    }
+    return files;
+}
+
+std::vector<std::string> read_recent() {
+    const auto path = recent_files_path();
+    if (path.empty())
+        return {};
+    std::error_code missing;
+    auto files = read_list(path, missing);
+    if (missing != std::errc::no_such_file_or_directory)
+        return files;
+    // PLUG-29: no list yet where it now belongs; take 1.2's once, saving it
+    // there. If that save fails, the earlier file is still read next time.
+    const auto earlier = earlier_recent_files_path();
+    if (earlier.empty())
+        return files;
+    try {
+        files = read_list(earlier, missing);
+    } catch (const std::exception& error) {
+        // An unreadable old list must not keep the new one from starting: the
+        // next save removes it.
+        host_log("Editor", std::string("Recent Filters from ") + earlier.string() +
+                               " not read; the list starts empty. " + error.what());
+        return {};
+    }
+    if (missing != std::errc::no_such_file_or_directory) {
+        try {
+            save(files);
+        } catch (const std::exception& error) {
+            // The list still shows; the next read tries again.
+            host_log("Editor", std::string("Recent Filters not moved from ") + earlier.string() +
+                                   ". " + error.what());
+        }
     }
     return files;
 }

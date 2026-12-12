@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // VST3-11: the windows' recent filter files (portable/recent_files.hpp):
-// beside the log, newest first, without repeats, at most ten, and none when
-// the log is turned off.
+// newest first, without repeats, at most ten, beside the log CONVOLVER_LOG
+// names and none when it turns the log off. PLUG-29: otherwise in the
+// platform's application-data folder, on macOS taking the list from the
+// log's folder, where 1.2 kept it, once.
 #include "recent_files.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
@@ -17,12 +19,28 @@ namespace fs = std::filesystem;
 using namespace convolver;
 namespace {
 using ::convolver::test::require;
-void set_log_variable(const std::string& value) {
+void set_variable(const char* name, const std::string& value) {
 #ifdef _WIN32
-    _putenv_s("CONVOLVER_LOG", value.c_str());
+    _putenv_s(name, value.c_str());
 #else
-    setenv("CONVOLVER_LOG", value.c_str(), 1);
+    setenv(name, value.c_str(), 1);
 #endif
+}
+void set_log_variable(const std::string& value) {
+    set_variable("CONVOLVER_LOG", value);
+}
+void unset_variable(const char* name) {
+#ifdef _WIN32
+    _putenv_s(name, ""); // Setting a variable empty removes it on Windows.
+#else
+    unsetenv(name);
+#endif
+}
+[[maybe_unused]] void write_text(const fs::path& path, const std::string& text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << text;
+    require(static_cast<bool>(out), "writing " + path.string());
 }
 std::string joined(const std::vector<std::string>& files) {
     std::string text;
@@ -31,11 +49,69 @@ std::string joined(const std::vector<std::string>& files) {
     return text;
 }
 
+// PLUG-29: without CONVOLVER_LOG, the platform's application-data folder.
+void platform_folder(const fs::path& dir) {
+    unset_variable("CONVOLVER_LOG");
+#if defined(__APPLE__)
+    const auto home = dir / "home";
+    set_variable("HOME", home.string());
+    const auto list = home / "Library" / "Application Support" / "Convolver" / "recent-filters.txt";
+    const auto earlier = home / "Library" / "Logs" / "Convolver" / "recent-filters.txt";
+    require(recent_files_path() == list, "macOS list file: " + recent_files_path().string());
+    require(earlier_recent_files_path() == earlier,
+            "1.2's list file: " + earlier_recent_files_path().string());
+    require(recent_files().empty() && !fs::exists(list), "a list before anything was loaded");
+
+    // 1.2's list is read once: copied to the new file and removed.
+    write_text(earlier, "/filters/a.cfg\n/filters/b.wav\n");
+    require(recent_files() == std::vector<std::string>{"/filters/a.cfg", "/filters/b.wav"},
+            "1.2's list: " + joined(recent_files()));
+    require(fs::exists(list) && !fs::exists(earlier), "1.2's list moved");
+    require(recent_files() == std::vector<std::string>{"/filters/a.cfg", "/filters/b.wav"},
+            "the moved list: " + joined(recent_files()));
+    // A 1.2 instance still open writes its list again: the new one is read,
+    // and the next save removes the old file.
+    write_text(earlier, "/filters/old.cfg\n");
+    require(recent_files().front() == "/filters/a.cfg", "the new list is read first");
+    require(remember_recent_file("/filters/c.cfg") && !fs::exists(earlier) &&
+                recent_files() ==
+                    std::vector<std::string>{"/filters/c.cfg", "/filters/a.cfg", "/filters/b.wav"},
+            "saved after 1.2 wrote: " + joined(recent_files()));
+    // Clearing the list removes 1.2's file too.
+    fs::remove(list);
+    write_text(earlier, "/filters/old.cfg\n");
+    require(forget_recent_files() && recent_files().empty() && !fs::exists(earlier),
+            "cleared with 1.2's list there");
+    // An unreadable old list does not keep the new one from starting.
+    fs::remove(list);
+    fs::create_directory(earlier);
+    require(recent_files().empty(), "an unreadable 1.2 list");
+    fs::remove(earlier);
+    require(remember_recent_file("/filters/d.cfg") &&
+                recent_files() == std::vector<std::string>{"/filters/d.cfg"},
+            "a list after an unreadable 1.2 list: " + joined(recent_files()));
+#elif defined(_WIN32)
+    set_variable("LOCALAPPDATA", (dir / "local").string());
+    require(recent_files_path() == dir / "local" / "Convolver" / "recent-filters.txt",
+            "Windows list file: " + recent_files_path().string());
+    require(earlier_recent_files_path().empty(), "an earlier list file on Windows");
+#else
+    set_variable("XDG_STATE_HOME", (dir / "state").string());
+    require(recent_files_path() == dir / "state" / "convolver" / "recent-filters.txt",
+            "list file: " + recent_files_path().string());
+    require(earlier_recent_files_path().empty(), "an earlier list file");
+    require(remember_recent_file("/filters/a.cfg") &&
+                recent_files() == std::vector<std::string>{"/filters/a.cfg"},
+            "a list in XDG_STATE_HOME: " + joined(recent_files()));
+#endif
+}
+
 void run(const fs::path& dir) {
     // Beside the log, in a folder made when the first file is remembered.
     set_log_variable((dir / "logs" / "convolver.log").string());
     require(recent_files_path() == dir / "logs" / "recent-filters.txt",
             "list file: " + recent_files_path().string());
+    require(earlier_recent_files_path().empty(), "an earlier list file beside a chosen log");
     require(recent_files().empty(), "a list before anything was loaded");
 
     require(remember_recent_file("/filters/a.cfg") && remember_recent_file("/filters/b.wav") &&
@@ -95,6 +171,7 @@ int main() {
     int status = 0;
     try {
         dir = ::convolver::test::create_temp_folder("convolver-recent-files");
+        platform_folder(dir);
         run(dir);
         std::cout << "recent files checks passed\n";
     } catch (const std::exception& e) {

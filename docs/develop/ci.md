@@ -68,7 +68,7 @@ test, and `release.stage`, has a folder of its own for it,
 `test-logs/<test>/convolver-tests.log` in the folder of the build that adds
 the test (`plugins/vst3/`, for example), set by `convolver_test_logs()` in
 the top-level `CMakeLists.txt`, because the
-plug-ins keep the recent filters beside the log: tests that shared a folder
+plug-ins keep the recent filters beside the log `CONVOLVER_LOG` names: tests that shared a folder
 shared that list, and `vst3.editor`, which counts it, failed when another
 test added a filter meanwhile (`vst3.adapter` and `vst3.preset` load
 lists) (CI-76). The Audio

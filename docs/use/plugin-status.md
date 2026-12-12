@@ -208,8 +208,10 @@ for a report.
 
 When the file passes 1 MB it is renamed with `.old` added and a new one is
 started. Setting the environment variable `CONVOLVER_LOG` to a file path
-sends the log there instead; on macOS and Linux, setting it empty turns the file off (the Status text
-still points to the log; on macOS the lines are in the system log). LV2 has
+sends the log there instead, and the window's
+[Recent Filters](plugin-window.md#what-the-window-shows) list beside it; on macOS and Linux, setting it empty turns the file off (the Status text
+still points to the log; on macOS the lines are in the system log) and
+keeps no Recent Filters list. LV2 has
 no file of its own: it writes to the host's log, including why it refused to
 start at the host's sample rate and when a save failed. Each line names the
 instance it comes from, as `Convolver LV2 #2:`, numbered as the instances

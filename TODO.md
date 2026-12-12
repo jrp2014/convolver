@@ -144,7 +144,7 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
-| **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
+| **ROBUST-1** | Robustness and lifecycle corner cases |
 | **PERF-16**, **PERF-17** | Profiling and measurement-only work |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -239,9 +239,6 @@ done once for all three formats:
   a state. **Needs** a user asking for it; jrp then decides. **Done when**
   he has decided and, if he wants it, the contract and adapter tests cover
   it.
-- [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
-  each platform's application-support folder, reading the old file once.
-  **Done when** the tests cover both paths and the guide names the folder.
 - [ ] **PLUG-88 — Whether VST3 could be a single component.** The last
   open follow-up of the
   [PLUG-83 review](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller):

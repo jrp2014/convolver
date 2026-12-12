@@ -161,8 +161,13 @@ From the top, the window has:
     name; hold the pointer over one for its full path), leaving out files
     that are no longer there. Choosing one loads it as Choose File… does;
     **Clear Recent Filters** empties the list. The list is a small text file,
-    `recent-filters.txt`, in the Convolver log's folder, never in the
-    project. A sandboxed host may refuse to read a file from the list that
+    `recent-filters.txt`, never in the project: on macOS in
+    `~/Library/Application Support/Convolver/`, on Windows in
+    `%LOCALAPPDATA%\Convolver\` and on Linux in `~/.local/state/convolver/`
+    (or under `$XDG_STATE_HOME`), beside the
+    [Convolver log](plugin-status.md#the-convolver-log) when `CONVOLVER_LOG`
+    names one. Convolver 1.2 and earlier kept it with the log on macOS too;
+    the first window to read the list moves it. A sandboxed host may refuse to read a file from the list that
     it allowed through the file dialog; the explanation then gives the
     system's reason, and Choose File… works.
 
