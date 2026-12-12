@@ -429,6 +429,7 @@ std::optional<double> figure_db(double peak) {
 // has them). The estimate is absent, with estimate_failed set, when the
 // noise peaks beyond the largest float; FFT-5: only a filter whose bound
 // does too, so it has no figure at all.
+// Both callers validate the filter before asking for an estimate.
 FilterGains gains_for(const Configuration& c, double worst_peak, double noise_gain) {
     FilterGains g;
     g.bound_far_above_music = bound_far_above_music(worst_peak, noise_gain);
@@ -436,7 +437,7 @@ FilterGains gains_for(const Configuration& c, double worst_peak, double noise_ga
     g.no_clipping_db =
         worst_peak <= std::numeric_limits<float>::max() ? figure_db(worst_peak) : std::nullopt;
     try {
-        g.estimate_db = figure_db(detail::estimate_attenuation(c, worst_peak).noise_peak);
+        g.estimate_db = figure_db(detail::estimate_validated(c, worst_peak).noise_peak);
         g.estimate_failed = !g.estimate_db;
     } catch (const std::overflow_error&) {
         g.estimate_db.reset();

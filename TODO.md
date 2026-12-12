@@ -68,7 +68,9 @@ Priorities and items last checked against `main` at `74c0e61` (1.2.24) on
 
 ### In progress
 
-Check the open pull requests for an ID before starting anything.
+| Item | Work under way |
+| --- | --- |
+| **PERF-71** | Reduce repeated work when loading a filter |
 
 ### Ready
 
@@ -404,6 +406,12 @@ relevant to a convolver unless the product changes.
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
 
 ## FFT libraries and performance
+
+- [ ] **PERF-71 — Reduce repeated work when loading a filter.** Check the taps
+  once before estimating gain. Measure the cost of expanding one IR over
+  several channels, matching equal taps and opening list entries. **Done
+  when** loading uses less time or memory on the measured cases with
+  identical figures, audio and file selection.
 
 - [ ] **PERF-2 — Inverse-transform sharing or nonuniform partitions.** The
   non-uniform engine shipped in 0.13.2. **Remains:** check 9's session and

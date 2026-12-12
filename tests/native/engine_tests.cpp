@@ -1123,7 +1123,7 @@ void kernel_sums_one_pass() {
                 detail::kernel_sums(partly).noise_gain == std::sqrt(tail_energy),
             "partly cancelling: the cancelled head was counted");
     const auto whole = estimate_attenuation(stereo);
-    const auto given = detail::estimate_attenuation(stereo, worst_case_peak(stereo));
+    const auto given = detail::estimate_validated(stereo, worst_case_peak(stereo));
     require(whole.noise_peak == given.noise_peak && whole.worst_case_peak == given.worst_case_peak,
             "the estimate given the bound differs from the public one");
 }

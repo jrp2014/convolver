@@ -30,8 +30,8 @@ std::size_t configuration_tail_frames(const Configuration& c, std::size_t nonfin
 // reading them. kernel_sums() and the noise estimate read such taps as zero
 // too, so such a filter's figures are those of a silent one.
 bool plays_silence(const Configuration&) noexcept;
-// estimate_attenuation() with worst_case_peak(c) already found, as
-// HostFilter has it, so the bound is not computed again. Validates `c` as
-// estimate_attenuation() does; `worst_case_peak` must be worst_case_peak(c).
-AttenuationEstimate estimate_attenuation(const Configuration& c, double worst_case_peak);
+// The caller has validated the configuration and computed its worst-case
+// peak. The public API validates explicitly. HostFilter also checks the
+// configuration when it computes the tail, using the existing tap scan.
+AttenuationEstimate estimate_validated(const Configuration& c, double worst_case_peak);
 } // namespace convolver::detail

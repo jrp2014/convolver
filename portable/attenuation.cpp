@@ -516,8 +516,7 @@ double noise_peak(const Configuration& c, double worst_peak) {
     return std::min(lo, worst_peak);
 }
 } // namespace
-AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double worst_peak) {
-    validate_configuration(c);
+AttenuationEstimate detail::estimate_validated(const Configuration& c, double worst_peak) {
     AttenuationEstimate result;
     result.worst_case_peak = worst_peak;
     result.worst_case_attenuation_db = attenuation_db(worst_peak);
@@ -542,6 +541,6 @@ AttenuationEstimate detail::estimate_attenuation(const Configuration& c, double 
 }
 AttenuationEstimate estimate_attenuation(const Configuration& c) {
     validate_configuration(c);
-    return detail::estimate_attenuation(c, detail::kernel_sums(c).peak);
+    return detail::estimate_validated(c, detail::kernel_sums(c).peak);
 }
 } // namespace convolver
