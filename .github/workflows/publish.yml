@@ -158,6 +158,10 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
         run: gh run download "$RUN_ID" -R "$REPO" -n complete-preview-candidate -D build/candidate
+      # TEMPORARY (REL-3 evidence for 1.2.19): print the candidate's sums;
+      # removed before the pull request is marked ready.
+      - name: Print SHA256SUMS
+        run: cat build/candidate/SHA256SUMS || true
       - name: Check the candidate and write the release notes
         env:
           REPO: ${{ github.repository }}
