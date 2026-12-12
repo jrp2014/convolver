@@ -634,6 +634,25 @@ void watch_tests(const fs::path& dir) {
     watch.follow("", {});
     require(!watch.settled() && !check_now(), "sampler still active after clearing files");
 
+#ifndef _WIN32
+    // CFG-5 (jrp, 12 December 2026): a link to the filter is watched with
+    // the file it leads to, and pointing it at another file reloads, even
+    // one with the same time and size.
+    const auto first = dir / "first.cfg", second = dir / "second.cfg", link = dir / "link.cfg";
+    touch(first, "same", start);
+    touch(second, "same", start);
+    fs::create_symlink(first, link);
+    watch.follow(link.string(), {first.string(), link.string()});
+    require(!check_now() && !check_now(), "a link, unchanged");
+    touch(first, "samf", start + std::chrono::minutes(8));
+    require(!check_now() && check_now(), "the file behind the link changed");
+    touch(first, "same", start);
+    watch.settle();
+    wait_for_baseline();
+    fs::remove(link);
+    fs::create_symlink(second, link);
+    require(!check_now() && check_now(), "the link now leads to another file");
+#endif
     // PLUG-94: a Try an Example list, read-only in the bundle, is followed
     // as no file (no Reload, no watch note); a file of the same name
     // elsewhere is watched as any other.

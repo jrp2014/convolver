@@ -27,6 +27,9 @@ the gain, read input and write to a pipe. New to it? Start with
 - `--inspect` and `--validate` explain what a configuration resolves to without
   rendering; `--json` gives a machine-readable report
   ([inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations)).
+- `--pipewire-config FILTER` prints the PipeWire configuration that adds a
+  Linux sound device filtering everything played through it
+  ([PipeWire configuration](#pipewire-configuration)).
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
   against the file it should match, and says why when it does not
   ([comparing two files](command-line-checks.md#comparing-two-files)).
@@ -39,7 +42,7 @@ the gain, read input and write to a pipe. New to it? Start with
 
 | Page | What it covers |
 | --- | --- |
-| This page | Every option and exit status, rendering a file, gain, output safety, input files, RAW streams and FFmpeg, limits |
+| This page | Every option and exit status, rendering a file, gain, output safety, input files, RAW streams and FFmpeg, PipeWire configuration, limits |
 | [Output formats and dither](command-line-formats.md) | Every container and sample type, FLAC and Ogg, integer output with dither and noise shaping, speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | `--inspect` and `--validate` for a configuration, `--compare` for a render |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Saving and reusing tuned FFT plans in FFTW builds |
@@ -47,8 +50,8 @@ the gain, read input and write to a pipe. New to it? Start with
 Contents: [file rendering](#file-rendering) ·
 [gain](#gain-and-attenuation) · [output safety](#output-safety) ·
 [input files](#input-files) · [RAW streams](#raw-streams) and
-[FFmpeg](#with-ffmpeg) · [every option](#options) ·
-[exit status](#exit-status) · [limits](#limits)
+[FFmpeg](#with-ffmpeg) · [PipeWire configuration](#pipewire-configuration) ·
+[every option](#options) · [exit status](#exit-status) · [limits](#limits)
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
 `./build/convolver`. `convolver --version` names the FFT library it was built
@@ -371,14 +374,25 @@ The new audio keeps the filter tail, so it can run past the video; add
 audio starts late. FFmpeg has no built-in Convolver filter; this pipe is the way
 to use the two together.
 
+## PipeWire configuration
+
+`convolver --pipewire-config FILTER` prints the configuration that makes
+PipeWire run the Convolver LV2 plug-in with FILTER as a sound device; save it
+in `~/.config/pipewire/pipewire.conf.d/`
+([system-wide filtering with PipeWire](pipewire.md#add-the-room-correction-device)).
+It checks FILTER as `--validate` does at PipeWire's rate and writes nothing
+when it cannot be played. Its options are under
+[writing a PipeWire configuration](#options).
+
 ## Options
 
-`convolver` runs in one of four modes, chosen by its options:
+`convolver` runs in one of five modes, chosen by its options:
 
 ```text
 convolver --filter FILTER --input FILE --output FILE [options]
 convolver --inspect FILTER [options]
 convolver --validate FILTER [options]
+convolver --pipewire-config FILTER [options]
 convolver --compare OUTPUT EXPECTED
 convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE] [--fft-time-limit S]
 ```
@@ -386,8 +400,9 @@ convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE] [--fft-tim
 `--compare` must come first. Otherwise the options may come in any order,
 and each takes the value that follows it; a rendering or inspection option
 given twice keeps its last value, except `--inspect` and `--validate`, of
-which only one may be given. An unknown option, a missing value or a value
-out of range stops with the reason, and nothing is written.
+which only one may be given, and only without `--pipewire-config`. An
+unknown option, a missing value or a value out of range stops with the
+reason, and nothing is written.
 
 **Rendering** (`--filter`, `--input` and `--output` are required):
 
@@ -429,6 +444,17 @@ out of range stops with the reason, and nothing is written.
 | `--warnings-as-errors` | None | Off | Fail when any warning is reported |
 | `--json` | None | Off | Print one JSON report on standard output ([inspecting](command-line-checks.md#inspecting-and-validating-configurations)) |
 
+**Writing a PipeWire configuration** (`--pipewire-config FILTER`; a
+headerless `.pcm` or `.raw` filter is read as `f32le`, as the plug-in reads
+it, so `--raw-filter-format` is refused):
+
+| Option | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `--name TEXT` | Text, not empty | Convolver and the filter's file name | The device's name in the sound settings |
+| `--target NODE` | A PipeWire `node.name` | The default output | The device the filtered sound goes to |
+| `--sample-rate HZ` | 1 to 768000 | 48000 | The rate PipeWire runs at, to check the filter and choose a list's entry |
+| `--input-channels N`, `--output-channels N` | 1 to 256 | Any | Choose a list's entry, as for `--inspect` |
+
 **Comparing** takes no options: `convolver --compare OUTPUT EXPECTED`
 ([comparing two files](command-line-checks.md#comparing-two-files)).
 
@@ -454,8 +480,8 @@ statuses:
 
 | Status | Meaning |
 | --- | --- |
-| `0` | Success: the render, preset or export is written, the configuration is valid, or the compared files match |
-| `1` | An operational failure: a file that cannot be read or written, an invalid filter configuration, a render error, an output that already exists, or files that differ under `--compare` |
+| `0` | Success: the render, preset, export or PipeWire configuration is written, the configuration is valid, or the compared files match |
+| `1` | An operational failure: a file that cannot be read or written, an invalid filter configuration, a render error, an output that already exists, a filter no LV2 plug-in plays under `--pipewire-config` (nothing is written), or files that differ under `--compare` |
 | `2` | Incorrect command-line usage: a missing argument, an unknown option, an option value the tool does not take, or options that cannot be used together |
 
 Status 2 means the command line itself is wrong, whatever the files hold;

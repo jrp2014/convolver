@@ -17,15 +17,16 @@ PipeWire that runs the Convolver LV2 plug-in.
   before 1.6 start the plug-in without a filter: audio passes unfiltered, or
   is silent for a layout with more outputs than inputs. Ubuntu 24.04's
   PipeWire (1.0) has no LV2 support at all.
-- You write one small configuration file naming the plug-in's channel layout
-  and your filter: an IR file, a `.cfg` or a configuration list.
+- One command writes the small configuration file that names the plug-in's
+  channel layout and your filter: an IR file, a `.cfg` or a configuration
+  list.
 - The filter is read for the rate PipeWire runs at, 48 kHz unless you allow
   others. When PipeWire changes rate, a configuration list chooses its entry
   for the new rate; nothing is resampled. A filter that does not fit plays
   silence, and PipeWire's log says why.
 
-**Status:** this setup was tried with PipeWire 1.6.8 on virtual devices only,
-not yet on a desktop with a real sound card
+**Status:** this setup was tried with PipeWire 1.6.8 and 1.6.11 on virtual
+devices only, not yet on a desktop with a real sound card
 ([status](../project/status.md)).
 
 Contents: [check your PipeWire](#check-your-pipewire) ·
@@ -50,12 +51,41 @@ set in a terminal.
 
 ## Add the Room correction device
 
-1. Choose the layout whose counts match your filter
-   ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)): `discrete-2-2` for a
-   stereo room correction, `discrete-2-6` for a stereo crossover into six
-   outputs. `convolver --inspect` shows a filter's counts.
-2. Save this as `~/.config/pipewire/pipewire.conf.d/convolver-room.conf`,
-   with the path to your own filter (an absolute path):
+1. Write the configuration with Convolver's command-line tool, naming your
+   filter (an IR file, `.cfg` or configuration list) and the name the device
+   should have in the sound settings:
+
+   ```sh
+   mkdir -p ~/.config/pipewire/pipewire.conf.d
+   convolver --pipewire-config ~/room/room.cfg --name "Room correction" > /tmp/convolver-room.conf && mv /tmp/convolver-room.conf ~/.config/pipewire/pipewire.conf.d/convolver-room.conf
+   ```
+
+   The file is moved into place only when the command succeeds, so
+   running it again for a new filter never empties a working file.
+
+   It checks that the filter plays at 48 kHz, PipeWire's usual rate (give
+   `--sample-rate` for another), and chooses the plug-in whose channel
+   counts play it ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)): a
+   mono or stereo filter gives a stereo device, and a stereo crossover into
+   six outputs gives a stereo device with six outputs. A configuration
+   list is checked as the plug-in reads it: every entry must be readable,
+   and the entry the plug-in plays at that rate labels the outputs. It
+   writes nothing, and says why, for a filter that cannot be played or
+   that no layout fits.
+   The file names the filter by its full path, so keep the filter where it
+   is. To send the result to one particular device rather than the default
+   output, add `--target "<device name>"`: the name is the `node.name` that
+   `pw-cli ls Node` or `wpctl inspect <id>` shows.
+
+   The outputs are labelled with the `.cfg`'s speakers when it names them,
+   otherwise in the WAVE order for their count, which sound cards' surround
+   profiles also use (for six, `FL FR FC LFE RL RR`; PipeWire's own 5.1 has
+   `SL SR` instead of `RL RR`); the file's first lines list which output gets
+   which label. PipeWire connects them to the device's channels of the same
+   name, so check that order against your wiring for a crossover.
+
+2. If you prefer to write the file yourself, this is what the command
+   writes for a stereo filter (the path must be absolute):
 
    ```text
    context.modules = [
@@ -73,10 +103,8 @@ set in a terminal.
              }
            ]
          }
-         capture.props  = { node.name = "convolver_room" media.class = Audio/Sink
-                            audio.position = [ FL FR ] }
-         playback.props = { node.name = "convolver_room.output" node.passive = true
-                            audio.position = [ FL FR ] }
+         capture.props = { node.name = "convolver_room_correction" media.class = Audio/Sink audio.position = [ FL FR ] }
+         playback.props = { node.name = "convolver_room_correction.output" node.passive = true audio.position = [ FL FR ] }
        }
      }
    ]
@@ -84,11 +112,7 @@ set in a terminal.
 
    `flags = [ nofail ]` lets PipeWire start, without this device, if the
    plug-in cannot be loaded; without it, a mistake here stops all sound.
-   For more outputs, list one position per output in `playback.props`, in
-   the filter's output order, such as `[ FL FR FC LFE RL RR ]` for
-   `discrete-2-6`. To send the result to one particular device, add
-   `target.object = "<device name>"` to `playback.props`; the name is the
-   `node.name` that `pw-cli ls Node` or `wpctl inspect <id>` shows.
+
 3. Restart PipeWire:
 
    ```sh

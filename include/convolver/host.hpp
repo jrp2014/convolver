@@ -493,6 +493,7 @@ enum class HostRequestKind {
 struct HostFileStamp {
     std::uint64_t modified = 0, size = 0;
     bool available = false;
+    std::string target{}; // CFG-5: where a symbolic link leads, even at equal time and size.
     bool operator==(const HostFileStamp&) const = default;
 };
 struct HostRequest {
