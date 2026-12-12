@@ -22,10 +22,25 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 using namespace convolver;
 namespace lc = convolver::plugin_test::lifecycle;
 namespace guard = convolver::plugin_test::audio_guard;
+// LV2-13: whether the guard sees the plug-in library's allocations (below).
+#if defined(__APPLE__) && defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CONVOLVER_LV2_ASAN_ON_MACOS 1
+#endif
+#endif
+#if defined(__APPLE__) && defined(__SANITIZE_ADDRESS__)
+#define CONVOLVER_LV2_ASAN_ON_MACOS 1
+#endif
+#if defined(CONVOLVER_LV2_ASAN_ON_MACOS)
+constexpr bool guard_sees_plugin = false;
+#else
+constexpr bool guard_sees_plugin = true;
+#endif
 namespace host = convolver::lv2_test;
 namespace timing = convolver::plugin_test::load_timing;
 namespace fs = std::filesystem;
@@ -261,7 +276,19 @@ class Lv2 final : public lc::Driver {
 
     // The guard must see the plug-in's own allocations and locks, which only
     // happens if the plug-in library resolves them to this executable.
+    // LV2-13: AddressSanitizer on macOS interposes operator new for every
+    // library, the plug-in's included, so there the guard cannot see the
+    // plug-in's allocations (and macOS counts no locks): the sequences still
+    // run, with the audio-thread checks off, as the output says.
     void check_guard() {
+        if (!guard_sees_plugin) {
+            static bool said = false;
+            if (!std::exchange(said, true))
+                std::cout << "lv2.lifecycle: no audio-thread allocation checks under "
+                             "AddressSanitizer on macOS, which takes the plug-in's operator "
+                             "new; a build without it checks them\n";
+            return;
+        }
         auto p = instance();
         const auto* state = static_cast<const LV2_State_Interface*>(
             lilv_instance_get_extension_data(p->instance(), LV2_STATE__interface));
