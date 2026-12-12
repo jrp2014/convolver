@@ -131,6 +131,7 @@ goes first whenever one is found.
 | **IO-2**'s conversion | Offline resampling of an IR for a rate it was not made for, beyond the [documented route](docs/use/configuration.md#a-filter-for-another-sample-rate) | Whether Convolver resamples |
 | **REL-42** | Windows code signing and Linux packaging after 1.0, which ships unsigned Windows installers and a Linux ZIP copied by hand | Whether to sign the Windows files, and how; whether to offer a Linux package, and which |
 | **LV2-12** | Mismatch shown on the LV2 status port, which shows Load failed for it today | Whether to add a sixth value to the port |
+| **DIAG-35** | A rendering usage mistake exits 1 where the other modes and tools exit 2; a decimal sample rate makes a `.cfg` read as a list | Whether a rendering usage mistake exits 2, as the rest do (scripts may test for 1) |
 | **PLUG-88** | Whether VST3 could be a single component ([plan](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller)) | Whether to change the VST3 plug-in's classes and saved state, once the report shows what hosts and 1.0 projects do |
 
 ### Parked
@@ -360,6 +361,20 @@ upstream, or state support in FFmpeg's `lv2` filter
   **Done when** he has decided and any conversion is an explicit operation
   tested for gain, delay, length and metadata, with a mismatch still
   refused by default.
+- [ ] **DIAG-35 — Two command-line diagnostics found by DOC-89.** Both
+  are documented as they behave (12 December 2026). First, a mistake in
+  `convolver`'s rendering options exits 1, while `--inspect`, `--validate`,
+  `--compare`, `convolver-preset` and `convolver-equalizer-apo` exit 2 for
+  one ([exit status](docs/use/command-line.md#exit-status)), and
+  `convolver --help` has no exit-status line, which the inspection and
+  comparison help have. Second, a `.cfg` whose sample rate has a decimal
+  point (`48000.5 2 2 3`) is read as a configuration list, so the message
+  says that no file is named after the header
+  ([fields](docs/use/configuration.md#fields-and-their-checks)). **Done
+  when** jrp has decided whether a rendering usage mistake exits 2 (scripts
+  may test for 1), the help states the statuses, and a first line that
+  starts with a number but is not a valid header is reported as a header
+  mistake.
 - [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
   times under repeated filter changes, with found inputs kept as
   regressions.
