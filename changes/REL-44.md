@@ -18,7 +18,7 @@
 ## Done
 
 - [x] **REL-44 — Qualify release responsiveness in the release's macOS CI
-  job.** 12 December 2026, PR #NNN
+  job.** 12 December 2026, PR #621
   ([releasing](../docs/develop/releasing.md#responsiveness-qualification)).
 
 ## Decisions: Releases
