@@ -266,7 +266,7 @@ describe it:
 
 - A configuration list kept whole, playing the entry for each sample rate
   the host switches to (EDGE-1), in hosts other than REAPER, where jrp
-  checked it with the VST3 on 1.2.7: automated tests check it in every format,
+  checked it with the VST3 on 1.2.7 and 1.2.19: automated tests check it in every format,
   including Audacity 4.0.2's way of starting playback. The shared layer's
   tests and the VST3 tests also check the window's List entry after a rate
   change and after reopening, in REAPER's order for VST3, and the shared
