@@ -338,8 +338,9 @@ void list_after_rate_change(const fs::path& dir) {
                     what + ": not silent");
         f.activate(std::move(started));
         const auto line = host_status(f, host).text;
-        require(line.find("waiting for 44100 Hz") != std::string::npos,
-                what + ": the status does not name a rate that plays: " + line);
+        // DIAG-34: every rate the list plays at, not only the suggested one.
+        require(line.find("waiting for 44100 or 48000 Hz") != std::string::npos,
+                what + ": the status does not name the rates that play: " + line);
         // The entry it would play at the rate suggested, with no entry fitting.
         names(f, host, "slow.wav (entry 1; the list keeps 2 entries, and none fits the host)",
               what);

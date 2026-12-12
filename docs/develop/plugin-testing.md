@@ -178,7 +178,13 @@ operation of a fixed or seeded one, it compares with the model:
   replaces them in the test executable and checks at start that it sees
   allocations and locks, including the LV2 plug-in library's own (linked
   with `ENABLE_EXPORTS`). It does not see `malloc`, `fftwf_malloc`, try-locks
-  or read-write locks.
+  or read-write locks. Under AddressSanitizer on macOS, which interposes
+  `operator new` for every library, it cannot see the LV2 plug-in's
+  allocations: `lv2.lifecycle` then runs its sequences with those checks
+  off and without the out-of-memory restores below, which the guard brings
+  about, and says so; and the LV2 tests keep the plug-in's library loaded,
+  since unloading and loading it again fails under that sanitizer there
+  (LV2-13). Linux CI's sanitizer builds check them.
 
 **Running out of memory.** As `native.host` does for `HostFilter` alone
 (`allocation_failures`), fixed sequences load filter B with the plug-in's

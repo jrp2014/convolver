@@ -5,9 +5,12 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 // DIAG-1: the Convolver log, where plug-ins without a host log interface (VST3,
 // Audio Unit) write what they load and start with, and why a filter was refused
@@ -129,6 +132,20 @@ std::string setting_text(double value, double low, double high);
 inline std::string ports(std::size_t inputs, std::size_t outputs) {
     return std::to_string(inputs) + " in, " + std::to_string(outputs) + " out";
 }
+// DIAG-34: for a kept configuration list that no entry of suits the host,
+// what its entries are for, so a message names every choice and not only
+// the entry it suggests: for a rate failure each rate, in ascending order;
+// for a channel failure each count of inputs and outputs, in list order,
+// of the entries at the host's rate (all of them before the host is known).
+// Empty unless `failure` is the kept list's own (HostFilter::failure()).
+struct ListChoices {
+    std::vector<int> rates;
+    std::vector<std::pair<std::size_t, std::size_t>> counts;
+};
+ListChoices list_choices(const HostFilter&, const HostFailure&,
+                         const std::optional<HostLayout>& host);
+// "a", "a or b", "a, b or c".
+std::string either(const std::vector<std::string>&);
 // PLUG-10: the settings in words, such as "gain 0 dB, mix 100% wet, latency
 // 256 frames". Without a dry signal (`dry`, dry_signal_rule()) it says the
 // mix does not apply, and why. The gain is gain_words() for `gains`.
@@ -254,7 +271,8 @@ std::string speaker_names(std::uint32_t mask, std::size_t channels);
 std::string host_program_name();
 // PLUG-9, for Copy diagnostics: the last lines (at most `max_lines`) that
 // this process wrote to the Convolver log for `format` (an adapter's tag,
-// such as "Audio Unit #2"), with this process's session line, read from at
+// such as "Audio Unit #2"), with this process's session line and (DIAG-34)
+// the lines its windows share, tagged "Editor" (Recent Filters), read from at
 // most the last 64 KiB of the file. An unreadable file returns an explanation.
 // Control or UI thread; never from audio processing.
 std::string host_log_recent(const std::string& format, std::size_t max_lines = 40);

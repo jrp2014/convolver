@@ -99,7 +99,9 @@ status becomes Active if the filter fits.
 **Mismatch** means the host has sent its settings and the filter does not
 suit them: the filter is kept, and Status says what it waits for (`Silent,
 waiting for 44100 Hz: the host runs at 48000 Hz.`) until the host starts the
-plug-in with settings that suit it. It is orange, not red, as nothing was
+plug-in with settings that suit it; a configuration list names every rate
+or channel count its entries play at (`Silent, waiting for 44100 or 96000
+Hz: the host runs at 48000 Hz.`). It is orange, not red, as nothing was
 refused (the window's [status](plugin-window.md)). Load failed always means
 a request was refused or a filter could not start. Some hosts show a
 separate copy of the plug-in in its window, not the one that plays.
@@ -121,7 +123,10 @@ comes first, and the window's report gives the details. With Gain mode at
 Estimated or Clip-safe, Status also gives the gain that mode plays
 (`Filter loaded: 48000 Hz, 2 in, 2 out. Estimated gain -7.3 dB.`), for
 hosts that show only their own controls, where Gain's value is not what
-plays. LV2's `status` port keeps its five values (see
+plays. Status holds at most 127 characters: when there is more to say, the
+Latency note goes first, then the pointer to the log, then the gain that
+mode plays, so that a warning such as `The filter plays as silence` stays
+whole. LV2's `status` port keeps its five values (see
 [LV2 ports](plugin-lv2.md#lv2-ports)): Bypassed reads as Active, and while a new Latency
 is applied the filter plays on and the port stays at Active; the host's log says what is happening.
 

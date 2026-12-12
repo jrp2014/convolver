@@ -2946,6 +2946,26 @@ void status_lines() {
     require(labelled.filter_plays_silence() &&
                 labelled.notice().problem.find("plays as silence") != std::string::npos,
             "the silent filter's notice is the one shown");
+    {
+        // DIAG-34: a long line gives up, in turn, the Latency note, the
+        // notice's pointer to the log and the Gain mode's figure, so the
+        // notice stays whole rather than being cut mid-sentence.
+        const HostLayout wide{48000, 16, 6, 0x3, 0x633};
+        labelled.load(HostState{surround}, wide);
+        HostSettings estimated;
+        estimated.gain_mode = GainMode::estimate;
+        estimated.latency = 4096;
+        const auto line = host_status(labelled, wide, true, estimated, false, true, 256);
+        check(line, Status::active, "Speaker labels differ", "a long line keeps its notice");
+        require(!contains(line.text, "...") && !contains(line.text, "not in use yet"),
+                "a long line cut its notice: " + line.text);
+        HostSettings plain;
+        plain.latency = 4096;
+        const auto shorter = host_status(labelled, HostLayout{48000, 2, 6, 0x3, 0x633}, true, plain,
+                                         false, true, 256);
+        check(shorter, Status::active, "Latency 4096 frames not in use yet.",
+              "the Latency note where it fits");
+    }
 
     // The log lines adapters write.
     HostFilter g(8);
