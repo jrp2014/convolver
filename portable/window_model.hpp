@@ -338,7 +338,7 @@ inline constexpr TryExample try_examples[] = {
     {"small-room.txt", "Small room", "a short, close room"},
     {"concert-hall.txt", "Concert hall", "a large hall with a 2.2-second decay"},
     {"cathedral.txt", "Cathedral", "a vast stone space with a 5.5-second decay"},
-    {"reservoir.txt", "Reservoir", "a 30-second wash for drones and ambient music, stereo only"},
+    {"reservoir.txt", "Reservoir", "30-second wash, stereo only, about 63 MiB per saved instance"},
     {"reverse-swell.txt", "Reverse swell", "a reverb that rises after each sound, then stops"},
     {"telephone.txt", "Telephone", "the narrow sound of an old phone line"},
     {"identity.txt", "Identity", "unchanged sound, to check that audio passes"},

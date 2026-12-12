@@ -457,6 +457,8 @@ void window() {
     require(view.referenceField.hidden && view.referenceButton.state == NSControlStateValueOff,
             "the reference lines are not folded away");
     [view showReference:YES];
+    require(view.referenceField.enclosingScrollView.hasVerticalScroller,
+            "Technical details need a scrollbar");
     require(!view.referenceField.hidden && NSHeight(view.frame) > folded + 20 &&
                 contains(view.referenceField.stringValue, "Software\tConvolver ") &&
                 contains(view.referenceField.stringValue, "Log\t"),

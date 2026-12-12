@@ -53,6 +53,10 @@ Convolver never resamples.
    | **Telephone** | The narrow sound of an old phone line |
    | **Identity** | No change: a check that audio passes |
 
+When you save the project, each instance using Reservoir stores about
+63 MiB of filter data, and each using Cathedral about 32 MiB. Your host
+may compress this data.
+
 Each example is a [configuration list](plugin-filters.md#configuration-lists)
 of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
 inside the plug-in, so Convolver plays the one for your track and plays
