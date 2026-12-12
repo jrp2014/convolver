@@ -20,7 +20,8 @@ check their own setup.
   after the folder has gone.
 - Use paths relative to the list, and file names in plain ASCII letters,
   digits, `-` and `_`, spelled exactly as they are on disk, avoiding the
-  names Windows reserves (`CON`, `NUL`, `COM1` and the like).
+  names Windows reserves (`CON`, `NUL`, `COM1` and the like, with or
+  without an extension, as in `nul.wav`).
 - One command checks that every entry loads and that no path is tied to
   your computer:
   `convolver --validate LIST --all-configurations --profile portable-paths --warnings-as-errors`.
@@ -106,8 +107,8 @@ convolver --validate hall.txt --all-configurations --profile portable-paths --wa
 It prints `valid: hall.txt` and exits with status 0 when every entry
 loads and no reference uses an absolute path, leaves the folder, differs
 in letter case from the file's name (which works on macOS and Windows but
-not on Linux) or contains a character Windows cannot store
-(`< > " | ? *`). Otherwise it names each
+not on Linux) or contains one of the characters `< > " | ? *`, which
+Windows cannot store. Otherwise it names each
 problem with its file and line and exits with status 1, so a script or CI
 job can run it before every upload
 ([`portable-paths` warnings](other-programs.md#check-that-a-configuration-will-travel)).
