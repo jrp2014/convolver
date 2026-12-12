@@ -94,8 +94,10 @@ struct WindowContent : HostWindowFacts {
 
 // What to show for `report` (nullptr: the plug-in could not give one).
 // `can_load` says whether this window can load a file (Choose File…, a drop): it
-// keeps the Choose action.
-WindowContent window_content(const HostReport* report, bool can_load);
+// keeps the Choose action. `examples` says whether its Choose Filter menu
+// lists Try an Example (try_entries() found some): only then does the
+// window point to it with no filter loaded (PLUG-94).
+WindowContent window_content(const HostReport* report, bool can_load, bool examples);
 
 // The time a Latency choice of `frames` adds at the host's rate ("Adds 5.3
 // ms"), and "pending: the previous latency still plays" while `waits`, or
@@ -367,7 +369,11 @@ class FileWatch {
     // The playing filter as the report gives it now (empty when
     // there is none). A new list of UTF-8 file paths starts
     // watching them as they are now; the same list keeps what was recorded.
-    void follow(std::string path, const std::vector<std::string>& files);
+    // PLUG-94: a Try an Example list in `examples` (the window's
+    // try_examples_folder) is read-only in the plug-in's bundle, so it is
+    // followed as no file: nothing to watch, and no Reload or watch note.
+    void follow(std::string path, const std::vector<std::string>& files,
+                const std::filesystem::path& examples = {});
     const std::string& path() const {
         return path_;
     }

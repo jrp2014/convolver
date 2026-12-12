@@ -74,7 +74,6 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-33** | Name the refused Downloads or Desktop folder in the red box, not only under Technical details | jrp asked for it after 1.2.19, now published |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
@@ -285,16 +284,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
-- [ ] **DIAG-33 — Say in the red box why GarageBand refused a file in
-  Downloads.** In jrp's 1.2.19 smoke test the window refused a `filter.cfg`
-  chosen from Downloads in GarageBand with "filter.cfg: cannot read this
-  file." and the advice to copy it into `Music/Convolver`; the reason, that
-  Apple's Audio Unit hosting process never lets a plug-in read Downloads or
-  the Desktop, was only under Technical details
-  ([record](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md)).
-  jrp, 12 December 2026: track the clearer red message after the release.
-  **Done when** the red box itself names the folder the host never lets
-  Convolver read, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
   ([decision](docs/project/decisions.md#plug-in-behaviour);

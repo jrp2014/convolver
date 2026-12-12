@@ -197,7 +197,9 @@ does not clip.
 
 Output paths must differ from the input, the configuration or list and the IR files it names,
 including filesystem aliases and paths such as `/dev/stdin` that lead to
-them. A regular file redirected to stdin is protected
+them. In a list that means every entry and every file the entries name,
+not only the entry that plays, since the others play at other rates and
+channel counts. A regular file redirected to stdin is protected
 from being opened as output by the CLI. Shell redirection itself happens before
 the program starts: never redirect stdout onto an input, configuration or IR file.
 An existing output file is replaced without asking, as command-line tools on
