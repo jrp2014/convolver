@@ -34,8 +34,10 @@ the latest release ([every release](https://github.com/jrp2014/convolver/release
 
 ## Four demonstrations
 
-Each can be repeated: it links the guide to follow and the evidence
-behind it.
+Each links the guide to follow and, where there is one, the record of the
+last time it was checked. Demonstrations 2 and 4 use Convolver's window,
+which the Audio Unit and the VST3 plug-in on macOS and Windows have; on
+Linux the plug-ins use the host's own controls.
 
 1. **Lose the original files.** Choose a
    [configuration list](docs/use/plugin-filters.md#configuration-lists)
@@ -49,9 +51,10 @@ behind it.
    six-channel track. A project holds up to 64 MiB of filters, and
    Convolver never resamples: at a rate the list has no filter for, it
    plays silence and says why.
-2. **Change the design and hear it.** Write a new version of the filter
-   from REW, Audiolense, DRC, Octave or Python over the file Convolver is
-   playing. While the plug-in window is open,
+2. **Change the design and hear it.** Save a new version of the filter
+   from REW, Audiolense, DRC, Octave or Python in place of the file
+   Convolver is playing (a script should write it under a temporary name
+   and rename it over the old one). While the plug-in window is open,
    **Auto-Reload While Window Is Open** plays it a second or two after the
    file stops changing, crossfading as any new filter does
    ([Convolver's window](docs/use/plugin-window.md#what-the-window-shows)).
@@ -61,7 +64,8 @@ behind it.
    command-line tool's.
 3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
    30-second stereo reverb took 0.9% of one processor core at 48 kHz in
-   64-sample buffers, with no added delay ([measured load](#measured-load)).
+   64-sample buffers, with no added delay, measured with 0.22.17
+   ([measured load](#measured-load)).
    VST3 and the Audio Unit tell the host how long the tail is, so an export
    can include all of it
    ([latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
@@ -213,7 +217,8 @@ tried.
   compare the engine's output with a double-precision convolution written
   independently of it. That catches the faults you would hear: a missing
   channel, a displaced impulse, a wrong gain or a truncated tail. The
-  remaining differences are rounding, far below hearing: with each FFT
+  remaining differences are rounding, expected to be inaudible at normal
+  playback levels: with each FFT
   library the plug-ins use, the worst difference
   recorded for the current engine is 3.1e-7 to 4.1e-7 of the output's peak,
   about −128 to −130 dB, on Linux and on an Apple M5 Max

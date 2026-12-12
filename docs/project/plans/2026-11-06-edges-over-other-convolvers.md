@@ -102,7 +102,7 @@ and [what sets it apart](../../../README.md#what-sets-it-apart).
 | --- | --- | --- |
 | Room correction | Plays the IR file or `.cfg` a design program wrote, with no added latency by default, and a [configuration list](../../use/plugin-filters.md#configuration-lists) with a filter for each sample rate; Gain mode Clip-safe for a filter that boosts | See the response (EDGE-2); compare two filters at matched level (EDGE-4, EDGE-14); report the filter's own delay (EDGE-13) |
 | Loudspeaker crossovers | One `.cfg` of up to 8 inputs and outputs, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13) |
-| Convolution reverb | Mono, stereo and four-channel true-stereo IR files without a `.cfg`; a 30 s stereo reverb took 0.9% of a core on the maintainer's M5 Max at Latency 0 ([measured load](../../../README.md#measured-load)); VST3 and the Audio Unit report the tail, so an export keeps it | Import IR collections without writing a configuration (EDGE-19); pre-delay, start, length and fades (EDGE-6); decay shaping deferred (EDGE-7) |
+| Convolution reverb | Mono, stereo and four-channel true-stereo IR files without a `.cfg`; a 30 s stereo reverb took 0.9% of a core on the maintainer's M5 Max at Latency 0, measured with 0.22.17 ([measured load](../../../README.md#measured-load)); VST3 and the Audio Unit report the tail, so an export keeps it | Import IR collections without writing a configuration (EDGE-19); pre-delay, start, length and fades (EDGE-6); decay shaping deferred (EDGE-7) |
 | Designing filters | Auto-Reload While Window Is Open plays a design program's saved change within a second or two; the project saves the version that played; `--compare` checks a host's render ([Convolver's window](../../use/plugin-window.md#what-the-window-shows)) | Keep the previous version when a file is reloaded and compare the two (EDGE-4); see the difference (EDGE-2) |
 | Moving projects | A project keeps the whole filter, and a whole list, and plays without the original files; 64 MiB at most ([size limit](../../use/plugin-filters.md#when-a-filter-does-not-fit)) | Filters larger than the limit (EDGE-12) |
 | Publishing IRs | A collection packaged as a list, checked with `--validate --profile portable-paths`, with presets and a `--compare` check for users ([publish filters](../../use/publish-filters.md)) | Building the list from a folder, and exporting a portable preset, in the window (EDGE-19) |
@@ -122,7 +122,7 @@ room-correction convolvers (EDGE-4).
 ### Practical comparisons at 0.22.87
 
 jrp's summary, on 12 December 2026, of earlier Mac comparisons with
-Convolver 0.22.87 (around 29 November 2026): REAPER's bundled ReaVerb,
+Convolver 0.22.87, published on 5 December 2026: REAPER's bundled ReaVerb,
 with [`compare_reaverb.py`](../../develop/host-testing.md#compare-the-published-plug-in-with-reaverb),
 and mcfx_convolver. The results stay on his Mac, not in the repository,
 and were not repeated with a later version.
@@ -271,8 +271,9 @@ roadmap from turning into another long round of speculative hardening.
 from his positioning review ([by task](#by-task-what-convolver-offers-and-what-comes-next)):
 first what makes Convolver the most useful place to play, understand and
 compare an impulse response, then what removes friction for ordinary
-users, then the engineering specialities. It replaces the order of
-7 November 2026, which put the limitations users cite first; EDGE-1 and
+users, then the engineering specialities. It replaces the order in force
+since 7 November 2026 (adjusted on 23 November and kept on 29 November),
+which put the limitations users cite first; EDGE-1 and
 EDGE-3 from that order are done. The rank is an order of work once an item
 passes the [gate](#before-an-item-starts), not a promise to build it, and
 each item starts with the owner's decision its section names
@@ -1039,9 +1040,10 @@ page's history in git keeps the addresses.
   Altiverb 8, Reverberate 3, FabFilter Pro-R 2 (IR import help), Valhalla
   VintageVerb (Valhalla's blog on its modes and algorithms, 21 October
   2022), Ableton Hybrid Reverb, Wave Arts Convology XT, SIR3 (its manual),
-  Accurate Sound's Hang Loose Convolver, kronihias/mcfx on GitHub and
-  Roon's DSP engine help on convolution; and a REAPER user's question on
-  r/Reaper about moving projects with impulse responses between machines
+  Accurate Sound's Hang Loose Convolver, the kronihias/mcfx repository as
+  it stood that day and Roon's DSP engine help on convolution; and a
+  question on r/Reaper (post 1k1fuk0, read that day) about moving projects
+  with impulse responses between machines
 - Popularity and prices: LANDR, "the 15 best reverb plugins in 2026"
 - Space Designer: Logic Pro 10.2 effects help
 - Waves IR series: Sound On Sound news, 17 January 2005

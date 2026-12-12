@@ -80,7 +80,8 @@ Check the open pull requests for an ID before starting anything.
 
 ### Order after 1.0
 
-jrp's order of 6 December 2026 ([decision](docs/project/decisions.md#direction)),
+jrp's order of 6 December 2026, with step 3's edges re-ranked on
+12 December 2026 ([decision](docs/project/decisions.md#direction)),
 weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each

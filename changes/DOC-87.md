@@ -40,5 +40,5 @@
   EDGE-12; EDGE-13 and EDGE-9; EDGE-6; with EDGE-7 and EDGE-8 deferred.
   Each item still passes the plan's gate. This answers the plan's decision
   8 again, in favour of bridging mixing and room-correction users, and
-  replaces the order of 7 November 2026. See the
+  replaces the order in force since 7 November 2026. See the
   [ranked edges](../docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build).
