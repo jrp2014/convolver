@@ -801,22 +801,40 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // it has closed the window, which need not remove the view.
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
-    watch_.enable(self.window && _watchItem.state == NSControlStateValueOn);
+    watch_.enable(false);
     [timer_ invalidate];
     timer_ = nil;
     // A file chosen for another window, or none, is not loaded, and a drag
     // the window no longer sees ends its edit.
     [self stopChoosing];
     [settings_ endGesture];
-    [[NSNotificationCenter defaultCenter] removeObserver:self
-                                                    name:NSWindowWillCloseNotification
-                                                  object:nil];
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
+    [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
     if (!self.window)
         return;
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowWillClose:)
                                                  name:NSWindowWillCloseNotification
                                                object:self.window];
+    [center addObserver:self
+               selector:@selector(windowVisibilityChanged:)
+                   name:NSWindowDidChangeOcclusionStateNotification
+                 object:self.window];
+    [self startWatching];
+    [self refresh];
+    [self fit];
+}
+
+- (void)windowVisibilityChanged:(NSNotification*)notification {
+    // A host can order the same retained window back on screen without
+    // reattaching its view. Never query a closed unit on a hide notification.
+    if (!timer_ && notification.object == self.window && [self shown])
+        [self startWatching];
+}
+
+- (void)startWatching {
+    watch_.enable(_watchItem.state == NSControlStateValueOn);
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     timer_ = [NSTimer timerWithTimeInterval:refresh_interval
                                     repeats:YES
@@ -828,8 +846,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // for this timer together with others.
     timer_.tolerance = refresh_interval / 10;
     [[NSRunLoop mainRunLoop] addTimer:timer_ forMode:NSRunLoopCommonModes];
-    [self refresh];
-    [self fit];
 }
 
 - (BOOL)shown {
@@ -903,13 +919,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         report_ ? report_() : std::optional<convolver::HostReport>();
     std::optional<WindowContent> changed;
     if (!shown_ || report != read_) {
-        read_ = std::move(report);
-        changed = window_content(read_ ? &*read_ : nullptr, loader_ != nil);
+        changed = window_content(report ? &*report : nullptr, loader_ != nil);
     }
     // The settings first, so the Mix note is in place when the window fits.
     [self readSettings:changed ? *changed : *shown_];
-    if (changed)
+    if (changed) {
         [self show:*changed];
+        // Retry the report if formatting or updating the watch failed.
+        read_ = std::move(report);
+    }
     // PLUG-10: the meters change while audio plays, so they are read every time.
     [self showMeters];
 }

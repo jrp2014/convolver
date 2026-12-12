@@ -10,6 +10,7 @@
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "window_model.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -21,6 +22,9 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#ifdef __APPLE__
+#include <sys/resource.h>
+#endif
 
 namespace fs = std::filesystem;
 using namespace convolver;
@@ -501,6 +505,47 @@ void notification_tests(const fs::path& dir) {
 #endif
     }
 #if defined(__APPLE__) || defined(_WIN32)
+    // Beyond the native watch limit, a refused size change must not
+    // suppress detection of a repair with the same size and timestamp.
+    {
+        std::vector<fs::path> many;
+        for (int i = 0; i < 130; ++i) {
+            auto folder = dir / ("watch-" + std::to_string(i));
+            fs::create_directory(folder);
+            many.push_back(folder / "ir.wav");
+            touch(many.back(), "a", when);
+        }
+        detail::FileEvents partial(many);
+        require(!partial.covered(), "fixture needs incomplete coverage");
+        partial.scan(many, writes);
+        touch(many.back(), "ab", when);
+        partial.scan(many, writes);
+        require(partial.basic_only(), "ordinary change must use the cheap scan");
+        const auto refused = partial.scan(many, writes);
+        require(!partial.basic_only(), "refused change never settled");
+        touch(temp, "cd", when);
+        fs::rename(temp, many.back());
+        const auto repaired = partial.scan(many, writes);
+        require(detail::same_basic_stamp(refused.back(), repaired.back()) &&
+                    refused.back() != repaired.back(),
+                "missed a same-stamp repair without notifications");
+    }
+#ifdef __APPLE__
+    // Only this test process changes its soft limit, and restores it
+    // before the threaded watch tests.
+    {
+        struct rlimit saved{};
+        require(getrlimit(RLIMIT_NOFILE, &saved) == 0, "read descriptor limit");
+        auto low = saved;
+        low.rlim_cur = std::min<rlim_t>(64, saved.rlim_cur);
+        std::vector<fs::path> many(129, ir);
+        require(setrlimit(RLIMIT_NOFILE, &low) == 0, "lower descriptor limit");
+        detail::FileEvents limited(many);
+        const bool opened = std::ifstream(ir).is_open();
+        require(setrlimit(RLIMIT_NOFILE, &saved) == 0, "restore descriptor limit");
+        require(opened && !limited.covered(), "notifications exhausted the host's descriptors");
+    }
+#endif
     // No notification for a change that precedes registration.
     const auto loaded = detail::file_stamp(ir);
     touch(temp, "change", when);
@@ -611,6 +656,10 @@ void watch_tests(const fs::path& dir) {
         reload = watch.reload_due(refresh);
     }
     require(reload == cfg.string(), "missed an equal-size edit to an IR");
+    // A refusal leaves the old report in place. Periodic verification
+    // must not retry that same edit after 30 otherwise quiet checks.
+    for (int i = 0; i < 35; ++i)
+        require(!check_now(), "retried the same refused edit");
     watch.follow(cfg.string(), {cfg.string(), wav.string()}, 10, {detail::file_stamp(cfg), edited});
     require(!check_now() && !check_now(), "reloaded an event from an older request");
     watch.follow(cfg.string(), {cfg.string(), wav.string()});

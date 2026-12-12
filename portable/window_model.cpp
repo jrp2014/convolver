@@ -6,6 +6,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -462,7 +463,8 @@ struct FileWatch::Sampler {
     Paths next;
     std::optional<Observation> result;
     std::optional<Stamps> restart;
-    bool busy = false, stopped = false;
+    bool busy = false;
+    std::atomic<bool> stopped{false};
 
     void run() {
         // Declare these before the lock so teardown (including cancellation
@@ -481,15 +483,17 @@ struct FileWatch::Sampler {
             std::optional<Observation> scan;
             try {
                 if (reset || !events) {
-                    events.emplace(paths);
+                    events.emplace(paths, &stopped);
                     if (reset)
                         events->baseline(std::move(*reset));
                     writes = 0;
                 }
                 auto files = events->scan(paths, writes);
-                scan = Observation{std::move(files), writes};
+                if (stopped)
+                    return;
+                scan = Observation{std::move(files), writes, events->basic_only()};
             } catch (...) {
-                // No observation. Retry on the next timer tick.
+                scan.reset(); // No partial observation. Retry on the next timer tick.
             }
             lock.lock();
             if (next.empty()) {
@@ -603,16 +607,14 @@ void FileWatch::settle() noexcept {
 }
 
 void FileWatch::start(Stamps initial) noexcept {
-    changed_.reset();
+    // Do not queue a replacement behind a stalled filesystem call.
+    stop();
     loaded_ = {std::move(initial), 0};
     baseline_ = !loaded_.files.empty();
-    if (!enabled_ || path_.empty() || watched_.empty()) {
-        stop();
+    if (!enabled_ || path_.empty() || watched_.empty())
         return;
-    }
     try {
-        if (!sampler_)
-            sampler_ = Sampler::start();
+        sampler_ = Sampler::start();
         sampler_->request(watched_, loaded_.files);
     } catch (...) {
         stop(); // Retry later without losing the loader's baseline.
@@ -667,11 +669,19 @@ bool FileWatch::stable(Observation now) {
         changed_.reset();
         return false;
     }
-    if (!changed_ || now != *changed_) {
+    // On the first stable check after a size/time edit we learn the
+    // identity too. That extra information is not another edit. Always
+    // acknowledge the complete observation, even if the loader refuses it.
+    if (changed_ && changed_->basic && !now.basic && changed_->writes == now.writes &&
+        std::equal(now.files.begin(), now.files.end(), changed_->files.begin(),
+                   changed_->files.end(), detail::same_basic_stamp))
+        *changed_ = std::move(now);
+    else if (!changed_ || now != *changed_) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
-    if (std::all_of(now.files.begin(), now.files.end(), [](const auto& s) { return s.available; }))
+    if (std::all_of(changed_->files.begin(), changed_->files.end(),
+                    [](const auto& s) { return s.available; }))
         return true;
     acknowledge(); // Keep playing the loaded filter while a file is missing.
     return false;

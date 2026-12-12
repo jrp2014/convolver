@@ -9,9 +9,11 @@
 #include <system_error>
 #include <utility>
 #ifdef __APPLE__
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/attr.h>
 #include <sys/event.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #elif defined(_WIN32)
@@ -109,12 +111,21 @@ struct FileEvents::Impl {
     int queue = kqueue();
     bool complete = true;
 
-    explicit Impl(const Paths& paths) {
-        if (queue < 0) {
+    explicit Impl(const Paths& paths, const std::atomic<bool>* stopped) {
+        struct rlimit limit{};
+        const bool limited = getrlimit(RLIMIT_NOFILE, &limit) == 0;
+        const auto scarce = [&](int fd) {
+            // Keep headroom for the host, including its next project save.
+            return limited && static_cast<rlim_t>(fd) + 16 >= limit.rlim_cur;
+        };
+        if (queue < 0 || scarce(queue)) {
+            release();
             complete = false;
             return;
         }
         for (const auto& path : paths) {
+            if (stopped && *stopped)
+                return;
             if (used == files.size()) {
                 complete = false;
                 break;
@@ -122,7 +133,17 @@ struct FileEvents::Impl {
             const int fd = open(path.c_str(), O_EVTONLY | O_CLOEXEC);
             if (fd < 0) {
                 complete = false;
+                if (errno == EMFILE || errno == ENFILE) {
+                    release();
+                    return;
+                }
                 continue;
+            }
+            if (scarce(fd)) {
+                close(fd);
+                release();
+                complete = false;
+                return;
             }
             struct kevent add{};
             EV_SET(&add, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR,
@@ -136,10 +157,15 @@ struct FileEvents::Impl {
         }
     }
     ~Impl() {
+        release();
+    }
+    void release() noexcept {
         if (queue >= 0)
             close(queue);
         for (std::size_t i = 0; i < used; ++i)
             close(files[i]);
+        queue = -1;
+        used = 0;
     }
     bool poll(bool& reopen) noexcept {
         if (!used)
@@ -254,8 +280,10 @@ struct FileEvents::Impl {
 
     std::list<Directory> dirs;
     bool complete = true;
-    explicit Impl(const Paths& paths) {
+    explicit Impl(const Paths& paths, const std::atomic<bool>* stopped) {
         for (const auto& path : paths) {
+            if (stopped && *stopped)
+                return;
             const auto folder = path.parent_path();
             auto it = std::find_if(dirs.begin(), dirs.end(),
                                    [&](const Directory& d) { return d.folder == folder; });
@@ -269,9 +297,12 @@ struct FileEvents::Impl {
             }
             it->names.push_back(path.filename().native());
         }
-        for (auto& d : dirs)
+        for (auto& d : dirs) {
+            if (stopped && *stopped)
+                return;
             if (!d.start())
                 complete = false;
+        }
     }
     bool poll(bool& reopen) noexcept {
         bool changed = false;
@@ -282,7 +313,7 @@ struct FileEvents::Impl {
 };
 #else
 struct FileEvents::Impl {
-    explicit Impl(const Paths&) {}
+    explicit Impl(const Paths&, const std::atomic<bool>*) {}
     bool complete = true;
     bool poll(bool&) noexcept {
         return false;
@@ -290,13 +321,14 @@ struct FileEvents::Impl {
 };
 #endif
 
-FileEvents::FileEvents(const Paths& paths) noexcept {
+FileEvents::FileEvents(const Paths& paths, const std::atomic<bool>* stopped) noexcept
+    : stopped_(stopped) {
     subscribe(paths);
 }
 
 void FileEvents::subscribe(const Paths& paths) noexcept {
     try {
-        impl_ = std::make_unique<Impl>(paths);
+        impl_ = std::make_unique<Impl>(paths, stopped_);
     } catch (...) {
         // Monitoring is optional. A failed subscription never stops polling.
     }
@@ -320,21 +352,23 @@ FileEvents::Stamps FileEvents::scan(const Paths& paths, std::uint64_t& writes) {
         subscribe(paths);
     Stamps now;
     now.reserve(paths.size());
-    for (const auto& path : paths)
+    for (const auto& path : paths) {
+        if (stopped_ && *stopped_)
+            return {};
         now.push_back(basic_stamp(path));
+    }
 
     const bool initial = reference_.size() != paths.size();
-    const bool ordinary_change =
-        !initial &&
-        !std::equal(now.begin(), now.end(), reference_.begin(), [](const auto& a, const auto& b) {
-            return a.available == b.available && a.modified == b.modified && a.size == b.size;
-        });
+    basic_ = !initial && !std::equal(now.begin(), now.end(), reference_.begin(), same_basic_stamp);
 
     // Drain queued events even on an ordinary edit. Retain the sequence
     // through two scans so a write with identical stamps is not forgotten.
-    if (poll())
+    const bool notified = poll();
+    if (notified)
         ++writes;
-    if (ordinary_change) {
+    if (basic_) {
+        reference_ = now;
+        until_check_ = 0;
         // The normal two-scan comparison already covers this edit. No
         // generation query, even for other dependencies in a long list.
         return now;
@@ -342,9 +376,12 @@ FileEvents::Stamps FileEvents::scan(const Paths& paths, std::uint64_t& writes) {
 
     // Close the registration gap, recover lost watches, and occasionally
     // check for silent event loss. No extra file opens on ordinary ticks.
-    if (initial || !covered() || !until_check_) {
-        for (std::size_t i = 0; i < paths.size(); ++i)
+    if (initial || notified || !covered() || !until_check_) {
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            if (stopped_ && *stopped_)
+                return {};
             identify(paths[i], now[i]);
+        }
         reference_ = now;
         until_check_ = 29; // Recheck on the 30th quiet scan.
     } else {

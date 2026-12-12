@@ -1221,10 +1221,12 @@ How each adapter meets the contract where its format differs:
   needs no extra identity lookup. It drains notifications on each scan
   and counts a write even if those two fields stayed the same. Further
   writes restart the two-observation wait. The worker compares identity
-  and generation on the first matching scan, every 30 such scans to
+  and generation on the first matching scan, on a same-stamp write,
+  every 30 matching scans to
   catch silent losses, and on matching scans with incomplete coverage.
   macOS watches up to 128 vnodes with `kqueue` and reopens after a rename
-  or deletion. Windows uses asynchronous `ReadDirectoryChangesW` for up
+  or deletion. When descriptors run low it releases the registrations
+  and uses metadata checks alone. Windows uses asynchronous `ReadDirectoryChangesW` for up
   to 32 parent folders, filtering names and treating a lost batch as a
   possible edit. The next settled reload reads the filter again. The
   Microsoft runtime holds the DLL during thread exit.

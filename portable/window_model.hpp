@@ -405,6 +405,7 @@ class FileWatch {
     struct Observation {
         Stamps files;
         std::uint64_t writes = 0;
+        bool basic = false;
         bool operator==(const Observation&) const = default;
     };
     std::optional<bool> poll() noexcept;
