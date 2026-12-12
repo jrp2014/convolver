@@ -575,9 +575,10 @@ even with an incident open (jrp, 12 December 2026, CI-103). A night sees a
 commit through when it decides there is nothing to test, or when every
 workflow runs to the end on that commit, passing or failing, which it
 records as a notice titled "Nightly tested"; a night cancelled, timed out
-or unable to start its workflows does not, so the next night tests. The
-workflow still starts on its schedule, as a schedule cannot depend on a
-commit, and stops after its first step, on one Linux runner. After a commit, only documentation since the last full pass skips
+or unable to start its workflows does not, so the next night tests. A night
+started by hand counts too. The workflow still starts on its schedule, as a
+schedule cannot depend on a commit, and stops once it has decided, on one
+Linux runner. After a commit, only documentation since the last full pass skips
 the night, unless an incident is open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
 the second with the longer fuzz campaigns.
@@ -589,7 +590,7 @@ The arrangements are jrp's (11 December 2026):
 | Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
 | Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
 | Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
-| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening or adding to an incident and no later night passed in full; a failure added to the incident already open raises none; its own run fails when it opens one. The morning check stops at once when `main` has had no commit since the previous morning's and the newest night, on that commit, finished with nothing to test (CI-103) |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening or adding to an incident and no later night passed in full; a failure added to the incident already open raises none; its own run fails when it opens one. The morning check stops at once when `main` has had no commit since the previous morning's and the newest night, on that commit, finished with nothing to test (CI-103), so a schedule that stops while nothing is committed is reported by the next push |
 | Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
 | Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night after a commit runs, and a night started by hand always does |
 

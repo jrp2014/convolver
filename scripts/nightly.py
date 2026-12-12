@@ -410,7 +410,8 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
     passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
     print(text)
     if commit and all(
-        run.get('status') == 'completed' and run.get('conclusion') not in (None, 'cancelled', 'timed_out')
+        run.get('status') == 'completed'
+        and run.get('conclusion') not in (None, 'cancelled', 'timed_out', 'startup_failure', 'stale')
         for run in runs.values()
     ):
         # Tested, passed or failed: a later scheduled night with main still
@@ -467,7 +468,9 @@ def watchdog_unchanged(api, repository, head, this_run):
     earlier = unchanged_since(runs, head, this_run)
     if earlier is None:
         return None
-    nights = nightly_runs(api, repository)
+    # Scheduled nights only, as watch() checks: a night started by hand in
+    # the morning must not hide the scheduled one before it.
+    nights = [run for run in nightly_runs(api, repository) if run.get('event') == 'schedule']
     if not nights or nights[0].get('head_sha') != head or nights[0].get('conclusion') != 'success':
         return None
     if testing_step(api, repository, nights[0])[1] != 'skipped':

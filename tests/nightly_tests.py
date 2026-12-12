@@ -299,7 +299,12 @@ class NoNewCommit(unittest.TestCase):
             return answer
 
         self.github.write = fail
-        for conclusion, recorded in (('failure', True), ('cancelled', False), ('timed_out', False)):
+        for conclusion, recorded in (
+            ('failure', True),
+            ('cancelled', False),
+            ('timed_out', False),
+            ('startup_failure', False),
+        ):
             with self.subTest(conclusion):
                 self.stdout.reset_mock()
                 nightly.run_nightly(self.github, REPOSITORY, HEAD, OLD, 'jrp', **waiting)
@@ -350,11 +355,17 @@ class NoNewCommit(unittest.TestCase):
             'the night failed': (same, {'tested': 'failure', 'conclusion': 'failure'}),
             # The commit the last check saw is still waiting for its night.
             'no night since main moved': (same, {'sha': OLD}),
+            # A night by hand this morning, with nothing to test, does not
+            # hide the scheduled one before it, which failed.
+            'a night by hand since': (same, {'tested': 'failure', 'conclusion': 'failure', 'by hand': True}),
         }
         for name, (checks, night) in cases.items():
             with self.subTest(name):
                 self.github.watchdog_runs = checks
                 self.github.runs = []
+                by_hand = night.pop('by hand', False)
+                if by_hand:
+                    self.github.nightly_run(7, HEAD, tested='skipped', event='workflow_dispatch')
                 self.github.nightly_run(
                     6, night.pop('sha', HEAD), **{'tested': 'skipped', **night}, created=NOW - timedelta(days=3)
                 )
@@ -502,6 +513,7 @@ class Run(unittest.TestCase):
     def test_a_full_pass_records_its_one_commit(self):
         self.assertEqual(self.run_nightly(), 0)
         self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{HEAD}', self.output())
+        self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.output())
 
     def test_main_moving_while_the_workflows_start(self):
         """jrp, 12 December 2026: workflows that tested different commits
