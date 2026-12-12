@@ -13,7 +13,9 @@ Subcommands, each run by a workflow with the run's token:
 
 - decide: whether tonight's run tests main (the nightly workflow's first
   step). A scheduled night tests nothing when main has had no commit since
-  the previous overnight run (jrp, 12 December 2026). Otherwise it tests
+  the previous overnight run that saw a commit through, by deciding it had
+  nothing to test or by running every workflow to the end on it (jrp,
+  12 December 2026). Otherwise it tests
   main when anything but documentation changed since the last night that
   passed in full, when there is no such night, or when an incident is open,
   so that a fix closes it.
@@ -27,7 +29,8 @@ Subcommands, each run by a workflow with the run's token:
   STUCK_HOURS, or when one failed without opening or adding to an incident
   and no newer night has passed in full; it fails only when it opens one.
   Its scheduled run checks nothing when main has had no commit since the
-  previous scheduled check and the newest night had no new commit to test.
+  previous scheduled check and the newest night, at that commit, finished
+  with nothing to test.
 
 A night is a full pass only when every workflow passed on one commit: when
 main moves while they start, those that test the older commit are started
@@ -59,6 +62,11 @@ WATCHDOG = 'nightly-watchdog.yml'
 # main with that commit.
 TESTING_STEP = 'Nightly: every workflow in full on main'
 FULL_RUN_NOTICE = 'Nightly full pass'
+# A notice of this title records the one commit every workflow ran to the
+# end on, passed or failed: that night tested it, and a scheduled night
+# with no newer commit tests nothing (CI-103). A night cancelled, timed out
+# or unable to start its workflows records none, so the next night tests.
+TESTED_NOTICE = 'Nightly tested'
 # Times the workflows that tested an older commit than the others are
 # started again when main moves while they start.
 REALIGN_ROUNDS = 2
@@ -114,18 +122,55 @@ def unchanged_since(runs, head, this_run):
     return earlier if earlier and earlier.get('head_sha') == head else None
 
 
+def testing_step(api, repository, run):
+    """The nightly run's job and the conclusion of its testing step, or (None, None)."""
+    jobs = api(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
+    for job in jobs:
+        for step in job.get('steps') or []:
+            if step.get('name') == TESTING_STEP:
+                return job, step.get('conclusion')
+    return None, None
+
+
+def notice_commit(api, repository, job, title):
+    """The commit a notice of that title on the job names, or None."""
+    notes = api(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+    found = (note.get('message', '').strip() for note in notes if note.get('title') == title)
+    return next((commit for commit in found if re.fullmatch(r'[0-9a-f]{40}', commit)), None)
+
+
+def night_considered(api, repository, run):
+    """The commit a finished nightly run dealt with, or None: the one it
+    started at when it decided there was nothing to test, or the one its
+    workflows all ran to the end on (TESTED_NOTICE). A night that started
+    workflows but did not see them through considered nothing."""
+    if run.get('status') != 'completed':
+        return None
+    job, conclusion = testing_step(api, repository, run)
+    if conclusion == 'skipped' and run.get('conclusion') == 'success':
+        return run.get('head_sha')
+    if job is not None and conclusion in ('success', 'failure'):
+        return notice_commit(api, repository, job, TESTED_NOTICE)
+    return None
+
+
+def previous_night(api, repository, runs, this_run):
+    """The newest nightly run other than this_run that dealt with a commit,
+    as (run, that commit), or None."""
+    for run in runs:
+        if str(run.get('id')) != str(this_run):
+            commit = night_considered(api, repository, run)
+            if commit:
+                return run, commit
+    return None
+
+
 def full_pass_commit(api, repository, run):
     """The commit a nightly run passed in full on: the FULL_RUN_NOTICE notice of
     the job whose testing step passed, or None. A night whose workflows
     tested different commits records none (jrp, 12 December 2026)."""
-    jobs = api(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
-    for job in jobs:
-        for step in job.get('steps') or []:
-            if step.get('name') == TESTING_STEP and step.get('conclusion') == 'success':
-                notes = api(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
-                found = (note.get('message', '').strip() for note in notes if note.get('title') == FULL_RUN_NOTICE)
-                return next((commit for commit in found if re.fullmatch(r'[0-9a-f]{40}', commit)), None)
-    return None
+    job, conclusion = testing_step(api, repository, run)
+    return notice_commit(api, repository, job, FULL_RUN_NOTICE) if conclusion == 'success' else None
 
 
 def last_full_pass(api, repository, runs):
@@ -155,14 +200,15 @@ def incidents(api, repository, kind=None):
 def decide(api, repository, head, *, scheduled=False, this_run=None):
     """Whether tonight tests main at head: (run, why, the commit of the last
     full pass or None). A scheduled night (scheduled) tests nothing when the
-    previous overnight run, other than this_run, started at head too."""
+    newest earlier night that dealt with a commit (previous_night()), other
+    than this_run, dealt with head."""
     runs = nightly_runs(api, repository)
     if scheduled:
-        earlier = unchanged_since(runs, head, this_run)
-        if earlier:
+        earlier = previous_night(api, repository, runs, this_run)
+        if earlier and earlier[1] == head:
             return (
                 False,
-                f'main has had no commit since the previous overnight run, {earlier["html_url"]}, at {head[:12]}',
+                f'main has had no commit since the previous overnight run, {earlier[0]["html_url"]}, at {head[:12]}',
                 None,
             )
     last = last_full_pass(api, repository, runs)
@@ -363,6 +409,13 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
     runs = wait(api, repository, started, **waiting)
     passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
     print(text)
+    if commit and all(
+        run.get('status') == 'completed' and run.get('conclusion') not in (None, 'cancelled', 'timed_out')
+        for run in runs.values()
+    ):
+        # Tested, passed or failed: a later scheduled night with main still
+        # here tests nothing (night_considered()).
+        print(f'::notice title={TESTED_NOTICE}::{commit}')
     if passed and commit:
         # The record later nights compare with (full_pass_commit()).
         print(f'::notice title={FULL_RUN_NOTICE}::{commit}')
@@ -405,17 +458,19 @@ def reported(api, repository, run, runs):
 
 def watchdog_unchanged(api, repository, head, this_run):
     """The previous scheduled watchdog run, other than this_run, when main
-    has had no commit since it and the newest overnight run had none to
-    test either (it started at the same commit as the run before it);
-    None otherwise. A night that tested a commit made after the previous
-    check but before that night is still checked."""
+    has had no commit since it and the newest overnight run, at head,
+    finished having had nothing to test; None otherwise. A night that
+    tested something, failed, is still going or never ran since main last
+    moved is still checked."""
     query = urllib.parse.urlencode({'event': 'schedule', 'per_page': 5})
     runs = api(f'/repos/{repository}/actions/workflows/{WATCHDOG}/runs?{query}')['workflow_runs']
     earlier = unchanged_since(runs, head, this_run)
     if earlier is None:
         return None
     nights = nightly_runs(api, repository)
-    if len(nights) < 2 or nights[0].get('head_sha') != nights[1].get('head_sha'):
+    if not nights or nights[0].get('head_sha') != head or nights[0].get('conclusion') != 'success':
+        return None
+    if testing_step(api, repository, nights[0])[1] != 'skipped':
         return None
     return earlier
 

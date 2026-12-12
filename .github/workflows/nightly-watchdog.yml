@@ -9,8 +9,8 @@ name: Overnight CI watchdog
 # scheduled overnight run is missing or more than a day old, has not
 # finished after six hours, or failed without opening an incident
 # (docs/develop/ci.md#overnight-full-ci). The morning check does nothing
-# when main has had no commit since the previous one and the last night had
-# none to test either (CI-103).
+# when main has had no commit since the previous one and the newest night,
+# on that commit, finished with nothing to test (CI-103).
 'on':
   schedule:
     - cron: '47 9 * * *'
