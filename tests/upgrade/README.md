@@ -49,7 +49,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   agree sample for sample, also its VST3 plug-in restoring the preset; a
   `NAME.vst3.wav` would hold the plug-in's render if they differed.
   `NAME.block256.wav` is the CLI with `--block-size 256` (first-use examples).
-- `reaper/` and `reaper.json` (0.22.87 so far): a REAPER project a person
+- `reaper/` and `reaper.json` (0.22.87 and 1.2.7 so far): a REAPER project a person
   saved with the release's VST3 plug-in, kept as saved apart from each media
   file's path, cut to its file name. `reaper.json` records who saved it and
   how, the original file's SHA-256, each kept file's SHA-256 and, for each
@@ -59,6 +59,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   jrp in REAPER 7.86 on macOS (the published 0.22.87 at Gain −3.03 dB with
   the packaged 48 kHz echo) during the 0.23.2 smoke test, on 6 December
   2026; its render falls 8.6e-9 from the folder's echo render at that gain.
+  1.2.7's was saved the same way by jrp with the published 1.2.7 (Gain
+  −3.03 dB) in part B of the 1.2.19 smoke test, on 12 December 2026, and
+  falls 8.6e-9 from 1.2.7's echo render at that gain.
 - `manifest.json`: how each file was made. The packages' names and SHA-256,
   the tag, source commit and candidate run; the capture's date, machine, the
   release CLI's `--version` lines and build; every retained file's SHA-256;
@@ -66,7 +69,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   channel counts, and each check with its expected file.
 - `lv2-state/` and `lv2.json`, for a release that shipped the LV2 plug-in
   (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33, 0.22.41, 0.22.68,
-  0.22.79, 0.22.87, 0.23.2, 1.0.0 and 1.2.7 so far):
+  0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7 and 1.2.19 so far):
   one folder per case, each a session the release's own LV2 plug-in saved
   through lilv (`state.ttl` and `manifest.ttl`, as Jalv and other lilv hosts
   save one), with a copy of the case's filter files, which
@@ -82,7 +85,7 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   same samples (every case at the default settings did), otherwise
   `expected/NAME.lv2.wav`.
 - `au-state/` and `au.json` (0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27,
-  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0 and 1.2.7 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
+  0.22.33, 0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7 and 1.2.19 so far): for each LV2 case, the same settings included, the ClassInfo the release's macOS arm64 Audio Unit
   gave once it had restored an `.aupreset` the release's `convolver-preset`
   made from the case's filter and taken the case's settings through its
   parameters, as a host saves a project (`NAME.plist`, an XML property list
@@ -125,7 +128,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   base64 `tar.xz` archive in its log instead of pushing them to a scratch
   branch; every decoded file matched the SHA-256 the runner printed, its
   unit fell at most 1.49e-7 (1.5% of the bound) from the expected audio,
-  and its state matches 1.0.0's byte for byte.
+  and its state matches 1.0.0's byte for byte. 1.2.19's were made the same
+  way (run 49007051135, commit d263126e, #623), with the same largest
+  difference and state matching 1.2.7's byte for byte.
 
 ## The checks
 
@@ -214,6 +219,10 @@ purpose, so the render is 0.02 dB louder, and within 0.3% of the bound once
 scaled to 1.0.0's level. Its package adds the first-use `formats/` example.
 A GCC 13.3 Release build of `main` at 2f71e366 (1.2.8) with FFTW
 reproduced every version's renders and LV2 state within 2.1% of the bound.
+1.2.19's renders and LV2 state match 1.2.7's byte for byte, their records
+apart; a Clang 18.1.3 Release build of `main` at 74c0e61c (1.2.24) with
+FFTW passed `upgrade.cli`, `vst3.upgrade` (the REAPER projects included)
+and `lv2.upgrade` on them.
 
 An identical-samples failure that stays within the bound means the audio is
 still compatible but something that changes rounding differs from the
@@ -243,7 +252,7 @@ release's; the message says so.
   ZIP, then its Audio Unit state with [`capture_au.py`](capture_au.py) on an
   Apple silicon Mac from its macOS arm64 ZIP, with the release's unit
   installed, or on a macOS CI runner as 0.14.0's, 0.18.29's, 0.19.21's,
-  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's and 1.2.7's were
+  0.22.10's, 0.22.27's, 0.22.33's, 0.22.41's, 0.22.68's, 0.22.79's, 0.22.87's, 0.23.2's, 1.0.0's, 1.2.7's and 1.2.19's were
   ([publication steps](../../docs/develop/releasing.md#publishing-an-unsigned-preview)).
   A REAPER project saved with the release, such as the one the next
   release's smoke test saves in part B, is kept with
@@ -253,11 +262,11 @@ release's; the message says so.
 
 ## Not yet kept
 
-- REAPER projects from releases other than 0.22.87. jrp's Mac kept a
-  project saved with 0.23.2 (reopened in 1.0.0's smoke test) and one saved
-  with 1.0.0 (reopened in 1.2.7's): either can be kept with
+- REAPER projects from releases other than 0.22.87 and 1.2.7. jrp's Mac
+  kept a project saved with 0.23.2 (reopened in 1.0.0's smoke test) and one
+  saved with 1.0.0 (reopened in 1.2.7's): either can be kept with
   `capture_reaper.py` once he sends it.
 - LV2 and Audio Unit state from the releases before 0.14.0 (0.13.2 to
   0.13.24 shipped the Audio Unit, and 0.13.12 to 0.13.24 the LV2 plug-in);
   only those of 0.14.0, 0.18.29, 0.19.21, 0.22.10, 0.22.27, 0.22.33,
-  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0 and 1.2.7 are kept.
+  0.22.41, 0.22.68, 0.22.79, 0.22.87, 0.23.2, 1.0.0, 1.2.7 and 1.2.19 are kept.
