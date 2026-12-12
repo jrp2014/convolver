@@ -111,10 +111,17 @@ FILE may be '-' for stdin/stdout; standard streams must be raw (--raw-input,
 a raw- output format).
 Files retain the entire FIR/routing tail. Algorithmic latency is trimmed unless
 --keep-latency is used. Sample-rate/channel mismatches are errors; no resampling.
+Exit status: 0 success, 1 failure (a file, filter or render problem), 2 invalid usage.
 )";
 // DIAG-2: an option the command line cannot use, with its cause and fix.
+// DIAG-35: a mistake in the command line itself, which exits with status 2.
 [[noreturn]] void bad_option(std::string problem, std::string cause, std::string fix) {
-    throw convolver::detail::AdvisedError<std::invalid_argument>(
+    throw convolver::detail::UsageError({std::move(problem), std::move(cause), std::move(fix), {}});
+}
+// A refusal that depends on the files named, not on the command line alone
+// (an output that exists or is an input), which exits with status 1.
+[[noreturn]] void refuse(std::string problem, std::string cause, std::string fix) {
+    throw convolver::detail::AdvisedError<std::runtime_error>(
         {std::move(problem), std::move(cause), std::move(fix), {}});
 }
 // `option` names the value in the problem ("--block", "--raw-input's sample
@@ -369,7 +376,7 @@ std::string named_type_warning(const std::filesystem::path& output,
 // The refusal when this build's libsndfile cannot write FLAC, which
 // --output-format or (IO-24) the output's name asks for.
 [[noreturn]] void no_flac(const std::string& asked, bool by_name) {
-    throw convolver::detail::AdvisedError<std::invalid_argument>(
+    throw convolver::detail::UsageError(
         {"this build of Convolver cannot write FLAC, which " + asked + " asks for",
          "Its libsndfile was built without FLAC support.",
          std::string(by_name ? "Give the output a .wav name, or choose another container with "
@@ -736,9 +743,15 @@ int run(int argc, char** argv) {
                                    std::to_string(convolver::max_channel_count) + " channels.",
                                "Ask for at most " + std::to_string(convolver::max_channel_count) +
                                    " channels.");
-            } else if (option == "--block-size")
+            } else if (option == "--block-size") {
                 block = count(value(), option, "--block-size 256", 0); // 0: zero latency.
-            else if (option == "--keep-latency") {
+                // DIAG-35: out of range is a usage mistake, as in --inspect.
+                if (block > convolver::max_block_frames)
+                    bad_option("--block-size " + std::to_string(block) + " is too large",
+                               "The latency is 0 to " +
+                                   std::to_string(convolver::max_block_frames) + " frames.",
+                               "Use a smaller latency, such as --block-size 256.");
+            } else if (option == "--keep-latency") {
                 keep = true;
                 audio_options = true;
             } else if (option == "--raw-input") {
@@ -916,9 +929,8 @@ int run(int argc, char** argv) {
                            "filtering.");
             // Reject existing targets before the potentially lengthy calibration.
             if (convolver::detail::output_exists(tune, false))
-                bad_option(utf8_string(tune) + " already exists",
-                           "--tune-fft never replaces a file.",
-                           "Choose a new file name, or remove the old file first.");
+                refuse(utf8_string(tune) + " already exists", "--tune-fft never replaces a file.",
+                       "Choose a new file name, or remove the old file first.");
             if (!explicit_plan)
                 fft_options.planning = convolver::FftPlanning::patient;
             convolver::tune_fft(block, fft_options);
@@ -936,17 +948,30 @@ int run(int argc, char** argv) {
                        "Filtering needs a filter, an input and an output.",
                        "Give all three, such as: convolver --filter room.cfg --input in.wav "
                        "--output out.wav (convolver --help lists the rest).");
+        // DIAG-35: a standard stream without the raw format it needs is a
+        // mistake on the command line, found here rather than when it opens.
+        if (input == "-" && !raw)
+            bad_option("reading audio from standard input ('-') needs --raw-input RATE CHANNELS",
+                       "A pipe carries headerless samples (little-endian float32 unless "
+                       "--raw-format says otherwise), so the sample rate and channel count must "
+                       "be given on the command line.",
+                       "Add --raw-input with the rate and channel count, such as --raw-input "
+                       "48000 2.");
+        if (output == "-" && format.container != convolver::Container::raw)
+            bad_option("writing audio to standard output ('-') needs a raw output format",
+                       "A file header cannot be completed on a pipe.",
+                       "Add a raw output format, such as --output-format raw-float.");
         if (same_file(input, output) || same_file(filter, output) ||
             (input == "-" && same_stdin(output)))
-            bad_option("the output is the same file as the " +
-                           std::string(same_file(filter, output) ? "filter" : "input"),
-                       "Convolver writes the output while it still reads the input and filter, "
-                       "so writing over either would destroy it.",
-                       "Choose another output name.");
+            refuse("the output is the same file as the " +
+                       std::string(same_file(filter, output) ? "filter" : "input"),
+                   "Convolver writes the output while it still reads the input and filter, "
+                   "so writing over either would destroy it.",
+                   "Choose another output name.");
         if (!wisdom.empty()) {
             if (same_file(wisdom, output))
-                bad_option("the output is the same file as the FFTW wisdom file", {},
-                           "Choose another output name.");
+                refuse("the output is the same file as the FFTW wisdom file", {},
+                       "Choose another output name.");
             convolver::import_fft_wisdom(read_wisdom(wisdom));
             fft_options.wisdom_only = true;
         }
@@ -1019,10 +1044,10 @@ int run(int argc, char** argv) {
                          "has no headerless .pcm or .raw filters\n";
         for (const auto& source : dependencies)
             if (same_file(source, output))
-                bad_option("the output is the same file as " + utf8_string(source),
-                           "The configuration reads that file, so writing over it would destroy "
-                           "the filter.",
-                           "Choose another output name.");
+                refuse("the output is the same file as " + utf8_string(source),
+                       "The configuration reads that file, so writing over it would destroy "
+                       "the filter.",
+                       "Choose another output name.");
         // TPDF dither by default below 20 significant bits, and advice on
         // pointless or clearly beaten choices (dither_advice.hpp).
         const auto plan = convolver::cli::plan_quantization(bits, valid_bits, info.sample_rate,
@@ -1204,6 +1229,9 @@ int run(int argc, char** argv) {
             return 1;
         }
         return 0;
+    } catch (const convolver::detail::UsageError& error) {
+        std::cerr << convolver::detail::cli_error("convolver", error.what());
+        return 2;
     } catch (const std::exception& error) {
         std::cerr << convolver::detail::cli_error("convolver", error.what());
         return 1;
@@ -1220,7 +1248,7 @@ int convolver::cli::native_run(int argc, wchar_t** argv) {
             const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[i], -1,
                                                  nullptr, 0, nullptr, nullptr);
             if (!size)
-                throw std::runtime_error("invalid Unicode command line");
+                throw convolver::detail::UsageError({"invalid Unicode command line"});
             std::string text(static_cast<std::size_t>(size), '\0');
             if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[i], -1, text.data(), size,
                                      nullptr, nullptr))
@@ -1231,6 +1259,9 @@ int convolver::cli::native_run(int argc, wchar_t** argv) {
         for (auto& text : arguments)
             pointers.push_back(text.data());
         return run(argc, pointers.data());
+    } catch (const convolver::detail::UsageError& error) {
+        std::cerr << convolver::detail::cli_error("convolver", error.what());
+        return 2;
     } catch (const std::exception& error) {
         std::cerr << convolver::detail::cli_error("convolver", error.what());
         return 1;

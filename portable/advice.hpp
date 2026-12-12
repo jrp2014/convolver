@@ -242,6 +242,14 @@ template <class Error> class AdvisedError final : public Error, public Advised {
   public:
     explicit AdvisedError(Advice a) : Error(advice_text(a)), Advised(std::move(a)) {}
 };
+// DIAG-35: a mistake in a command-line tool's arguments themselves (an
+// unknown option, a missing argument, a value the option does not take),
+// found from the command line and the build alone. Every tool exits with
+// status 2 for one, and with 1 for any other failure.
+class UsageError final : public std::invalid_argument, public Advised {
+  public:
+    explicit UsageError(Advice a) : std::invalid_argument(advice_text(a)), Advised(std::move(a)) {}
+};
 // The parts of a caught exception: as thrown when it was advised, otherwise
 // its text as the problem.
 inline Advice advice_of(const std::exception& e) {
