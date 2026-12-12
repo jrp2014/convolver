@@ -229,10 +229,19 @@ with the job's load-timing artifact. Its first run (run 49020963578 at
 `9df1c8e`, 12 December 2026) qualified and passed 9 of the 10 cases,
 the 128-frame window file on its second run. The 64-frame window file failed
 twice on its reset, where one callback took 2.03 ms and then 1.02 ms of a
-1.33 ms period, and its third run could not be qualified. While the
+1.33 ms period, and its third run could not be qualified. Both calls
+were on the CPU: the report did not call them mostly off it. While the
 full-history 30 s filter played, 0 to 2 of each phase's 189 or 376
 callbacks were late, the worst by 0.70 ms at 64 frames and, once, 8.17 ms
-at 128 frames after the thread woke late.
+at 128 frames. Every one of those was the thread waking late (the `sched.`
+column), not Convolver's work. The reset is not explained yet. On the
+Linux cloud machine the engine's reset took 0.05 ms, and the reset
+callback and the eight after it at most 0.12 ms, at full history, at 43
+points in its largest block, staggered or not. The lifecycle test's reset
+calls there took at most 0.27 ms. So a slow call's reason now also names
+the longest call: its place in the phase, its time and its CPU time, and
+in which callback the reset ran (HOST-17), for the next macOS run to
+place it.
 
 ## The audio thread's scheduling
 

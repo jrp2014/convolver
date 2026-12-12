@@ -174,6 +174,9 @@ struct CallbackRecord {
     double returned = 0; // When the plug-in returned.
     double cpu = -1;     // The thread's CPU time in the call; -1 where not measured.
     bool ok = true;      // The call succeeded and did not throw.
+    // HOST-17: a task the test gave the audio thread (a reset) ran in this
+    // callback, just before the plug-in's audio call, and is timed with it.
+    bool task = false;
 };
 
 // What the audio thread saw in one phase, from its records. A callback is
@@ -191,6 +194,11 @@ struct Callbacks {
     double worst_wake = 0;                     // Seconds from due to the start, at worst.
     double longest = 0;      // Seconds from start to return (any hold-back included).
     double longest_call = 0; // Seconds in the plug-in.
+    // HOST-17: where the longest call was (an index into the records), its
+    // CPU time (-1 where not measured), and the callback that ran a task.
+    std::size_t longest_at = 0;
+    double longest_cpu = -1;
+    std::optional<std::size_t> task_at;
 };
 Callbacks summarise(const std::vector<CallbackRecord>&, double period);
 

@@ -18,3 +18,9 @@
   (`--small-blocks --warm`), as evidence rather than a gate; its records
   join the job's load-timing artifact. See
   [load timing](../docs/develop/load-timing.md).
+- Tests (HOST-17): when a load-timing phase has a callback over half its
+  period, its reason also names the longest call: its place in the phase,
+  its time and CPU time, and the callback a reset ran in. The first macOS
+  run found a reset at 64 frames taking 2.03 ms of a 1.33 ms period, on
+  the CPU, which the Linux machine does not reproduce. See
+  [load timing](../docs/develop/load-timing.md).

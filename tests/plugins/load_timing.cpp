@@ -349,7 +349,8 @@ class Renderer final : public Audio {
             {
                 std::lock_guard lock(mutex_);
                 if (used_ < records_.size())
-                    records_[used_++] = {at(due), at(woke), at(entered), at(returned), cpu, ok};
+                    records_[used_++] = {at(due), at(woke), at(entered),    at(returned),
+                                         cpu,     ok,       task != nullptr};
                 else
                     ++dropped_;
                 if (!ok && error_.empty())
@@ -540,11 +541,17 @@ Callbacks summarise(const std::vector<CallbackRecord>& records, double period) {
     Callbacks c;
     const double half = period / 2;
     for (const auto& r : records) {
+        if (r.task && !c.task_at)
+            c.task_at = c.count;
         ++c.count;
         c.failed += r.ok ? 0 : 1;
         const double call = r.returned - r.entered, own = r.returned - r.woke;
         c.longest = std::max(c.longest, own);
-        c.longest_call = std::max(c.longest_call, call);
+        if (call > c.longest_call) {
+            c.longest_call = call;
+            c.longest_at = c.count - 1;
+            c.longest_cpu = r.cpu;
+        }
         c.worst_wake = std::max(c.worst_wake, r.woke - r.due);
         if (r.returned > r.due + period) {
             ++c.late;
@@ -566,6 +573,25 @@ Callbacks summarise(const std::vector<CallbackRecord>& records, double period) {
     }
     return c;
 }
+
+// HOST-17: " (the longest call, callback 3 of 226: 2.03 ms, 1.98 ms of it
+// on the CPU; the reset ran in callback 2)", so that a slow call can be
+// placed: in the task's own callback, before it or after it.
+namespace {
+std::string longest_text(const Callbacks& c) {
+    char text[200];
+    std::snprintf(text, sizeof text, " (the longest call, callback %zu of %zu: %.2f ms",
+                  c.longest_at + 1, c.count, c.longest_call * 1000);
+    std::string s = text;
+    if (c.longest_cpu >= 0) {
+        std::snprintf(text, sizeof text, ", %.2f ms of it on the CPU", c.longest_cpu * 1000);
+        s += text;
+    }
+    if (c.task_at)
+        s += "; the reset ran in callback " + std::to_string(*c.task_at + 1);
+    return s + ")";
+}
+} // namespace
 
 Judged judge(const RunRecord& rec, const Limits& l) {
     Judged j;
@@ -596,7 +622,9 @@ Judged judge(const RunRecord& rec, const Limits& l) {
             continue;
         }
         if (p.reported) {
-            const auto shown = callbacks_text(c.late, c.slow);
+            auto shown = callbacks_text(c.late, c.slow);
+            if (c.slow)
+                shown += longest_text(c);
             j.notes.push_back(shown.empty() ? ""
                                             : "reported only (no limit for playing at full "
                                               "history): " +
@@ -626,6 +654,8 @@ Judged judge(const RunRecord& rec, const Limits& l) {
         if (!p.audio_held) {
             callbacks_judged = true;
             auto own = callbacks_text(c.late - c.late_scheduling, c.slow);
+            if (c.slow)
+                own += longest_text(c);
             if (c.slow_off_cpu)
                 own += " (" + std::to_string(c.slow_off_cpu) +
                        (c.slow_off_cpu == 1 ? " slow call" : " slow calls") +

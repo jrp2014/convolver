@@ -214,12 +214,12 @@ bool says(const timing::Run& r, const char* what) {
 void summaries() {
     using R = timing::CallbackRecord;
     const std::vector<R> v{
-        {0.00, 0.000, 0.000, 0.0005, -1, true},    // On time.
-        {0.01, 0.010, 0.010, 0.0450, -1, true},    // The plug-in's: late by 25 ms, 3 deadlines.
-        {0.05, 0.062, 0.062, 0.0625, -1, true},    // Woke 12 ms late, fast: scheduling.
-        {0.07, 0.070, 0.070, 0.0760, -1, true},    // Slow: 6 ms of a 10 ms period.
-        {0.08, 0.080, 0.080, 0.0860, 0.001, true}, // As long, 1 ms of CPU: off the CPU.
-        {0.09, 0.090, 0.090, 0.0905, -1, false},   // Failed.
+        {0.00, 0.000, 0.000, 0.0005, -1, true},        // On time.
+        {0.01, 0.010, 0.010, 0.0450, -1, true},        // The plug-in's: late by 25 ms, 3 deadlines.
+        {0.05, 0.062, 0.062, 0.0625, -1, true},        // Woke 12 ms late, fast: scheduling.
+        {0.07, 0.070, 0.070, 0.0760, -1, true},        // Slow: 6 ms of a 10 ms period.
+        {0.08, 0.080, 0.080, 0.0860, 0.001, true},     // As long, 1 ms of CPU: off the CPU.
+        {0.09, 0.090, 0.090, 0.0905, -1, false, true}, // Failed, after a task (a reset).
     };
     const auto c = timing::summarise(v, period);
     const auto near = [](double a, double b) { return std::abs(a - b) < 1e-9; };
@@ -232,7 +232,10 @@ void summaries() {
     check(near(c.worst_late, 0.025) && near(c.worst_wake, 0.012) && near(c.longest, 0.035) &&
               near(c.longest_call, 0.035),
           "summary: worst late, wake, longest");
-    check(timing::summarise({}, period).count == 0, "summary: no callbacks");
+    check(c.longest_at == 1 && c.longest_cpu == -1 && c.task_at == 5,
+          "summary: where the longest call and the task were");
+    check(timing::summarise({}, period).count == 0 && !timing::summarise({}, period).task_at,
+          "summary: no callbacks");
 }
 
 // What each kind of run is judged, as jrp's review of db54160 lists them.
@@ -258,7 +261,8 @@ void records() {
         s.loading = steady(30, 0, 0.006);
         const auto r = judged(s);
         check(r.verdict == timing::Verdict::failed && r.callbacks == timing::Verdict::failed &&
-                  says(r, "over half its period"),
+                  says(r, "over half its period") &&
+                  says(r, "(the longest call, callback 8 of 30: 6.00 ms)"),
               "slow callback: " + text(r));
     }
     {
@@ -269,7 +273,8 @@ void records() {
         s.loading = steady(30, 0, 0.006, 0.001);
         auto r = judged(s);
         check(r.verdict == timing::Verdict::failed && r.callbacks == timing::Verdict::failed &&
-                  says(r, "mostly off the CPU: blocked or descheduled"),
+                  says(r, "mostly off the CPU: blocked or descheduled") &&
+                  says(r, "6.00 ms, 1.00 ms of it on the CPU)"),
               "slow callback with little CPU time: " + text(r));
         // A callback blocked past the next deadline, with almost no CPU time.
         s.loading = steady(30, 0, 0.025, 0.0001);
