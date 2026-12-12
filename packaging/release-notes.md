@@ -30,62 +30,41 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.0.0
+1.2.7
 
 ## What changed
 
-- A configuration list now follows the host's audio format. Convolver keeps
-  the whole list, and each time the host starts the plug-in it plays the
-  entry for the host's sample rate and channels, with that entry's own
-  Estimated and Clip-safe figures. Switch a project between 44.1, 48 and 96 kHz, or give it other
-  channels, and the matching filter plays without choosing the list again,
-  also after reopening on a computer without the list's files. When no
-  entry suits, the list is kept, plays silence and shows Mismatch, naming
-  the rates or channels that would play one. A list is now refused when
-  chosen if any file it names is missing or unreadable. Convolver 1.0.0
-  cannot open a project or preset saved holding a whole list. Try it with
-  `examples/first-use/formats/formats.txt` ([configuration
+- On Windows, a host that unloaded Convolver while an instance was still
+  open, after a filter change, could be ended as it did so. It no longer
+  is.
+- When two entries of a configuration list have files of the same name,
+  such as each folder's `filter.cfg`, the window's List entry and the
+  Convolver log name each with the folders that tell them apart, such as
+  `stereo/filter.cfg` and `crossover/filter.cfg`, also after a project is
+  reopened without the files ([configuration
   lists]({docs}/plugin-filters.md#configuration-lists)).
-- A project or preset the host restores is kept whatever the host's sample
-  rate and channels, and plays once they suit it; before, one that did not
-  suit was refused. A filter that does not suit (Mismatch) now plays silence
-  at any Mix and with Convolver's own bypass on ([when a filter does not
-  fit]({docs}/plugin-filters.md#when-a-filter-does-not-fit)).
-- Auto (Estimated) works its figure out when the filter loads, in under a
-  second even for a long reverb (it took seconds), and plays it from the
-  start, with no moment at the Clip-safe level. The figure is now the typical peak of many runs of noise rather
-  than one run's, so a filter in Estimated, or rendered with
-  `--gain-db auto`, plays at another level than in 1.0.0: reverbs within
-  about 0.4 dB, narrow filters by up to about 2.3 dB (from 1.6 dB
-  quieter to 2.3 dB louder among those measured). Manual and Clip-safe
-  are unchanged ([settings]({docs}/plugin-settings.md#settings)).
-- Clip-safe says when it plays a filter far quieter than music needs, as it
-  does a long reverb, and suggests Estimated.
-- In every format, a host call that plays no filter, such as audio sent
-  while the plug-in is not running, is now named in the Convolver log with
-  how often it happened. In VST3 and the Audio Unit, a call that does not
-  match the host's own setup shows Audio fault ([a plug-in plays
-  silence]({docs}/troubleshooting.md#a-plug-in-plays-silence)).
-- Faster and leaner: the audio path does each step once per callback,
-  which cut the time per frame by 7 to 10% on a Linux machine and by
-  about 7% in the Mac plug-ins, with bit-identical output. A mono filter
-  on several channels is prepared once and shared, which loads a
-  30-second mono reverb on a 7.1 track in about half the time with 43%
-  less memory (on a Linux machine). A filter replaced while audio plays is
-  freed within about 25 ms of its crossfade instead of at the next save
-  (about 45 MiB for a 30-second stereo reverb). Many instances playing at
-  small buffers spread their costliest moments apart, cutting the slowest
-  callbacks by a third to a half.
-- Fixes: a VST3 reset from another thread during playback, a VST3 crash
-  when a host shut the plug-in down without stopping it and then sent
-  audio, VST3's Status showing a generic word in hosts that keep
-  parameters as 32-bit floats (such as Ardour), LV2 reading past a damaged host message, a Windows window's
-  tooltip left behind, the same VST3 problem line repeated in the
-  Convolver log when a host retried a preset, closing the Mac window during a slider drag breaking
-  the host's undo, and the command line spoiling an existing output file,
-  or leaving a new one behind, when libsndfile refused its speaker map.
-- The guides say where the Windows installer puts each file, and how to
-  play a filter at a sample rate it was not made for.
+- GarageBand runs plug-ins in a sandbox that never lets them read the
+  Downloads or Desktop folder. A filter, sound file or preset refused there
+  now says so, and asks for a copy of the filter's folder in your Music
+  folder, for example `Music/Convolver` ([GarageBand]({docs}/plugin-hosts.md#garageband)).
+  A file the system will not let Convolver read now gives the system's own
+  reason, such as "Operation not permitted", and on macOS the window opens
+  a file chosen in its dialog or dropped on it through the file's security
+  scope, as a sandboxed host may require.
+- Clearer reports when something cannot be written or read: the tools tell
+  a destination they cannot write from a file that already exists, keep
+  the system's error when they remove an incomplete preset, and say when a
+  comparison cannot write its verdict. The plug-ins give more detail when
+  saving fails, Copy Diagnostics says when the copy failed and tells an
+  unreadable Convolver log from an empty one, and a recent-files list that
+  could not be read is no longer replaced by the next filter chosen.
+- The guides are split by task: the plug-in guide into loading a filter,
+  settings, status and the log, notes for particular hosts and the LV2
+  plug-in, and the command-line reference into rendering, output formats,
+  checking files and FFTW tuning ([how the plug-ins
+  behave]({docs}/plugins.md)).
+- The plug-ins' host layer and their windows' settings code were
+  simplified, with no change to the sound, saved projects or wording.
 
 ## Known limitations
 
@@ -146,12 +125,6 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
-- Once, after a REAPER project was reopened on Apple silicon with 1.0.0,
-  the VST3 plug-in rendered silence although its window said the filter was
-  loaded; three later tries rendered correctly, and so did three tries
-  with 1.2.7, the first while Apple's `auval` checked the Audio Unit in
-  another process, as in the silent one. If it happens to you,
-  please report it with Copy Diagnostics.
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
@@ -159,27 +132,26 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.0.0 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: the configuration list
-  example rendered at each of its formats by the command line, and at
-  96 kHz from each package; a list playing the matching entry at each host start in
-  VST3 and the Audio Unit, kept by LV2 when restored, and played at each
-  rate after reopening without its files; Estimated's figure against the median
-  of seven runs of noise through narrow filters and short rooms; the calls that
-  play no filter in each plug-in format; damaged LV2 messages; and a new
-  fuzzing harness for `.vstpreset` files. Each Windows package was also
-  installed on the newest Windows image and on Windows Server 2022, where
-  the VST3 SDK's validator played audio through the installed plug-in.
+- Checks of the changes since 1.2.7 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: on Windows x64 and x86, a
+  host unloading the plug-in's library with an instance still open after a
+  filter change, which ended the host before the fix; list entries with
+  files of the same name labelled by their folders; failed writes and
+  reads named with the system's reason; and
+  the files kept from 1.2.7 and a REAPER project saved with 0.22.87,
+  restored and rendered as those versions did.
 - <!-- full releases --> Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
-  ([configuration lists]({docs}/plugin-filters.md#configuration-lists)). A project
-  saved in Estimated plays in this version at the new figure ([projects
-  from earlier versions]({docs}/plugins.md#projects-from-earlier-versions)).
-- <!-- full releases --> Coming from a preview: what was checked on which
-  version, and what changes for projects saved with earlier previews, is
-  in [1.0.0's notes]({base}/releases/tag/v1.0.0), [0.23.2's
+  ([configuration lists]({docs}/plugin-filters.md#configuration-lists));
+  1.2.7 opens it too. A project saved in Estimated with 1.0.0 or earlier plays at the
+  figure 1.2.7 introduced ([projects from earlier
+  versions]({docs}/plugins.md#projects-from-earlier-versions)).
+- <!-- full releases --> Coming from an earlier version: what was checked
+  on which version, and what changes for projects saved with earlier
+  versions, is in [1.2.7's notes]({base}/releases/tag/v1.2.7), [1.0.0's
+  notes]({base}/releases/tag/v1.0.0), [0.23.2's
   notes]({base}/releases/tag/v0.23.2) and the
   [changelog]({base}/blob/{tag}/CHANGELOG.md).
 - <!-- previews --> An early preview, published before its last checks. Its

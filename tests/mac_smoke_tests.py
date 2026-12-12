@@ -41,6 +41,8 @@ PLUGIN_TEXTS = (
     'Choose File...',
     'Copy Diagnostics',
     'Auto (Estimated)',
+    'never lets read the ',
+    'Music/Convolver',
 )
 
 

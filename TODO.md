@@ -771,6 +771,56 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DIAG-32 — Keep errors through to the window, log and CLI.**
+  11 December 2026, PR #608 ([diagnostics](docs/develop/plugin-diagnostics.md)).
+  The GarageBand check of the wording remains under AU-22.
+- [x] **PLUG-92 — Remove the duplicated rules in the host layer.** 11
+  December 2026, PR #607 ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
+- [x] **PLUG-93 — The windows' setting edits and labels written once.**
+  11 December 2026 ([architecture](docs/develop/architecture.md#the-shared-macos-window)).
+- [x] **ROBUST-16 — A silent render after reopening, once.** 11 December
+  2026: no cause found, and seven `reaper_check.py` runs since 1.2.7, five
+  of them under the same load, passed with both renders within
+  −135.52 dB, so jrp closed it
+  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#robust-16-reaper-from-one-command-under-load)).
+- [x] **REL-43 — The installer named the wrong installed version.**
+  11 December 2026: opened again, the 1.2.7 installer's notice named the
+  installed versions, so the earlier 0.23.2 was a one-off; jrp closed it
+  ([record](docs/archive/reviews/2026-12-11-mac-todo-session.md#rel-43-the-installers-notice)).
+- [x] **COMPAT-1 — Files from released builds.** 11 December 2026: fifteen
+  previews', 1.0.0's and 1.2.7's files kept and checked, with the LV2 and
+  Audio Unit state of thirteen of them and a REAPER project saved with
+  0.22.87; later releases keep theirs by the
+  [publishing steps](docs/develop/releasing.md#publishing-a-preview)
+  ([files from released builds](tests/upgrade/README.md)).
+- [x] **CI-93 — Script helpers written once.** 11 December 2026, PRs #604
+  and #605: one home for the scripts' shared helpers
+  (`scripts/helpers.py`), and the REAPER and Ardour Lua in files that
+  Selene checks ([lint checks](CONTRIBUTING.md#lint-checks)).
+- [x] **DOC-83 — Check the commands in documentation-only changes.**
+  10 December 2026
+  ([verification](docs/develop/workflow.md#verification-for-each-kind-of-change)).
+- [x] **CI-95 — Give cloud sessions CI's newest Clang and CMake, and a
+  setup status file.** 11 December 2026
+  ([compilers](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **ROBUST-20 — Unloading the Windows library with an instance left
+  alive could hang.** 10 December 2026, PR #601
+  ([architecture](docs/develop/architecture.md#invariants-to-preserve)).
+- [x] **PLUG-91 — Name the folder of a generic filter file in the window.**
+  10 December 2026, PR #601 ([Convolver's window](docs/use/plugin-window.md#what-the-window-shows)).
+- [x] **CI-94 — Unpack pluginval where the runner has no `unzip`.**
+  10 December 2026, PR #600
+  ([the pluginval step](.github/actions/pluginval/action.yml)).
+- [x] **DOC-82 — Split the long user reference pages by task.**
+  10 December 2026 ([how the plug-ins behave](docs/use/plugins.md)).
+- [x] **EDGE-1 — Choose a filter list once for the host's rates and
+  channels.** 10 December 2026: parts 1 and 2 (#580, #581) shipped in 1.2.7,
+  and jrp's REAPER check of a list passed in its smoke test
+  ([record](docs/archive/reviews/2026-12-10-release-evidence-1.2.7.md#host-results);
+  [configuration lists](docs/develop/plugin-contract.md#configuration-lists));
+  the window naming only `filter.cfg` became PLUG-91.
+- [x] **DOC-81 — Streamline the agent setup around how jrp works.**
+  9 December 2026 ([workflow](docs/develop/workflow.md#full-ci-runs)).
 - [x] **HOST-15 — The live-session helper in the repository.** 8 December
   2026: as the guided release smoke test, `scripts/mac_smoke.sh`, with
   `tests/mac_smoke_tests.py`
