@@ -224,9 +224,38 @@ Advice not_utf8_advice(const std::filesystem::path& owner, const std::string& na
 }
 } // namespace
 
-std::filesystem::path resolve_reference(const std::filesystem::path& owner,
+std::filesystem::path real_owner(const std::filesystem::path& owner) {
+    // CFG-5 (jrp, 12 December 2026): names in a configuration or list
+    // reached through a link (Carla hands plug-ins one, as LV2 state allows)
+    // resolve beside the file itself, as opening it directly would, at every
+    // level of a list; names beside the link are never used. Only a link to
+    // a file that is there counts: a pipe's /dev/fd/N leads to no file, and
+    // a linked folder holds the same files either way.
+    std::error_code ec;
+    if (!std::filesystem::is_symlink(owner, ec))
+        return owner;
+    auto real = std::filesystem::weakly_canonical(owner, ec);
+    if (ec || !std::filesystem::is_regular_file(real, ec))
+        return owner;
+    return real;
+}
+
+// A path that is a link to a file (real_owner() follows it), absolute, for
+// Auto-Reload to watch beside the file it leads to; nothing for any other.
+static std::optional<std::filesystem::path> named_link(const std::filesystem::path& path) {
+    if (real_owner(path) == path)
+        return std::nullopt;
+    std::error_code ec;
+    auto named = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec)
+        return std::nullopt;
+    return named;
+}
+
+std::filesystem::path resolve_reference(const std::filesystem::path& named_owner,
                                         const ParsedReference& ref,
                                         [[maybe_unused]] const FileExists& exists) {
+    const auto owner = real_owner(named_owner);
     // The historical format originated on Windows. Treat both separators alike
     // in file references, without interpreting drive letters as POSIX filenames.
     const auto& name = ref.spelling;
@@ -818,12 +847,19 @@ std::vector<DecodedIr> decode_impulses(const ParsedDocument& doc, Configuration&
                      "Check the path and the drive, then try again.",
                      {}});
             const auto owner = utf8_string(doc.source.filename());
+            // CFG-5: a configuration reached through a link names IRs beside
+            // the file the link leads to; say so, as the folder differs.
+            std::string linked;
+            if (const auto real = real_owner(doc.source); real != doc.source)
+                linked = " itself, " + utf8_string(real) + ", not to the link " +
+                         utf8_string(std::filesystem::absolute(doc.source, ec)) +
+                         " that leads to it";
             throw ConfigurationError(
                 "missing-asset", path.ir.location,
                 {"IR file '" + path.ir.spelling + "' not found",
                  "There is no file at " + utf8_string(std::filesystem::absolute(resolved, ec)) +
                      ". IR file names are relative to the folder that holds " +
-                     (owner.empty() ? std::string("the configuration") : owner) + ".",
+                     (owner.empty() ? std::string("the configuration") : owner) + linked + ".",
                  "Correct the name on line " + std::to_string(path.ir.location.line) +
                      ", or put the IR file in that folder.",
                  "Letter case counts on Linux and on case-sensitive macOS volumes."});
@@ -1040,6 +1076,13 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
+    // CFG-5: a file reached through a link resolves its names beside the
+    // file itself (resolve_reference()); the link is watched too
+    // (Auto-Reload), so pointing it at another file reloads the filter.
+    if (auto link = named_link(path)) {
+        sources_.push_back(*link);
+        chosen_sources_.push_back(std::move(*link));
+    }
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
             "cycle", {path, 0, 0},
@@ -1106,8 +1149,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
         const std::function<void()> choose = [&] {
             if (resolved)
                 return;
-            for (std::size_t k = 0; k < named_at.size(); ++k)
+            // CFG-5: an IR named through a link is watched as the link too.
+            std::vector<std::filesystem::path> links;
+            for (std::size_t k = 0; k < named_at.size(); ++k) {
+                if (auto link = named_link(sources_[irs + k]))
+                    links.push_back(std::move(*link));
                 sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            }
+            sources_.insert(sources_.end(), links.begin(), links.end());
             resolved = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {

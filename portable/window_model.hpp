@@ -400,6 +400,9 @@ class FileWatch {
     struct Stamp {
         std::filesystem::file_time_type modified{};
         std::uintmax_t size = 0;
+        // CFG-5: where a link leads, so pointing it at another file counts
+        // as a change even when that file's time and size are the same.
+        std::filesystem::path target;
         bool operator==(const Stamp&) const = default;
     };
     // Each watched file's stamp, or nullopt when it is not there.

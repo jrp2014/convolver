@@ -307,7 +307,7 @@ gives.
 | Speaker mask (line 1) | Hexadecimal, up to 8 digits, with or without `0x`; `0` for none | `syntax`: not hexadecimal, or a header without all four values |
 | Input delays (line 2) | One number of milliseconds per input channel, 0 or more | `syntax`: the wrong count of values, a negative delay, a comma for the decimal point, or more than 16777216 frames at the configuration's rate |
 | Output delays (line 3) | One per output channel, as line 2 | As line 2 |
-| IR file (first line of a path) | The whole line, spaces included; relative to the `.cfg` | `missing-asset`, `unreadable-asset`, `damaged-asset`, `empty-ir`, or `rate-mismatch` when its rate is not line 1's |
+| IR file (first line of a path) | The whole line, spaces included; relative to the `.cfg` (the real file, when it is opened through a link) | `missing-asset`, `unreadable-asset`, `damaged-asset`, `empty-ir`, or `rate-mismatch` when its rate is not line 1's |
 | IR channel (second line) | One whole number, 0 to 255, below the file's channel count | `syntax` for more than one value; `ir-channel` for a channel the file does not have |
 | Input routes (third line) | 1 to 4096 route numbers, each below the input count | `syntax`: more than 4096, a channel the header does not declare, or text that is not a number |
 | Output routes (fourth line) | As the input routes, below the output count | As the input routes |
@@ -411,6 +411,13 @@ resolved beside the list containing them, not the working directory. `/`, `\`
 and mixed separators work in relative references. Native absolute paths work
 on their own platform; Windows drive/UNC paths are not mapped onto macOS/Linux.
 Prefer relative paths and match the stored spelling and letter case exactly.
+
+A `.cfg` or list reached through a symbolic link is read as if it were opened
+directly: its relative names are resolved beside the file the link leads to,
+never beside the link, at every level of a list. So a link such as
+`~/current.cfg` pointing at `~/filters/room.cfg` plays `~/filters/room.wav`,
+whatever is beside the link. Some LV2 hosts, such as Carla, hand the plug-in
+such a link to the file you chose, so this keeps those filters working.
 
 A configuration list is a text file containing one configuration, IR file or
 nested list filename per nonblank line. As in a `.cfg`, text from `//` to
