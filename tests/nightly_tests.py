@@ -36,6 +36,8 @@ class GitHub:
         self.dispatch_answer = None
         self.workflow_created = '2026-12-01T00:00:00Z'
         self.polls = 0
+        self.poll_errors = 0  # Polls of a run that fail before it answers.
+        self.issue_time = '2026-12-12T09:00:00Z'
 
     def __call__(self, path, body=None, method=None):
         if body is not None:
@@ -59,7 +61,7 @@ class GitHub:
                 'commits': commits,
             }
         if path.startswith(f'/repos/{REPOSITORY}/issues?'):
-            return [issue for issue in self.issues if issue['state'] == 'open']
+            return [issue for issue in self.issues if 'state=all' in path or issue['state'] == 'open']
         match = re.fullmatch(rf'/repos/{REPOSITORY}/actions/runs/(\d+)/jobs\?filter=latest&per_page=100', path)
         if match:
             number = int(match[1])
@@ -74,6 +76,9 @@ class GitHub:
         match = re.fullmatch(rf'/repos/{REPOSITORY}/actions/runs/(\d+)', path)
         if match:
             self.polls += 1
+            if self.poll_errors:
+                self.poll_errors -= 1
+                raise OSError('502 Bad Gateway')
             return self.started[int(match[1])]
         raise AssertionError(f'unexpected request {path}')
 
@@ -94,6 +99,7 @@ class GitHub:
             return {'workflow_run_id': number}
         if path == f'/repos/{REPOSITORY}/issues':
             issue = dict(body, number=len(self.issues) + 1, state='open', html_url='https://example.invalid/i')
+            issue['created_at'] = self.issue_time
             issue['body'] = body['body']
             self.issues.append(issue)
             return issue
@@ -121,10 +127,11 @@ class GitHub:
             self.steps[number] = tested
 
 
-def incident(number=1, kind=nightly.KIND_FAILED):
+def incident(number=1, kind=nightly.KIND_FAILED, created='2026-12-12T03:30:00Z', state='open'):
     return {
         'number': number,
-        'state': 'open',
+        'state': state,
+        'created_at': created,
         'body': f'{nightly.MARKER}\n{kind}\ntext',
         'html_url': f'https://example.invalid/issues/{number}',
     }
@@ -298,6 +305,11 @@ class Run(unittest.TestCase):
         self.assertIn('still in_progress', text)
         self.assertIn('Last full pass: none recorded.', text)
 
+    def test_a_failed_poll_is_asked_again(self):
+        self.github.poll_errors = 3
+        self.assertEqual(self.run_nightly(), 0)
+        self.assertEqual(self.github.issues, [])
+
 
 class Watch(unittest.TestCase):
     def setUp(self):
@@ -307,7 +319,7 @@ class Watch(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def watch(self):
-        return nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW)
+        return nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW)[0]
 
     def test_in_order(self):
         self.github.nightly_run(5, HEAD, tested='skipped', created=NOW - timedelta(hours=6))
@@ -322,9 +334,9 @@ class Watch(unittest.TestCase):
         self.assertIn('started 1 day, 16:00:00 ago', self.watch())
         self.assertEqual(self.github.issues[0]['assignees'], ['jrp'])
         self.assertIn(nightly.KIND_MISSING, self.github.issues[0]['body'])
-        # Already open: no second issue and no comment on every push.
+        # Already open: no second issue, no comment and no failed run on every push.
         self.github.sent.clear()
-        self.assertIsNotNone(self.watch())
+        self.assertEqual(nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW)[1], False)
         self.assertEqual((len(self.github.issues), self.github.sent), (1, []))
 
     def test_never_ran(self):
@@ -339,9 +351,30 @@ class Watch(unittest.TestCase):
 
     def test_failure_without_an_incident(self):
         self.github.nightly_run(5, HEAD, tested=None, created=NOW - timedelta(hours=5), conclusion='failure')
-        self.assertIn('without opening an incident', self.watch())
-        self.github.issues = [incident(1)]
+        self.assertEqual(nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW)[1], True)
+        self.assertIn('without opening an incident', self.github.issues[0]['body'])
+        # An incident opened after it started answers it, open or closed since.
+        for state in ('open', 'closed'):
+            with self.subTest(state=state):
+                self.github.issues = [incident(1, created='2026-12-12T05:00:00Z', state=state)]
+                self.assertIsNone(self.watch())
+        # One opened before it started does not.
+        self.github.issues = [incident(1, created='2026-12-11T03:30:00Z', state='closed')]
+        self.assertIsNotNone(self.watch())
+
+    def test_failure_followed_by_a_full_pass_by_hand(self):
+        """The recovery ci.md describes: a night started by hand passes in
+        full and closes the incident; the failed scheduled night is then
+        answered, not reported again on every push."""
+        self.github.nightly_run(6, HEAD, tested='success', event='workflow_dispatch', created=NOW - timedelta(hours=2))
+        self.github.nightly_run(5, OLD, tested=None, created=NOW - timedelta(hours=5), conclusion='failure')
         self.assertIsNone(self.watch())
+        # A night by hand that tested nothing, or failed, is no answer.
+        for tested in ('skipped', 'failure'):
+            with self.subTest(tested=tested):
+                self.github.steps[6] = tested
+                self.assertIsNotNone(self.watch())
+                self.github.issues.clear()
 
 
 class Workflows(unittest.TestCase):

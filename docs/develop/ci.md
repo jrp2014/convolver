@@ -130,10 +130,12 @@ Every job but the few-second `scope` jobs has a time limit
 which runs its Release, both sanitizer and (except on pull requests, CI-86)
 PFFFT builds in turn (CI-51), and for
 the fuzz job, whose manual runs, lasting as long as asked, keep GitHub's 360
-(CI-52); 60 for the native Windows job, the VST3 matrix (which has a
+(CI-52), apart from the overnight run's 60-second campaigns; 60 for the native Windows job, the VST3 matrix (which has a
 Windows leg), the VST3 sanitizer builds and the release candidates, whose
 build-and-verify steps have 40; and 90 for the manual workload
-measurements. That is a few
+measurements; 300 for the [overnight run](#overnight-full-ci), which waits
+up to four and a half hours for the workflows it starts, and 5 for its
+watchdog. That is a few
 times the longest successful job of the 60 most recent runs (13 minutes, a
 candidate). A process that CTest
 cannot end then fails the job instead of holding a runner for GitHub's
@@ -565,7 +567,9 @@ nothing carried forward or scoped, and waits for them. It runs on the
 commit `main` was at; if a merge lands while the workflows start, the
 report names the commit each one tested. Only documentation since the last
 full pass, or `main` unchanged, skips the night, unless an incident is
-open.
+open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
+stay as they are, so a Monday after a code change runs the full set twice,
+the second with the longer fuzz campaigns.
 
 The arrangements are jrp's (11 December 2026):
 
@@ -574,7 +578,7 @@ The arrangements are jrp's (11 December 2026):
 | Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
 | Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
 | Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
-| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening an incident; its own run then fails |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening an incident and no later night passed in full; its own run fails when it opens one |
 | Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
 | Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night runs |
 

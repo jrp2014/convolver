@@ -22,7 +22,8 @@ Subcommands, each run by a workflow with the run's token:
 - watch: the watchdog (its own workflow, on a schedule and on every push to
   main). It opens an incident when the newest scheduled nightly run is
   missing or older than MISSING_HOURS, when one has run for longer than
-  STUCK_HOURS, or when one failed without opening an incident.
+  STUCK_HOURS, or when one failed without opening an incident and no newer
+  night has passed in full; it fails only when it opens one.
 
 An incident is an open issue whose body holds MARKER; KIND_FAILED and
 KIND_MISSING tell the two apart. See docs/develop/ci.md#overnight-full-ci.
@@ -164,7 +165,13 @@ def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=t
     while True:
         for name, number in started.items():
             if runs.get(name, {}).get('status') != 'completed':
-                runs[name] = api(f'/repos/{repository}/actions/runs/{number}')
+                try:
+                    runs[name] = api(f'/repos/{repository}/actions/runs/{number}')
+                except (OSError, ValueError) as error:  # HTTPError and URLError are OSErrors.
+                    # One failed poll in hours of them must not lose the
+                    # night's report: ask again next time.
+                    print(f'::warning::Could not read run {number} ({name}): {error}; asking again.')
+                    runs.setdefault(name, {'id': number, 'status': 'unknown'})
         if all(run.get('status') == 'completed' for run in runs.values()) or clock() >= deadline:
             return runs
         sleep(POLL_SECONDS)
@@ -291,11 +298,27 @@ def parse_time(text):
     return datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
+def reported(api, repository, run, runs):
+    """Whether a failed nightly run has been answered: an incident (open or
+    closed since) was opened after it started, or a newer night, scheduled
+    or started by hand, passed in full."""
+    started = parse_time(run['created_at'])
+    query = urllib.parse.urlencode({'state': 'all', 'creator': BOT, 'since': run['created_at'], 'per_page': 100})
+    for issue in api(f'/repos/{repository}/issues?{query}'):
+        body = issue.get('body') or ''
+        if 'pull_request' not in issue and MARKER in body and parse_time(issue['created_at']) >= started:
+            return True
+    newer = [other for other in runs if parse_time(other['created_at']) > started]
+    return last_full_pass(api, repository, newer) is not None
+
+
 def watch(api, repository, owner, now=None):
     """The watchdog's finding, or None when the nightly is in order; opens
-    or adds to an incident when it is not. Returns (finding or None)."""
+    an incident for it unless one of that kind is open. Returns (finding or
+    None, whether it opened an incident)."""
     now = now or datetime.now(timezone.utc)
-    scheduled = [run for run in nightly_runs(api, repository) if run.get('event') == 'schedule']
+    runs = nightly_runs(api, repository)
+    scheduled = [run for run in runs if run.get('event') == 'schedule']
     finding = None
     if not scheduled:
         workflow = api(f'/repos/{repository}/actions/workflows/{NIGHTLY}')
@@ -308,19 +331,20 @@ def watch(api, repository, owner, now=None):
             finding = f'the newest scheduled overnight run, {newest["html_url"]}, started {age} ago'
         elif newest.get('status') != 'completed' and age > timedelta(hours=STUCK_HOURS):
             finding = f'the overnight run {newest["html_url"]} has not finished after {age}'
-        elif newest.get('conclusion') not in (None, 'success') and not incidents(api, repository, KIND_FAILED):
+        elif newest.get('conclusion') not in (None, 'success') and not reported(api, repository, newest, runs):
             finding = (
                 f'the overnight run {newest["html_url"]} ended "{newest["conclusion"]}" without opening an incident'
             )
     if finding is None:
-        return None
+        return None, False
     text = f'Watchdog: {finding}.'
     if incidents(api, repository, KIND_MISSING):
+        # Already reported and assigned: a red run on every push adds nothing.
         print(f'::warning::{text} An incident is already open.')
-        return finding
+        return finding, False
     url = open_or_add(api, repository, KIND_MISSING, 'Overnight CI did not run as expected', text, owner)
     print(f'::error::{text} Incident: {url}')
-    return finding
+    return finding, True
 
 
 def main(argv=None):
@@ -348,7 +372,7 @@ def main(argv=None):
             run_id = os.environ.get('GITHUB_RUN_ID')
             url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
             return run_nightly(github, args.repository, args.head, args.since, args.owner, nightly_url=url)
-        return 1 if watch(github, args.repository, args.owner) else 0
+        return 1 if watch(github, args.repository, args.owner)[1] else 0
     except (OSError, urllib.error.URLError, KeyError, ValueError) as error:
         print(f'::error::Overnight CI {args.command}: GitHub could not be read or written ({error}).')
         return 1
