@@ -1854,6 +1854,8 @@ void encoding() {
     r.title = "Convolver 0.17.0, Test #7 in a host";
     r.problem = std::string("tab\tline\nzero") + '\0' + "end";
     r.filter_files = {"/a.cfg", "", "/b.wav"};
+    r.filter_request = 7;
+    r.filter_stamps = {{1, 20, true}, {}, {99, 100, true}};
     r.audio = {{"Host channels", "1 in, 1 out", "the filter has 2 in, 2 out", true, "help"},
                {"Tail", "2 frames", "", false, ""}};
     r.reference = {{"Software", "Convolver"}, {"", "a line without a label"}};

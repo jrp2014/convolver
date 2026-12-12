@@ -1208,9 +1208,12 @@ How each adapter meets the contract where its format differs:
   thread, each allowed a tenth of its interval so Windows can wake for it
   with other timers. On both systems a worker checks the timestamps
   and sizes for Auto-Reload. Each tick collects any completed check and
-  requests another if the worker is free. Loading a filter or enabling
-  Auto-Reload requests a fresh baseline in the background. A newer
-  request supersedes an unfinished scan. Disabling the watch, clearing
+  requests another if the worker is free. The loader records each file’s
+  size and modification time before its first read. The accepted request
+  passes these observations to the window in the private report, so the
+  first scan can detect a change. Even a new load of the same path
+  supersedes an unfinished scan. Enabling Auto-Reload without a new load
+  starts a fresh baseline in the background. Disabling the watch, clearing
   the filter or detaching the view stops the worker after its current
   call without waiting in the window. The worker owns only copied paths
   and results. The Microsoft runtime holds the DLL during thread exit.

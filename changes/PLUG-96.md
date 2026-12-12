@@ -4,7 +4,8 @@
 ## Changed
 
 - Auto-Reload checks for changes to filter files in the background
-  while the plug-in window is open (PLUG-96).
+  while the plug-in window is open. The first check can detect an edit
+  made during or just after loading (PLUG-96).
 
 ## Done
 

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -46,6 +47,9 @@ struct SoundFiles {
     // Whether the content is a sound file, as sound_file_header() decides for
     // libsndfile: a .pcm or .raw filter is headerless unless this is true.
     bool (*recognised)(const std::filesystem::path&);
+    // Optional observation of each resolved source before it is read.
+    // Only a window load records stamps for Auto-Reload.
+    std::function<void(const std::filesystem::path&)> before_read{};
 };
 // libsndfile, as the command line reads files (io.cpp, in Convolver::io).
 const SoundFiles& libsndfile_files();

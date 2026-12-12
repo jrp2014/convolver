@@ -923,6 +923,7 @@ ConfigurationError refused_sound_file(const std::filesystem::path& path, Advice 
 
 Resolver::Sources Resolver::from(const SoundFiles& reader) {
     Sources files;
+    files.before_read = reader.before_read;
     files.open_audio = [&reader](const std::filesystem::path& p) -> std::unique_ptr<SoundFile> {
         try {
             return reader.open(p);
@@ -1040,6 +1041,8 @@ bool Resolver::visit(const std::filesystem::path& path) {
     const auto resolved = canonical(path, {path, 0, 0});
     sources_.push_back(resolved);
     chosen_sources_.push_back(resolved);
+    if (files_.before_read)
+        files_.before_read(resolved);
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
             "cycle", {path, 0, 0},
@@ -1106,8 +1109,12 @@ bool Resolver::visit(const std::filesystem::path& path) {
         const std::function<void()> choose = [&] {
             if (resolved)
                 return;
-            for (std::size_t k = 0; k < named_at.size(); ++k)
-                sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            for (std::size_t k = 0; k < named_at.size(); ++k) {
+                auto& source = sources_[irs + k];
+                source = canonical(source, named_at[k]);
+                if (files_.before_read)
+                    files_.before_read(source);
+            }
             resolved = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {

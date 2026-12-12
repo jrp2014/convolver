@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chosen_file.hpp"
 #include "advice.hpp"
+#include "file_stamp.hpp"
 #include "presets.hpp"
 #include "utf8.hpp"
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <stdexcept>
 #include <utility>
 
@@ -39,6 +41,8 @@ std::optional<HostState> read_chosen_file(const std::string& path,
     HostState state;
     std::string kept_name;
     try {
+        if (reader.before_read)
+            reader.before_read(file);
         auto read = presets::read_vst3_preset_file(file);
         state = std::move(read.state);
         kept_name = std::move(read.filter_name);
@@ -107,8 +111,22 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
     ChosenFile chosen{chosen_file_request(path), std::nullopt, {}};
     auto& r = chosen.request;
     // The files it was read from, so the window can reload it (VST3-11).
-    chosen.state = read_chosen_file(path, check.host, reader, chosen.failure, &r.files,
+    // A list can visit a source more than once. Keep its first observation
+    // so an edit between passes cannot become the baseline by accident.
+    std::map<std::string, HostFileStamp> first;
+    auto observed = reader;
+    observed.before_read = [&](const std::filesystem::path& file) {
+        auto [entry, inserted] = first.try_emplace(detail::utf8_string(file));
+        if (inserted)
+            entry->second = detail::file_stamp(file);
+    };
+    chosen.state = read_chosen_file(path, check.host, observed, chosen.failure, &r.files,
                                     check.settled, check.keep_unsuited, &r.name);
+    if (chosen.state) {
+        r.stamps.reserve(r.files.size());
+        for (const auto& file : r.files)
+            r.stamps.push_back(first.at(file));
+    }
     return chosen;
 }
 

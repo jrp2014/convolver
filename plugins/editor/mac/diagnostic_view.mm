@@ -992,7 +992,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
     _logButton.enabled = logPath_.length > 0;
-    watch_.follow(c.filter_path, c.filter_files);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps);
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
     NSString* reload = ns(reload_title(watch_.path()));
@@ -1279,8 +1279,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
     [self refresh]; // The report says what plays now, and why a refused file was refused.
-    if (accepted)
-        watch_.settle(); // What was read is what plays: nothing to reload.
     return accepted;
 }
 

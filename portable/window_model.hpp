@@ -367,23 +367,21 @@ class FileWatch {
   public:
     FileWatch();
     ~FileWatch();
-    // The playing filter as the report gives it now (empty when
-    // there is none). A new list of UTF-8 file paths starts
-    // watching them as they are now; the same list keeps what was recorded.
-    void follow(std::string path, const std::vector<std::string>& files);
+    // A fresh accepted request supplies the pre-read stamps even when
+    // reloading the same paths. Repeated reports keep the current watch.
+    void follow(std::string path, const std::vector<std::string>& files, std::uint64_t request = 0,
+                const std::vector<HostFileStamp>& stamps = {});
     const std::string& path() const {
         return path_;
     }
     const std::vector<std::string>& files() const {
         return files_;
     }
-    // Takes the times and sizes as they are now as what plays: after a load
-    // (what was read is what plays) or when watching is turned on (changes
-    // made while it was off are not reloaded).
+    // Start a fresh baseline when watching resumes, ignoring edits made while off.
     void settle() noexcept;
     // Disabling or detaching cancels outstanding checks without waiting for I/O.
     void enable(bool enabled) noexcept;
-    // Whether the background baseline has been collected.
+    // Whether a baseline is available from the loader or the worker.
     bool settled() noexcept;
     // One check: whether the filter's files changed since it was loaded and
     // the change has stayed the same since the last check, with every file
@@ -401,16 +399,13 @@ class FileWatch {
     std::optional<std::string> reload_due(const std::function<void()>& reread) noexcept;
 
   private:
-    struct Stamp {
-        std::filesystem::file_time_type modified{};
-        std::uintmax_t size = 0;
-        bool operator==(const Stamp&) const = default;
-    };
-    // Each watched file's stamp, or nullopt when it is not there.
-    using Stamps = std::vector<std::optional<Stamp>>;
+    using Stamps = std::vector<HostFileStamp>;
+    std::uint64_t request_ = 0;
     using Paths = std::vector<std::filesystem::path>;
     static Stamps stamps(const Paths&);
-    bool due(Stamps now);
+    std::optional<bool> poll() noexcept;
+    bool stable(Stamps now);
+    void acknowledge() noexcept;
     struct Sampler;
     void stop() noexcept;
     std::shared_ptr<Sampler> sampler_;

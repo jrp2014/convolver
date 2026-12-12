@@ -583,7 +583,7 @@ if(CONVOLVER_BUILD_NATIVE)
             # PLUG-9: a refused filter file's short status text.
             convolver_native_test(native.filter_file convolver_filter_file_tests
                 SOURCES tests/native/filter_file_tests.cpp
-                LIBRARIES convolver_io convolver_filter_file)
+                LIBRARIES convolver_io convolver_chosen_file)
             # PLUG-45: the Try an Example filters, as a window loads them.
             include(cmake/ConvolverTryExamples.cmake)
             convolver_native_test(native.try_examples convolver_try_examples_tests

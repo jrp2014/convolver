@@ -345,7 +345,7 @@ void window() {
             [NSThread sleepForTimeInterval:0.001];
         require([shown fileWatchReady], "automatic reload did not start");
     };
-    await_baseline();
+    require([shown fileWatchReady], "reload did not supply the file's original stamp");
     NSString* room = @(file.c_str());
     NSFileManager* files = [NSFileManager defaultManager];
     require([files
@@ -400,7 +400,7 @@ void window() {
     const int listed = handler.dirty;
     require([shown loadFile:@((folder / "list.txt").c_str())] && handler.dirty == listed + 1,
             "list not loaded: " + text(shown.explanationView.string));
-    await_baseline();
+    require([shown fileWatchReady], "no load-time stamps for the list");
     require([files
                 setAttributes:@{NSFileModificationDate : [NSDate dateWithTimeIntervalSinceNow:180]}
                  ofItemAtPath:room
@@ -411,7 +411,7 @@ void window() {
     // The filter replaced without the window reading the report (a preset
     // restored while the window was covered): a change to the file the
     // window loaded does not bring that file back.
-    await_baseline();
+    require([shown fileWatchReady], "automatic reload lost the list stamps");
     const auto other = folder / "other.wav";
     write_impulse_wav(other, 48000, 1, 8);
     require(c.load_file(other.string()), "other.wav not loaded");

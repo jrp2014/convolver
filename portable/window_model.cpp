@@ -2,6 +2,7 @@
 #include "window_model.hpp"
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
+#include "file_stamp.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -562,17 +563,30 @@ void FileWatch::enable(bool enabled) noexcept {
     }
 }
 
-void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
-    if (path == path_ && files == files_)
+void FileWatch::follow(std::string path, const std::vector<std::string>& files,
+                       std::uint64_t request, const Stamps& stamps) {
+    if (request == request_ && path == path_ && files == files_)
         return;
     Paths paths;
-    for (const auto& file : files)
-        if (!file.empty())
-            paths.push_back(detail::utf8_path(file));
+    Stamps initial;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (files[i].empty())
+            continue;
+        paths.push_back(detail::utf8_path(files[i]));
+        if (stamps.size() == files.size())
+            initial.push_back(stamps[i]);
+    }
     files_ = files;
     path_ = std::move(path);
     watched_ = std::move(paths);
+    request_ = request;
     settle();
+    // The first background result is an observation, not a new baseline:
+    // an edit since the loader opened an IR must survive even a slow scan.
+    if (enabled_ && !initial.empty()) {
+        loaded_ = std::move(initial);
+        baseline_ = true;
+    }
 }
 
 void FileWatch::settle() noexcept {
@@ -592,36 +606,48 @@ void FileWatch::settle() noexcept {
 }
 
 bool FileWatch::settled() noexcept {
-    if (!sampler_)
-        settle();
-    if (!sampler_ || baseline_)
-        return baseline_;
+    if (!enabled_ || path_.empty() || watched_.empty())
+        return false;
     try {
+        if (!sampler_) {
+            sampler_ = Sampler::start();
+            sampler_->request(watched_);
+        }
+        if (baseline_)
+            return true;
         if (auto first = sampler_->collect(watched_)) {
             loaded_ = std::move(*first);
             baseline_ = true;
         }
     } catch (...) {
-        stop();
+        // Keep a load-time baseline through transient worker allocation failures.
+        return false;
     }
     return baseline_;
 }
 
 std::optional<bool> FileWatch::due() noexcept {
+    const auto ready = poll();
+    if (ready && *ready)
+        acknowledge();
+    return ready;
+}
+
+std::optional<bool> FileWatch::poll() noexcept {
     if (!enabled_ || path_.empty() || watched_.empty())
         return false;
     if (!settled())
         return std::nullopt;
     try {
         if (auto now = sampler_->collect(watched_))
-            return due(std::move(*now));
+            return stable(std::move(*now));
     } catch (...) {
         // No observation. Leave the last successful baseline alone.
     }
     return std::nullopt;
 }
 
-bool FileWatch::due(Stamps now) {
+bool FileWatch::stable(Stamps now) {
     if (now == loaded_) {
         changed_.reset();
         return false;
@@ -630,14 +656,20 @@ bool FileWatch::due(Stamps now) {
         changed_ = std::move(now); // Changed: due once it has stayed so for one check.
         return false;
     }
+    if (std::all_of(now.begin(), now.end(), [](const auto& s) { return s.available; }))
+        return true;
+    acknowledge(); // Keep playing the loaded filter while a file is missing.
+    return false;
+}
+
+void FileWatch::acknowledge() noexcept {
     loaded_ = std::move(*changed_);
     changed_.reset();
-    return std::all_of(loaded_.begin(), loaded_.end(), [](const auto& s) { return s.has_value(); });
 }
 
 std::optional<std::string> FileWatch::reload_due(const std::function<void()>& reread) noexcept {
     try {
-        const auto changed = due();
+        const auto changed = poll();
         if (!changed)
             return std::nullopt;
         if (!*changed) {
@@ -646,11 +678,15 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
             return std::nullopt;
         }
         auto path = path_;
-        const auto files = files_;
+        // A new request (even for this path), disabling or clearing the
+        // watch resets changed_. If reread throws, leave the change pending
+        // so another scan can confirm it before we try again.
         if (reread)
             reread();
-        if (enabled_ && path_ == path && files_ == files)
+        if (changed_) {
+            acknowledge();
             return path;
+        }
     } catch (...) {
         // A timer must never propagate an allocation or report error to the host.
     }
@@ -660,15 +696,8 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
 FileWatch::Stamps FileWatch::stamps(const Paths& paths) {
     Stamps now;
     now.reserve(paths.size());
-    for (const auto& file : paths) {
-        std::error_code time_error, size_error;
-        const auto modified = std::filesystem::last_write_time(file, time_error);
-        const auto size = std::filesystem::file_size(file, size_error);
-        if (time_error || size_error)
-            now.emplace_back();
-        else
-            now.emplace_back(Stamp{modified, size});
-    }
+    for (const auto& file : paths)
+        now.push_back(detail::file_stamp(file));
     return now;
 }
 

@@ -488,6 +488,13 @@ enum class HostRequestKind {
     // them; bypass stays.
     chosen_file,
 };
+// A transient observation for the editor, never part of saved project state.
+// The time is a file-clock tick count used only for equality on the same host.
+struct HostFileStamp {
+    std::uint64_t modified = 0, size = 0;
+    bool available = false;
+    bool operator==(const HostFileStamp&) const = default;
+};
 struct HostRequest {
     HostFilterSource source = HostFilterSource::state;
     std::string path; // The filter file, for HostFilterSource::file.
@@ -545,6 +552,8 @@ struct HostRequest {
     // PLUG-39: what the request is, which decides what an accepted one
     // changes (HostChange).
     HostRequestKind kind = HostRequestKind::restore;
+    // In files order, before the first read of each source.
+    std::vector<HostFileStamp> stamps{};
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved

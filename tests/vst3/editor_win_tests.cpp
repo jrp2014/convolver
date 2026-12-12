@@ -702,10 +702,6 @@ void window(const fs::path& picture) {
     tick(shown, win::files_timer);
     require(handler.dirty == 2, "reloaded before the change settled");
     for (int i = 0; i < 500 && handler.dirty == 2; ++i) {
-        // The first touch may already be in the asynchronous baseline.
-        // Make another distinct change if that happened.
-        if (i && i % 50 == 0)
-            fs::last_write_time(file, now + std::chrono::minutes(1 + i / 50));
         Sleep(2);
         tick(shown, win::files_timer);
     }

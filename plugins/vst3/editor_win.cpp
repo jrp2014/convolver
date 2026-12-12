@@ -1659,8 +1659,8 @@ void Editor::refresh() {
     }
     read_ = std::move(report);
     const WindowContent c = window_content(read_ ? &*read_ : nullptr, true);
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps);
     watch_.enable(hwnd_ && watching_);
-    watch_.follow(c.filter_path, c.filter_files);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
@@ -2088,8 +2088,6 @@ bool Editor::load(const std::string& path) {
         remember_recent_file(path);
     shown_.reset();
     refresh(); // The report says what plays now, and why a refused file was refused.
-    if (accepted)
-        watch_.settle(); // What was read is what plays: nothing to reload.
     return accepted;
 }
 

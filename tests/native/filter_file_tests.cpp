@@ -8,8 +8,10 @@
 #include "advice.hpp"
 #include "b_format.hpp"
 #include "cases.hpp"
+#include "chosen_file.hpp"
 #include "convolver/host.hpp"
 #include "convolver/io.hpp"
+#include "file_stamp.hpp"
 #include "filter_file.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -958,6 +961,33 @@ void default_layouts(const fs::path& dir) {
                     detail::advice_text(why.message));
     }
 }
+// An edit after resolution but before the IR opens must not become the
+// baseline, even if the loader visits a dependency again.
+void load_stamps(const fs::path& dir) {
+    const auto list = dir / "watched-list.txt";
+    const auto cfg = dir / "watched.cfg";
+    const auto wav = dir / "watched.wav";
+    std::ofstream(list) << "watched.cfg\n";
+    std::ofstream(cfg) << "48000 1 1 0\n0\n0\nwatched.wav\n0\n0\n0\n";
+    impulse(wav, 48000, 1);
+    const std::vector<HostFileStamp> expected{detail::file_stamp(list), detail::file_stamp(cfg),
+                                              detail::file_stamp(wav)};
+    auto reader = detail::libsndfile_files();
+    reader.open = [](const fs::path& path) {
+        if (path.filename() == "watched.wav")
+            fs::last_write_time(path, fs::last_write_time(path) + std::chrono::minutes(1));
+        return detail::libsndfile_files().open(path);
+    };
+    auto chosen = read_chosen_request(detail::utf8_string(list), {}, reader);
+    require(chosen.state && detail::file_stamp(wav) != expected.back(),
+            "did not edit the IR during loading: " + detail::advice_text(chosen.failure.message));
+    HostFilter filter;
+    filter.load(std::move(*chosen.state), HostLayout{48000, 1, 1}, {}, chosen.request);
+    const auto report = decode_report(encode_report(host_report(filter, HostReportFacts{})));
+    require(report && report->filter_request && report->filter_stamps == expected,
+            "window lost the original list, configuration or IR stamp");
+}
+
 // PERF-63: with the host's channels settled, a single filter file is
 // opened once, whether it plays as it is, by a default routing (a mono IR
 // file on a stereo track, a four-channel one as true stereo) or is refused;
@@ -1140,6 +1170,7 @@ int main() {
         {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},
+        {"load_stamps", [&] { load_stamps(dir); }},
         {"single_read", [&] { single_read(dir); }},
         {"plugin_raw_filter", [&] { plugin_raw_filter(dir); }},
     });

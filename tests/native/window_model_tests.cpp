@@ -5,6 +5,7 @@
 // Recent menu and reloading when a filter's files change.
 #include "comma_locale.hpp"
 #include "convolver/host.hpp"
+#include "file_stamp.hpp"
 #include "host_report.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
@@ -592,6 +593,29 @@ void watch_tests(const fs::path& dir) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     require(attempted, "did not exercise the failed report read");
+    require(wait_for_check(same) == cfg.string() && !check_now(),
+            "a temporary report failure lost or repeated the edit");
+
+    // Edit once, before a worker can possibly see the loaded version.
+    const std::vector<HostFileStamp> loaded{detail::file_stamp(cfg)};
+    touch(cfg, "bbbb", start + std::chrono::minutes(9));
+    watch.follow(cfg.string(), listed, 1, loaded);
+    require(!check_now() && check_now() && !check_now(),
+            "the first scan swallowed an edit or reloaded it twice");
+
+    // A manual reload of the same path supersedes an outstanding check.
+    watch.follow(cfg.string(), listed, 2, loaded);
+    require(!check_now(), "reload without two observations");
+    bool refreshed = false;
+    for (int i = 0; i < 2000 && !refreshed; ++i) {
+        require(!watch.reload_due([&] {
+            watch.follow(cfg.string(), listed, 3, {detail::file_stamp(cfg)});
+            refreshed = true;
+        }),
+                "reloaded an obsolete request for the same file");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(refreshed && !check_now() && !check_now(), "lost the newer load's stamps");
     watch.follow("", {});
     require(!watch.settled() && !check_now(), "sampler still active after clearing files");
 }
