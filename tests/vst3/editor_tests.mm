@@ -556,9 +556,13 @@ void output_section_follows_meters() {
     view.meterSource = ^std::optional<convolver::HostMeters> {
         return *meters;
     };
-    view.meterReset = ^{
-      ++resets;
+    // Refused once, as the Audio Unit refuses while a load holds it: the
+    // view asks again at the next refresh.
+    view.meterReset = ^BOOL {
+      if (++resets == 1)
+          return NO;
       *meters = {{{}, {}}, 0, 48000};
+      return YES;
     };
     [view refresh];
     require(
@@ -573,10 +577,14 @@ void output_section_follows_meters() {
         "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
             text(view.outputRowsField.stringValue));
     [view.resetPeaksButton performClick:nil];
-    require(resets == 1 && view.outputAdviceField.hidden &&
+    require(resets == 1 && !view.outputAdviceField.hidden, "a refused Reset Peaks");
+    [view refresh];
+    require(resets == 2 && view.outputAdviceField.hidden &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"],
             "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
+    [view refresh];
+    require(resets == 2, "Reset Peaks asked again once taken");
 }
 } // namespace
 
