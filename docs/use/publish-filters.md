@@ -19,7 +19,8 @@ check their own setup.
   in the project and plays the one for the host's rate and channels, even
   after the folder has gone.
 - Use paths relative to the list, and file names in plain ASCII letters,
-  digits, `-` and `_`, spelled exactly as they are on disk.
+  digits, `-` and `_`, spelled exactly as they are on disk, avoiding the
+  names Windows reserves (`CON`, `NUL`, `COM1` and the like).
 - One command checks that every entry loads and that no path is tied to
   your computer:
   `convolver --validate LIST --all-configurations --profile portable-paths --warnings-as-errors`.
@@ -105,12 +106,13 @@ convolver --validate hall.txt --all-configurations --profile portable-paths --wa
 It prints `valid: hall.txt` and exits with status 0 when every entry
 loads and no reference uses an absolute path, leaves the folder, differs
 in letter case from the file's name (which works on macOS and Windows but
-not on Linux) or uses a name Windows cannot store. Otherwise it names each
+not on Linux) or contains a character Windows cannot store
+(`< > " | ? *`). Otherwise it names each
 problem with its file and line and exits with status 1, so a script or CI
 job can run it before every upload
 ([`portable-paths` warnings](other-programs.md#check-that-a-configuration-will-travel)).
-It checks paths only: it does not check that names are plain ASCII, so
-keep to that yourself.
+It checks paths only: it does not check that names are plain ASCII or
+avoid Windows' reserved names, so keep to those yourself.
 
 To see which entry a host at a given rate and channel count would play:
 
@@ -147,10 +149,13 @@ path: delete `presets/` first to make them again.
 ## Add a check for your users
 
 Ship a short test input with the render Convolver makes of it, so a user
-can prove that their host plays your filter as intended. A click shows the
+can prove that their host plays your filter as intended. Clicks show the
 whole response: make `click-48000.wav`, a 48 kHz WAV with your filter's
-input channels, holding one sample at half full scale at the start of each
-channel and then silence for longer than the filter's tail. Then:
+input channels, holding one sample at half full scale on the first channel
+at the start, then one on the second channel after a gap longer than the
+filter's tail, and so on, with silence after the last for longer than the
+tail. A click on one input at a time shows swapped inputs or wrong
+cross-feeds, which identical clicks on every input would hide. Then:
 
 ```sh
 mkdir check
