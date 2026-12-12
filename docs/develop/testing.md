@@ -162,6 +162,22 @@ cases.
   million frames of exact silence, largest residue before it 1.1e-8. A
   deliberately dropped final partition failed the stress run at once (error
   0.087 of the peak).
+- `native.transition_stress` (ROBUST-1): filter changes repeated while
+  audio plays, through the layer every plug-in format shares. A control
+  thread loads stereo filters of 1 tap to 5 s into a `HostFilter`, which
+  publishes each to the `HostProcessor`, back to back so that pending
+  changes coalesce, the same filter again so that it plays on, with
+  collections and pauses of up to 5 ms; an audio thread meanwhile calls
+  `process()` with noise in callbacks of every length up to the block, at
+  64 and 512 frames, resets now and then and changes bypass, Gain, Mix and
+  Gain mode (Manual and Clip-safe; Estimated may raise a filter and is
+  `native.host_settings`'), under an allocation guard. Every callback must
+  succeed, and every output sample be finite and within the filters'
+  largest bound times the input's peak, plus the dry share. Each block
+  size's callback times (median, 99.9th percentile, worst) are printed,
+  not judged. CTest runs it for 4 seconds with seed 1;
+  `convolver_transition_stress --seconds 600 --seed 7` runs longer, and a
+  failure prints the seed and block size that reproduce it.
 - `native.kernel_divergence`: the AVX2+FMA kernels against the baseline set and
   against a direct double-precision convolution on room-correction workloads
   at B = 256 (64k stereo with white noise, a full-scale sine, noise at
@@ -422,7 +438,7 @@ cases.
   refuses, and an unsized file is read 20 times, without
   leaving a file descriptor open (counted in `/dev/fd`).
 - `fuzz.replay.config_text`, `fuzz.replay.config_list`, `fuzz.replay.host_state`,
-  `fuzz.replay.ir_file`, `fuzz.replay.vst3_preset`: every committed [fuzz seed and regression input](../../tests/fuzz/README.md)
+  `fuzz.replay.host_transitions`, `fuzz.replay.ir_file`, `fuzz.replay.vst3_preset`: every committed [fuzz seed and regression input](../../tests/fuzz/README.md)
   run once through its harness on every compiler, without libFuzzer.
 - `native.fft_planning`: measured/patient planning, saved wisdom reused in fresh
   CLI processes against direct convolution, missing-plan failure before output
@@ -961,7 +977,7 @@ against the current program as well as checking links.
 
 ## Fuzz smoke tests and longer campaigns
 
-[The fuzz guide](../../tests/fuzz/README.md) describes the five harnesses and corpus
+[The fuzz guide](../../tests/fuzz/README.md) describes the six harnesses and corpus
 replay. CI runs each libFuzzer target for 60 seconds on `main` and on pull
 requests that change what the targets are built from
 ([when](ci.md#when-pull-requests-run-the-fuzz-targets)), and for 600 seconds each
@@ -969,7 +985,7 @@ Monday, with ASan/UBSan and resource bounds. The campaigns run side by side,
 at most one per physical core, so each keeps a core to itself for its whole
 budget; each log ends with the campaign's `Done N runs` count. The Linux
 runner's 4 CPUs are 2 cores with 2 hardware threads each, so two campaigns
-run at a time: the step takes about 3 minutes for the five targets, and
+run at a time: the step took about 3 minutes for five targets, and
 the weekly run about 30 (four at once
 gave each campaign about half its executions; the
 [27 October 2026 counts](../archive/reviews/2026-11-08-testing-guide-evidence.md#fuzz-campaigns-side-by-side-27-october-2026)

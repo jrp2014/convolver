@@ -10,6 +10,13 @@ name: VST3 compatibility
     # ready_for_review: a draft runs Lint and the Linux jobs only (CI-54).
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      small_blocks:
+        description: >-
+          HOST-17: on macOS, also time a full-history 30 s filter at 64 and 128 frames
+          (load-timing --small-blocks --warm; adds about 15 minutes)
+        type: boolean
+        default: false
   # Each Monday, so that a new upstream release of an SDK or tool shows up
   # within a week even when nothing here changes (CI-6).
   schedule:
@@ -253,6 +260,22 @@ jobs:
           path: ${{ runner.temp }}/vsthost-x86/Convolver.log
           retention-days: 14
           if-no-files-found: ignore
+      # HOST-17: deadlines while a full-history 30 s filter plays at the
+      # buffers of live monitoring, on a runner the load-timing tests
+      # qualify (PERF-69), only when started by hand with small_blocks. Its
+      # verdict is evidence, not a gate: exit 77 (not qualified) or a failure
+      # leaves the job green, and its records join the job's load-timing
+      # artifact (docs/develop/load-timing.md).
+      - name: Full-history small blocks (HOST-17, by hand)
+        if: >-
+          always() && github.event_name == 'workflow_dispatch' && inputs.small_blocks &&
+          runner.os == 'macOS'
+        continue-on-error: true
+        shell: bash
+        run: >-
+          CONVOLVER_LOG="$PWD/build-vst3/host17-load-timing/convolver.log"
+          build-vst3/plugins/vst3/convolver_vst3_lifecycle --load-timing
+          "$PWD/build-vst3/host17-load-timing" --small-blocks --warm
       # CTest shows the timing tests' output only when they fail: print the
       # tables and the summary from its log, also when they passed or were
       # skipped as not qualified (docs/develop/plugin-testing.md#load-timing-perf-9).

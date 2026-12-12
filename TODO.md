@@ -144,7 +144,6 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
-| **ROBUST-1** | Robustness and lifecycle corner cases |
 | **PERF-17** | Profiling and measurement-only work |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -358,9 +357,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   **Done when** he has decided and any conversion is an explicit operation
   tested for gain, delay, length and metadata, with a mismatch still
   refused by default.
-- [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
-  times under repeated filter changes, with found inputs kept as
-  regressions.
 
 ## VST3 SDK features not yet used
 
@@ -642,7 +638,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line-fft-tuning.md) |
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
-| Callback safety depends on the thread contract | ROBUST-1 | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
+| Callback safety depends on the thread contract | None | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
 | Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
@@ -654,7 +650,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Source tags and configured CI do not prove a release is qualified | None | [Versioning](docs/develop/versioning.md) |
 | Subnormal numbers are flushed to zero while processing on x86 (64-bit, and 32-bit with SSE2) and AArch64 | None | [Subnormal numbers](docs/develop/architecture.md#subnormal-numbers) |
 | The 32-bit Windows package is VST3 for 32-bit hosts only, without the AVX2 kernels, and pluginval cannot test it | None | [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) |
-| Finite tests do not prove all-input correctness or hard real time | ROBUST-1 | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
+| Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
 

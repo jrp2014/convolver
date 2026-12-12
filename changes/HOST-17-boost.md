@@ -13,3 +13,8 @@
   to be; a full-scale 60 Hz sine peaks at −1.7 dB at that gain. No defect
   was found. See
   [native production tests](../docs/develop/testing.md#native-production-tests).
+- CI (HOST-17): a VST3 workflow run started by hand with `small_blocks`
+  also times a full-history 30 s filter at 64 and 128 frames on macOS
+  (`--small-blocks --warm`), as evidence rather than a gate; its records
+  join the job's load-timing artifact. See
+  [load timing](../docs/develop/load-timing.md).

@@ -213,7 +213,12 @@ first run, and the 128-frame window file's first run failed on one call of
 added, the same machine could qualify none of the four: every slow call was
 off the CPU, using at most 0.30 ms of it. Deadlines while a full-history
 30 s filter plays at these buffers need a machine that qualifies, and
-remain part of HOST-17.
+remain part of HOST-17: a VST3 workflow run started by hand with
+`small_blocks` (Actions, VST3 compatibility, Run workflow, or
+`gh workflow run vst3.yml --ref BRANCH -f small_blocks=true`) runs
+`--small-blocks --warm` on the macOS runner after its tests, as evidence
+rather than a gate (a failure leaves the job green), and keeps the records
+with the job's load-timing artifact.
 
 ## The audio thread's scheduling
 

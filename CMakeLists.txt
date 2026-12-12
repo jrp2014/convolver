@@ -508,6 +508,10 @@ if(CONVOLVER_BUILD_NATIVE)
         # PERF-50: quitting with a processor alive and a filter still to free.
         add_test(NAME native.host.exit COMMAND convolver_host_tests --exit-with-a-filter-to-free)
         set_tests_properties(native.host.exit PROPERTIES LABELS "native;real-libraries" TIMEOUT 120)
+        # ROBUST-1: filter changes repeated while an audio thread plays,
+        # under an allocation guard; callback times reported, not judged.
+        convolver_native_test(native.transition_stress convolver_transition_stress
+            SOURCES tests/native/transition_stress.cpp LIBRARIES Convolver::host Threads::Threads)
         # PLUG-39 step 3: the playing processor's ownership, with two readers.
         convolver_native_test(native.playing_processor convolver_playing_processor_tests
             SOURCES tests/native/playing_processor_tests.cpp LIBRARIES Threads::Threads)
@@ -617,7 +621,7 @@ if(CONVOLVER_BUILD_NATIVE)
             endif()
         endif()
         # Replay fuzz seeds and minimized regressions deterministically, without libFuzzer.
-        set(fuzz_harnesses config_text config_list host_state ir_file vst3_preset)
+        set(fuzz_harnesses config_text config_list host_state host_transitions ir_file vst3_preset)
         if(CONVOLVER_BUILD_IO)
             foreach(harness IN LISTS fuzz_harnesses)
                 convolver_native_test(fuzz.replay.${harness} convolver_fuzz_replay_${harness}
@@ -634,7 +638,7 @@ if(CONVOLVER_BUILD_NATIVE)
         if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CONVOLVER_BUILD_IO)
             message(FATAL_ERROR "CONVOLVER_BUILD_FUZZERS needs Clang (with libFuzzer) and CONVOLVER_BUILD_IO.")
         endif()
-        foreach(harness config_text config_list host_state ir_file vst3_preset)
+        foreach(harness config_text config_list host_state host_transitions ir_file vst3_preset)
             add_executable(fuzz_${harness} tests/fuzz/fuzz_${harness}.cpp)
             target_include_directories(fuzz_${harness} PRIVATE portable)
             target_link_libraries(fuzz_${harness} PRIVATE convolver_io convolver_presets Convolver::host)
