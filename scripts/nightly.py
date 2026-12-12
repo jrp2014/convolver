@@ -91,12 +91,14 @@ POLL_SECONDS = 60
 # no verdict the night records none, so the next night tests the commit
 # again (jrp, 12 December 2026).
 RERUN_ROUNDS = 2
-# Steps that are GitHub's or an action's, not the project's: a job that
-# failed in one of them, was cancelled, timed out, or lost its runner
-# (no step failed) failed outside the project.
+# A job failed outside the project when GitHub cancelled it with an error
+# of its own or lost its runner, or when it failed in GitHub's own step or
+# in another party's action (outside_steps()). A job stopped at its time
+# limit, or failed in a step the project runs, has the project's verdict:
+# a hang is the project's to fix (docs/develop/ci.md#intermittent-failures).
 GITHUB_STEPS = ('Set up job', 'Complete job')
-OUTSIDE_PREFIXES = ('Post ', 'Run actions/', 'Run ./.github/actions/')
-WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / '.github' / 'workflows'
+TIME_LIMIT = 'exceeded the maximum execution time'
+GITHUB_ROOT = Path(__file__).resolve().parent.parent / '.github'
 RUNS_LOOKED_AT = 30
 CHANGES_LISTED = 50
 
@@ -124,46 +126,68 @@ def code_changed(paths):
     return any(ci_scope.classify(path) != 'documentation' for path in paths if path != 'VERSION')
 
 
-def action_steps(folder=WORKFLOWS_DIR):
-    """The names of the workflows' steps that run an action (a uses: step
-    with its own name): a failure there is the action's, not the project's."""
+def workflow_steps(path):
+    """The steps of a workflow or action file, as dicts of their top-level
+    keys, read by indentation (no YAML library on the runner's Python)."""
+    steps, step, indent = [], None, 0
+
+    def value(text):
+        return re.sub(r'\s+#\s.*$', '', text).strip().strip('\'"')
+
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        depth = len(line) - len(line.lstrip())
+        start = re.match(r'^(\s*)- ([\w-]+): ?(.*)$', line)
+        if start:
+            step, indent = {start[2]: value(start[3])}, len(start[1])
+            steps.append(step)
+            continue
+        key = re.match(r'^\s*([\w-]+): ?(.*)$', line)
+        if step is not None and depth == indent + 2 and key:
+            step[key[1]] = value(key[2])
+        elif depth <= indent:
+            step = None
+    return [step for step in steps if 'uses' in step or 'run' in step]
+
+
+def outside_steps(root=GITHUB_ROOT):
+    """The names GitHub gives the workflows' steps that run another party's
+    action, or a local action that only runs others' (no run: step), with
+    their Post steps: a failure there is not the project's."""
+    wrappers = {
+        f'./.github/actions/{path.parent.name}'
+        for path in sorted((root / 'actions').glob('*/action.yml'))
+        if all('run' not in step for step in workflow_steps(path))
+    }
     names = set()
-    for path in sorted(folder.glob('*.yml')):
-        name, indent = None, 0
-        for line in path.read_text(encoding='utf-8').splitlines():
-            step = re.match(r'^(\s*)- name: (.+?)\s*$', line)
-            if step:
-                name, indent = step[2].strip('\'"'), len(step[1])
-                continue
-            if name is None or not line.strip() or line.lstrip().startswith('#'):
-                continue
-            depth = len(line) - len(line.lstrip())
-            if depth <= indent:
-                name = None
-            elif depth == indent + 2 and line.lstrip().startswith('uses: '):
-                names.add(name)
-                name = None
+    for path in sorted((root / 'workflows').glob('*.yml')):
+        for step in workflow_steps(path):
+            uses = step.get('uses', '')
+            if uses and (not uses.startswith('./') or uses in wrappers):
+                name = step.get('name') or f'Run {uses}'
+                names |= {name, f'Post {name}'}
     return names
 
 
-def failed_outside(job, actions):
-    """Whether a failed job failed outside the project: cancelled, timed out,
-    lost its runner, or failed in GitHub's own step or an action's."""
+def failed_outside(api, repository, job, outside):
+    """Whether a failed job failed outside the project (see GITHUB_STEPS)."""
     if job.get('conclusion') in ('cancelled', 'timed_out'):
-        return True
+        notes = api(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+        return not any(TIME_LIMIT in (note.get('message') or '') for note in notes)
     failed = next((step for step in job.get('steps') or [] if step.get('conclusion') == 'failure'), None)
     if failed is None:
         return True
     name = failed.get('name', '')
-    return name in GITHUB_STEPS or name.startswith(OUTSIDE_PREFIXES) or name in actions
+    return name in GITHUB_STEPS or name in outside
 
 
-def no_verdict(api, repository, run, actions):
+def no_verdict(api, repository, run, outside):
     """Whether a finished workflow run that did not pass failed only outside
     the project, so it says nothing about the commit."""
-    if run.get('conclusion') in ('cancelled', 'timed_out', 'startup_failure', 'stale'):
+    if run.get('conclusion') in ('startup_failure', 'stale'):
         return True
-    return all(failed_outside(job, actions) for job in failed_jobs(api, repository, run))
+    return all(failed_outside(api, repository, job, outside) for job in failed_jobs(api, repository, run))
 
 
 def nightly_runs(api, repository):
@@ -456,8 +480,10 @@ def close(api, repository, issues, text):
 def run_again(api, repository, runs, waiting, deadline, clock):
     """Start again, up to RERUN_ROUNDS times, the failed jobs of each run
     that failed only outside the project, and wait for them. Returns the
-    runs and the names of those still without a verdict."""
-    actions = action_steps()
+    runs, the names of those still without a verdict, and a line for each
+    run started again."""
+    outside_names = outside_steps()
+    again_lines = []
 
     def outside():
         return [
@@ -465,7 +491,7 @@ def run_again(api, repository, runs, waiting, deadline, clock):
             for name, run in runs.items()
             if run.get('status') == 'completed'
             and run.get('conclusion') != 'success'
-            and no_verdict(api, repository, run, actions)
+            and no_verdict(api, repository, run, outside_names)
         ]
 
     for _ in range(RERUN_ROUNDS):
@@ -480,6 +506,10 @@ def run_again(api, repository, runs, waiting, deadline, clock):
                 )
                 continue
             print(f'::warning::{name} run {run["id"]} failed outside the project; starting its failed jobs again.')
+            again_lines.append(
+                f'- {name}: attempt {run.get("run_attempt", 1)} of [run {run["id"]}]({run.get("html_url", "")}) '
+                f'ended "{run.get("conclusion")}" outside the project; its failed jobs were started again.'
+            )
             again[name] = run
         if not again:
             break
@@ -487,7 +517,7 @@ def run_again(api, repository, runs, waiting, deadline, clock):
         attempts = {name: run.get('run_attempt', 1) for name, run in again.items()}
         started = {name: run['id'] for name, run in again.items()}
         runs.update(wait(api, repository, started, **{**waiting, 'limit_hours': hours}, after=attempts))
-    return runs, outside()
+    return runs, outside(), again_lines
 
 
 def run_nightly(api, repository, head, since, owner, *, nightly_url='', run_id='', **waiting):
@@ -517,9 +547,11 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', run_id='
         )
         print(f'::error::{text} Incident: {url}')
         return 1
-    runs = wait(api, repository, started, **waiting)
-    runs, unsettled = run_again(api, repository, runs, waiting, deadline, clock)
+    runs = wait(api, repository, started, **{**waiting, 'limit_hours': max(0.0, (deadline - clock()) / 3600)})
+    runs, unsettled, again = run_again(api, repository, runs, waiting, deadline, clock)
     passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
+    if again:
+        text += '\n\n### Started again\n\n' + '\n'.join(again)
     if unsettled:
         text += (
             '\n\nNo verdict: ' + ', '.join(sorted(unsettled)) + " failed only outside the project (GitHub's own "

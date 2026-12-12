@@ -83,7 +83,10 @@ checks the adapter test's log after an abort and a kill, and
 A test that fails on one run and passes on the next has a cause, usually a
 race or a time limit that a busy runner exceeds; find and fix it rather than
 re-running until green. CI does not repeat failed tests automatically, as
-that would hide real races like the Audio Unit's lost stop. For a
+that would hide real races like the Audio Unit's lost stop; the overnight
+CI starts a job again only when it failed outside the project, never after
+a failed step of the project's or a time limit
+([overnight full CI](#overnight-full-ci)). For a
 recognised flake, a failure signature that an open TODO item or an upstream
 issue already names as unfixed, the failed job may be re-run once, on the
 current commit; if the signature differs or the failure recurs, investigate
@@ -580,16 +583,22 @@ does not, so the next night tests. A night started by hand
 counts too.
 
 A workflow that failed for reasons outside the project has no verdict
-(jrp, 12 December 2026). That is a failed job that was cancelled, timed
-out, lost its runner (no step failed), or failed in a step that is
-GitHub's (setting up or completing the job, a `Post` step) or an action's
-(checkout, a cache, an artifact upload, a download through one of the
-`.github/actions`): every step written as `uses:`. A failure in a step the
-project runs itself, a build, test or check, is a verdict, even when the
-same run also failed outside the project. The night starts the failed jobs
-of a workflow with no verdict again, twice at most; if it still has none,
-the incident says so and the night records no "Nightly tested" notice, so
-the next night tests that commit again, with or without a new commit. The workflow still starts on its schedule, as a
+(jrp, 12 December 2026). That is a failed job that GitHub cancelled with
+an error of its own ("GitHub Actions has encountered an internal error",
+the note on all 39 cancelled jobs found in recent failed runs on
+12 December 2026), that lost its runner (no step failed), or
+that failed in GitHub's own step (setting up or completing the job) or in
+another party's action: a `uses:` step such as checkout, an artifact
+upload or a cache, its `Post` step, or the local compiler-cache action,
+which only runs another's. A failure in a step the project runs, its local
+actions with steps of their own included, is a verdict, even when the same
+run also failed outside the project; so is a job stopped at its time limit,
+as a hang is the project's to fix. A package or SDK download that fails
+inside a project step therefore counts as a verdict too. The night starts
+the failed jobs of a workflow with no verdict again, twice at most, and
+the incident lists each such attempt; if it still has none, the incident
+says so and the night records no "Nightly tested" notice, so the next night
+tests that commit again, with or without a new commit. The workflow still starts on its schedule, as a
 schedule cannot depend on a commit, and stops once it has decided, on one
 Linux runner. After a commit, only documentation since the last full pass skips
 the night, unless an incident is open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))

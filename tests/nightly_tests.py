@@ -47,6 +47,7 @@ class GitHub:
         self.comments = {}  # Issue number: its comments.
         self.reruns = {}  # Workflow run id: (conclusion, jobs) for each attempt started again.
         self.stale = {}  # Workflow run id: its next attempt, shown after one more poll.
+        self.job_notes = {}  # Job id: the messages of its annotations.
 
     def __call__(self, path, body=None, method=None):
         if body is not None:
@@ -62,6 +63,8 @@ class GitHub:
         if path == f'/repos/{REPOSITORY}/commits/main':
             return {'sha': self.main}
         match = re.fullmatch(rf'/repos/{REPOSITORY}/check-runs/(\d+)/annotations\?per_page=100', path)
+        if match and int(match[1]) in self.job_notes:
+            return [{'title': '', 'message': message} for message in self.job_notes[int(match[1])]]
         if match:
             number = int(match[1]) // 10
             notes = [{'title': 'Something else', 'message': 'x'}]
@@ -443,12 +446,22 @@ class NoNewCommit(unittest.TestCase):
                 self.assertIn('started 3 days', self.github.issues[0]['body'])
 
 
-def job(step, conclusion='failure'):
+GITHUB_ERROR = 'GitHub Actions has encountered an internal error when running your job.'
+TIMED_OUT = 'The job running on runner GitHub Actions 12 has exceeded the maximum execution time of 45 minutes.'
+
+
+def job(step, conclusion='failure', number=1):
     """A failed job whose first failed step is step (None: no step failed)."""
     steps = [{'name': 'Set up job', 'conclusion': 'success'}]
     if step:
-        steps.append({'name': step, 'conclusion': 'failure'})
-    return {'name': 'linux', 'conclusion': conclusion, 'html_url': 'https://example.invalid/job', 'steps': steps}
+        steps.append({'name': step, 'conclusion': 'failure' if conclusion == 'failure' else conclusion})
+    return {
+        'id': number,
+        'name': 'linux',
+        'conclusion': conclusion,
+        'html_url': 'https://example.invalid/job',
+        'steps': steps,
+    }
 
 
 class OutsideTheProject(unittest.TestCase):
@@ -494,32 +507,66 @@ class OutsideTheProject(unittest.TestCase):
     def reran(self):
         return [path for _, path, _ in self.github.sent if path.endswith('/rerun-failed-jobs')]
 
-    def test_the_action_steps_come_from_the_workflows(self):
-        actions = nightly.action_steps()
-        self.assertTrue({'Compiler cache', 'Keep test evidence', 'Newest VST3 SDK'} <= actions)
-        self.assertNotIn('Decide whether main changed since the last full pass', actions)
-        self.assertNotIn(nightly.TESTING_STEP, actions)
+    def test_the_outside_steps_come_from_the_workflows(self):
+        outside = nightly.outside_steps()
+        # Others' actions, by name or as GitHub names an unnamed one (the
+        # pinned ref without its comment), with their Post steps; and the
+        # local compiler-cache action, which only runs another's.
+        for name in (
+            'Run actions/checkout@v7',
+            'Post Run actions/checkout@v7',
+            'Run actions/upload-artifact@v7',
+            'Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+            'Cache pre-commit environments',
+            'Compiler cache',
+            'Post Compiler cache',
+        ):
+            self.assertIn(name, outside)
+        # The project's own steps, and local actions with steps of their own.
+        for name in (
+            nightly.TESTING_STEP,
+            'Decide whether main changed since the last full pass',
+            'Keep test evidence',
+            'Newest pluginval release',
+            'Newest VST3 SDK',
+            'Run ./.github/actions/newest-compiler',
+        ):
+            self.assertNotIn(name, outside)
 
     def test_which_failures_are_outside_the_project(self):
-        actions = {'Compiler cache'}
-        for failure, outside in (
+        self.github.job_notes = {2: [GITHUB_ERROR], 3: [TIMED_OUT], 4: []}
+        outside = {'Run actions/checkout@v7', 'Post Run actions/checkout@v7', 'Compiler cache'}
+        for failure, expected in (
             (job('Test'), False),
             (job('Build the VST3 plug-in'), False),
+            (job('Run ./.github/actions/newest-compiler'), False),
             (job('Set up job'), True),
             (job('Run actions/checkout@v7'), True),
-            (job('Run ./.github/actions/newest-compiler'), True),
             (job('Post Run actions/checkout@v7'), True),
             (job('Compiler cache'), True),
             (job(None), True),
-            (job('Test', conclusion='cancelled'), True),
+            (job('Test', conclusion='cancelled', number=2), True),
+            (job('Test', conclusion='cancelled', number=4), True),
+            # A job stopped at its time limit is the project's verdict.
+            (job('Test', conclusion='cancelled', number=3), False),
+            (job('Test', conclusion='timed_out', number=3), False),
         ):
-            with self.subTest(step=failure['steps'][-1]['name'], conclusion=failure['conclusion']):
-                self.assertEqual(nightly.failed_outside(failure, actions), outside)
+            with self.subTest(step=failure['steps'][-1]['name'], conclusion=failure['conclusion'], job=failure['id']):
+                self.assertEqual(nightly.failed_outside(self.github, REPOSITORY, failure, outside), expected)
 
     def test_a_project_failure_is_a_verdict(self):
         self.assertEqual(self.night(('failure', [job('Test')])), 1)
         self.assertEqual(self.reran(), [])
         self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
+        # So is a job stopped at its time limit, and a run cancelled with one
+        # job failed in a project step.
+        for first in (('failure', [job('Test', 'cancelled', 3)]), ('cancelled', [job('Test'), job(None)])):
+            with self.subTest(first=first[0]):
+                self.github = GitHub()
+                self.github.job_notes = {3: [TIMED_OUT]}
+                self.assertEqual(self.night(first), 1)
+                self.assertEqual(self.reran(), [])
+                self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
         # One project failure among failures outside it is a verdict too.
         self.github = GitHub()
         self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7'), job('Test')])), 1)
@@ -528,11 +575,15 @@ class OutsideTheProject(unittest.TestCase):
     def test_started_again_until_it_passes(self):
         self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7')]), [('success', [])]), 0)
         self.assertEqual(len(self.reran()), 1)
+        # The report says what was started again.
+        self.assertIn('### Started again', self.printed())
+        self.assertIn('- vst3: attempt 1 of [run', self.printed())
         self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{HEAD}', self.printed())
         self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
 
     def test_started_again_until_a_project_failure(self):
-        outside = ('cancelled', [job('Test', conclusion='cancelled')])
+        self.github.job_notes = {7: [GITHUB_ERROR]}
+        outside = ('cancelled', [job('Test', conclusion='cancelled', number=7)])
         self.assertEqual(self.night(outside, [('failure', [job('Test')])]), 1)
         self.assertEqual(len(self.reran()), 1)
         self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
