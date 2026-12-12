@@ -122,6 +122,11 @@ def made_here():
         # Quotes and backslashes in names are escaped.
         out = config(['mono.cfg', '--name', 'My "room" \\ PC'], cwd=d)
         assert value(out, 'node.description') == '"My \\"room\\" \\\\ PC"', out
+        # A newline in a name cannot end a comment line and start configuration.
+        out = config(['mono.cfg', '--name', 'Room\ncontext.modules = [ ]'], cwd=d)
+        assert not any(line.lstrip().startswith('context.modules = [ ]') for line in out.splitlines()), out
+        assert '# and choose Room?context.modules = [ ] as the output.' in out, out
+        assert value(out, 'node.description') == '"Room\\ncontext.modules = [ ]"', out
         # Three outputs: no LV2 layout plays them.
         three = '48000 1 3 0\n0\n0 0 0\n' + ''.join(f'ir.wav\n0\n0\n{i}\n' for i in range(3))
         (d / 'three.cfg').write_text(three, encoding='utf-8')
@@ -144,6 +149,9 @@ def usage():
         ['--pipewire-config', cfg, '--inspect', cfg],
         ['--pipewire-config', cfg, '--name', ''],
         ['--pipewire-config', '-'],
+        # The plug-in reads a headerless filter as f32le whatever is given.
+        ['--pipewire-config', cfg, '--raw-filter-format', 's16le'],
+        ['--pipewire-config', cfg, '--warnings-as-errors'],
     ):
         out, err = call(args, 2)
         assert not out and 'error' in err, (args, err)

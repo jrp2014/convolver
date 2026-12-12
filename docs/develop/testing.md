@@ -262,7 +262,8 @@ cases.
 - `native.pipewire_config`: `--pipewire-config` prints a balanced PipeWire
   filter-chain configuration naming the absolute filter path, the LV2 layout
   that plays it (a mono filter on 2→2) and its speaker positions (the
-  `.cfg`'s mask, else PipeWire's for the count), escapes names, and refuses
+  `.cfg`'s mask, else the WAVE order for the count), escapes names, keeps a
+  newline in a name inside its comment line, and refuses
   a filter with no layout, another rate, a missing file and options that do
   not apply, writing nothing.
 - `native.compare_cli`: `--compare` matches the CLI's float and dithered

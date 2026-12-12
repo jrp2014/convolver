@@ -57,8 +57,11 @@ set in a terminal.
 
    ```sh
    mkdir -p ~/.config/pipewire/pipewire.conf.d
-   convolver --pipewire-config ~/room/room.cfg --name "Room correction" > ~/.config/pipewire/pipewire.conf.d/convolver-room.conf
+   convolver --pipewire-config ~/room/room.cfg --name "Room correction" > /tmp/convolver-room.conf && mv /tmp/convolver-room.conf ~/.config/pipewire/pipewire.conf.d/convolver-room.conf
    ```
+
+   The file is moved into place only when the command succeeds, so
+   running it again for a new filter never empties a working file.
 
    It checks that the filter plays at 48 kHz, PipeWire's usual rate (give
    `--sample-rate` for another), and chooses the plug-in whose channel
@@ -72,8 +75,9 @@ set in a terminal.
    `pw-cli ls Node` or `wpctl inspect <id>` shows.
 
    The outputs are labelled with the `.cfg`'s speakers when it names them,
-   otherwise with PipeWire's usual order for their count (for six,
-   `FL FR FC LFE RL RR`); the file's first lines list which output gets
+   otherwise in the WAVE order for their count, which sound cards' surround
+   profiles also use (for six, `FL FR FC LFE RL RR`; PipeWire's own 5.1 has
+   `SL SR` instead of `RL RR`); the file's first lines list which output gets
    which label. PipeWire connects them to the device's channels of the same
    name, so check that order against your wiring for a crossover.
 

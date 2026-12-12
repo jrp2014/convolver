@@ -211,8 +211,9 @@ The runs on 12 December 2026 used Ubuntu 24.04 x86-64 in a cloud session,
 with no sound card: `jackd` 1.9.21 with its dummy driver at 48 kHz and 1024
 frames, and Xvfb for the window. The console runs of Jalv 1.6.8 used the
 published 1.2.19 Linux package; the window and the other hosts used Release
-source builds of the LV2 bundle (FFTW backend) from `main` at `e4be6ce` and
-from the branch that recorded these results. Jalv 1.8.2 and
+source builds of the LV2 bundle (FFTW backend) from `main` at `e4be6ce` and,
+for Carla and PipeWire 1.6.11, from `f2d5e4f` and `b67f7f4` on the branch
+that added these results (PR #641). Jalv 1.8.2 and
 1.10.0 were built from their GitLab sources. A small JACK client played each
 first-use example's `input.wav` into the plug-in's inputs and recorded its
 outputs from the same cycle, and the recording was compared with

@@ -11,7 +11,9 @@
   in its project folder, could not load a `.cfg` with relative IR names.
   Absolute names are unchanged, and a file only beside the link is never
   used: the error names both folders. Auto-Reload While Window Is Open also
-  reloads when the link is pointed at another file. See
+  reloads when a link to the `.cfg`, list or IR is pointed at another file,
+  and `--inspect --profile portable-paths` checks names beside the real
+  file. See
   [paths and configuration lists](../docs/use/configuration.md#paths-and-configuration-lists).
 
 ## Done

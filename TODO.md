@@ -223,8 +223,7 @@ Media Foundation items are parked by owner decision instead.
   changes, and a refused filter explained. Today Jalv hosting the LV2
   plug-in does this, short of the latency
   ([Jalv and Carla](docs/develop/host-testing.md#jalv-and-carla)). Control
-  from other programs belongs to the runtime-control item on the edges
-  list (pull request #639), not to a socket of its own. **Done when** a
+  from other programs belongs to EDGE-21, not to a socket of its own. **Done when** a
   render through `jackd`'s dummy driver matches the command-line tool
   within 1e-5 in CI, and JACK reports the latency. Needs jrp's decision on
   the program and its packaging, which HOST-21 shares.

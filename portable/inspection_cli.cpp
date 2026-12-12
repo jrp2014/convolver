@@ -606,7 +606,8 @@ void check_report_utf8(InspectionReport& r) {
 constexpr std::array<std::string_view, 18> pipewire_speakers{
     "FL", "FR", "FC", "LFE", "RL",  "RR",  "FLC", "FRC", "RC",
     "SL", "SR", "TC", "TFL", "TFC", "TFR", "TRL", "TRC", "TRR"};
-// PipeWire's usual positions for a count, where no speaker mask names them.
+// Positions for a count where no speaker mask names them: the WAVE order,
+// which ALSA's surround profiles also name (for six, FL FR FC LFE RL RR).
 std::vector<std::string> default_positions(std::size_t count) {
     switch (count) {
     case 1:
@@ -643,13 +644,50 @@ std::string joined(const std::vector<std::string>& names) {
         text += (text.empty() ? "" : " ") + name;
     return text;
 }
-// A quoted SPA JSON string.
+// Text for a # comment line: a control character (a newline in --name,
+// say) would end the comment and start configuration, so it becomes '?'.
+std::string comment_text(std::string text) {
+    for (auto& c : text)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+            c = '?';
+    return text;
+}
+// A quoted SPA JSON string, escaped as PipeWire's spa_json_encode_string()
+// does, so a control character cannot end the string or the line.
 std::string spa_string(std::string_view text) {
+    static constexpr std::string_view hex = "0123456789abcdef";
     std::string out = "\"";
     for (const char c : text) {
-        if (c == '"' || c == '\\')
+        const auto byte = static_cast<unsigned char>(c);
+        switch (c) {
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '"':
+        case '\\':
             out += '\\';
-        out += c;
+            out += c;
+            break;
+        default:
+            if (byte < 0x20) {
+                out += "\\u00";
+                out += hex[byte >> 4];
+                out += hex[byte & 0xf];
+            } else
+                out += c;
+        }
     }
     return out + '"';
 }
@@ -704,14 +742,14 @@ std::string pipewire_text(const std::filesystem::path& path, const identity::Lay
     std::string out;
     out += "# Convolver as a PipeWire sound device (written by convolver --pipewire-config).\n";
     out += "# Needs PipeWire 1.6.2 or later with its LV2 support, and Convolver's LV2\n";
-    out += "# bundle in ~/.lv2. Filter: " + utf8_generic_string(path) + "\n";
+    out += "# bundle in ~/.lv2. Filter: " + comment_text(utf8_generic_string(path)) + "\n";
     out += "# Outputs in the filter's order:";
     for (std::size_t i = 0; i < outputs; ++i)
         out += " " + std::to_string(i + 1) + "=" + playback[i];
     out += "\n# Save in ~/.config/pipewire/pipewire.conf.d/ with a name ending .conf, then run\n";
     out += "#   systemctl --user restart pipewire\n";
-    out += "# and choose " + request.description + " as the output.\n";
-    out += "# See docs/use/pipewire.md.\n";
+    out += "# and choose " + comment_text(request.description) + " as the output.\n";
+    out += "# See https://jrp2014.github.io/convolver/pipewire/\n";
     out += "context.modules = [\n";
     out += "  { name = libpipewire-module-filter-chain\n";
     out += "    flags = [ nofail ]\n";
@@ -843,6 +881,7 @@ int run_inspection(int argc, char** argv) {
     InspectionOptions options;
     std::filesystem::path path;
     bool validate = false, json = false, warnings_as_errors = false, mode = false;
+    bool raw_format = false;
     bool pipewire = false;
     PipeWireRequest request;
     bool named = false;
@@ -897,6 +936,7 @@ int run_inspection(int argc, char** argv) {
                                 " (use s16le, s24le, s32le, f32le or f64le, or the same with "
                                 "be for big-endian)");
                 options.raw_filter_encoding = *parsed;
+                raw_format = true;
             } else if (option == "--profile") {
                 const auto name = value();
                 if (name == "convolver")
@@ -919,10 +959,14 @@ int run_inspection(int argc, char** argv) {
                         "a .cfg or a configuration list");
         if (!pipewire && (named || !request.target.empty()))
             throw Usage("--name and --target are for --pipewire-config");
-        if (pipewire && (json || options.all_configurations || options.syntax_only ||
-                         options.latency_frames || options.profile != InspectionProfile::convolver))
+        if (pipewire &&
+            (json || options.all_configurations || options.syntax_only || options.latency_frames ||
+             warnings_as_errors || options.profile != InspectionProfile::convolver))
             throw Usage("--pipewire-config takes only --name, --target, --sample-rate, "
-                        "--input-channels, --output-channels and --raw-filter-format");
+                        "--input-channels and --output-channels");
+        if (pipewire && raw_format)
+            throw Usage("--pipewire-config takes no --raw-filter-format: the LV2 plug-in "
+                        "always reads a headerless .pcm or .raw filter as f32le");
         if (pipewire && named && request.description.empty())
             throw Usage("--name needs a name for the device");
         if (pipewire && is_stream(path))

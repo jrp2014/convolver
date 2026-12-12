@@ -224,7 +224,7 @@ Advice not_utf8_advice(const std::filesystem::path& owner, const std::string& na
 }
 } // namespace
 
-static std::filesystem::path real_owner(const std::filesystem::path& owner) {
+std::filesystem::path real_owner(const std::filesystem::path& owner) {
     // CFG-5 (jrp, 12 December 2026): names in a configuration or list
     // reached through a link (Carla hands plug-ins one, as LV2 state allows)
     // resolve beside the file itself, as opening it directly would, at every
@@ -238,6 +238,18 @@ static std::filesystem::path real_owner(const std::filesystem::path& owner) {
     if (ec || !std::filesystem::is_regular_file(real, ec))
         return owner;
     return real;
+}
+
+// A path that is a link to a file (real_owner() follows it), absolute, for
+// Auto-Reload to watch beside the file it leads to; nothing for any other.
+static std::optional<std::filesystem::path> named_link(const std::filesystem::path& path) {
+    if (real_owner(path) == path)
+        return std::nullopt;
+    std::error_code ec;
+    auto named = std::filesystem::absolute(path, ec).lexically_normal();
+    if (ec)
+        return std::nullopt;
+    return named;
 }
 
 std::filesystem::path resolve_reference(const std::filesystem::path& named_owner,
@@ -1067,12 +1079,9 @@ bool Resolver::visit(const std::filesystem::path& path) {
     // CFG-5: a file reached through a link resolves its names beside the
     // file itself (resolve_reference()); the link is watched too
     // (Auto-Reload), so pointing it at another file reloads the filter.
-    std::error_code real_error;
-    if (std::filesystem::is_regular_file(resolved, real_error)) {
-        std::error_code named_error;
-        auto named = std::filesystem::absolute(path, named_error).lexically_normal();
-        if (!named_error && named != resolved)
-            sources_.push_back(std::move(named));
+    if (auto link = named_link(path)) {
+        sources_.push_back(*link);
+        chosen_sources_.push_back(std::move(*link));
     }
     if (!active_.insert(resolved).second)
         throw ConfigurationError(
@@ -1140,8 +1149,14 @@ bool Resolver::visit(const std::filesystem::path& path) {
         const std::function<void()> choose = [&] {
             if (resolved)
                 return;
-            for (std::size_t k = 0; k < named_at.size(); ++k)
+            // CFG-5: an IR named through a link is watched as the link too.
+            std::vector<std::filesystem::path> links;
+            for (std::size_t k = 0; k < named_at.size(); ++k) {
+                if (auto link = named_link(sources_[irs + k]))
+                    links.push_back(std::move(*link));
                 sources_[irs + k] = canonical(sources_[irs + k], named_at[k]);
+            }
+            sources_.insert(sources_.end(), links.begin(), links.end());
             resolved = true;
         };
         if (!visitor_({path, chain_, &doc, nullptr, &choose})) {

@@ -151,6 +151,10 @@ std::string read_configuration_text(const std::filesystem::path&, bool stop_at_b
 // "not-utf8" only when no file has that name.
 // file_exists replaces the filesystem check used for that suggestion.
 using FileExists = std::function<bool(const std::filesystem::path&)>;
+// CFG-5: the file a configuration, list or IR named by `owner` really is:
+// the file a link leads to, so names in it resolve beside that file;
+// `owner` itself when it is not a link to a file that is there.
+std::filesystem::path real_owner(const std::filesystem::path& owner);
 std::filesystem::path resolve_reference(const std::filesystem::path& owner, const ParsedReference&,
                                         const FileExists& = {});
 
