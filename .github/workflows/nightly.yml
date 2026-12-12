@@ -35,6 +35,8 @@ jobs:
       contents: read
       actions: write
       issues: write
+      # The annotations that record the commit of each full pass.
+      checks: read
     steps:
       - uses: actions/checkout@v7
         with:

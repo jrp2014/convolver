@@ -90,8 +90,7 @@ jobs:
       - name: lilv and lv2 packages
         run: |
           read -ra packages <<< "$LV2_PACKAGES"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${packages[@]}" \
+          scripts/apt_install.sh --no-install-recommends "${packages[@]}" \
             meson ninja-build pkg-config libelf-dev libsndfile1-dev xvfb libasound2t64
           lv2info --version
           python scripts/release/resolve.py packages "${packages[@]}"
@@ -251,8 +250,7 @@ jobs:
       - name: Ardour, lilv and lv2 packages
         run: |
           read -ra packages <<< "$LV2_PACKAGES"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${packages[@]}" ardour \
+          scripts/apt_install.sh --no-install-recommends "${packages[@]}" ardour \
             ninja-build pkg-config libsndfile1-dev
           python scripts/release/resolve.py packages ardour "${packages[@]}"
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
@@ -319,8 +317,7 @@ jobs:
       - name: lilv and lv2 packages
         run: |
           read -ra packages <<< "$LV2_PACKAGES"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "${packages[@]}" \
+          scripts/apt_install.sh --no-install-recommends "${packages[@]}" \
             meson ninja-build pkg-config libelf-dev libsndfile1-dev
           lv2info --version
           python scripts/release/resolve.py packages "${packages[@]}"
@@ -389,8 +386,7 @@ jobs:
         id: tools
         continue-on-error: true
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends meson ninja-build pkg-config libsndfile1-dev
+          scripts/apt_install.sh --no-install-recommends meson ninja-build pkg-config libsndfile1-dev
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - if: steps.tools.outcome == 'success'
         uses: ./.github/actions/newest-compiler

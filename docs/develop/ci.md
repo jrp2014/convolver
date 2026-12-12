@@ -563,9 +563,13 @@ last night that passed in full, the overnight workflow
 ([`nightly.yml`](../../.github/workflows/nightly.yml), CI-98) starts every
 workflow that builds (native, VST3, LV2, Audio Unit, fuzz and the
 candidates) by hand on `main`, so each runs in full on every platform with
-nothing carried forward or scoped, and waits for them. It runs on the
-commit `main` was at; if a merge lands while the workflows start, the
-report names the commit each one tested. Only documentation since the last
+nothing carried forward or scoped, and waits for them. A night is a full
+pass only when every workflow passed on one commit, which the run records
+as a notice titled "Nightly full pass" for later nights to compare with
+(jrp, 12 December 2026). When `main` moves while the workflows start, those
+testing the older commit are cancelled and started again on the newer one,
+twice at most; if they still differ, the night records no pass and closes
+no incident, so the next night runs again. Only documentation since the last
 full pass, or `main` unchanged, skips the night, unless an incident is
 open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
@@ -578,7 +582,7 @@ The arrangements are jrp's (11 December 2026):
 | Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
 | Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
 | Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
-| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening an incident and no later night passed in full; its own run fails when it opens one |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening or adding to an incident and no later night passed in full; a failure added to the incident already open raises none; its own run fails when it opens one |
 | Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
 | Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night runs |
 
@@ -709,6 +713,16 @@ command; fallback archives are still
 checked by vcpkg's ABI matching before reuse. Only dependency archives are cached,
 not installed trees, Convolver builds or test results. Dependency installation,
 lint and every build/test step run even on a cache hit.
+
+Ubuntu packages are installed with
+[`apt_install.sh`](../../scripts/apt_install.sh) (CI-99), which fetches them
+before installing and gives the runner's first mirror four minutes: on
+8 December 2026 an Ardour job spent 27 min 53 s fetching 80.9 MB from it, a
+download that usually takes seconds (of about 990 install steps from 7 to
+11 December, four took over five minutes). When the time runs out or apt
+fails, the script drops that mirror from the runner's list
+(`/etc/apt/apt-mirrors.txt`) and tries again; the third try has no limit of
+its own. Each switch leaves a warning in the job's annotations.
 
 To verify caching, compare two successful runs of the same workflow revision:
 the first should save a cache and the next should restore it. For vcpkg, also check

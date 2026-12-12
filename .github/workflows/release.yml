@@ -180,8 +180,7 @@ jobs:
       - name: lilv for the LV2 tests
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config liblilv-dev
+          scripts/apt_install.sh --no-install-recommends pkg-config liblilv-dev
           python scripts/release/resolve.py packages liblilv-dev liblilv-0-0
       - name: Fetch the newest installer compiler
         id: nsis
@@ -406,8 +405,7 @@ jobs:
           path: build/assets
       - name: Run the Linux package without AVX2
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-user
+          scripts/apt_install.sh --no-install-recommends qemu-user
           python scripts/release/resolve.py packages qemu-user
           python tests/release/without_avx2.py --archive "build/assets/Convolver-$(cat VERSION)-linux-x86_64.zip"
 

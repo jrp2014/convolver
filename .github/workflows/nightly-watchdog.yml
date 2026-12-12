@@ -34,6 +34,8 @@ jobs:
       contents: read
       actions: read
       issues: write
+      # The annotations that record the commit of each full pass.
+      checks: read
     steps:
       - uses: actions/checkout@v7
       - name: Check that the overnight run started and finished

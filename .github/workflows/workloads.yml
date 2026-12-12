@@ -58,7 +58,7 @@ jobs:
           python-version: '3.x'
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsndfile1-dev
+        run: scripts/apt_install.sh libsndfile1-dev
       - name: macOS dependencies
         if: runner.os == 'macOS'
         run: brew install libsndfile
@@ -153,7 +153,7 @@ jobs:
           python-version: '3.x'
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libsndfile1-dev
+        run: scripts/apt_install.sh libsndfile1-dev
       - uses: ./.github/actions/newest-compiler
         if: runner.os == 'Linux'
         with:

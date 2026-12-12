@@ -286,6 +286,9 @@ RECORD_CHECKS = (
     # workflows run the script, and lint's pre-commit its tests.
     'scripts/nightly.py',
     'tests/nightly_tests.py',
+    # The test of the workflows' package installer (CI-99); the script
+    # itself counts as code, as every workflow that builds runs it.
+    'tests/apt_install_tests.py',
     # Selene's settings for the Ardour scripts (CI-93): only Lint reads them.
     'tests/plugins/ardour.yml',
     'tests/plugins/selene.toml',
@@ -352,6 +355,7 @@ CANDIDATES = (
     'plugins/vst3/moduleinfo_reader.cpp',
     'tests/vst3/moduleinfo_fixture.py',
     '.gitattributes',  # git archive writes the source archive with it.
+    'scripts/apt_install.sh',  # Installs the Linux candidate's packages (CI-99).
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).
     'portable/third_party/',  # Shipped dependencies and their records.
 )
@@ -365,6 +369,7 @@ FUZZED = (
     'tests/fuzz/',  # Harnesses, seeds, regression inputs and the scheduler's tests.
     'scripts/fuzz_campaigns.sh',  # Runs the campaigns.
     'scripts/ci_scope.py',  # The workflow checks its sources with it.
+    'scripts/apt_install.sh',  # Installs its packages (CI-99).
     '.github/actions/use-every-cpu/',  # The workflow uses it.
     '.github/actions/newest-compiler/',  # Chooses the Clang that builds them (CI-43).
     # Build options, compiler flags and the FFTW and libsndfile lookups.

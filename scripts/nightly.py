@@ -22,8 +22,12 @@ Subcommands, each run by a workflow with the run's token:
 - watch: the watchdog (its own workflow, on a schedule and on every push to
   main). It opens an incident when the newest scheduled nightly run is
   missing or older than MISSING_HOURS, when one has run for longer than
-  STUCK_HOURS, or when one failed without opening an incident and no newer
-  night has passed in full; it fails only when it opens one.
+  STUCK_HOURS, or when one failed without opening or adding to an incident
+  and no newer night has passed in full; it fails only when it opens one.
+
+A night is a full pass only when every workflow passed on one commit: when
+main moves while they start, those that test the older commit are started
+again on the newer one; if they still differ, the night passes nothing.
 
 An incident is an open issue whose body holds MARKER; KIND_FAILED and
 KIND_MISSING tell the two apart. See docs/develop/ci.md#overnight-full-ci.
@@ -31,6 +35,7 @@ KIND_MISSING tell the two apart. See docs/develop/ci.md#overnight-full-ci.
 
 import argparse
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -43,9 +48,15 @@ import ci_scope
 from helpers import github, step_outputs
 
 NIGHTLY = 'nightly.yml'
-# The nightly workflow's step that runs every workflow; a run whose step
-# passed is a full pass, and later nights compare main with its commit.
+# The nightly workflow's step that runs every workflow. A night is a full
+# pass only when that step passed and recorded, as a notice titled
+# FULL_RUN_NOTICE, the one commit every workflow tested; later nights compare
+# main with that commit.
 TESTING_STEP = 'Nightly: every workflow in full on main'
+FULL_RUN_NOTICE = 'Nightly full pass'
+# Times the workflows that tested an older commit than the others are
+# started again when main moves while they start.
+REALIGN_ROUNDS = 2
 MARKER = '<!-- nightly-ci -->'
 KIND_FAILED = '<!-- nightly-ci: failed -->'
 KIND_MISSING = '<!-- nightly-ci: missing -->'
@@ -91,22 +102,28 @@ def nightly_runs(api, repository):
     return api(f'/repos/{repository}/actions/workflows/{NIGHTLY}/runs?{query}')['workflow_runs']
 
 
-def tested(api, repository, run):
-    """How a nightly run's testing step ended: 'success', 'failure',
-    'skipped' (nothing to test), or None when it has not run."""
+def full_pass_commit(api, repository, run):
+    """The commit a nightly run passed in full on: the FULL_RUN_NOTICE notice of
+    the job whose testing step passed, or None. A night whose workflows
+    tested different commits records none (jrp, 12 December 2026)."""
     jobs = api(f'/repos/{repository}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100')['jobs']
     for job in jobs:
         for step in job.get('steps') or []:
-            if step.get('name') == TESTING_STEP:
-                return step.get('conclusion')
+            if step.get('name') == TESTING_STEP and step.get('conclusion') == 'success':
+                notes = api(f'/repos/{repository}/check-runs/{job["id"]}/annotations?per_page=100')
+                found = (note.get('message', '').strip() for note in notes if note.get('title') == FULL_RUN_NOTICE)
+                return next((commit for commit in found if re.fullmatch(r'[0-9a-f]{40}', commit)), None)
     return None
 
 
 def last_full_pass(api, repository, runs):
-    """The newest nightly run whose testing step passed, or None."""
+    """The newest completed nightly run that passed in full, as (run, the
+    commit it tested), or None."""
     for run in runs:
-        if run.get('status') == 'completed' and tested(api, repository, run) == 'success':
-            return run
+        if run.get('status') == 'completed':
+            commit = full_pass_commit(api, repository, run)
+            if commit:
+                return run, commit
     return None
 
 
@@ -126,20 +143,20 @@ def incidents(api, repository, kind=None):
 def decide(api, repository, head):
     """Whether tonight tests main at head: (run, why, the commit of the last
     full pass or None)."""
-    if incidents(api, repository):
-        last = last_full_pass(api, repository, nightly_runs(api, repository))
-        return True, 'an overnight CI incident is open; a full pass closes it', last and last['head_sha']
     last = last_full_pass(api, repository, nightly_runs(api, repository))
+    if incidents(api, repository):
+        return True, 'an overnight CI incident is open; a full pass closes it', last and last[1]
     if last is None:
         return True, 'no earlier night passed in full', None
-    if last['head_sha'] == head:
-        return False, f'main is still at {head[:12]}, which passed in full in run {last["id"]}', last['head_sha']
-    paths = changed_paths(api, repository, last['head_sha'], head)
+    run, commit = last
+    if commit == head:
+        return False, f'main is still at {head[:12]}, which passed in full in run {run["id"]}', commit
+    paths = changed_paths(api, repository, commit, head)
     if paths is None:
-        return True, f'the changes since {last["head_sha"][:12]} cannot be listed', last['head_sha']
+        return True, f'the changes since {commit[:12]} cannot be listed', commit
     if code_changed(paths):
-        return True, f'code or tests changed on main since {last["head_sha"][:12]}', last['head_sha']
-    return False, f'only documentation changed on main since {last["head_sha"][:12]}', last['head_sha']
+        return True, f'code or tests changed on main since {commit[:12]}', commit
+    return False, f'only documentation changed on main since {commit[:12]}', commit
 
 
 def dispatch(api, repository, workflows=ci_scope.WORKFLOWS):
@@ -155,6 +172,34 @@ def dispatch(api, repository, workflows=ci_scope.WORKFLOWS):
             raise RuntimeError(f'GitHub started {name}.yml but did not say which run it is: {answer!r}')
         started[name] = run
     return started
+
+
+def realign(api, repository, started):
+    """Start again, on main as it is now, the workflows whose runs test an
+    older commit than main's when main moved while they started, cancelling
+    those runs; up to REALIGN_ROUNDS times. Returns the runs by name and the
+    one commit they all test, or None when they still differ."""
+    for round_number in range(REALIGN_ROUNDS + 1):
+        try:
+            commits = {
+                name: api(f'/repos/{repository}/actions/runs/{number}')['head_sha'] for name, number in started.items()
+            }
+        except (OSError, KeyError, ValueError) as error:
+            # The runs go on and are reported; the night just cannot count as a full pass.
+            print(f'::warning::Could not read which commit each run tests ({error}).')
+            return started, None
+        if len(set(commits.values())) == 1:
+            return started, next(iter(commits.values()))
+        if round_number == REALIGN_ROUNDS:
+            break
+        newest = api(f'/repos/{repository}/commits/main')['sha']
+        stale = [name for name, commit in commits.items() if commit != newest]
+        listed = ', '.join(f'{name} ({commits[name][:12]})' for name in stale)
+        print(f'main moved to {newest[:12]} while the workflows started; starting again: {listed}.')
+        for name in stale:
+            api(f'/repos/{repository}/actions/runs/{started[name]}/cancel', body={})
+        started = dict(started, **dispatch(api, repository, stale))
+    return started, None
 
 
 def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=time.monotonic):
@@ -283,13 +328,26 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
         print(f'::error::{text} Incident: {url}')
         return 1
     print('Started: ' + ', '.join(f'{name} run {number}' for name, number in started.items()))
+    started, commit = realign(api, repository, started)
     runs = wait(api, repository, started, **waiting)
-    passed, text = report(api, repository, runs, since, head, nightly_url=nightly_url)
+    passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
     print(text)
-    if passed:
+    if passed and commit:
+        # The record later nights compare with (full_pass_commit()).
+        print(f'::notice title={FULL_RUN_NOTICE}::{commit}')
         close(api, repository, incidents(api, repository), text + '\n\nEvery workflow passed in full: closing.')
         return 0
-    url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI failed on main at {head[:12]}', text, owner)
+    if passed:
+        # Every workflow passed, but not on one commit: no full pass is
+        # recorded and no incident closed, so the next night runs again.
+        print(
+            '::warning::Every workflow passed, but main kept moving while they started, so they tested '
+            'different commits: this night is not a full pass, and the next one runs again.'
+        )
+        return 0
+    url = open_or_add(
+        api, repository, KIND_FAILED, f'Overnight CI failed on main at {(commit or head)[:12]}', text, owner
+    )
     print(f'::error::Overnight CI failed; incident {url}')
     return 1
 
@@ -306,7 +364,9 @@ def reported(api, repository, run, runs):
     query = urllib.parse.urlencode({'state': 'all', 'creator': BOT, 'since': run['created_at'], 'per_page': 100})
     for issue in api(f'/repos/{repository}/issues?{query}'):
         body = issue.get('body') or ''
-        if 'pull_request' not in issue and MARKER in body and parse_time(issue['created_at']) >= started:
+        # Opened, commented on or closed since: a failure added to an
+        # incident already open counts (jrp, 12 December 2026).
+        if 'pull_request' not in issue and KIND_FAILED in body and parse_time(issue['updated_at']) >= started:
             return True
     newer = [other for other in runs if parse_time(other['created_at']) > started]
     return last_full_pass(api, repository, newer) is not None

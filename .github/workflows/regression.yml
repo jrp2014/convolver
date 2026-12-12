@@ -99,7 +99,7 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: >-
-          sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev serdi
+          scripts/apt_install.sh libfftw3-dev libsndfile1-dev serdi
           ${{ matrix.packages }}
       - name: macOS dependencies
         if: runner.os == 'macOS'
