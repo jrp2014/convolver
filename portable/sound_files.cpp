@@ -615,7 +615,7 @@ class StoredSampleFile final : public SoundFile {
         return samples_.info;
     }
     std::optional<std::size_t> declared_frames() const noexcept override {
-        return static_cast<std::size_t>(samples_.frames);
+        return declared_count(samples_.frames);
     }
     bool ambisonic() const noexcept override {
         return samples_.ambisonic;
@@ -639,6 +639,13 @@ class StoredSampleFile final : public SoundFile {
                 throw AdvisedError<std::runtime_error>(raw_incomplete_frame());
             throw damaged(path_, "its audio ends with an incomplete frame");
         }
+        // ROBUST-21: the frames asked for lie within the length found when
+        // the file was opened, so fewer means the file was cut short since
+        // (it is being written or replaced), not the end of its audio.
+        if (got < bytes_.size())
+            throw damaged(path_, headerless_
+                                     ? "its audio ends before the length it had when opened"
+                                     : "its audio ends before the length its header records");
         const auto encoding = headerless_ ? std::optional(samples_.encoding) : std::nullopt;
         decode_raw_samples(bytes_.data(), got / width_, samples_.encoding, width_, data.data());
         for (std::size_t i = 0; i < got / width_; ++i) {

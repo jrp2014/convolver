@@ -1474,13 +1474,26 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
 namespace {
 // PLUG-44: what a filter that waits for settings that suit it waits for,
 // completing "Silent, waiting for ": "44100 Hz: the host runs at 48000 Hz.".
-std::string waited_for(const HostFailure& f, const std::optional<HostLayout>& host) {
-    if (f.kind == HostFailureKind::sample_rate)
-        return (f.sample_rate > 0 ? std::to_string(f.sample_rate) + " Hz"
-                                  : std::string("another sample rate")) +
-               (host ? ": the host runs at " + host_rate_text(*host) + "." : ".");
-    return (f.inputs || f.outputs ? ports(f.inputs, f.outputs) : std::string("other channels")) +
-           (host ? ": the host has " + ports(host->inputs, host->outputs) + "." : ".");
+// DIAG-34: a list waits for any of its entries ("44100 or 96000 Hz").
+std::string waited_for(const HostFilter& filter, const HostFailure& f,
+                       const std::optional<HostLayout>& host) {
+    const auto choices = list_choices(filter, f, host);
+    if (f.kind == HostFailureKind::sample_rate) {
+        std::vector<std::string> rates;
+        for (const auto rate : choices.rates)
+            rates.push_back(std::to_string(rate));
+        const auto wanted = !rates.empty()      ? either(rates) + " Hz"
+                            : f.sample_rate > 0 ? std::to_string(f.sample_rate) + " Hz"
+                                                : std::string("another sample rate");
+        return wanted + (host ? ": the host runs at " + host_rate_text(*host) + "." : ".");
+    }
+    std::vector<std::string> counts;
+    for (const auto& [inputs, outputs] : choices.counts)
+        counts.push_back(ports(inputs, outputs));
+    const auto wanted = !counts.empty()         ? either(counts)
+                        : f.inputs || f.outputs ? ports(f.inputs, f.outputs)
+                                                : std::string("other channels");
+    return wanted + (host ? ": the host has " + ports(host->inputs, host->outputs) + "." : ".");
 }
 // PLUG-44: the gain Estimated or Clip-safe plays, for hosts that show only
 // the Gain setting ("Estimated gain -7.3 dB."), ASCII as the line is.
@@ -1493,8 +1506,12 @@ std::string played_gain_words(GainMode mode, double db) {
 HostDrySignal dry_signal_rule(const HostFilter& filter,
                               const std::optional<HostLayout>& host) noexcept {
     // PLUG-84 (jrp, 6 December 2026): a kept filter that does not suit the
-    // host has none, whatever the counts, as after a failed load.
-    if (filter.kept_unsuited())
+    // host has none, whatever the counts, as after a failed load. DIAG-34:
+    // not while it is waiting() and the host is hidden from the rule
+    // (host_status(), host_report()), which judge no start that may have
+    // been at a placeholder rate (PLUG-27); the log, given the host, still
+    // says what that start found.
+    if (filter.kept_unsuited() && (host || !filter.waiting()))
         return HostDrySignal::mismatch;
     const auto& f = filter.failure();
     const auto& c = filter.filter();
@@ -1577,6 +1594,9 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     const char* details =
         log_written ? " Details in the Convolver log." : " The log could not be written.";
     HostStatusLine line;
+    // DIAG-34: the Gain mode's figure, which a long line gives up before a
+    // notice that the filter plays as silence (below).
+    std::string gain_part;
     // PLUG-10: Mix lets the dry input through only with equal counts, which
     // are known once the host has started the instance (PLUG-23: the
     // filter's own counts while it plays). A failed load with no filter
@@ -1664,7 +1684,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text = (!host      ? std::string("Filter kept, waiting for ")
                          : bypassed ? std::string("Silent, bypass too, waiting for ")
                                     : std::string("Silent, waiting for ")) +
-                        waited_for(*f, host) + details;
+                        waited_for(filter, *f, host) + details;
             break;
         }
         const auto ignored = host ? ignored_inputs(*c, *host, "-") : std::string();
@@ -1681,7 +1701,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
                                        : "; plug-in " + ignored + " ignored.");
         const bool mix_dry_only = dry_known && clamp_mix(settings.mix) == 0;
         // DIAG-10: what the window's Gain mode note says, in short, before
-        // the notes below, so the 127-character limit cuts those first.
+        // the notes below; a line too long for the 127-character limit drops
+        // it before it cuts a notice (DIAG-34).
         // Without a figure the filter is silent, but Mix's dry share still
         // plays where there is one (PLUG-36's rule for "Silent: ").
         if (!applied_gain_db(settings, filter.gains())) {
@@ -1692,8 +1713,9 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         } else if (settings.gain_mode != GainMode::set && !mix_dry_only) {
             // PLUG-44: the figure the Gain mode plays, which hosts without
             // Convolver's window cannot show beside the Gain setting.
-            line.text +=
+            gain_part =
                 played_gain_words(settings.gain_mode, *applied_gain_db(settings, filter.gains()));
+            line.text += gain_part;
         }
         if (host && !filter.notice().empty())
             // A silent filter's notice outranks a speaker notice.
@@ -1722,15 +1744,29 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     }
     // DIAG-10: a Latency chosen but not in use yet, after anything that needs
     // attention (a failure or a fault says more than this).
+    // DIAG-34: only where it fits, as the Latency row says it too, so it
+    // never cuts what comes before it.
     if (latency_in_use && *latency_in_use != settings.latency &&
         line.status != HostStatus::load_failed && line.status != HostStatus::fault &&
-        !filter.waits_for_settings())
-        line.text += " Latency " + std::to_string(settings.latency) + " frames not in use yet.";
+        !filter.waits_for_settings()) {
+        const auto latency =
+            " Latency " + std::to_string(settings.latency) + " frames not in use yet.";
+        if (line.text.size() + latency.size() <= max_status_text)
+            line.text += latency;
+    }
     // DIAG-26: too long, the log's pointer goes first, so the reason stays
     // whole where it can.
     if (const std::string_view pointer = details;
         line.text.size() > max_status_text && line.text.ends_with(pointer))
         line.text.resize(line.text.size() - pointer.size());
+    // DIAG-34: then a notice's pointer to the log, then the Gain mode's
+    // figure, so that "The filter plays as silence" stays whole.
+    if (const std::string_view see = "; see the Convolver log."; line.text.size() > max_status_text)
+        if (const auto at = line.text.find(see); at != std::string::npos)
+            line.text.replace(at, see.size(), ".");
+    if (line.text.size() > max_status_text && !gain_part.empty())
+        if (const auto at = line.text.find(gain_part); at != std::string::npos)
+            line.text.erase(at, gain_part.size());
     if (line.text.size() > max_status_text) {
         // DIAG-26: cut at a word, and say that it is cut; the window and the
         // log give the whole of it.

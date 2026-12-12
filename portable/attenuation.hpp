@@ -34,4 +34,7 @@ bool plays_silence(const Configuration&) noexcept;
 // peak. The public API validates explicitly. HostFilter also checks the
 // configuration when it computes the tail, using the existing tap scan.
 AttenuationEstimate estimate_validated(const Configuration& c, double worst_case_peak);
+// One uniform tap's contribution to s K'(s) - K(s), for t = s |h|
+// at least 0.01 and e = exp(-2t). The series handles smaller t.
+double saddle_exponent(double t, double e) noexcept;
 } // namespace convolver::detail

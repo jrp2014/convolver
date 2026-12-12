@@ -17,6 +17,18 @@
 #include <lv2/patch/patch.h>
 #include <stdexcept>
 #include <utility>
+// LV2-13: AddressSanitizer on macOS, whose builds keep the plug-in loaded.
+#if defined(__APPLE__) && defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CONVOLVER_LV2_KEEP_LOADED 1
+#endif
+#endif
+#if defined(__APPLE__) && defined(__SANITIZE_ADDRESS__)
+#define CONVOLVER_LV2_KEEP_LOADED 1
+#endif
+#if defined(CONVOLVER_LV2_KEEP_LOADED)
+#include <dlfcn.h>
+#endif
 
 // PLUG-7's lifecycle test counts what the plug-in's audio-thread calls
 // allocate or lock (tests/plugins/audio_guard.hpp); the other LV2 tests do not
@@ -128,10 +140,30 @@ const LilvPlugin* World::plugin(std::size_t inputs, std::size_t outputs) const {
                   std::to_string(outputs));
 }
 
+namespace {
+// LV2-13: under AddressSanitizer on macOS, a library unloaded (each
+// lilv_instance_free() closes it) and then loaded again fails the next
+// test, as a trivial library of its own does there too (the external review
+// of 12 December 2026): so these builds open the plug-in's library once
+// more and never close it, and every instance shares the one copy. Other
+// builds load and unload it as hosts do.
+void keep_loaded([[maybe_unused]] const LilvPlugin* plugin) {
+#if defined(CONVOLVER_LV2_KEEP_LOADED)
+    char* path =
+        lilv_file_uri_parse(lilv_node_as_uri(lilv_plugin_get_library_uri(plugin)), nullptr);
+    if (!path)
+        return;
+    static_cast<void>(dlopen(path, RTLD_NOW | RTLD_NODELETE)); // Kept to the end.
+    lilv_free(path);
+#endif
+}
+} // namespace
+
 Plugin::Plugin(World& world, const LilvPlugin* plugin, double rate, const Features& features)
     : world_(world), plugin_(plugin), mode_(features.worker) {
     if (!plugin)
         throw std::runtime_error("no such LV2 plug-in in the bundle");
+    keep_loaded(plugin);
     schedule_.handle = this;
     schedule_.schedule_work = schedule;
     auto& urids = world.urids();
@@ -543,6 +575,11 @@ void Plugin::run(std::span<const float* const> in, std::span<float* const> out,
     if (worker_)
         deliver_responses();
 }
+void Plugin::connect_meters(bool connected) {
+    lilv_instance_connect_port(instance_, output_peak_port_, connected ? &output_peak : nullptr);
+    lilv_instance_connect_port(instance_, overs_port_, connected ? &overs : nullptr);
+}
+
 void Plugin::run_empty() {
     for (std::size_t c = 0; c < inputs_.size(); ++c)
         lilv_instance_connect_port(instance_, inputs_[c], &scratch_[c]);

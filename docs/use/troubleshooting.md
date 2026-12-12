@@ -40,7 +40,8 @@ convolver: error: room.cfg:4:1: IR file 'irs/left.wav' not found
   resamples, a host gives a mono track one channel, a library this build
   lacks.
 
-A command-line tool that fails exits with a nonzero status. `convolver-preset`
+A command-line tool that fails exits with status 1, or 2 when the command
+line itself is wrong ([exit status](command-line.md#exit-status)). `convolver-preset`
 and `convolver-equalizer-apo` then keep nothing from the run; when
 `convolver` fails after it has started writing, its Note says the output is
 incomplete.

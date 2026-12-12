@@ -1181,6 +1181,12 @@ void no_clip_endpoint() {
 // exactly, down to the smallest normal float and up to the largest: the
 // closed form works on taps relative to each output's largest.
 void estimate_at_any_level(const Configuration& c) {
+    // Above t = 400 the exponential correction is below double precision.
+    // Subtracting two numbers near 1e15 used to lose most of the result.
+    for (const double t : {400.0, 1e8, 1e15})
+        require(std::abs(detail::saddle_exponent(t, std::exp(-2 * t)) - (std::log(2 * t) - 1)) <
+                    1e-13,
+                "large saddle exponent");
     const auto base = estimate_attenuation(c);
     const auto same_scaled = [&](const Configuration& s, int shift, const std::string& what) {
         const auto e = estimate_attenuation(s);

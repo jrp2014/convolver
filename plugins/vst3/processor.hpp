@@ -11,6 +11,7 @@
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "sound_files.hpp"
 #include "vst3_controller_state.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -52,8 +53,11 @@ constexpr Steinberg::Vst::ParamValue normalized_status(HostStatus status) {
 }
 // The status value nearest `value`: a host that keeps normalized values as
 // float hands back 0.8 (Fault, since PLUG-22 added Bypassed) as 0.80000001.
+// Clamped first, so that no value reaches lround() out of its range
+// (ROBUST-21); not a number reads as the first.
 inline long status_index(Steinberg::Vst::ParamValue value) {
-    return std::lround(value * static_cast<Steinberg::Vst::ParamValue>(status_names.size() - 1));
+    const auto clamped = value > 0 ? std::min(value, Steinberg::Vst::ParamValue{1}) : 0.0;
+    return std::lround(clamped * static_cast<Steinberg::Vst::ParamValue>(status_names.size() - 1));
 }
 // PLUG-22: the controller state (ControllerState, encode_controller_state
 // and decode_controller_state) is in vst3_controller_state.hpp, which
@@ -125,8 +129,13 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
   public:
     Processor();
     ~Processor() override;
-    static Steinberg::FUnknown* create(void*) {
-        return static_cast<Steinberg::Vst::IAudioProcessor*>(new Processor);
+    // ROBUST-21: null, not an exception, if memory runs out.
+    static Steinberg::FUnknown* create(void*) noexcept {
+        try {
+            return static_cast<Steinberg::Vst::IAudioProcessor*>(new Processor);
+        } catch (...) {
+            return nullptr;
+        }
     }
     // VST3-26: registers the Bridge the controller pairs through (link.hpp);
     // terminate() detaches it.
@@ -382,8 +391,12 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
 class Controller final : public Steinberg::Vst::EditController,
                          public Steinberg::Vst::IParameterFunctionName {
   public:
-    static Steinberg::FUnknown* create(void*) {
-        return static_cast<Steinberg::Vst::IEditController*>(new Controller);
+    static Steinberg::FUnknown* create(void*) noexcept {
+        try {
+            return static_cast<Steinberg::Vst::IEditController*>(new Controller);
+        } catch (...) {
+            return nullptr;
+        }
     }
     Steinberg::tresult PLUGIN_API initialize(Steinberg::FUnknown*) override;
     Steinberg::tresult PLUGIN_API terminate() override;
@@ -457,6 +470,10 @@ class Controller final : public Steinberg::Vst::EditController,
     // this instance's recent log lines. Reads the log file: on the window's
     // thread only.
     std::string diagnostics();
+    // DIAG-34: logs `line` under this instance's tag ("VST3 #2"), so Copy
+    // Diagnostics, which copies the instance's own lines, includes it;
+    // "VST3" until the processor has given the tag.
+    void log(const std::string& line);
     // PLUG-10: the processor's output meters, for the window's Output
     // section (none while unpaired or while the host has the plug-in
     // stopped), and its Reset Peaks.

@@ -315,6 +315,7 @@ OSStatus Effect::ChangeStreamFormat(AudioUnitScope scope, AudioUnitElement eleme
     const auto result = AUBase::ChangeStreamFormat(scope, element, previous, next);
     if (result != noErr)
         return result;
+    host_rate_.store(Output(0).GetStreamFormat().mSampleRate);
     if (previous.mSampleRate != next.mSampleRate)
         timing_changed(); // Seconds depend on the rate.
     {
@@ -341,14 +342,13 @@ bool Effect::publish_timing() noexcept {
 }
 
 Float64 Effect::GetLatency() noexcept AUSDK_RTSAFE {
-    const auto rate = GetOutput0().GetStreamFormat().mSampleRate;
+    const auto rate = host_rate_.load();
     return rate > 0 ? static_cast<Float64>(latency_.load()) / rate : 0;
 }
 
 Float64 Effect::GetTailTime() noexcept AUSDK_RTSAFE {
     const auto tail = tail_.load();
-    const auto rate = tail.rate > 0 ? static_cast<Float64>(tail.rate)
-                                    : GetOutput0().GetStreamFormat().mSampleRate;
+    const auto rate = tail.rate > 0 ? static_cast<Float64>(tail.rate) : host_rate_.load();
     return rate > 0 ? static_cast<Float64>(tail.frames) / rate : 0;
 }
 
@@ -521,6 +521,9 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // ROBUST-17: each refusal below is counted as a fault and logged.
     if (!input.IsActive())
         return refuse_render(host, refused_unconnected, frames, 0, 0), kAudioUnitErr_NoConnection;
+    // ROBUST-21: only the source says its buffers are silent; a flag the
+    // host left set from another call must not silence real input.
+    flags &= ~kAudioUnitRenderAction_OutputIsSilence;
     if (const auto result = input.PullInput(flags, time, 0, frames); result != noErr)
         return refuse_render(host, refused_pull, frames, 0, 0, result), result;
     // The source may mark its buffers silent instead of zeroing them.
@@ -534,6 +537,20 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     const auto inputs = in_list->mNumberBuffers, outputs = out_list->mNumberBuffers;
     if (inputs > max_channels || outputs > max_channels)
         return refuse_render(host, refused_buffers, frames, inputs, outputs), kAudio_ParamError;
+    // ROBUST-21: a source may hand over buffers of its own, so each buffer
+    // read or written holds one channel and every frame asked for (AUBase
+    // checks the host's output buffers only when the host lets it).
+    const auto holds_frames = [frames](const AudioBuffer& b) {
+        return !b.mData || (b.mNumberChannels == 1 &&
+                            b.mDataByteSize / sizeof(float) >= static_cast<std::size_t>(frames));
+    };
+    bool whole = true;
+    for (UInt32 c = 0; c < inputs; ++c)
+        whole = whole && (silent_input || holds_frames(in_list->mBuffers[c]));
+    for (UInt32 c = 0; c < outputs; ++c)
+        whole = whole && holds_frames(out_list->mBuffers[c]);
+    if (!whole)
+        return refuse_render(host, refused_buffer_size, frames, inputs, outputs), kAudio_ParamError;
     std::array<const float*, max_channels> in{};
     std::array<float*, max_channels> out{};
     for (UInt32 c = 0; c < inputs; ++c)
