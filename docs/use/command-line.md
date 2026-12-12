@@ -457,9 +457,7 @@ statuses:
 | `2` | Incorrect command-line usage: a missing argument, an unknown option, an option value the tool does not take, or options that cannot be used together |
 
 Status 2 means the command line itself is wrong, whatever the files hold;
-status 1 means the command was understood and the work failed. Before
-December 2026, a usage mistake in rendering exited with 1, as did a
-`--name` that `convolver-preset` cannot store.
+status 1 means the command was understood and the work failed.
 
 Every failure prints its reason on standard error
 ([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).

@@ -302,7 +302,7 @@ gives.
 
 | Field | Accepts | When it is wrong |
 | --- | --- | --- |
-| Sample rate (line 1) | A whole number of Hz, 1 to 768000 | `syntax`: 0, negative, above 768000, or a number with a fraction |
+| Sample rate (line 1) | A whole number of Hz, 1 to 768000 | `syntax`: 0, negative, above 768000, or a number with a fraction ([see below](#telling-a-list-from-a-cfg)) |
 | Input and output channel counts (line 1) | Whole numbers, 1 to 256 | `syntax`: out of range or 0 |
 | Speaker mask (line 1) | Hexadecimal, up to 8 digits, with or without `0x`; `0` for none | `syntax`: not hexadecimal, or a header without all four values |
 | Input delays (line 2) | One number of milliseconds per input channel, 0 or more | `syntax`: the wrong count of values, a negative delay, a comma for the decimal point, or more than 16777216 frames at the configuration's rate |
@@ -321,6 +321,8 @@ Two mistakes get messages of their own. A file whose second line is a file
 name, not delays, is reported as a configuration from before Convolver 3.0,
 with the two delay lines to add. A plug-in preset (`.vstpreset` or
 `.aupreset`) given as a filter is named as one.
+
+<a id="telling-a-list-from-a-cfg"></a>
 
 Convolver tells a `.cfg` from a configuration list by the first word of its
 first line, after comments: a word of only digits and the signs `+` and `-`

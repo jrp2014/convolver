@@ -8,10 +8,15 @@
   an operational failure (a file that cannot be read or written, an
   invalid filter configuration, a render error) and 2 for incorrect
   command-line usage (a missing argument, an unknown option, an option
-  value it does not take). Rendering with `convolver` used to exit with 1
-  for usage mistakes, and `convolver-preset` with 1 for a `--name` or a
-  preset name it cannot use: **a script that tests for 1 after one of
-  these mistakes must now expect 2.** Each tool's `--help` lists the
+  value it does not take). These used to exit with 1 and now exit with 2:
+  every usage mistake when rendering with `convolver` or running
+  `--tune-fft`, including a `--dither` or `--noise-shaping` value it does
+  not take and `--fft-plan measure`, `patient` or `exhaustive` in a build
+  without FFTW; and in `convolver-preset`, a `--name` or a preset name
+  taken from an output's file name that it cannot store, an output name of
+  no known preset format, and `--sample-rate`, `--input-channels` or
+  `--output-channels` with a `.vstpreset` input. **A script that tests for
+  1 after one of these mistakes must now expect 2.** Each tool's `--help` lists the
   statuses. See [exit status](../docs/use/command-line.md#exit-status).
 
 ## Fixed

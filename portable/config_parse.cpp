@@ -368,9 +368,11 @@ ParsedDocument parse_configuration_text(std::string_view text,
                       "The header's first value is the sample rate in Hz, and sample rates are "
                       "whole numbers: Convolver plays a filter only at its own rate, which must "
                       "match the audio's exactly.",
-                      "Write the rate the filter was made for without a fraction, such as " +
-                          first.substr(0, first.find('.')) + ", on line " +
-                          std::to_string(content.front().number) + ".",
+                      "Write the rate the filter was made for as a whole number" +
+                          (first.find_first_not_of('0') < first.find('.')
+                               ? ", such as " + first.substr(0, first.find('.'))
+                               : std::string()) +
+                          ", on line " + std::to_string(content.front().number) + ".",
                       {}});
     if (first.find_first_not_of("+-0123456789") != std::string::npos) {
         doc.kind = ParsedDocument::Kind::list;

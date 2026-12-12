@@ -132,6 +132,9 @@ int main() {
             require(a.problem.ends_with("the sample rate '44100.' is not a whole number") &&
                         a.fix.find("such as 44100, on line 1") != std::string::npos,
                     "decimal sample rate advice");
+            require(rejected("0.5 1 1 0\n0\n0\nir.wav\n0\n0\n0\n").advice().fix ==
+                        "Write the rate the filter was made for as a whole number, on line 1.",
+                    "no whole rate to suggest");
             // Anything else stays a list entry, as before.
             for (const auto* text : {"48000.5 2 2 3\nroom.cfg\n", "48000.5 2 2\n0 0\n",
                                      "48000.5 2 2 G\n0 0\n", "48000.5\n0\n", ".5 1 1 0\n0\n"})

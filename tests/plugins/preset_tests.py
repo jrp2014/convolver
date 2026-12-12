@@ -354,6 +354,11 @@ def main():
         (root / 'foreign.vstpreset').unlink()
         result = run('--name', 'a\ufffeb', CROSSOVER / 'filter.cfg', root / 'e.aupreset', ok=False, status=2)
         assert '--name' in result.stderr, result.stderr
+        # DIAG-35: a name from the output's file name that AU presets cannot
+        # store is a command-line mistake, refused before the filter is read.
+        for source in (CROSSOVER / 'filter.cfg', root / 'missing.cfg'):
+            result = run(source, root / 'a\tb.aupreset', ok=False, status=2)
+            assert 'control characters' in result.stderr and 'missing.cfg' not in result.stderr, result.stderr
         # PLUG-54 (jrp's review of 7bd024f): a --name the filter's state
         # cannot hold is refused for every format, a .vstpreset included,
         # instead of a preset written without it.

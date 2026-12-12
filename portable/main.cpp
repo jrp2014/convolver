@@ -118,6 +118,17 @@ Exit status: 0 success, 1 failure (a file, filter or render problem), 2 invalid 
 [[noreturn]] void bad_option(std::string problem, std::string cause, std::string fix) {
     throw convolver::detail::UsageError({std::move(problem), std::move(cause), std::move(fix), {}});
 }
+// DIAG-35: a value an option does not take, as a parser shared with other
+// code reports it (std::invalid_argument), is a usage mistake.
+template <class Parse> auto usage_value(Parse parse) {
+    try {
+        return parse();
+    } catch (const convolver::detail::UsageError&) {
+        throw;
+    } catch (const std::invalid_argument& e) {
+        throw convolver::detail::UsageError(convolver::detail::advice_of(e));
+    }
+}
 // A refusal that depends on the files named, not on the command line alone
 // (an output that exists or is an input), which exits with status 1.
 [[noreturn]] void refuse(std::string problem, std::string cause, std::string fix) {
@@ -835,10 +846,10 @@ int run(int argc, char** argv) {
                 format_chosen = true;
             } else if (option == "--dither") {
                 audio_options = true;
-                dither = convolver::cli::parse_dither(value());
+                dither = usage_value([&] { return convolver::cli::parse_dither(value()); });
             } else if (option == "--noise-shaping") {
                 audio_options = true;
-                shaping = convolver::cli::parse_noise_shaping(value());
+                shaping = usage_value([&] { return convolver::cli::parse_noise_shaping(value()); });
             } else if (option == "--valid-bits") {
                 audio_options = true;
                 const auto bits = count(value(), option);
@@ -913,6 +924,15 @@ int run(int argc, char** argv) {
                        std::string("This build uses ") + convolver::fft_backend_name() +
                            ", which plans its transforms itself.",
                        "Leave out --tune-fft and --fft-wisdom, or use a build with FFTW "
+                       "(convolver --version names the FFT backend).");
+        // DIAG-35: found here from the build, not once the files are read.
+        if (fft_options.planning != convolver::FftPlanning::estimate &&
+            !convolver::fft_supports_wisdom())
+            bad_option("measured planning (--fft-plan measure, patient or exhaustive) requires "
+                       "the FFTW backend",
+                       std::string("This build uses ") + convolver::fft_backend_name() +
+                           ", which plans its transforms itself.",
+                       "Leave out --fft-plan and --fft-time-limit, or use a build with FFTW "
                        "(convolver --version names the FFT backend).");
         if (fft_options.time_limit_seconds > 0 &&
             fft_options.planning == convolver::FftPlanning::estimate && tune.empty())

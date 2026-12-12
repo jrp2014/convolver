@@ -167,9 +167,16 @@ def exit_status_tests(d):
         [*base, '--output-format', 'nonsense'],
         ['--filter', ir, '--input', '-', '--output', out],
         ['--filter', ir, '--input', src, '--output', '-'],
+        [*base, '--dither', 'bogus'],
+        [*base, '--dither', 'rectangular'],
+        [*base, '--noise-shaping', 'bogus'],
+        [*base, '--noise-shaping', 'second-order'],
         ['--inspect'],
         ['--compare', ir],
     )
+    # FFTW-only planning in a build without FFTW is known from the build alone.
+    if b'FFT backend: FFTW' not in call(['--version']).stdout:
+        usage = (*usage, [*base, '--fft-plan', 'measure'])
     for args in usage:
         p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
         assert p.returncode == 2, (args, p.returncode, p.stderr.decode(errors='replace'))
