@@ -148,6 +148,63 @@ def float_wave(path, frames, channels=1, rate=48000):
     Path(path).write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
 
 
+def exit_status_tests(d):
+    """DIAG-35: 2 for a mistake on the command line itself, 1 for a file, filter or render problem."""
+    ir = d / 'status-ir.wav'
+    src = d / 'status-in.wav'
+    pcm(ir, [16384])
+    pcm(src, [8192, 4096])
+    out = d / 'status-out.wav'
+    base = ['--filter', ir, '--input', src, '--output', out]
+    usage = (
+        ['--bogus'],
+        [*base, '--bogus'],
+        ['--filter', ir, '--input', src],
+        ['--filter', ir, '--output', out],
+        [*base, '--block-size'],
+        [*base, '--block-size', 'many'],
+        [*base, '--block-size', '99999999'],
+        [*base, '--output-format', 'nonsense'],
+        ['--filter', ir, '--input', '-', '--output', out],
+        ['--filter', ir, '--input', src, '--output', '-'],
+        [*base, '--dither', 'bogus'],
+        [*base, '--dither', 'rectangular'],
+        [*base, '--noise-shaping', 'bogus'],
+        [*base, '--noise-shaping', 'second-order'],
+        ['--inspect'],
+        ['--compare', ir],
+    )
+    # FFTW-only planning in a build without FFTW is known from the build alone.
+    if b'FFT backend: FFTW' not in call(['--version']).stdout:
+        usage = (*usage, [*base, '--fft-plan', 'measure'])
+    for args in usage:
+        p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+        assert p.returncode == 2, (args, p.returncode, p.stderr.decode(errors='replace'))
+        assert p.stderr.startswith(b'convolver: '), (args, p.stderr)
+    bad = d / 'status-bad.cfg'
+    bad.write_text('48000 1 1 0\n0\n0\nstatus-ir.wav\n5\n0\n0\n')
+    decimal = d / 'status-decimal.cfg'
+    decimal.write_text('48000.5 1 1 0\n0\n0\nstatus-ir.wav\n0\n0\n0\n')
+    operational = (
+        (['--filter', d / 'missing.wav', '--input', src, '--output', out], b'missing.wav'),
+        (['--filter', ir, '--input', src, '--output', src], b'the output is the same file as the input'),
+        (['--filter', bad, '--input', src, '--output', out], b'status-bad.cfg'),
+        (['--validate', bad], b'status-bad.cfg'),
+        (['--inspect', d / 'missing.wav'], b'missing.wav'),
+        (
+            ['--filter', decimal, '--input', src, '--output', out],
+            b"the sample rate '48000.5' is not a whole number",
+        ),
+    )
+    for args, message in operational:
+        p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+        assert p.returncode == 1, (args, p.returncode, p.stderr.decode(errors='replace'))
+        assert message in p.stdout + p.stderr, (args, p.stdout, p.stderr)
+    assert not out.exists()
+    help_text = call(['--help']).stdout
+    assert b'Exit status: 0 success, 1 failure' in help_text and b'2 invalid usage' in help_text, help_text
+
+
 def failure_message_tests(d):
     """DIAG-1: each failure names the file or value and says what to change."""
     ir = d / 'msg-ir.wav'
@@ -1795,6 +1852,7 @@ def main():
         container_tests(d)
         other_writers_tests(d)
         failure_message_tests(d)
+        exit_status_tests(d)
         audit_message_tests(d)
         diagnostics_audit_tests(d)
         named_output_tests(d)
