@@ -16,6 +16,11 @@
 #include <vector>
 
 namespace convolver {
+// Evaluate the difference before summing bins. The terms linear in t
+// cancel exactly, even when t is near the upper bracket of 1e15.
+double detail::saddle_exponent(double t, double e) noexcept {
+    return 2 * t * e / (1 - e) - 1 - std::log1p(-e) + std::log(2 * t);
+}
 namespace {
 // A tap as processing reads it at least: below the smallest normal float,
 // zero (PERF-15). (A slightly larger tap in an FFT stage can also be lost to
@@ -372,7 +377,7 @@ struct Bin {
     double count, tap;
 };
 struct Cumulants {
-    double k, k1, k2; // K(s), K'(s) and K''(s).
+    double exponent, k1, k2; // s K'(s) - K(s), K'(s) and K''(s).
 };
 Cumulants cumulants(const std::vector<Bin>& bins, double s) {
     Cumulants c{0, 0, 0};
@@ -381,12 +386,12 @@ Cumulants cumulants(const std::vector<Bin>& bins, double s) {
         if (t < 1e-2) {
             // Series, where the closed forms below cancel.
             const double t2 = t * t;
-            c.k += count * t2 * (1 / 6.0 - t2 * (1 / 180.0 - t2 / 2835.0));
+            c.exponent += count * t2 * (1 / 6.0 - t2 * (1 / 60.0 - t2 / 567.0));
             c.k1 += count * h * t * (1 / 3.0 - t2 * (1 / 45.0 - t2 * 2 / 945.0));
             c.k2 += count * h * h * (1 / 3.0 - t2 * (1 / 15.0 - t2 * 2 / 189.0));
         } else {
             const double e = std::exp(-2 * t);
-            c.k += count * (t + std::log1p(-e) - std::log(2 * t));
+            c.exponent += count * detail::saddle_exponent(t, e);
             c.k1 += count * h * ((1 + e) / (1 - e) - 1 / t);
             c.k2 += count * h * h * (1 / (t * t) - 4 * e / ((1 - e) * (1 - e)));
         }
@@ -445,7 +450,7 @@ class OutputTail {
         }
         log_s_ = u;
         const double s = std::exp(u);
-        const double w = std::sqrt(std::max(2 * (s * c.k1 - c.k), 0.0));
+        const double w = std::sqrt(std::max(2 * c.exponent, 0.0));
         if (w < 1e-4)
             return 0.5;
         const double v = s * std::sqrt(c.k2);
