@@ -2,10 +2,14 @@
 #include "inspection_cli.hpp"
 #include "advice.hpp"
 #include "cli_files.hpp"
+#include "convolver/host.hpp"
 #include "convolver/io.hpp"
 #include "convolver_identities.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
+#include "list_selection.hpp"
+#include "sound_files.hpp"
+#include "true_stereo.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
@@ -821,19 +825,72 @@ int print_pipewire_config(const std::filesystem::path& named, InspectionOptions 
                     "counts.");
             return 1;
         }
+        auto mask = chosen->channel_mask;
+        std::string played_text = detail::utf8_string(path.filename());
+        if (std::any_of(report.traversal.begin(), report.traversal.end(),
+                        [](const SelectionStep& s) { return s.outcome == "list"; })) {
+            // EDGE-1: the LV2 plug-in keeps the whole list (any entry it
+            // cannot read refuses the list) and chooses its entry for the
+            // layout at each start, which may not be the entry inspection
+            // chose for the filter's own counts. Check the list as the
+            // plug-in reads it, and label the entry it plays.
+            const auto entries = detail::import_configuration_list(path, detail::libsndfile_files(),
+                                                                   host_list_channels);
+            std::vector<detail::ListCandidate> candidates;
+            for (const auto& e : entries) {
+                const bool as_file = e.sound_file && detail::read_as_is(e.filter);
+                candidates.push_back({e.filter.sample_rate, e.filter.input_channels,
+                                      e.filter.output_channels, as_file, as_file && e.ambisonic});
+            }
+            const auto pick = detail::pick_entry(candidates, options.expected_rate,
+                                                 static_cast<std::size_t>(layout->inputs),
+                                                 static_cast<std::size_t>(layout->outputs));
+            const auto entry_text = [](const std::filesystem::path& file, std::size_t in,
+                                       std::size_t out) {
+                return detail::utf8_string(file) + " (" + std::to_string(in) + "->" +
+                       std::to_string(out) + ")";
+            };
+            std::error_code same_error;
+            const bool same = pick && std::filesystem::equivalent(entries[pick->index].path,
+                                                                  chosen->file, same_error);
+            if (!pick || (!same && (options.expected_inputs || options.expected_outputs))) {
+                std::cerr << detail::cli_error(
+                    "convolver",
+                    detail::utf8_string(path) + ": the Convolver LV2 plug-in for " +
+                        std::to_string(layout->inputs) + "->" + std::to_string(layout->outputs) +
+                        " at " + std::to_string(options.expected_rate) + " Hz plays " +
+                        (pick ? "the entry " +
+                                    entry_text(entries[pick->index].path,
+                                               entries[pick->index].filter.input_channels,
+                                               entries[pick->index].filter.output_channels)
+                              : std::string("no entry of the list")) +
+                        ", not " +
+                        entry_text(chosen->file, chosen->input_channels, chosen->output_channels) +
+                        "; no configuration written\nThe plug-in chooses a list's entry for its "
+                        "own "
+                        "rate and channel counts: the first with exactly those, else the first "
+                        "with its outputs and the most inputs below its own, else the first a "
+                        "mono or true-stereo routing plays. Name the entry's .cfg instead of "
+                        "the list, or put it in a list of its own.");
+                return 1;
+            }
+            const auto& played = entries[pick->index];
+            mask = played.filter.channel_mask;
+            played_text = entry_text(played.path, played.filter.input_channels,
+                                     played.filter.output_channels);
+        }
         if (request.description.empty())
             request.description = "Convolver: " + utf8_generic_string(path.filename());
         if (!detail::valid_utf8(request.description) || !detail::valid_utf8(request.target))
             throw std::invalid_argument("--name and --target must be UTF-8 text");
-        std::cout << pipewire_text(path, *layout, chosen->channel_mask, request, given_name);
+        std::cout << pipewire_text(path, *layout, mask, request, given_name);
         std::cout.flush();
         if (!std::cout)
             throw std::runtime_error("cannot write the configuration to standard output");
         std::cerr << detail::cli_message(
             "convolver", "note",
             "the device runs " + std::string(identity::lv2_base_uri) + std::string(layout->id) +
-                " with " + detail::utf8_string(path.filename()) + " at " +
-                std::to_string(options.expected_rate) +
+                " with " + played_text + " at " + std::to_string(options.expected_rate) +
                 " Hz; PipeWire reads the filter file each time it starts the device");
         return 0;
     } catch (const std::exception& e) {

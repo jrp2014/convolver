@@ -113,8 +113,8 @@ def made_here():
         (d / 'mono.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         out = config(['mono.cfg'], cwd=d)
         assert value(out, f'"{BASE}filter"') == f'"{(d / "mono.cfg").resolve().as_posix()}"', out
-        # The speaker mask names the outputs: 0x33 is FL FR RL RR.
-        quad = '48000 2 4 51\n0 0\n0 0 0 0\n' + ''.join(f'ir.wav\n0\n{i % 2}\n{i}\n' for i in range(4))
+        # The speaker mask (hexadecimal in a .cfg) names the outputs: 33 is FL FR RL RR.
+        quad = '48000 2 4 33\n0 0\n0 0 0 0\n' + ''.join(f'ir.wav\n0\n{i % 2}\n{i}\n' for i in range(4))
         (d / 'quad.cfg').write_text(quad, encoding='utf-8')
         out = config(['quad.cfg'], cwd=d)
         assert value(out, 'plugin') == f'"{BASE}discrete-2-4"', out
@@ -137,6 +137,28 @@ def made_here():
         assert not out and 'cannot be played at 44100 Hz' in err, err
         out, err = call(['--pipewire-config', 'missing.cfg'], 1, cwd=d)
         assert not out and 'no configuration written' in err, err
+
+        # A list is checked as the LV2 plug-in reads it: the plug-in for six
+        # outputs (6->6) plays the entry with the most inputs below six, not
+        # the first that fits, and its speakers label the outputs.
+        def cfg(inputs, outputs, mask):
+            text = f'48000 {inputs} {outputs} {mask:x}\n' + ' '.join('0' * inputs) + '\n'
+            text += ' '.join('0' * outputs) + '\n'
+            return text + ''.join(f'ir.wav\n0\n{i % inputs}\n{i}\n' for i in range(outputs))
+
+        (d / 'three.cfg').write_text(cfg(3, 6, 0), encoding='utf-8')
+        (d / 'four.cfg').write_text(cfg(4, 6, 0x60F), encoding='utf-8')
+        (d / 'six.txt').write_text('three.cfg\nfour.cfg\n', encoding='utf-8')
+        out, err = call(['--pipewire-config', 'six.txt'], 0, cwd=d)
+        assert value(out, 'plugin') == f'"{BASE}discrete-6-6"', out
+        assert positions(out, 'playback.props') == ['FL', 'FR', 'FC', 'LFE', 'SL', 'SR'], out
+        assert 'four.cfg (4->6)' in err, err
+        out, err = call(['--pipewire-config', 'six.txt', '--input-channels', '3'], 1, cwd=d)
+        assert not out and 'four.cfg (4->6)' in err and 'three.cfg (3->6)' in err, err
+        # An entry the plug-in cannot read refuses the whole list, as it does.
+        (d / 'gone.txt').write_text('mono.cfg\nabsent.cfg\n', encoding='utf-8')
+        out, err = call(['--pipewire-config', 'gone.txt'], 1, cwd=d)
+        assert not out and 'absent.cfg' in err, err
 
 
 def usage():

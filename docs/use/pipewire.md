@@ -67,8 +67,11 @@ set in a terminal.
    `--sample-rate` for another), and chooses the plug-in whose channel
    counts play it ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)): a
    mono or stereo filter gives a stereo device, and a stereo crossover into
-   six outputs gives a stereo device with six outputs. It writes nothing,
-   and says why, for a filter that cannot be played or that no layout fits.
+   six outputs gives a stereo device with six outputs. A configuration
+   list is checked as the plug-in reads it: every entry must be readable,
+   and the entry the plug-in plays at that rate labels the outputs. It
+   writes nothing, and says why, for a filter that cannot be played or
+   that no layout fits.
    The file names the filter by its full path, so keep the filter where it
    is. To send the result to one particular device rather than the default
    output, add `--target "<device name>"`: the name is the `node.name` that
