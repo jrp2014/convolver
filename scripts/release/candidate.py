@@ -147,8 +147,11 @@ def configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candi
     return configure
 
 
-def build(archive, identifier, work, cmake, jobs=None):
-    """The build phase: everything up to the staged package and its symbols."""
+def configured(archive, identifier, work, cmake, jobs=None):
+    """Unpacks the archive into the new folder `work`, builds its dependencies
+    and configures Convolver as the candidate is configured. Returns the build
+    folder, the archive's manifest and its policy (the release qualification
+    of responsiveness.py builds from this too, REL-44)."""
     if work.exists():
         raise ValueError('the candidate work directory must be new')
     work.mkdir(parents=True)
@@ -186,6 +189,12 @@ def build(archive, identifier, work, cmake, jobs=None):
     # REL-29: the compile options verify_artifact.py checks.
     request_compile_options(build_dir)
     run(configure)
+    return build_dir, manifest, policy
+
+
+def build(archive, identifier, work, cmake, jobs=None):
+    """The build phase: everything up to the staged package and its symbols."""
+    build_dir, manifest, policy = configured(archive, identifier, work, cmake, jobs)
     run([cmake, '--build', build_dir, '--config', 'Release', *parallel(jobs)])
     ctest = str(Path(cmake).with_name('ctest')) if Path(cmake).is_absolute() else 'ctest'
     # The CMake development package is not shipped: its consumers run in the native
