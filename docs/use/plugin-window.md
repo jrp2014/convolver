@@ -138,9 +138,9 @@ From the top, the window has:
 
   The rest of the menu:
 
-  - **Try an Example**, a submenu of eight examples held inside the
-    plug-in: Echo, Ping-pong, Small room, Concert hall, Cathedral, Reverse
-    swell, Telephone and Identity, each with what it does to the sound
+  - **Try an Example**, a submenu of nine examples held inside the
+    plug-in: Echo, Ping-pong, Small room, Concert hall, Cathedral,
+    Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
     ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
     [configuration list](plugin-filters.md#configuration-lists) for 44100
     to 96000 Hz, mono and stereo, so the plug-in plays the entry for the

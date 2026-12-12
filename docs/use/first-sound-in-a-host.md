@@ -10,8 +10,9 @@ it plays, and save the project.
 **In short:** on macOS or Windows, add Convolver to a track as an effect
 ([in your host](add-to-a-track.md)) and choose **Choose Filter** >
 **Try an Example** > **Echo** in its window: each sound comes back three
-times, fading. Each example plays at 44100, 48000, 88200 and 96000 Hz on a
-track with any number of channels, so there is nothing to set first. Try
+times, fading. Echo, like every example but the stereo-only Reservoir,
+plays at 44100, 48000, 88200 and 96000 Hz on a track with any number of
+channels, so there is nothing to set first. Try
 the others ([the examples](#try-an-example)), then save, close and reopen
 the project: the filter is still there. Your own IR file, `.cfg` or
 configuration list loads with **Choose Filter** > **Choose File…**, from
@@ -45,8 +46,9 @@ Convolver never resamples.
    | **Echo** | Each sound three more times, 0.3 s apart, each quieter |
    | **Ping-pong** | Repeats that bounce between left and right (on a stereo track) |
    | **Small room** | A short, close room |
-   | **Concert hall** | A large hall with a 1.8-second decay |
-   | **Cathedral** | A vast stone space with a 3-second decay |
+   | **Concert hall** | A large hall with a 2.2-second decay |
+   | **Cathedral** | A vast stone space with a 5.5-second decay |
+   | **Reservoir** | A vast, dark wash that lasts 30 s, for drones and ambient music (on a stereo track) |
    | **Reverse swell** | A reverb that rises after each sound, then stops |
    | **Telephone** | The narrow sound of an old phone line |
    | **Identity** | No change: a check that audio passes |
@@ -55,7 +57,9 @@ Each example is a [configuration list](plugin-filters.md#configuration-lists)
 of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
 inside the plug-in, so Convolver plays the one for your track and plays
 another if you change the host's rate. On a track with more than two
-channels each channel gets the mono version. At 176400 or 192000 Hz the
+channels each channel gets the mono version, and a mono track with stereo
+outputs gets a stereo one. Reservoir is stereo only: its status reads
+Mismatch on any other track. At 176400 or 192000 Hz the
 status reads Mismatch: use your own filter at those rates. The window names
 the list (`echo.txt`), and **Technical details** names the entry that plays.
 Choosing an example leaves **Recent Filters** as it was. The

@@ -139,8 +139,7 @@ if(fft_backend STREQUAL "PFFFT")
         "${pffft_dir}/PFFFT.txt" "${au_licenses}/PFFFT.txt")
 endif()
 # PLUG-45: the Try an Example filters the window lists.
-convolver_try_examples_copy(au_try_examples "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>")
-add_dependencies(convolver_au convolver_try_examples)
+convolver_try_examples_copy(convolver_au au_try_examples "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>")
 add_custom_command(TARGET convolver_au POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:convolver_au>/Resources/licenses"
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE.txt"

@@ -5,11 +5,13 @@
 
 - Plug-ins (PLUG-45): **Choose Filter** > **Try an Example** in the
   window of the Audio Unit and of the VST3 plug-in on macOS and Windows
-  plays one of eight examples at once: Echo, Ping-pong, Small room, Concert
-  hall, Cathedral, Reverse swell, Telephone and Identity. Each is a
-  configuration list of generated filters for 44100 to 96000 Hz, mono and
-  stereo, held inside the plug-in, so it plays at the host's rate and
-  channels with nothing to find or set first. A project saves it as any
+  plays one of nine examples at once: Echo, Ping-pong, Small room, Concert
+  hall (2.3 s), Cathedral (6 s), Reservoir (30 s, for drones and ambient
+  music, on stereo tracks only), Reverse swell, Telephone and Identity. Each
+  is a configuration list of generated filters for 44100 to 96000 Hz, for
+  mono, stereo, mono-to-stereo and multichannel tracks, held inside the
+  plug-in, so it plays at the host's rate and channels with nothing to find
+  or set first. A project saves it as any
   chosen filter; it is not added to Recent Filters. The same files are in
   the package's `examples/try/`. With no filter loaded, the window points
   to the menu. See
@@ -21,9 +23,10 @@
   examples from fixed seeds into the build folder, which the build copies
   into the VST3 bundle (macOS and Windows) and the Audio Unit and the
   package installs under `examples/try/`; `native.try_examples` checks the
-  entry each example plays at every rate for one, two and six channels, and
-  that each whole list saves well inside the state's limit (Cathedral, the
-  largest, about 10 MiB).
+  entry each example plays at every rate for one, two and six channels and
+  for mono to stereo, Identity's and Echo's exact taps, and that each whole
+  list saves inside the state's 64 MiB limit (Reservoir about 63 MiB,
+  Cathedral about 32 MiB, the others within 13 MiB).
 
 ## Done
 
@@ -44,8 +47,15 @@
   saves as any chosen list does. He preferred this to factory presets for
   each format, since it reuses configuration lists and shows users how to
   build such filters. To keep the package and projects small he chose
-  16-bit files at all four rates (44.1 to 96 kHz) with a 3-second Cathedral
-  and a 1.8-second Concert hall, keeping the single-sample direct impulses
-  as 32-bit float so that unity gain stays exact, and the saved-state
-  format unchanged. See
+  16-bit files at all four rates (44.1 to 96 kHz), keeping the
+  single-sample direct impulses as 32-bit float so that unity gain stays
+  exact, and the saved-state format unchanged.
+- **12 December 2026.** jrp set the reverbs' lengths: Small room 0.45 s,
+  Concert hall 2.3 s, Cathedral 6 s, Reverse swell 1.5 s, and added
+  Reservoir, a 30 s, 24-bit reverb for ambient music, drones and sound
+  design, in the same menu and the same single download, since the
+  examples exist to save clicks. A list holding it for every layout at
+  four rates would need about 166 MB of saved state, so he chose stereo
+  only at all four rates (about 63 MiB, inside the 64 MiB limit): other
+  tracks read Mismatch. It adds about 50 MB to each copy of the examples. See
   [your first sound in a host](../docs/use/first-sound-in-a-host.md#try-an-example).

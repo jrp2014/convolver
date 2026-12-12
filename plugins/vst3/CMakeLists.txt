@@ -470,8 +470,7 @@ endif()
 # lists them (macOS and Windows), before the bundle is signed.
 set(vst3_try_examples)
 if(APPLE OR WIN32)
-    convolver_try_examples_copy(vst3_try_examples "${vst3_bundle}/Contents")
-    add_dependencies(convolver_vst3 convolver_try_examples)
+    convolver_try_examples_copy(convolver_vst3 vst3_try_examples "${vst3_bundle}/Contents")
 endif()
 add_custom_command(TARGET convolver_vst3 POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt"

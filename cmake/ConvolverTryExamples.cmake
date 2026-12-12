@@ -21,8 +21,12 @@ add_custom_target(convolver_try_examples ALL DEPENDS "${CONVOLVER_TRY_EXAMPLES_D
 set(CONVOLVER_TRY_EXAMPLES_BUNDLE_FOLDER "Examples")
 
 # The commands that put the examples into `contents` (a bundle's Contents
-# folder), for a target's POST_BUILD step before it is signed.
-function(convolver_try_examples_copy out contents)
+# folder), for `target`'s POST_BUILD step before it is signed. The target
+# waits for the examples and links again when they change, so its POST_BUILD
+# step never leaves an old copy in the bundle.
+function(convolver_try_examples_copy target out contents)
+    add_dependencies(${target} convolver_try_examples)
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CONVOLVER_TRY_EXAMPLES_DIR}/examples.json")
     set(${out}
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${contents}/Resources/${CONVOLVER_TRY_EXAMPLES_BUNDLE_FOLDER}"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CONVOLVER_TRY_EXAMPLES_DIR}"

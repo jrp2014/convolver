@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Generate the "Try an example" filters (PLUG-45): eight synthetic impulse responses.
+"""Generate the "Try an example" filters (PLUG-45): nine synthetic impulse responses.
 
 Each example is a configuration list (NAME.txt) naming one filter for every
 sample rate in RATES, so it plays at the host's or the input's rate with no
 choice to make. Stereo examples also carry a one-channel .cfg, which a plug-in
-or the command line plays on each channel of mono or multichannel audio.
+or the command line plays on each channel of mono or multichannel audio, and
+every example a .cfg for a mono input to stereo outputs; Reservoir, too long
+for those, is stereo only.
 Everything is computed here from fixed seeds: no recorded or third-party audio,
-and the same bytes on every run and platform. Pure Python, standard library.
+and the same bytes on every run. Pure Python, standard library.
 """
 
 import argparse
@@ -31,8 +33,9 @@ EXAMPLES = (
     ('echo', 'Echo', 'three fading repeats'),
     ('ping-pong', 'Ping-pong', 'repeats that bounce between left and right'),
     ('small-room', 'Small room', 'a short, close room'),
-    ('concert-hall', 'Concert hall', 'a large hall with a 1.8-second decay'),
-    ('cathedral', 'Cathedral', 'a vast stone space with a 3-second decay'),
+    ('concert-hall', 'Concert hall', 'a large hall with a 2.2-second decay'),
+    ('cathedral', 'Cathedral', 'a vast stone space with a 5.5-second decay'),
+    ('reservoir', 'Reservoir', 'a 30-second wash for drones and ambient music, stereo only'),
     ('reverse-swell', 'Reverse swell', 'a reverb that rises after each sound, then stops'),
     ('telephone', 'Telephone', 'the narrow sound of an old phone line'),
     ('identity', 'Identity', 'unchanged sound, to check that audio passes'),
@@ -45,11 +48,18 @@ EXAMPLES = (
 # samples, so the bit depth changes the files only, never a saved project.
 FLOAT_PARTS = {('identity', 'mono'), ('ping-pong', 'dry')}
 
+# PLUG-45 (jrp, 12 December 2026): Reservoir, 30 s long, in 24 bits, and
+# stereo only: a list holding it at every rate for each layout would need
+# about 166 MB of saved state, and the stereo files at four rates alone come
+# to just under the 64 MiB limit.
+WIDE_PARTS = {('reservoir', 'stereo')}
+STEREO_ONLY = {'reservoir'}
+
 
 def wav_bytes(rate, channels, *, bits=16):
-    """A canonical WAV (16-byte fmt chunk) from planar lists: 16-bit PCM, rounded
-    to the nearest step (no dither, so a tail ends in silence rather than a
-    floor of noise), or 32-bit IEEE float."""
+    """A canonical WAV (16-byte fmt chunk) from planar lists: 16- or 24-bit PCM,
+    rounded to the nearest step (no dither, so a tail ends in silence rather
+    than a floor of noise), or 32-bit IEEE float."""
     count = len(channels)
     frames = len(channels[0])
     if bits == 32:
@@ -58,16 +68,23 @@ def wav_bytes(rate, channels, *, bits=16):
             interleaved[index::count] = array.array('f', channel)
         tag = 3
     else:
-        interleaved = array.array('h', bytes(2 * count * frames))
+        full = 1 << (bits - 1)
+        interleaved = array.array('i', bytes(4 * count * frames))
         for index, channel in enumerate(channels):
-            steps = [round(x * 32768) for x in channel]
-            if steps and (max(steps) > 32767 or min(steps) < -32768):
-                raise ValueError('a sample is outside 16-bit PCM')
-            interleaved[index::count] = array.array('h', steps)
+            steps = [round(x * full) for x in channel]
+            if steps and (max(steps) > full - 1 or min(steps) < -full):
+                raise ValueError(f'a sample is outside {bits}-bit PCM')
+            interleaved[index::count] = array.array('i', steps)
         tag = 1
     if sys.byteorder != 'little':
         interleaved.byteswap()
     data = interleaved.tobytes()
+    if bits != 32:  # The low bytes of each little-endian 32-bit integer.
+        size = bits // 8
+        packed = bytearray(size * count * frames)
+        for byte in range(size):
+            packed[byte::size] = data[byte::4]
+        data = bytes(packed)
     block = bits // 8 * count
     header = struct.pack(
         '<4sI4s4sIHHIIHH4sI',
@@ -272,11 +289,11 @@ def concert_hall(rate):
             rate,
             2,
             predelay=0.022,
-            decay=1.8,
-            length=1.8,
+            decay=2.2,
+            length=2.278,  # 2.3 s with the pre-delay.
             onset=0.03,
             bright=7000,
-            darken=0.65,
+            darken=0.8,
             floor=1200,
             early=(14, 0.012, 0.09, 0.4, 0.1),
             direct_share=0.42,
@@ -290,11 +307,11 @@ def cathedral(rate):
             rate,
             3,
             predelay=0.045,
-            decay=3.0,
-            length=3.0,
+            decay=5.5,
+            length=5.955,  # 6 s with the pre-delay.
             onset=0.08,
             bright=5000,
-            darken=1.0,
+            darken=1.6,
             floor=700,
             early=(12, 0.03, 0.16, 0.3, 0.08),
             direct_share=0.3,
@@ -336,6 +353,26 @@ def reverse_swell(rate):
     return {'stereo': channels}
 
 
+def reservoir(rate):
+    # An enormous, dark underground tank, 30 s long, for drones, ambient
+    # music and sound design (jrp, 12 December 2026).
+    return {
+        'stereo': space(
+            rate,
+            5,
+            predelay=0.12,
+            decay=28.0,
+            length=29.88,  # 30 s with the pre-delay.
+            onset=0.4,
+            bright=2500,
+            darken=6.0,
+            floor=300,
+            early=(6, 0.05, 0.45, 0.3, 0.1),
+            direct_share=0.1,
+        )
+    }
+
+
 GENERATORS = {
     'identity': identity,
     'echo': echo,
@@ -343,6 +380,7 @@ GENERATORS = {
     'small-room': small_room,
     'concert-hall': concert_hall,
     'cathedral': cathedral,
+    'reservoir': reservoir,
     'telephone': telephone,
     'reverse-swell': reverse_swell,
 }
@@ -358,18 +396,32 @@ def generate(output, rates=RATES):
         for rate in rates:
             parts = GENERATORS[stem](rate)
             for layout, channels in parts.items():
-                bits = 32 if (stem, layout) in FLOAT_PARTS else 16
+                bits = 32 if (stem, layout) in FLOAT_PARTS else 24 if (stem, layout) in WIDE_PARTS else 16
                 (folder / f'{stem}-{rate}-{layout}.wav').write_bytes(wav_bytes(rate, channels, bits=bits))
+            # Each list names, for every rate: an entry for stereo, one that
+            # plays on each channel of mono or multichannel audio, and one
+            # for a mono input to stereo outputs (Logic's Mono -> Stereo).
             if 'mono' in parts:
-                # A mono IR file filters each channel of any audio.
-                entries.append(f'{stem}/{stem}-{rate}-mono.wav')
+                # A mono IR file filters each channel of any audio. A list
+                # plays an entry that fits the channels before a mono file on
+                # each, and the mono-to-stereo one below would fit stereo
+                # (reading only the left input), so stereo has its own.
+                wav = f'{stem}-{rate}-mono.wav'
+                entries.append(f'{stem}/{wav}')
+                cfg = f'{stem}-{rate}-stereo.cfg'
+                (folder / cfg).write_text(config(rate, 2, 2, [(wav, 0, 0, 0), (wav, 0, 1, 1)]), encoding='utf-8')
+                entries.append(f'{stem}/{cfg}')
+                wide = [(wav, 0, 0, '0 1')]
             elif 'stereo' in parts:
                 wav = f'{stem}-{rate}-stereo.wav'
                 entries.append(f'{stem}/{wav}')
+                if stem in STEREO_ONLY:
+                    continue
                 # Mono and multichannel audio: the left response on each channel.
                 one = f'{stem}-{rate}-one-channel.cfg'
                 (folder / one).write_text(config(rate, 1, 1, [(wav, 0, 0, 0)]), encoding='utf-8')
                 entries.append(f'{stem}/{one}')
+                wide = [(wav, 0, 0, 0), (wav, 1, 0, 1)]
             else:  # ping-pong: stereo routes, and on one channel all the repeats there.
                 dry, echoes = f'{stem}-{rate}-dry.wav', f'{stem}-{rate}-echoes.wav'
                 stereo = [(dry, 0, '0.5', 0), (dry, 0, '1.5', 1), (echoes, 0, '0.5 1.5', 0), (echoes, 1, '0.5 1.5', 1)]
@@ -378,6 +430,10 @@ def generate(output, rates=RATES):
                     cfg = f'{stem}-{rate}-{layout}.cfg'
                     (folder / cfg).write_text(config(rate, inputs, inputs, paths), encoding='utf-8')
                     entries.append(f'{stem}/{cfg}')
+                wide = [(dry, 0, '0.5', '0 1'), (echoes, 0, 0, 0), (echoes, 1, 0, 1)]
+            cfg = f'{stem}-{rate}-mono-to-stereo.cfg'
+            (folder / cfg).write_text(config(rate, 1, 2, wide), encoding='utf-8')
+            entries.append(f'{stem}/{cfg}')
         (output / f'{stem}.txt').write_text('\n'.join(entries) + '\n', encoding='utf-8')
         summary.append({'file': f'{stem}.txt', 'name': name, 'description': description})
     (output / 'examples.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
@@ -386,6 +442,6 @@ def generate(output, rates=RATES):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--rate', type=int, action='append', help='only these rates (for tests); default: all')
+    parser.add_argument('--rate', type=int, action='append', help='only these rates; default: all four')
     args = parser.parse_args()
     generate(args.output, tuple(args.rate) if args.rate else RATES)

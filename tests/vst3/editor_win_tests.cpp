@@ -371,7 +371,8 @@ void window(const fs::path& picture) {
         fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
     std::error_code stale;
     fs::remove_all(examples, stale);
-    fs::create_directories(examples.parent_path());
+    // Removed afterwards only if this test made it.
+    const bool made_resources = fs::create_directories(examples.parent_path());
     fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), examples,
              fs::copy_options::recursive);
     require(c.createView("other") == nullptr, "a view for another name");
@@ -931,7 +932,9 @@ void window(const fs::path& picture) {
     view->release();
     std::error_code ignored;
     fs::remove_all(folder, ignored);
-    fs::remove_all(examples.parent_path(), ignored);
+    fs::remove_all(examples, ignored);
+    if (made_resources)
+        fs::remove(examples.parent_path(), ignored);
     convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);

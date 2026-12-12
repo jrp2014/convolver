@@ -421,7 +421,7 @@ void window() {
     [shown updateFilterMenu];
     NSMenu* examples = shown.tryItem.submenu;
     require(
-        !shown.tryItem.hidden && examples.numberOfItems == 8 &&
+        !shown.tryItem.hidden && examples.numberOfItems == 9 &&
             [examples.itemArray.firstObject.title isEqualToString:@"Echo — three fading repeats"] &&
             [examples.itemArray.lastObject.title hasPrefix:@"Identity — "],
         "Try an Example: " + text(examples.itemArray.firstObject.title));

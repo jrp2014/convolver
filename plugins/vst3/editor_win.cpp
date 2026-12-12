@@ -188,7 +188,7 @@ std::filesystem::path examples_folder() {
         name.resize(name.size() * 2);
     }
     return std::filesystem::path(name).parent_path().parent_path() / L"Resources" /
-           try_examples_folder;
+           detail::utf8_path(try_examples_folder);
 }
 
 // What every open window shares: the window class and the activation
@@ -2092,6 +2092,11 @@ void Editor::filter_menu() {
         static_cast<std::size_t>(chosen - win::menu_recent_first) < entries.size()) {
         // The file shown, even if another window changed the list meanwhile.
         if (!load(entries[static_cast<std::size_t>(chosen - win::menu_recent_first)].path))
+            MessageBeep(MB_OK);
+    } else if (hwnd_ && chosen >= win::menu_example_first &&
+               static_cast<std::size_t>(chosen - win::menu_example_first) < examples.size()) {
+        // PLUG-45: the example shown.
+        if (!load(examples[static_cast<std::size_t>(chosen - win::menu_example_first)].path))
             MessageBeep(MB_OK);
     } else if (hwnd_ && chosen) {
         menu_command(chosen);
