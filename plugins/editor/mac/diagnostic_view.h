@@ -49,9 +49,11 @@ typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // says what plays and why.
 typedef BOOL (^ConvolverFileLoader)(NSString* path);
 // PLUG-10: the playing processor's output meters (portable/host.hpp), or none
-// while the host has the plug-in stopped; and the Reset Peaks action.
+// while the host has the plug-in stopped; and the Reset Peaks action, which
+// returns whether the plug-in took it (the Audio Unit cannot while a load
+// holds it: the view asks again at each refresh until it can).
 typedef std::optional<convolver::HostMeters> (^ConvolverMeterSource)(void);
-typedef void (^ConvolverMeterReset)(void);
+typedef BOOL (^ConvolverMeterReset)(void);
 
 @interface CONVOLVER_DIAGNOSTIC_VIEW : NSView
 // `settings` (Gain, Mix and Latency, described in setting_rows.h) appear

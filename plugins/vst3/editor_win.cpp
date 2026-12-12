@@ -138,6 +138,19 @@ std::wstring wide(const std::string& text) {
         MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
     return out;
 }
+
+// PLUG-10: the Output section's texts, as the controls show them and as
+// arrange() measures them (also before the view is attached, for getSize).
+// Samples over full scale: the summary after a warning sign.
+std::wstring meter_summary_text(const OutputMeterContent& c) {
+    return c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary);
+}
+std::wstring meter_rows_text(const OutputMeterContent& c) {
+    std::wstring rows;
+    for (const auto& row : c.rows)
+        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
+    return rows;
+}
 std::string utf8(const std::wstring& text) {
     if (text.empty())
         return {};
@@ -470,7 +483,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND output_heading_ = nullptr, reset_peaks_ = nullptr, output_summary_ = nullptr;
     HWND output_advice_ = nullptr, output_rows_ = nullptr;
     OutputMeterReader meter_reader_;
-    OutputMeterContent meters_;
+    // What the Output section's controls show; before the first read (and
+    // before the view is attached), what it shows before the host starts.
+    std::optional<OutputMeterContent> meters_;
+    OutputMeterContent meter_content() const {
+        return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
+    }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
@@ -714,7 +732,7 @@ void Editor::forget_controls() {
     box_ = {};
     reference_shown_ = false;
     shown_.reset();
-    meters_ = {};
+    meters_.reset();
     meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
@@ -1131,8 +1149,9 @@ void Editor::create_controls() {
     output_summary_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_summary);
     output_advice_ = make(L"STATIC", L"", label, win::output_advice);
     colours_[output_advice_] = RGB(196, 43, 28);
+    // Its own text is what a screen reader reads: a name set for it would
+    // hide every output's reading.
     output_rows_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_rows);
-    name_for_screen_readers(output_rows_, L"Output levels");
     // The file, software and log lines, folded away, with Copy Diagnostics
     // and Show Log on their row.
     reference_toggle_ = make(L"BUTTON", L"Show technical details",
@@ -1587,13 +1606,14 @@ int Editor::arrange(bool place_controls, bool defer) {
         put(output_heading_, left, y + (title - line) / 2, full - reset_wide - px(8), line);
         put(reset_peaks_, left + full - reset_wide, y, reset_wide, button);
         y += title + px(4);
-        const int summary = wrapped_height(body_, window_text(output_summary_), full);
+        const auto meters = meter_content();
+        const int summary = wrapped_height(body_, meter_summary_text(meters), full);
         put(output_summary_, left, y, full, summary);
         y += summary + px(4);
-        const int advice = wrapped_height(small_, window_text(output_advice_), full);
+        const int advice = wrapped_height(small_, wide(meters.advice), full);
         put(output_advice_, left, y, full, advice, advice > 0);
         y += advice > 0 ? advice + px(4) : 0;
-        const int rows = wrapped_height(small_, window_text(output_rows_), full);
+        const int rows = wrapped_height(small_, meter_rows_text(meters), full);
         put(output_rows_, left, y, full, rows, rows > 0);
         y += rows;
     }
@@ -1686,22 +1706,19 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
-    if (c == meters_)
+    if (meters_ && c == *meters_)
         return;
     meters_ = c;
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.
-    set_text(output_summary_, c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary));
+    set_text(output_summary_, meter_summary_text(c));
     if (c.over)
         colours_[output_summary_] = RGB(196, 43, 28);
     else
         colours_.erase(output_summary_);
     set_tip(output_summary_, wide(c.help));
     set_text(output_advice_, wide(c.advice));
-    std::wstring rows;
-    for (const auto& row : c.rows)
-        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
-    set_text(output_rows_, rows);
+    set_text(output_rows_, meter_rows_text(c));
     set_tip(output_rows_, wide(c.help));
     EnableWindow(reset_peaks_, c.available);
     // Laid out again only when a text now needs another height (more rows,

@@ -3,7 +3,8 @@
 name: Overnight full CI
 
 # CI-98 (jrp, 11 December 2026): every night after code or tests changed on
-# main, every gated workflow runs in full on main, started by hand so that
+# main, and only when main has had a commit since the previous night that
+# saw one through (CI-103), every gated workflow runs in full on main, started by hand so that
 # nothing is carried forward or scoped. A failure opens, or adds to, an
 # issue assigned to NIGHTLY_OWNER, with the failed jobs, their artifacts,
 # the last night that passed in full and the commits since; the next full

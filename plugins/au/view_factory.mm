@@ -197,10 +197,11 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
         }
         return *meters;
     };
-    view.meterReset = ^{
+    // Refused while a load holds the unit: the view asks again.
+    view.meterReset = ^BOOL {
       const UInt32 any = 1;
-      AudioUnitSetProperty(unit, convolver::au::reset_meters_property, kAudioUnitScope_Global, 0,
-                           &any, sizeof any);
+      return AudioUnitSetProperty(unit, convolver::au::reset_meters_property,
+                                  kAudioUnitScope_Global, 0, &any, sizeof any) == noErr;
     };
     [view refresh];
     return view;
