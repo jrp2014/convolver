@@ -320,6 +320,32 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
                       {}});
     return result;
 }
+// DIAG-35: a .cfg whose sample rate has a fraction, such as 48000.5, would
+// be read as a configuration list (its first value is not a whole number).
+// It is taken for a .cfg only when nothing else fits: a header of a decimal
+// rate, two whole channel counts and a hexadecimal mask, followed by a line
+// of delays.
+bool decimal_rate_header(const std::vector<Line>& content) {
+    const auto made_of = [](std::string_view text, std::string_view set) {
+        return !text.empty() && text.find_first_not_of(set) == std::string_view::npos;
+    };
+    constexpr std::string_view digits = "0123456789";
+    if (content.size() < 2 || content.front().tokens.size() != 4)
+        return false;
+    const auto& header = content.front().tokens;
+    const std::string_view rate = header[0].text;
+    const auto dot = rate.find('.');
+    if (dot == std::string_view::npos || !made_of(rate.substr(0, dot), digits) ||
+        rate.substr(dot + 1).find_first_not_of(digits) != std::string_view::npos)
+        return false;
+    std::string_view mask = header[3].text;
+    if (mask.size() > 2 && mask[0] == '0' && (mask[1] == 'x' || mask[1] == 'X'))
+        mask.remove_prefix(2);
+    return made_of(header[1].text, digits) && made_of(header[2].text, digits) &&
+           made_of(mask, "0123456789abcdefABCDEF") &&
+           std::all_of(content[1].tokens.begin(), content[1].tokens.end(),
+                       [&](const Token& t) { return made_of(t.text, "+-.0123456789"); });
+}
 } // namespace
 
 bool not_configuration_text(std::string_view text) noexcept {
@@ -336,6 +362,18 @@ ParsedDocument parse_configuration_text(std::string_view text,
     doc.source = source;
     const auto& header = content.front().tokens;
     const auto& first = header.front().text;
+    if (decimal_rate_header(content))
+        p.fail(content.front().number, header.front().column,
+               Advice{"the sample rate '" + first + "' is not a whole number",
+                      "The header's first value is the sample rate in Hz, and sample rates are "
+                      "whole numbers: Convolver plays a filter only at its own rate, which must "
+                      "match the audio's exactly.",
+                      "Write the rate the filter was made for as a whole number" +
+                          (first.find_first_not_of('0') < first.find('.')
+                               ? ", such as " + first.substr(0, first.find('.'))
+                               : std::string()) +
+                          ", on line " + std::to_string(content.front().number) + ".",
+                      {}});
     if (first.find_first_not_of("+-0123456789") != std::string::npos) {
         doc.kind = ParsedDocument::Kind::list;
         for (const auto& line : content)

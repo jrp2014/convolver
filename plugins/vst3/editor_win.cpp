@@ -451,6 +451,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reload();
     void check_files();
     void copy_diagnostics();
+    // DIAG-34: under this instance's tag, so its Copy Diagnostics has it.
+    void log(const std::string& line) {
+        if (controller)
+            owner().log(line);
+        else
+            host_log("VST3", line);
+    }
     void show_log();
     void dropped(HDROP drop);
 
@@ -1709,7 +1716,7 @@ void Editor::follow_size() {
 
 WindowContent Editor::read_content() {
     const auto report = controller ? owner().report() : std::nullopt;
-    return window_content(report ? &*report : nullptr, true);
+    return window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
 }
 
 void Editor::refresh() {
@@ -1727,8 +1734,11 @@ void Editor::refresh() {
         read_settings();
         return;
     }
-    const WindowContent c = window_content(report ? &*report : nullptr, true);
-    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps);
+    // PLUG-94: Try an Example named only when the menu lists it, and a
+    // bundled example neither watched nor reloaded.
+    const WindowContent c =
+        window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
+    watch_.follow(c.filter_path, c.filter_files, c.filter_request, c.filter_stamps, examples_);
     watch_.enable(hwnd_ && watching_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
@@ -2172,7 +2182,7 @@ void Editor::choose_filter() {
     auto result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                    IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog));
     if (FAILED(result)) {
-        host_log("VST3", "Cannot open Choose Filter. Windows error " + hresult_text(result));
+        log("Cannot open Choose Filter. Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
         return;
     }
@@ -2210,8 +2220,7 @@ void Editor::choose_filter() {
     if (choose_requests_.finish(request) && hwnd_ &&
         result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
         if (path.empty()) {
-            host_log("VST3",
-                     "Choose Filter returned no file. Windows result " + hresult_text(result));
+            log("Choose Filter returned no file. Windows result " + hresult_text(result));
             MessageBeep(MB_OK);
         } else if (!load(utf8(path)))
             MessageBeep(MB_OK);

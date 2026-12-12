@@ -26,10 +26,11 @@ inline constexpr std::array<const char*, 7> host_status_names{
     "Audio fault", "Bypassed",  "Mismatch"};
 static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_names.size() - 1);
 
-// REL-32: where to find filters to try, said with no filter loaded: at the
-// end of the report's fix, and as the window's note, since a window that
-// chooses files shows no fix then (its Choose Filter button is the fix).
-// PLUG-45: the window's own examples, which play at once.
+// REL-32: where to find filters to try, said with no filter loaded as the
+// window's note, since a window that chooses files shows no fix then (its
+// Choose Filter button is the fix). PLUG-45: the window's own examples,
+// which play at once. PLUG-94: only a window whose menu lists them says it
+// (window_content()); the report, which cannot see the menu, does not.
 inline constexpr const char* host_examples_hint =
     "Try an Example in the Choose Filter menu has filters to try.";
 
