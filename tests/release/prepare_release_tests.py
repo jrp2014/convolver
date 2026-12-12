@@ -600,8 +600,66 @@ class PrepareReleaseTests(Fixture):
             self.prepare()
 
     def test_needs_the_qualification_result(self):
-        with self.assertRaisesRegex(ValueError, 'REL-6'):
+        # Without the macOS CI job's result (a run before REL-44).
+        with self.assertRaisesRegex(ValueError, 'REL-6.*has no macOS qualification result'):
             self.prepare(qualification='  ')
+
+    def responsiveness(self, *, qualified=True, commit=None):
+        return {
+            'qualified': qualified,
+            'source_commit': commit or git(self.tagged, 'rev-parse', 'HEAD'),
+            'run': 'https://example.invalid/run/7',
+            'problems': [] if qualified else ['AU warm: 1 not qualified'],
+            'text': "Qualified by the release's macOS CI job." if qualified else '',
+        }
+
+    def loading(self):
+        notes = (self.output / 'notes.md').read_text()
+        return notes.split('## Loading responsiveness\n\n')[1].split('\n\n')[0]
+
+    def test_a_qualified_ci_job_needs_no_other_result(self):
+        # REL-44: the release's macOS CI job qualifies the candidate.
+        self.prepare(qualification='', responsiveness=self.responsiveness())
+        self.assertEqual(self.loading(), "Qualified by the release's macOS CI job.")
+
+    def test_a_reference_measurement_follows_the_ci_result(self):
+        self.prepare(qualification='Also measured on a named Mac.', responsiveness=self.responsiveness())
+        self.assertEqual(self.loading(), "Qualified by the release's macOS CI job. Also measured on a named Mac.")
+
+    def test_an_unqualified_ci_job_needs_the_reference_machine(self):
+        # A green run whose timing did not qualify is not a qualification.
+        with self.assertRaisesRegex(ValueError, 'REL-6.*did not qualify the candidate \\(AU warm: 1 not qualified\\)'):
+            self.prepare(qualification='', responsiveness=self.responsiveness(qualified=False))
+
+    def test_the_notes_say_when_ci_did_not_qualify(self):
+        self.prepare(responsiveness=self.responsiveness(qualified=False))
+        self.assertEqual(
+            self.loading(),
+            "The release's macOS CI job ([run](https://example.invalid/run/7)) did not qualify this candidate: "
+            'AU warm: 1 not qualified. Qualified on a named Mac.',
+        )
+
+    def test_the_notes_say_when_ci_gave_no_result(self):
+        self.prepare()
+        self.assertEqual(
+            self.loading(),
+            "The release's macOS CI job gave no qualification result for this candidate. Qualified on a named Mac.",
+        )
+
+    def test_a_rerun_does_not_override_an_attempt_that_did_not_qualify(self):
+        # A genuine failure is investigated, not replaced by a later pass.
+        jobs = [
+            {'run_attempt': 1, 'conclusion': 'failure', 'html_url': 'https://example.invalid/job/1'},
+            {'run_attempt': 2, 'conclusion': 'success', 'html_url': 'https://example.invalid/job/2'},
+        ]
+        with self.assertRaisesRegex(ValueError, 'REL-6.*attempt 1 ended failure'):
+            self.prepare(qualification='', responsiveness=self.responsiveness(), responsiveness_jobs=jobs)
+        self.prepare(responsiveness=self.responsiveness(), responsiveness_jobs=jobs)
+        self.assertIn('did not qualify this candidate: attempt 1 ended failure; a later attempt', self.loading())
+
+    def test_refuses_a_result_for_another_commit(self):
+        with self.assertRaisesRegex(ValueError, 'responsiveness result is for 0{40}'):
+            self.prepare(responsiveness=self.responsiveness(commit='0' * 40))
 
 
 class ProductionTests(Fixture):

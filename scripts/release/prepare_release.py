@@ -10,7 +10,10 @@ integrity gate. Then writes the release notes, the title and SHA256SUMS for
 the files to attach: the published platforms' ZIPs and installers and the
 corresponding source. It never creates or changes a release; the
 "Draft preview release" workflow does that, as a draft, for jrp to publish.
-See docs/develop/releasing.md#publishing-an-unsigned-preview.
+See docs/develop/releasing.md#publishing-an-unsigned-preview. The notes'
+loading responsiveness comes from the run's macOS qualification job when it
+qualified the candidate, and otherwise from a named reference machine
+(REL-44, docs/develop/releasing.md#responsiveness-qualification).
 
 With --production, for a full release rather than a pre-release (REL-1), the
 candidate must also pass every production gate: the requirements and
@@ -109,6 +112,58 @@ def check_run(run, tag):
         problems.append(f'{tag!r} is not a vX.Y.Z tag')
     if problems:
         raise ValueError('; '.join(problems))
+
+
+def responsiveness_text(responsiveness, qualification, commit, jobs=()):
+    """The release notes' loading responsiveness paragraph (REL-6, REL-44).
+
+    `responsiveness` is the candidate run's qualification.json from its macOS
+    job (responsiveness.py), or None when the run has none. When that job
+    qualified the candidate, its sentence stands, followed by `qualification`
+    if given (a reference measurement, say). Otherwise `qualification` must
+    give the evidence from a named reference machine, and the notes say first
+    that CI did not qualify the candidate
+    (docs/develop/releasing.md#responsiveness-qualification).
+
+    `jobs` lists that job in every attempt of the run ({run_attempt,
+    conclusion, html_url}): a re-run does not override an attempt that did
+    not qualify, so CI qualifies only if every attempt that ran passed."""
+    qualification = qualification.strip()
+    if responsiveness is not None and responsiveness.get('source_commit') != commit:
+        raise ValueError(
+            f'the responsiveness result is for {responsiveness.get("source_commit")}, not the candidate ({commit})'
+        )
+    unfinished = [
+        f'attempt {job.get("run_attempt")} ended {job.get("conclusion")}'
+        for job in jobs
+        if job.get('conclusion') not in ('success', 'skipped')
+    ]
+    if unfinished and responsiveness is not None and responsiveness.get('qualified'):
+        responsiveness = dict(
+            responsiveness,
+            qualified=False,
+            problems=[*unfinished, 'a later attempt qualified, which does not override them'],
+        )
+    if responsiveness is not None and responsiveness.get('qualified') and responsiveness.get('text', '').strip():
+        return ' '.join(part for part in (responsiveness['text'].strip(), qualification) if part)
+    if not qualification:
+        why = (
+            'its macOS CI job did not qualify the candidate (' + '; '.join(responsiveness.get('problems', [])) + ')'
+            if responsiveness is not None
+            else 'the candidate run has no macOS qualification result'
+        )
+        raise ValueError(
+            f'the release notes need the responsiveness qualification result (REL-6): {why}, '
+            'so give the result from a named reference machine'
+        )
+    if responsiveness is None:
+        return "The release's macOS CI job gave no qualification result for this candidate. " + qualification
+    return (
+        f"The release's macOS CI job ([run]({responsiveness.get('run')})) did not qualify this candidate: "
+        + '; '.join(responsiveness.get('problems', []))
+        + '. '
+        + qualification
+    )
 
 
 def check_sums(root):
@@ -650,6 +705,8 @@ def prepare(
     output,
     platforms=PUBLISHED_PLATFORMS,
     *,
+    responsiveness=None,
+    responsiveness_jobs=(),
     production=False,
     requirements=REQUIREMENTS,
     evidence=None,
@@ -660,8 +717,6 @@ def prepare(
     dry run, the production gates the candidate does not meet (otherwise any
     unmet gate refuses)."""
     check_run(run, tag)
-    if not qualification.strip():
-        raise ValueError('the release notes need the responsiveness qualification result (REL-6)')
     policy = load_policy(tagged / 'packaging/release-policy.json')
     # REL-28: a tag made before a platform joined (windows-x86) built no
     # package for it, so its release has none; every platform the tag's own
@@ -674,6 +729,7 @@ def prepare(
     commit = git('rev-parse', 'HEAD^{commit}', cwd=tagged).strip()
     if commit != run['head_sha']:
         raise ValueError(f'{tag} is commit {commit}, but run {run["id"]} built {run["head_sha"]}')
+    qualification = responsiveness_text(responsiveness, qualification, commit, responsiveness_jobs)
     candidate = json.loads((root / 'candidate.json').read_text(encoding='utf-8'))
     if candidate.get('source_commit') != commit:
         raise ValueError(f'the candidate was built from {candidate.get("source_commit")}, not {tag} ({commit})')
@@ -702,7 +758,7 @@ def prepare(
             commit,
             files,
             sums,
-            qualification.strip(),
+            qualification,
             platform_policy(policy, 'macos-arm64')['baseline_candidate'],
             policy if production else None,
             candidate,
@@ -725,7 +781,22 @@ def main():
     parser.add_argument('--tagged', type=Path, required=True, help='a checkout of the tag')
     parser.add_argument('--tag', required=True)
     parser.add_argument('--repository', required=True, help='OWNER/NAME')
-    parser.add_argument('--qualification', required=True, help='the REL-6 result, for the release notes')
+    parser.add_argument(
+        '--qualification',
+        default='',
+        help='the result from a named reference machine, needed unless --responsiveness qualified (REL-6)',
+    )
+    parser.add_argument(
+        '--responsiveness',
+        type=Path,
+        help="the candidate run's qualification.json from its macOS job (REL-44); one that does not exist counts "
+        'as none',
+    )
+    parser.add_argument(
+        '--responsiveness-jobs',
+        type=Path,
+        help='that job in every attempt of the run, as JSON: [{run_attempt, conclusion, html_url}]',
+    )
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--production', action='store_true', help='a full release, not a pre-release (REL-1)')
     parser.add_argument(
@@ -743,6 +814,12 @@ def main():
     evidence = None
     if args.evidence and args.evidence.is_file():
         evidence = json.loads(args.evidence.read_text(encoding='utf-8'))
+    responsiveness = None
+    if args.responsiveness and args.responsiveness.is_file():
+        responsiveness = json.loads(args.responsiveness.read_text(encoding='utf-8'))
+    responsiveness_jobs = ()
+    if args.responsiveness_jobs and args.responsiveness_jobs.is_file():
+        responsiveness_jobs = json.loads(args.responsiveness_jobs.read_text(encoding='utf-8'))
     names, problems = prepare(
         run,
         args.root,
@@ -751,6 +828,8 @@ def main():
         args.repository,
         args.qualification,
         args.output,
+        responsiveness=responsiveness,
+        responsiveness_jobs=responsiveness_jobs,
         production=args.production,
         evidence=evidence,
         dry_run=args.dry_run,

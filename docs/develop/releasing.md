@@ -228,26 +228,74 @@ choose and record releases in [build from source](build.md#supporting-libraries)
 
 ## Responsiveness qualification
 
-CI's timing tests run on shared runners. When they cannot judge (a late
-baseline, a thread that woke late) they report "not qualified", CTest
-shows the test as skipped, and the job adds a warning to the run's page
-(PERF-69). A green CI run therefore does not show that loading a filter
-leaves the host responsive. Before a release, jrp (or
-whoever he names) qualifies it on a named machine (REL-6 in
-[TODO](../../TODO.md), from jrp's review of `db54160`):
+Release responsiveness is qualified by the dedicated macOS CI job on the
+candidate source, including cold and full-history tests. If CI cannot
+establish qualification, a named reference machine may provide the missing
+evidence. All timing limits and individual results remain recorded (jrp,
+12 December 2026, REL-44; [decision](../project/decisions.md#releases)).
+
+Pull requests, `main` and the overnight runs keep the cold timing tests,
+which only report "not qualified" where they cannot judge: CTest shows the
+test as skipped, the job stays green and the run's page shows a warning
+(PERF-69). A green workflow is therefore never the qualification; the
+verdicts are.
+
+### The CI job
+
+On a manual run of "Plug-in distribution candidates" on a `vX.Y.Z` tag
+(step 1 of [publishing](#publishing-an-unsigned-preview)), the
+`responsiveness` job, on a GitHub-hosted Apple silicon Mac,
+runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
+
+1. **The source.** The run's `Convolver-source.tar.gz`, with the exact SDK
+   and library releases its `source-manifest.json` records, configured as
+   the Apple silicon candidate is (`candidate.py`): optimised, without
+   sanitizers, so the limits are enforced. It builds the VST3 and Audio Unit
+   lifecycle tools, which build each adapter from that source rather than
+   loading the packaged files; the
+   [smoke test](host-testing.md#smoke-test-for-a-release) covers those
+   files.
+2. **The runs.** One after another, alone on the runner: each format from
+   an empty instance, then from a full history (`--warm`). Each judges six
+   entries, two entry points with the 1, 10 and 30 s filters: 24 cases.
+3. **The verdict.** The limits are those in [load timing](load-timing.md)
+   and are not relaxed here. The candidate qualifies only if every case
+   passed or was reported only. An entry that failed or was not qualified,
+   a run that wrote no records, a build that did not enforce the limits or
+   fewer than 24 cases mean it did not, and the job fails with an error
+   naming them. Each entry already gets up to three runs and keeps every
+   one; an entry that passed only after a run that did not is a pass, and
+   the notes say how many. The "warm first" and "warm second" phases are
+   shown, not judged.
+4. **The evidence.** The run's `responsiveness` artifact keeps each
+   `*-load-timing.json` (version, build, compiler, FFT backend, machine and
+   every run), `qualification.json` (the verdict, the machine and the
+   notes' sentence) and `qualification.md`, which is also the job's
+   summary.
+
+The job does not fail the run, so a candidate CI could not qualify can
+still be published with a reference machine's result. "Draft preview
+release" reads the job's result and every attempt of it: a re-run does not
+override an attempt that did not qualify, and a genuine failure is
+investigated, not replaced by a pass elsewhere. To try the job on a branch,
+start the candidates workflow by hand with **responsiveness** ticked
+(`gh workflow run release.yml --ref BRANCH -f responsiveness=true`).
+
+### A reference machine
+
+jrp's MacBook Pro is the named reference machine: the fallback when the CI
+job did not qualify a candidate, the machine that settles a regression or
+an inconclusive result, and the one for occasional reference measurements
+after substantial engine, FFT, scheduling or loading changes. jrp (or
+whoever he names) runs it from the command line:
 
 1. **The machine.** Record its model, processor, memory and OS version.
-   Run on mains power with Low Power Mode off and nothing else open. The
-   first named machine is jrp's MacBook Pro, through the command line.
+   Run on mains power with Low Power Mode off and nothing else open.
 2. **The source.** Check out the candidate's tag. Fetch the SDKs the
    candidate used from its `source-manifest.json` (in the candidate's
    source bundle; [repeating a recorded build](build.md#supporting-libraries)).
    If the manifest has no `audiounitsdk` entry (candidates without the Audio
-   Unit), fetch that one with `--latest` and record its version. The timing tests
-   build each adapter from that source into their own executables, as the
-   candidate did, rather than loading the packaged files; the
-   [smoke test](host-testing.md#smoke-test-for-a-release) covers
-   those files.
+   Unit), fetch that one with `--latest` and record its version.
 3. **The build.** Optimised, without sanitizers: in any other build the
    tests only report. On macOS:
 
@@ -270,20 +318,14 @@ whoever he names) qualifies it on a named machine (REL-6 in
    build-qualify/plugins/au/convolver_au_lifecycle --load-timing qualify-au-warm --warm
    ```
 
-5. **The verdict.** The limits are those in
-   [load timing](load-timing.md) and are not relaxed here. The
-   release qualifies only if every entry in every run printed "passed" or
-   "reported only". An entry that failed, or was "not qualified", means the
-   release is not qualified on that machine. That stays true even if a
-   rerun passes: each test already gives an entry up to three runs and keeps
-   every one. The "warm first" and "warm second" phases are shown, not
-   judged.
-6. **The evidence.** Keep every `*-load-timing.json` file (each names the
-   version, build, compiler, FFT backend and machine), the printed tables
-   and the machine record, with the candidate's run link, in the project's
-   release evidence. State the result in the pre-release notes: qualified,
-   naming the machine, or not qualified, naming the entries that did not
-   pass.
+5. **The verdict.** As for the CI job: every entry in every run printed
+   "passed" or "reported only", or the release is not qualified on that
+   machine. That stays true even if a rerun passes.
+6. **The evidence.** Keep every `*-load-timing.json` file, the printed
+   tables and the machine record, with the candidate's run link, in the
+   project's release evidence, and give the result in one sentence to
+   "Draft preview release": qualified, naming the machine, or not
+   qualified, naming the entries that did not pass.
 
 ## What blocks a preview
 
@@ -422,13 +464,18 @@ full releases only. Its merge makes the tag.
    `complete-preview-candidate` (made by the `collect` job), whose
    `SHA256SUMS` lists every file.
 3. Run the [smoke test](host-testing.md#smoke-test-for-a-release) in
-   at least one host, and the
-   [responsiveness qualification](#responsiveness-qualification) on a named
-   machine; the release notes give its result either way.
+   at least one host. Read the candidate run's `responsiveness` job
+   ([responsiveness qualification](#responsiveness-qualification)): if it
+   did not qualify the candidate, investigate why, and qualify it on the
+   [reference machine](#a-reference-machine); the release notes give the
+   result either way.
 4. Run "Draft preview release" from `main` (Actions, then "Run workflow"),
-   giving the candidate run's ID (the number in its address) and the
-   responsiveness result in one sentence, or
-   `gh workflow run publish.yml -f run_id=<ID> -f qualification="<result>"`.
+   giving the candidate run's ID (the number in its address), or
+   `gh workflow run publish.yml -f run_id=<ID>`. The notes take the
+   responsiveness sentence from the run's `responsiveness` job. When that
+   job did not qualify the candidate, give the reference machine's result
+   in one sentence too (`-f qualification="<result>"`); the draft is refused
+   without it, and the notes say first that CI did not qualify it.
    It refuses a run that was not started by hand on a `vX.Y.Z` tag, did not
    pass, or whose tag holds another commit or `VERSION`. For each of the six
    CI workflows in step 1, it requires the newest manual run on that exact
@@ -735,7 +782,8 @@ actually tested. Make a corresponding entry for the Audio Unit.
 
 To draft a production release, run "Draft preview release" as in
 [publishing](#publishing-an-unsigned-preview), with **release** set to
-`production` (`gh workflow run publish.yml -f run_id=<ID> -f qualification="<result>" -f release=production`).
+`production` (`gh workflow run publish.yml -f run_id=<ID> -f release=production`, with
+`-f qualification="<result>"` when the run's `responsiveness` job did not qualify it).
 Its prepare job checks the candidate's files with the tag's policy, as for
 a preview, but takes what production needs (`production_enabled`, the
 required evidence and each platform's `production` rules) and the evidence

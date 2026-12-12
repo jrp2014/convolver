@@ -500,6 +500,14 @@ Actions, then "Run workflow", or
 pull request's checks; link it in the pull request. A pull request whose
 changed files cannot be listed still builds everything.
 
+A manual run on a `vX.Y.Z` tag also runs the `responsiveness` job, which
+qualifies the release's loading responsiveness on a hosted Mac from the
+candidate's own source (REL-44,
+[responsiveness qualification](releasing.md#the-ci-job)); tick
+**responsiveness** (`-f responsiveness=true`) to run it on a branch. It
+holds a third macOS runner while it runs, and its failure does not
+fail the run.
+
 ### When pull requests run the fuzz targets
 
 The fuzz workflow builds five libFuzzer targets and runs each for 60

@@ -24,9 +24,12 @@ name: Draft preview release
         required: true
       qualification:
         description: >-
-          Loading responsiveness (REL-6) result for the release notes, for
-          example "Qualified on a MacBook Pro (M1 Pro, 32 GB, macOS 15.1)"
-        required: true
+          Loading responsiveness from a named reference machine, needed only
+          when the candidate run's macOS qualification job did not qualify it
+          (REL-44), for example "Qualified on a MacBook Pro (M1 Pro, 32 GB,
+          macOS 15.1): ..."
+        required: false
+        default: ''
       release:
         description: >-
           A preview (a pre-release), or a production (full) release, which
@@ -62,6 +65,7 @@ name: Draft preview release
       - plugins/lv2/generate_ttl.py
       - tests/release/documentation_examples.py
       - scripts/release/candidate.py
+      - scripts/release/responsiveness.py
       - scripts/release/installers.py
       - packaging/macos/prune-old-examples.sh
       - scripts/trademarks.py
@@ -207,6 +211,30 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
         run: gh run download "$RUN_ID" -R "$REPO" -n complete-preview-candidate -D build/candidate
+      # REL-44: the run's macOS qualification of loading responsiveness. A
+      # run without one (before REL-44, or a job that ended before writing
+      # it) needs the result from a named reference machine instead, as does
+      # one that did not qualify (prepare_release.py).
+      - name: Download the run's responsiveness qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+        run: |
+          if ! gh run download "$RUN_ID" -R "$REPO" -n responsiveness -D build/responsiveness; then
+            echo "::notice::Run $RUN_ID has no responsiveness qualification."
+          fi
+          # Every attempt's job: a re-run does not override one that did not
+          # qualify. Paged by hand: --paginate can stop after the first page.
+          echo '[]' > build/responsiveness-jobs.json
+          for page in 1 2 3 4 5 6 7 8 9 10; do
+            gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?filter=all&per_page=100&page=$page" > build/jobs-page.json
+            jq -s '.[0] + [.[1].jobs[] | select(.name == "responsiveness")
+              | {run_attempt, conclusion, html_url}]' build/responsiveness-jobs.json build/jobs-page.json \
+              > build/responsiveness-jobs.next && mv build/responsiveness-jobs.next build/responsiveness-jobs.json
+            if [ "$(jq '.jobs | length' build/jobs-page.json)" -lt 100 ]; then break; fi
+          done
+          jq -r '.[] | "responsiveness, attempt \(.run_attempt): \(.conclusion)"' build/responsiveness-jobs.json
       - name: Check the candidate and write the release notes
         env:
           REPO: ${{ github.repository }}
@@ -226,7 +254,8 @@ jobs:
           fi
           python scripts/release/prepare_release.py --run build/run.json --root build/candidate \
             --tagged tagged --tag "$TAG" --repository "$REPO" --qualification "$QUALIFICATION" \
-            --output build/release "${production[@]}"
+            --responsiveness build/responsiveness/qualification.json \
+            --responsiveness-jobs build/responsiveness-jobs.json --output build/release "${production[@]}"
           {
             echo "## $(cat build/release/title.txt)"
             echo
