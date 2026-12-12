@@ -1181,12 +1181,30 @@ void no_clip_endpoint() {
 // exactly, down to the smallest normal float and up to the largest: the
 // closed form works on taps relative to each output's largest.
 void estimate_at_any_level(const Configuration& c) {
-    // Above t = 400 the exponential correction is below double precision.
-    // Subtracting two numbers near 1e15 used to lose most of the result.
+    // One tap's saddle exponent, t coth t - 1 - log(sinh t / t). Above
+    // t = 400 the exponential correction is below double precision, so this
+    // checks that the large terms cancel: subtracting two numbers near 1e15
+    // used to lose several digits.
     for (const double t : {400.0, 1e8, 1e15})
         require(std::abs(detail::saddle_exponent(t, std::exp(-2 * t)) - (std::log(2 * t) - 1)) <
                     1e-13,
                 "large saddle exponent");
+    // Where every term of the closed form matters, against references
+    // computed to 40 digits (mpmath). 1e-12 relative: Apple's libm misses
+    // 1e-13 at t = 0.1 with a correct implementation.
+    for (const auto& [t, want] : {std::pair{0.1, 0.0016650017618185005032},
+                                  {1.0, 0.15159592392813567003},
+                                  {5.0, 1.3030845138645130509},
+                                  {30.0, 3.0943445622221006848}})
+        require(std::abs(detail::saddle_exponent(t, std::exp(-2 * t)) / want - 1) < 1e-12,
+                "saddle exponent at t = " + std::to_string(t));
+    // The series just below its 0.01 limit, as the estimate evaluates it
+    // for one tap. 1e-13 relative fails without the t^6 term (1e-10 off).
+    {
+        const double t = 0.0099, t2 = t * t;
+        require(std::abs(t2 * detail::saddle_series(t2) / 1.6334839902325441730e-5 - 1) < 1e-13,
+                "saddle exponent series");
+    }
     const auto base = estimate_attenuation(c);
     const auto same_scaled = [&](const Configuration& s, int shift, const std::string& what) {
         const auto e = estimate_attenuation(s);
