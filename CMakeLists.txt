@@ -534,13 +534,15 @@ if(CONVOLVER_BUILD_NATIVE)
         # Timing and render comparisons use the normal allocator.
         add_library(convolver_test_lifecycle STATIC tests/plugins/lifecycle.cpp tests/plugins/audio_guard.cpp)
         target_link_libraries(convolver_test_lifecycle PUBLIC Convolver::host PRIVATE ${CMAKE_DL_LIBS})
-        add_library(convolver_test_load_timing STATIC tests/plugins/load_timing.cpp)
+        add_library(convolver_test_load_timing STATIC tests/plugins/load_timing.cpp tests/plugins/audio_thread.cpp)
         target_link_libraries(convolver_test_load_timing PUBLIC Convolver::host Threads::Threads)
         target_include_directories(convolver_test_load_timing PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         add_dependencies(convolver_test_load_timing convolver_build_version)
         # PERF-69: the bare scheduler probe, which needs nothing but its
         # header (docs/develop/load-timing.md#the-audio-threads-scheduling).
-        add_executable(convolver_scheduler_probe tests/plugins/scheduler_probe.cpp)
+        add_executable(convolver_scheduler_probe tests/plugins/scheduler_probe.cpp
+            tests/plugins/audio_thread.cpp)
+        target_compile_features(convolver_scheduler_probe PRIVATE cxx_std_20)
         target_link_libraries(convolver_scheduler_probe PRIVATE Threads::Threads)
         list(APPEND native_targets convolver_test_lifecycle convolver_test_load_timing
             convolver_scheduler_probe)

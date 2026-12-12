@@ -283,7 +283,7 @@ class Renderer final : public Audio {
 
     void loop() {
         // PERF-69: set up on this thread, as a host's audio thread is.
-        const audio_thread::Pacer pacer(scheduling_, period_);
+        audio_thread::Pacer pacer(scheduling_, period_);
         {
             std::lock_guard lock(mutex_);
             scheduling_text_ = pacer.description();
@@ -291,10 +291,19 @@ class Renderer final : public Audio {
         }
         changed_.notify_all();
         auto due = Clock::now();
+        bool unpaced = false;
         while (!stop_) {
             if (fill_one()) {
+                if (!unpaced) {
+                    unpaced = true;
+                    pacer.unpaced(true);
+                }
                 due = Clock::now(); // The host's pace starts again after the fill.
                 continue;
+            }
+            if (unpaced) {
+                unpaced = false;
+                pacer.unpaced(false);
             }
             pacer.until(due);
             const std::function<void()>* task = nullptr;
@@ -705,15 +714,14 @@ void qualification(const std::string& format, const Result& r, const Options& o,
     if (!warning.empty())
         std::cout << "::warning title=" << format << " timing not qualified::" << format << ": "
                   << warning << " (see the Load timings step)\n";
+    // A build that does not enforce the limits has no verdict to show.
     const char* summary = std::getenv("GITHUB_STEP_SUMMARY");
-    if (!summary || !*summary)
+    if (!o.enforce || !summary || !*summary)
         return;
     std::ofstream out(summary, std::ios::app);
     out << "### " << format << " load timing: " << overall(r) << "\n\n";
     if (!warning.empty())
         out << "**Warning:** " << warning << ".\n\n";
-    if (!o.enforce)
-        out << "Limits not enforced in this build, so no entry can qualify.\n\n";
     out << "| Verdict | Entries |\n| --- | --- |\n";
     for (std::size_t k = 0; k < names.size(); ++k)
         out << "| " << names[k] << " (" << entries[k].size() << ") | "

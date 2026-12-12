@@ -3,10 +3,10 @@
 
 ## For contributors
 
-- Load timing (PERF-69): the macOS load-timing tests can qualify on CI
-  again. They never had: the audio thread, an ordinary thread, woke tens of
-  milliseconds after each callback was due on the hosted Macs, so every
-  baseline was late. On macOS it now runs as a host's audio thread does,
+- Load timing (PERF-69): the macOS load-timing tests qualify on CI. In the
+  runs jrp examined (11 December 2026) none had: the audio thread, an
+  ordinary thread, woke tens of milliseconds after each callback was due on
+  the hosted Macs, so every baseline was late. On macOS it now runs as a host's audio thread does,
   with the time-constraint policy for the callback's period; the limits are
   unchanged. Each timing test first runs a bare scheduler probe, empty
   callbacks with no plug-in for each way the thread can wait, and

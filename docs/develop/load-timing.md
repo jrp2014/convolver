@@ -157,7 +157,9 @@ Each test also writes every run's records as JSON (PERF-13), as
 `FORMAT-load-timing.json` in its work folder (`vst3-load-timing/` and the
 like in the build folder): the Convolver version and commit, the build, the
 compiler, the FFT backend, the operating system and processor count, the
-time, and for each run its workload, limits, verdict and reasons, and for
+time, the overall result and the count of entries by verdict, the audio
+thread's scheduling, the bare scheduler probe with every wake (PERF-69),
+and for each run its workload, limits, verdict and reasons, and for
 each phase its hold, a summary and every callback (due, wake, entry, return,
 CPU time and success, in seconds). The Release jobs of the VST3 and Audio
 Unit workflows keep these files as a `load-timing-*` artifact, and a failed
@@ -190,14 +192,14 @@ remain part of HOST-17.
 
 ## The audio thread's scheduling
 
-Before PERF-69 no macOS CI run qualified an entry. In the VST3 job on
+Before PERF-69 the macOS CI runs did not qualify. In the VST3 job on
 `main` at `a654cc0` (run 48892763331, 11 December 2026) no call into the
 plug-in in a judged phase took over 2 ms, but in every phase, the baselines
 included, the thread's latest wake was 11.7 to 59.1 ms after a callback was
 due, and 2 to 21 of each phase's 29 to 48 callbacks were late: 0 passed,
 6 not qualified. The
 Linux and Windows jobs of the same run passed 6 of 6. jrp's count across
-the 48 macOS timing tests of 7 to 11 December 2026: late callbacks in the
+48 macOS timing tests (11 December 2026): late callbacks in the
 first baseline of all 864 runs, 13,852 of 40,823 baseline callbacks late
 only because the thread woke late, and a median worst wake of 42.65 ms in
 a 10.67 ms period.
@@ -210,7 +212,7 @@ empty callbacks at the harness's pace for each way the thread can wait:
 | --- | --- |
 | `standard` | The thread as `std::thread` makes it, sleeping until 2 ms before each callback and waiting out the rest: every system before PERF-69, and Linux and Windows now |
 | `interactive` | The same at the user-interactive quality of service (macOS only) |
-| `realtime` | The time-constraint policy Core Audio gives the thread that calls an Audio Unit or a host's audio callback, with the callback's period, a computation of half of it and the period as its constraint, sleeping until each callback is due (macOS only) |
+| `realtime` | The time-constraint policy Core Audio gives the thread that calls an Audio Unit or a host's audio callback: the callback's period, the harness's computation of half of it, and the period as its constraint, sleeping until each callback is due (macOS only). While `--warm` fills a filter's history, playing callbacks back to back, the thread drops to standard scheduling and takes the policy back afterwards, so that the system does not demote it for running past its computation |
 | `spin` | Never sleeping: if it is late, the system took the processor from the thread |
 
 Each timing test runs it for 2 s each before its entries, prints a line
@@ -238,11 +240,11 @@ policy, so the harness now measures what a host's thread would see.
 
 `convolver_scheduler_probe`, built with the tests, runs the probe alone
 (`--seconds`, `--block`, `--rate`, `--json FILE` for every wake). It needs
-only its own source and the header, so it compiles on a Mac without a
-Convolver build:
+only its own source and `audio_thread.hpp` and `.cpp`, so it compiles on a
+Mac without a Convolver build:
 
 ```sh
-c++ -std=c++20 -O2 tests/plugins/scheduler_probe.cpp -o scheduler_probe
+c++ -std=c++20 -O2 tests/plugins/scheduler_probe.cpp tests/plugins/audio_thread.cpp -o scheduler_probe
 ./scheduler_probe --seconds 10
 ```
 

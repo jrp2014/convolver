@@ -6,8 +6,8 @@
 // thread) cannot qualify load timings, whatever the plug-in does
 // (docs/develop/load-timing.md#the-audio-threads-scheduling).
 //
-// It needs only this file and audio_thread.hpp beside it:
-//   c++ -std=c++20 -O2 scheduler_probe.cpp -o scheduler_probe
+// It needs only this file, audio_thread.hpp and audio_thread.cpp beside it:
+//   c++ -std=c++20 -O2 scheduler_probe.cpp audio_thread.cpp -o scheduler_probe
 //   ./scheduler_probe --seconds 10
 #include "audio_thread.hpp"
 #include <cstdio>

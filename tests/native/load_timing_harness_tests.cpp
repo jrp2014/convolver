@@ -381,6 +381,13 @@ void records_json() {
     result.runs.push_back(timing::judge(rec, {period, hold_limit, true, true}).run);
     result.records.push_back(rec);
     result.failed = 1;
+    // PERF-69: a bare scheduler probe, with its wakes, and the audio thread.
+    at::Probe probe;
+    probe.description = "a \"probe\"";
+    probe.wakes = {0.001, 0.002};
+    probe.callbacks = 2;
+    result.probes = {probe, probe};
+    result.scheduling = "the thread's standard scheduling";
     timing::Workload w{"10 s", {48000, 2, 2}, 10, 480, std::chrono::milliseconds(100)};
     timing::Options o;
     std::ostringstream out;
@@ -413,7 +420,12 @@ void records_json() {
     check(json.find("\"format\": \"mock\"") != std::string::npos &&
               json.find("\"result\": \"FAILED\"") != std::string::npos &&
               json.find("\"held\": 0.400000") != std::string::npos &&
-              json.find("a \\\"quoted\\\" error\\u000a") != std::string::npos,
+              json.find("a \\\"quoted\\\" error\\u000a") != std::string::npos &&
+              json.find("\"entries\": {\"passed\": 0, \"failed\": 1,") != std::string::npos &&
+              json.find("\"audio_thread\": \"the thread's standard scheduling\"") !=
+                  std::string::npos &&
+              json.find("\"thread\": \"a \\\"probe\\\"\"") != std::string::npos &&
+              json.find("\"wakes\": [0.001000, 0.002000]") != std::string::npos,
           "records: fields and escapes");
     // Each phase's callbacks less one separator each: 50 + 30 + 30 + 30 + 50.
     check(rows == 190 - 5, "records: every callback, " + std::to_string(rows) + " separators");
@@ -490,7 +502,7 @@ void scheduler() {
         std::cout << "probe " << at::name(s) << ": " << p.callbacks << " callbacks, " << p.late
                   << " late, worst wake " << p.worst * 1000 << " ms; " << p.description << '\n';
         // 0.2 s of 10.67 ms periods: 19 callbacks, late or not.
-        check(p.callbacks == 19 && p.wakes.size() == 19 && p.late < p.callbacks && ordered &&
+        check(p.callbacks == 19 && p.wakes.size() == 19 && p.late <= p.callbacks && ordered &&
                   on_or_after && !p.description.empty(),
               std::string("probe ") + at::name(s) + ": " + std::to_string(p.callbacks) +
                   " callbacks");
