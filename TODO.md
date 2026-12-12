@@ -112,7 +112,7 @@ goes first whenever one is found.
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
 | **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
-| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
+| **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, and a host's exported tail | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
 | **PERF-29** | A quicker start for long filters in Audacity: the restore benchmark on jrp's Mac first, then shared prepared filter data, built on PERF-35's sharing within one engine, before parallel preparation | jrp's Mac; a simple design, sketched for jrp first; lower priority (jrp, 27 November 2026) |
 | **PLUG-76**, **PLUG-77** | The new window layout and the gap under Mix, built in PR #421: jrp's checks in REAPER (VST3) and GarageBand (the Audio Unit), screenshots of the gap under Mix, then the Windows VST3 check | jrp's Mac session; the Windows check, a Windows tester (as VST3-12) |
@@ -145,8 +145,7 @@ Media Foundation items are parked by owner decision instead.
 
 | Items | Note |
 | --- | --- |
-| **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
-| **PERF-16**, **PERF-17** | Profiling and measurement-only work |
+| **PERF-17** | Profiling and measurement-only work |
 | **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
@@ -206,12 +205,21 @@ Media Foundation items are parked by owner decision instead.
   checks the output of all five difficulties through the layer every format
   shares, and `--small-blocks` times callbacks at 64 and 128 frames while a
   30 s filter loads ([load timing](docs/develop/load-timing.md)); no defect
-  was found. **Remains:** (1) callback deadlines, not average CPU, while a
-  full-history 30 s filter plays at 64 and 128 frames, on a machine the
-  load-timing tests qualify (since PERF-69, CI's macOS runners do;
-  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)),
-  and a host's exported tail; (2) a boosting impulse's full-scale output
-  against the gain the window recommends. **Done when** each is tested
+  was found, and since 12 December 2026 (PR #636) `boosting_impulse` holds
+  a boosting filter's worst full-scale input within full scale at the
+  Manual gain the window recommends and in Clip-safe. **Remains:** callback
+  deadlines, not average CPU, while a full-history 30 s filter plays at 64
+  and 128 frames, on a machine the load-timing tests qualify (since
+  PERF-69, CI's macOS runners do;
+  [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)):
+  the first manual macOS run (12 December 2026,
+  [load timing](docs/develop/load-timing.md)) qualified and found a reset at
+  64 frames taking a callback over half its period twice. The second run
+  placed it 163 callbacks after the reset, and like the runner's other slow
+  calls it does not recur where Convolver's costliest callbacks are (0.23
+  ms at 64 frames on Linux), so it is the virtual machine's. What remains is
+  a run on a Mac that is not a virtual machine (jrp's), and a host's
+  exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
@@ -265,9 +273,6 @@ done once for all three formats:
   a state. **Needs** a user asking for it; jrp then decides. **Done when**
   he has decided and, if he wants it, the contract and adapter tests cover
   it.
-- [ ] **PLUG-29 — Keep the Recent list out of the log folder.** Save it in
-  each platform's application-support folder, reading the old file once.
-  **Done when** the tests cover both paths and the guide names the folder.
 - [ ] **PLUG-88 — Whether VST3 could be a single component.** The last
   open follow-up of the
   [PLUG-83 review](docs/project/plans/2026-12-06-plug-83-host-state-review.md#8-vst3s-processor-and-controller):
@@ -381,9 +386,6 @@ upstream, or state support in FFmpeg's `lv2` filter
   **Done when** he has decided and any conversion is an explicit operation
   tested for gain, delay, length and metadata, with a mismatch still
   refused by default.
-- [ ] **ROBUST-1 — Longer fuzz and transition stress.** Worst callback
-  times under repeated filter changes, with found inputs kept as
-  regressions.
 
 ## VST3 SDK features not yet used
 
@@ -451,10 +453,6 @@ relevant to a convolver unless the product changes.
   **Done when** the benchmark and jrp's Audacity test show the gain, output
   is bit-identical, and the VST3 adapter and load-timing tests still
   pass.
-- [ ] **PERF-16 — Loading stages timed inside the plug-in.** Split a load's
-  hold into its stages outside the audio path, so a failed run names the
-  stage, and report the time from choosing a filter until it is fully
-  heard (preparation plus the crossfade) beside the host-thread limits.
 - [ ] **PERF-17 — Platform audio scheduling in the measurement host.**
   Audio workgroups on macOS and MMCSS on Windows, in the test host only.
 - [ ] **PERF-34 — Accumulate in cache-sized tiles.** Tiles of 512 to 1,024
@@ -753,7 +751,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | FFTW wisdom is CPU-, build- and size-sensitive and process-global | None | [Planning](docs/use/command-line-fft-tuning.md) |
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
-| Callback safety depends on the thread contract | ROBUST-1 | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
+| Callback safety depends on the thread contract | None | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
 | Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
@@ -765,7 +763,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Source tags and configured CI do not prove a release is qualified | None | [Versioning](docs/develop/versioning.md) |
 | Subnormal numbers are flushed to zero while processing on x86 (64-bit, and 32-bit with SSE2) and AArch64 | None | [Subnormal numbers](docs/develop/architecture.md#subnormal-numbers) |
 | The 32-bit Windows package is VST3 for 32-bit hosts only, without the AVX2 kernels, and pluginval cannot test it | None | [32-bit Windows hosts](docs/use/install.md#32-bit-windows-hosts) |
-| Finite tests do not prove all-input correctness or hard real time | ROBUST-1 | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
+| Finite tests do not prove all-input correctness or hard real time | None | [Validation limits](docs/develop/testing.md#validation-limits-and-release-work) |
 | Equalizer APO 1.4.2 drops up to three bins near half the rate for blocks not a multiple of four | Upstream | [Equalizer APO tests](docs/develop/testing.md#equalizer-apo-export-tests) |
 | The historical Windows applications are not built or host-tested | None | [Historical coverage](docs/develop/testing.md#historical-coverage) |
 

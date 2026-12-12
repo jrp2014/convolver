@@ -1187,7 +1187,7 @@ class Command(unittest.TestCase):
             )
 
         harnesses = sorted(str(path) for path in (ROOT / 'tests/fuzz').glob('fuzz_*.cpp'))
-        self.assertEqual(len(harnesses), 5)
+        self.assertEqual(len(harnesses), 6)
         # ROBUST-18: fuzz_campaigns.sh passes each target its seeds and its
         # regressions folder, and libFuzzer stops when either is missing.
         for harness in harnesses:

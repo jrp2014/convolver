@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_instance.hpp"
 #include "advice.hpp"
+#include "host_log.hpp"
 
 namespace convolver {
 namespace {
@@ -12,6 +13,12 @@ std::string_view unnumbered(std::string_view line) noexcept {
     const auto end = line.find(": ", prefix.size());
     return end == std::string_view::npos ? line : line.substr(end + 2);
 }
+// A line without the load_time_sentence() it ends with (PERF-16), which
+// differs each time; any other line whole.
+std::string_view untimed(std::string_view line) noexcept {
+    const auto at = line.rfind(load_time_start);
+    return at != std::string_view::npos && line.ends_with(").") ? line.substr(0, at) : line;
+}
 constexpr std::chrono::seconds fault_interval{10};
 } // namespace
 
@@ -21,7 +28,8 @@ void HostLines::queue(std::string line, bool problem, bool each) noexcept {
     try {
         const std::lock_guard lock(lock_);
         if (!each) {
-            if (line == last_ || (problem && unnumbered(line) == unnumbered(last_)))
+            if (line == last_ ||
+                (problem && untimed(unnumbered(line)) == untimed(unnumbered(last_))))
                 return;
             lines_.emplace_back(line, problem);
             last_ = std::move(line);
