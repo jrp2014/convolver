@@ -143,7 +143,8 @@ collect_log() {
 }
 # HOST-19: hosts load a copy installed for all users as well as yours, so
 # any copy in /Library goes, by the uninstaller installed with it and then
-# rm for a plug-in it leaves. The only step that needs sudo: it asks once,
+# rm for a plug-in it leaves, and for the script and empty folder an older
+# uninstaller leaves behind. The only step that needs sudo: it asks once,
 # after a line naming what it removes. Files you added to the tools' folder
 # stay; hosts never read them.
 uninstall_for_all_users() {
@@ -161,7 +162,8 @@ uninstall_for_all_users() {
   say "Removing them needs an administrator, so sudo asks once for your Mac login password"
   say "(typing shows nothing). It runs the uninstaller in $SYS_SUPPORT, then removes any plug-in left."
   if ! run sudo -p "Mac login password, to remove Convolver from /Library: " /bin/sh -c \
-    'if [ -f "$1/uninstall.sh" ]; then /bin/sh "$1/uninstall.sh"; fi; rm -rf "$2" "$3"' \
+    'if [ -f "$1/uninstall.sh" ]; then /bin/sh "$1/uninstall.sh" && rm -f "$1/uninstall.sh"; fi
+     rm -rf "$2" "$3"; find "$1" -depth -type d -empty -delete 2>/dev/null; :' \
     uninstall-convolver "$SYS_SUPPORT" "$SYS_VST3" "$SYS_AU" ||
     [ -e "$SYS_VST3" ] || [ -e "$SYS_AU" ] || [ -e "$SYS_SUPPORT/uninstall.sh" ]; then
     say "Could not remove Convolver from /Library. Remove it in Finder, or with"

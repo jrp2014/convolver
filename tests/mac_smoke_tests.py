@@ -177,7 +177,8 @@ SYS_SUPPORT="$PWD/system/Application Support/Convolver"
 SYS_VST3=$PWD/system/Convolver.vst3 SYS_AU=$PWD/system/Convolver.component
 mkdir -p "$SYS_SUPPORT/presets" "$SYS_VST3" "$SYS_AU"
 touch "$SYS_SUPPORT/presets/mine.vstpreset"
-printf 'rm -rf "%s" "$0"\\n' "$SYS_AU" >"$SYS_SUPPORT/uninstall.sh"
+# An older uninstaller, which leaves itself behind.
+printf 'rm -rf "%s"\\n' "$SYS_AU" >"$SYS_SUPPORT/uninstall.sh"
 version_of() { echo 1.2.3; }
 reset_au_cache() { :; }
 sudo() { [ "$1" = -p ] && printf '%s\\n' "$2" >>prompts && shift 2 && "$@"; }
