@@ -727,7 +727,7 @@ lint and every build/test step run even on a cache hit.
 
 Ubuntu packages are installed with
 [`apt_install.sh`](../../scripts/apt_install.sh) (CI-99), which fetches them
-before installing and gives the runner's first mirror four minutes: on
+before installing and gives the runner's first mirror four minutes for the package index and four for the packages: on
 8 December 2026 an Ardour job spent 27 min 53 s fetching 80.9 MB from it, a
 download that usually takes seconds (of about 990 install steps from 7 to
 11 December, four took over five minutes). When the time runs out or apt

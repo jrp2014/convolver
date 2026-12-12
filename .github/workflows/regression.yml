@@ -137,7 +137,7 @@ jobs:
       # CI-100: the backends part builds only the FFTW CLI it compares with.
       - name: Build the FFTW command-line tool for the comparisons
         if: matrix.part == 'backends'
-        run: cmake --build build --target convolver
+        run: cmake --build build --target convolver_cli
       - name: Test
         if: matrix.part != 'backends'
         run: ctest --test-dir build --output-on-failure --output-junit junit.xml ${{ matrix.full_tests }}
@@ -233,8 +233,11 @@ jobs:
       - name: Static analysis of the built-in FFT backends
         if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'fftw'
         run: |
-          if ! command -v run-clang-tidy.py >/dev/null; then
+          # The same newest clang-tidy as the portable analysis, which the
+          # backends part does not run (CI-100).
+          if [ '${{ matrix.part }}' = backends ]; then
             python -m pip install --upgrade clang-tidy
+            clang-tidy --version
           fi
           run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
           run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"

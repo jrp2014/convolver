@@ -16,6 +16,8 @@
 #
 # Usage: scripts/apt_install.sh [APT-GET OPTIONS] PACKAGE...
 #   for example scripts/apt_install.sh --no-install-recommends ardour ninja-build
+# Each option must be one word: an option whose value is a separate word
+# (-o NAME=VALUE, -t SUITE) would be read as a package.
 
 set -euo pipefail
 
