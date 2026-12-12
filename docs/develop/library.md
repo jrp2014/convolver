@@ -191,6 +191,12 @@ Set `InspectionOptions::latency_frames` to inspect a specific engine latency.
 
 ### Writing files
 
+You can move an open `AudioReader` or `AudioWriter` without changing its
+position. Move assignment first closes the destination and can report a
+close error. After a move, you can close the source, assign a new stream
+to it or destroy it. Call `close()` on the writer that now owns the file
+to finish the header and check for errors.
+
 `AudioWriter` takes an `OutputEncoding`, a `Container` and a `SampleType`
 such as `{Container::flac, SampleType::pcm24}`; `supported()` says which pairs exist ([output formats](../use/command-line-formats.md#output-formats)),
 and `available()` whether the libsndfile in use can write a container (only

@@ -1570,17 +1570,25 @@ void run(const fs::path& dir) {
     for (auto format : {wav_float, wav_pcm8, wav_pcm16, wav_pcm24, wav_pcm32, raw_float}) {
         const auto p = dir / "roundtrip.audio";
         {
-            AudioWriter w(p, {48000, 2}, format);
-            w.write(samples);
+            AudioWriter opened(p, {48000, 2}, format);
+            opened.write(std::span<const float>(samples).first(2));
+            AudioWriter w(std::move(opened));
+            opened.close();
+            w.write(std::span<const float>(samples).subspan(2));
             w.close();
             w.close();
             rejects([&] { w.write(samples); });
         }
-        AudioReader r(p, format == raw_float ? std::optional<RawSpec>({48000, 2}) : std::nullopt);
+        AudioReader opened(p,
+                           format == raw_float ? std::optional<RawSpec>({48000, 2}) : std::nullopt);
+        AudioReader r(std::move(opened));
+        opened.close();
         require(r.info().sample_rate == 48000 && r.info().channels == 2, "metadata roundtrip");
         std::vector<float> result(12, 99);
         require(r.read(std::span<float>(result).first(6)) == 3, "chunk read");
-        require(r.read(std::span<float>(result).subspan(6)) == 1, "short final read");
+        opened = std::move(r);
+        require(opened.read(std::span<float>(result).subspan(6)) == 1, "short final read");
+        r = std::move(opened);
         std::vector<float> eof_buffer(2);
         require(r.read(eof_buffer) == 0, "EOF");
         for (std::size_t i = 0; i < samples.size(); ++i)

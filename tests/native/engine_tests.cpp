@@ -2,6 +2,7 @@
 #include "attenuation.hpp"
 #include "cases.hpp"
 #include "convolver/engine.hpp"
+#include "engine_access.hpp"
 #include "kernels.hpp"
 #include "oracle.hpp"
 #include "partitions.hpp"
@@ -724,7 +725,7 @@ void staggered_schedule() {
             c.paths.push_back(std::move(p));
         }
         Engine staggered(c, latency);
-        const auto shift = detail::stagger_schedule(staggered, 1 + random() % 1000);
+        const auto shift = detail::EngineAccess::stagger_schedule(staggered, 1 + random() % 1000);
         require(shift % layout.first == 0 && shift < layout.largest, "stagger out of range");
         detail::disable_idle(true);
         Engine reference(c, latency);
@@ -767,7 +768,7 @@ void staggered_schedule() {
     Engine probe(mono(std::vector<float>(48000 * 30, .01f)), 0);
     std::vector<std::size_t> shifts;
     for (std::uint64_t instance = 0; instance < 8; ++instance)
-        shifts.push_back(detail::stagger_schedule(probe, instance));
+        shifts.push_back(detail::EngineAccess::stagger_schedule(probe, instance));
     require(shifts[0] == 0, "instance 0 is shifted");
     std::sort(shifts.begin(), shifts.end());
     require(std::adjacent_find(shifts.begin(), shifts.end()) == shifts.end(),
@@ -831,7 +832,8 @@ void planar_entry() {
                 from[ch] = null_last && ch + 1 == inputs ? nullptr : in_planar[ch].data() + done;
             for (std::size_t ch = 0; ch < outputs; ++ch)
                 to[ch] = out_planar[ch].data() + done;
-            detail::process_checked(planar, none ? std::span<const float* const>{} : from, to, n);
+            detail::EngineAccess::process_checked(
+                planar, none ? std::span<const float* const>{} : from, to, n);
             done += n;
         }
         std::vector<float> got(frames * outputs);
@@ -1424,7 +1426,7 @@ void attenuation() {
             previous = now;
         }
     }
-    rejects([&] { estimate_attenuation(Configuration{}); });
+    rejects([&] { (void)estimate_attenuation(Configuration{}); });
     // Finite but enormous coefficients whose noise would peak beyond the
     // largest float have no estimate (jrp's review of 0.4.43 found a noise
     // peak and 0 dB here when the estimate filtered noise).
@@ -1433,7 +1435,7 @@ void attenuation() {
               std::numeric_limits<float>::max());
     bool overflowed = false;
     try {
-        estimate_attenuation(huge);
+        (void)estimate_attenuation(huge);
     } catch (const std::overflow_error&) {
         overflowed = true;
     }

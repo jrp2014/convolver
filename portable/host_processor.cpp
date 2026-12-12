@@ -5,6 +5,7 @@
 // contract stay in host.cpp.
 #include "convolver/host.hpp"
 #include "denormals.hpp"
+#include "engine_access.hpp"
 #include "host_common.hpp"
 #include <algorithm>
 #include <array>
@@ -251,7 +252,7 @@ struct HostProcessor::Impl {
         Prepared(const Configuration& c, bool dry_, std::size_t block, const FilterGains& gains,
                  std::uint64_t instance)
             : engine(c, block), dry(dry_) {
-            detail::stagger_schedule(engine, instance);
+            detail::EngineAccess::stagger_schedule(engine, instance);
             set_gains(gains);
         }
         // Control thread; the audio thread reads them (relaxed: each figure
@@ -705,7 +706,7 @@ struct HostProcessor::Impl {
                     any_input
                         ? std::span<const float* const>(input_at).first(engine.input_channels())
                         : std::span<const float* const>();
-                detail::process_checked(engine, from, to, n);
+                detail::EngineAccess::process_checked(engine, from, to, n);
             };
             run(current->engine, wet_at);
             if (previous)

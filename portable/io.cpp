@@ -747,6 +747,14 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
     open_reading(*impl_, path, raw, encoding, nullptr);
 }
 AudioReader::~AudioReader() = default;
+AudioReader::AudioReader(AudioReader&&) noexcept = default;
+AudioReader& AudioReader::operator=(AudioReader&& other) {
+    if (this != &other) {
+        close();
+        impl_ = std::move(other.impl_);
+    }
+    return *this;
+}
 AudioInfo AudioReader::info() const noexcept {
     return impl_->info;
 }
@@ -757,6 +765,8 @@ std::size_t AudioReader::read(std::span<float> data) {
     return read_frames(*impl_, data);
 }
 void AudioReader::close() {
+    if (!impl_)
+        return;
     close_reading(*impl_);
 }
 struct AudioWriter::Impl {
@@ -923,6 +933,14 @@ AudioWriter::AudioWriter(const std::filesystem::path& path, AudioInfo info, Outp
     impl_->handle.file = detail::open_audio_output(path, sf, std::span(map).first(count));
 }
 AudioWriter::~AudioWriter() = default;
+AudioWriter::AudioWriter(AudioWriter&&) noexcept = default;
+AudioWriter& AudioWriter::operator=(AudioWriter&& other) {
+    if (this != &other) {
+        close();
+        impl_ = std::move(other.impl_);
+    }
+    return *this;
+}
 void AudioWriter::write(std::span<const float> data) {
     auto* file = impl_->handle.file;
     if (!file)
@@ -976,6 +994,8 @@ std::vector<std::uint64_t> AudioWriter::clipped_samples() const {
     return counts;
 }
 void AudioWriter::close() {
+    if (!impl_)
+        return;
     // Some libsndfile versions discard a container-header error during
     // sf_close. Finalize the WAV header while its error state is inspectable.
     if (impl_->handle.file && !impl_->raw)

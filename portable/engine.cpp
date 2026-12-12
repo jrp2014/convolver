@@ -2,6 +2,7 @@
 #include "convolver/engine.hpp"
 #include "attenuation.hpp"
 #include "denormals.hpp"
+#include "engine_access.hpp"
 #include "fft.hpp"
 #include "kernels.hpp"
 #include "partitions.hpp"
@@ -876,7 +877,7 @@ Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
 // run of consecutive numbers evenly, in steps of the first block, over the
 // largest block the engine uses: the one whose last boundary carries the
 // most work (docs/develop/fft-measurements.md, "Staggered instances").
-std::size_t detail::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
+std::size_t detail::EngineAccess::stagger_schedule(Engine& e, std::uint64_t instance) noexcept {
     if (!e.impl_)
         return 0;
     auto& s = *e.impl_;
@@ -940,8 +941,9 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
 }
 // PERF-7: the caller (HostProcessor) has checked what Engine::process checks,
 // so this only runs the chunks, and the input stays in the caller's buffers.
-void detail::process_checked(Engine& e, std::span<const float* const> input,
-                             std::span<float* const> output, std::size_t frames) noexcept {
+void detail::EngineAccess::process_checked(Engine& e, std::span<const float* const> input,
+                                           std::span<float* const> output,
+                                           std::size_t frames) noexcept {
     const detail::ScopedFlushDenormals flush;
     e.impl_->run(Engine::Impl::Planar{input, output}, frames);
 }

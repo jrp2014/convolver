@@ -161,6 +161,9 @@ class AudioReader {
     explicit AudioReader(const std::filesystem::path&, std::optional<RawSpec> = {},
                          RawEncoding = {});
     ~AudioReader();
+    // After a move, only close, assign to or destroy the source.
+    AudioReader(AudioReader&&) noexcept;
+    AudioReader& operator=(AudioReader&&);
     AudioReader(const AudioReader&) = delete;
     AudioReader& operator=(const AudioReader&) = delete;
     AudioInfo info() const noexcept;
@@ -182,6 +185,9 @@ class AudioWriter {
     AudioWriter(const std::filesystem::path&, AudioInfo, OutputEncoding, QuantizationOptions = {},
                 OutputMetadata = {});
     ~AudioWriter();
+    // After a move, only close, assign to or destroy the source.
+    AudioWriter(AudioWriter&&) noexcept;
+    AudioWriter& operator=(AudioWriter&&);
     AudioWriter(const AudioWriter&) = delete;
     AudioWriter& operator=(const AudioWriter&) = delete;
     void write(std::span<const float> interleaved);
