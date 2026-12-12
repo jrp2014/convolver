@@ -105,8 +105,8 @@ def near(actual, expected):
         assert math.isfinite(a) and abs(a - b) <= 3e-5 + 3e-5 * abs(b), (i, a, b)
 
 
-def call(args, *, ok=True, data=None):
-    p = subprocess.run([EXE, *map(str, args)], input=data, capture_output=True, check=False)
+def call(args, *, ok=True, data=None, timeout=None):
+    p = subprocess.run([EXE, *map(str, args)], input=data, capture_output=True, check=False, timeout=timeout)
     assert (p.returncode == 0) == ok, (args, p.returncode, p.stderr.decode(errors='replace'))
     return p
 
@@ -146,6 +146,63 @@ def float_wave(path, frames, channels=1, rate=48000):
     """A 32-bit float WAV of `frames` (tuples of `channels` samples), NaN and infinity kept."""
     data = b''.join(struct.pack(f'<{channels}f', *frame) for frame in frames)
     Path(path).write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
+
+
+def exit_status_tests(d):
+    """DIAG-35: 2 for a mistake on the command line itself, 1 for a file, filter or render problem."""
+    ir = d / 'status-ir.wav'
+    src = d / 'status-in.wav'
+    pcm(ir, [16384])
+    pcm(src, [8192, 4096])
+    out = d / 'status-out.wav'
+    base = ['--filter', ir, '--input', src, '--output', out]
+    usage = (
+        ['--bogus'],
+        [*base, '--bogus'],
+        ['--filter', ir, '--input', src],
+        ['--filter', ir, '--output', out],
+        [*base, '--block-size'],
+        [*base, '--block-size', 'many'],
+        [*base, '--block-size', '99999999'],
+        [*base, '--output-format', 'nonsense'],
+        ['--filter', ir, '--input', '-', '--output', out],
+        ['--filter', ir, '--input', src, '--output', '-'],
+        [*base, '--dither', 'bogus'],
+        [*base, '--dither', 'rectangular'],
+        [*base, '--noise-shaping', 'bogus'],
+        [*base, '--noise-shaping', 'second-order'],
+        ['--inspect'],
+        ['--compare', ir],
+    )
+    # FFTW-only planning in a build without FFTW is known from the build alone.
+    if b'FFT backend: FFTW' not in call(['--version']).stdout:
+        usage = (*usage, [*base, '--fft-plan', 'measure'])
+    for args in usage:
+        p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+        assert p.returncode == 2, (args, p.returncode, p.stderr.decode(errors='replace'))
+        assert p.stderr.startswith(b'convolver: '), (args, p.stderr)
+    bad = d / 'status-bad.cfg'
+    bad.write_text('48000 1 1 0\n0\n0\nstatus-ir.wav\n5\n0\n0\n')
+    decimal = d / 'status-decimal.cfg'
+    decimal.write_text('48000.5 1 1 0\n0\n0\nstatus-ir.wav\n0\n0\n0\n')
+    operational = (
+        (['--filter', d / 'missing.wav', '--input', src, '--output', out], b'missing.wav'),
+        (['--filter', ir, '--input', src, '--output', src], b'the output is the same file as the input'),
+        (['--filter', bad, '--input', src, '--output', out], b'status-bad.cfg'),
+        (['--validate', bad], b'status-bad.cfg'),
+        (['--inspect', d / 'missing.wav'], b'missing.wav'),
+        (
+            ['--filter', decimal, '--input', src, '--output', out],
+            b"the sample rate '48000.5' is not a whole number",
+        ),
+    )
+    for args, message in operational:
+        p = subprocess.run([EXE, *map(str, args)], capture_output=True, check=False)
+        assert p.returncode == 1, (args, p.returncode, p.stderr.decode(errors='replace'))
+        assert message in p.stdout + p.stderr, (args, p.stdout, p.stderr)
+    assert not out.exists()
+    help_text = call(['--help']).stdout
+    assert b'Exit status: 0 success, 1 failure' in help_text and b'2 invalid usage' in help_text, help_text
 
 
 def failure_message_tests(d):
@@ -1055,6 +1112,42 @@ def output_selection_tests(d):
     assert b'output channel count' in p.stderr, p.stderr
 
 
+def later_entry_tests(d):
+    """IO-25: a list is read only as far as the entry it chooses, yet the
+    output may not be written over a file any later entry names: an IR at
+    another rate, a configuration, the IRs that configuration names, or a
+    nested list and what it names. Writing over one would destroy a filter
+    the list plays at another rate. An entry after the chosen one that is
+    missing, or names IRs that are missing, still does not stop the render."""
+    src = d / 'le-in.wav'
+    pcm(src, [1000, -2000, 3000])
+    pcm(d / 'le-48k.wav', [16384])
+    pcm(d / 'le-44k.wav', [8192], rate=44100)
+    pcm(d / 'le-cfg-ir.wav', [4096], rate=44100)
+    (d / 'le-44k.cfg').write_text('44100 1 1 0\n0\n0\nle-cfg-ir.wav\n0\n0\n0\n')
+    (d / 'le-nested.txt').write_text('le-44k.cfg\n')
+    (d / 'le-list.txt').write_text('le-48k.wav\nle-44k.wav\nle-nested.txt\n')
+    for victim in ('le-44k.wav', 'le-44k.cfg', 'le-cfg-ir.wav', 'le-nested.txt'):
+        target = d / victim
+        original = target.read_bytes()
+        p = call(['--filter', d / 'le-list.txt', '--input', src, '--output', target], ok=False)
+        assert b'the output is the same file as' in p.stderr, (victim, p.stderr)
+        assert target.read_bytes() == original, f'{victim}, named after the chosen entry, must not be overwritten'
+    # The 48 kHz IR is chosen; what comes after it need not be there.
+    (d / 'le-missing-ir.cfg').write_text('44100 1 1 0\n0\n0\nle-not-there.wav\n0\n0\n0\n')
+    (d / 'le-sparse.txt').write_text('le-48k.wav\nle-missing-ir.cfg\nle-not-there.cfg\n')
+    out = d / 'le-out.wav'
+    call(['--filter', d / 'le-sparse.txt', '--input', src, '--output', out])
+    assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
+    # A later entry that is not an ordinary file is not opened: reading a
+    # pipe that nothing writes would wait for ever.
+    if hasattr(os, 'mkfifo'):
+        os.mkfifo(d / 'le-pipe.wav')
+        (d / 'le-piped.txt').write_text('le-48k.wav\nle-pipe.wav\n')
+        call(['--filter', d / 'le-piped.txt', '--input', src, '--output', out], timeout=60)
+        assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
+
+
 def repeatability_tests(d):
     """Separate runs on the same input must write bit-identical samples.
 
@@ -1744,6 +1837,7 @@ def main():
         piped_path_tests(d)
         piped_filter_tests(d)
         output_selection_tests(d)
+        later_entry_tests(d)
         # Errors must be failures, not successful silent output.
         for extra in (['--block-size', '1048577'], ['--block-size', '-1'], ['--gain-db', 'nan'], ['--unknown']):
             call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
@@ -1758,6 +1852,7 @@ def main():
         container_tests(d)
         other_writers_tests(d)
         failure_message_tests(d)
+        exit_status_tests(d)
         audit_message_tests(d)
         diagnostics_audit_tests(d)
         named_output_tests(d)

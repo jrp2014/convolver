@@ -791,6 +791,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     static_cast<void>(notification);
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
 }
 
 // The timer runs while the view is in a window and reads only while that
@@ -804,6 +805,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // the window no longer sees ends its edit.
     [self stopChoosing];
     [settings_ endGesture];
+    [settings_ dropAllTyping];
     [[NSNotificationCenter defaultCenter] removeObserver:self
                                                     name:NSWindowWillCloseNotification
                                                   object:nil];
@@ -900,7 +902,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::optional<WindowContent> changed;
     if (!shown_ || report != read_) {
         read_ = std::move(report);
-        changed = window_content(read_ ? &*read_ : nullptr, loader_ != nil);
+        // PLUG-94: the note names Try an Example only when the menu lists it.
+        changed = window_content(read_ ? &*read_ : nullptr, loader_ != nil,
+                                 !try_entries([self examplesFolderPath]).empty());
     }
     // The settings first, so the Mix note is in place when the window fits.
     [self readSettings:changed ? *changed : *shown_];
@@ -990,7 +994,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         coloured(c.tone) ? status_colour(c.tone) : [NSColor secondaryLabelColor];
     logPath_ = c.log_path.empty() ? nil : ns(c.log_path);
     _logButton.enabled = logPath_.length > 0;
-    watch_.follow(c.filter_path, c.filter_files);
+    watch_.follow(c.filter_path, c.filter_files, [self examplesFolderPath]); // PLUG-94
     // Reload names the file it reads again ("Reload room.cfg").
     const BOOL reloadable = !watch_.path().empty();
     NSString* reload = ns(reload_title(watch_.path()));

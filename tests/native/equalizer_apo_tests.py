@@ -610,7 +610,7 @@ def test_refusals(work):
     existing = work / 'existing'
     existing.mkdir()
     result = run(source, existing, ok=False)
-    assert 'already exists' in result.stderr, result.stderr
+    assert result.returncode == 1 and 'already exists' in result.stderr, result.stderr
     assert list(existing.iterdir()) == []
 
     broken = work / 'broken'
@@ -640,6 +640,7 @@ def test_refusals(work):
 
     usage = run('--help')
     assert 'Include:' in usage.stdout
+    assert '2 invalid usage' in usage.stdout, usage.stdout
     assert run(ok=False).returncode == 2
     # DIAG-14: an option among the two names is refused, not made a folder.
     previous = Path.cwd()

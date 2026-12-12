@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The edit controller (VST3-14: moved from processor.cpp, unchanged).
 #include "editor.hpp"
+#include "host_log.hpp"
 #include "host_report.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "processor.hpp"
@@ -60,7 +61,11 @@ class BypassParameter final : public Parameter {
 };
 
 } // namespace
-tresult PLUGIN_API Controller::setState(IBStream* stream) {
+// ROBUST-21: no exception (memory running out) leaves a call the host makes
+// on the controller, as it would end the host: each such call that can
+// throw returns kInternalError instead (nullptr for a view, the kept value
+// for a read). The Windows view guards its own (editor_win.cpp).
+tresult PLUGIN_API Controller::setState(IBStream* stream) try {
     take_restore_from_other_thread(Announce::everything);
     if (!stream)
         return kResultOk;
@@ -69,9 +74,14 @@ tresult PLUGIN_API Controller::setState(IBStream* stream) {
     char buffer[chunk];
     while (bytes.size() <= max_controller_state) {
         int32 count = 0;
-        if (stream->read(buffer, chunk, &count) != kResultOk || count <= 0)
+        // ROBUST-21: the bytes of a last read that also reports the end of
+        // the stream (kResultFalse) are kept, as transfer() keeps them.
+        const auto status = stream->read(buffer, chunk, &count);
+        if (count <= 0)
             break;
         bytes.append(buffer, static_cast<std::size_t>(std::min(count, chunk)));
+        if (status != kResultOk)
+            break;
     }
     // Too long to be ours, or not ours: no name, as before PLUG-22.
     auto state =
@@ -86,8 +96,10 @@ tresult PLUGIN_API Controller::setState(IBStream* stream) {
     if (on_ui_thread())
         refresh(false);
     return kResultOk;
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::getState(IBStream* stream) {
+tresult PLUGIN_API Controller::getState(IBStream* stream) try {
     refresh_if_changed();
     std::string bytes;
     {
@@ -111,8 +123,10 @@ tresult PLUGIN_API Controller::getState(IBStream* stream) {
         bytes = encode_controller_state({name, identity});
     }
     return transfer(stream, bytes.data(), bytes.size(), true) ? kResultOk : kResultFalse;
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::initialize(FUnknown* context) {
+tresult PLUGIN_API Controller::initialize(FUnknown* context) try {
     auto result = EditController::initialize(context);
     ui_thread_ = std::this_thread::get_id(); // Hosts initialize on the UI thread.
     if (result == kResultOk) {
@@ -166,10 +180,14 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) {
         parameters.addParameter(status);
     }
     return result;
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::terminate() {
+tresult PLUGIN_API Controller::terminate() try {
     set_bridge(nullptr);
     return EditController::terminate();
+} catch (...) {
+    return kInternalError;
 }
 std::shared_ptr<Bridge> Controller::bridge() const {
     std::lock_guard lock(bridge_lock_);
@@ -190,7 +208,7 @@ std::uint64_t Controller::current_connection() const {
     std::lock_guard lock(bridge_lock_);
     return connection_;
 }
-tresult PLUGIN_API Controller::connect(IConnectionPoint* other) {
+tresult PLUGIN_API Controller::connect(IConnectionPoint* other) try {
     const auto result = EditController::connect(other);
     if (result != kResultOk)
         return result;
@@ -203,8 +221,10 @@ tresult PLUGIN_API Controller::connect(IConnectionPoint* other) {
     }
     ask_for_key();
     return result;
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::disconnect(IConnectionPoint* other) {
+tresult PLUGIN_API Controller::disconnect(IConnectionPoint* other) try {
     {
         std::lock_guard lock(bridge_lock_);
         connection_ = 0;
@@ -212,6 +232,8 @@ tresult PLUGIN_API Controller::disconnect(IConnectionPoint* other) {
         pairing_unfinished_ = false;
     }
     return EditController::disconnect(other);
+} catch (...) {
+    return kInternalError;
 }
 void Controller::ask_for_key() {
     std::uint64_t connection = 0;
@@ -229,7 +251,7 @@ void Controller::ask_for_key() {
         }
     }
 }
-tresult PLUGIN_API Controller::notify(IMessage* message) {
+tresult PLUGIN_API Controller::notify(IMessage* message) try {
     if (!message || !message->getMessageID())
         return EditController::notify(message);
     // VST3-29: before pairing sends a pending choice or keeps an edit, which
@@ -287,6 +309,8 @@ tresult PLUGIN_API Controller::notify(IMessage* message) {
         return kResultOk;
     }
     return EditController::notify(message);
+} catch (...) {
+    return kInternalError;
 }
 void Controller::refresh_if_changed() {
     take_restore_from_other_thread(Announce::everything);
@@ -378,11 +402,13 @@ void Controller::take_restore_from_other_thread(Announce announce) {
         adopt_restore(*restored);
     }
 }
-ParamValue PLUGIN_API Controller::getParamNormalized(ParamID id) {
+ParamValue PLUGIN_API Controller::getParamNormalized(ParamID id) try {
     // VST3-29: a host reads after it restores. The controller's own reads
     // call EditController's, so that a restore cannot land in the middle of
     // another call.
     take_restore_from_other_thread(Announce::nothing);
+    return EditController::getParamNormalized(id);
+} catch (...) {
     return EditController::getParamNormalized(id);
 }
 std::uint64_t Controller::shown_report_count() {
@@ -502,10 +528,11 @@ void Controller::restart(int32 flags) {
     restart_waiting_ = 0;
     restarting_ = false;
 }
-tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) {
+tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) try {
     // VST3-34: the SDK's parameters keep a value that is not a number, which
-    // would then be saved, shown and compared as one; refused instead.
-    if (std::isnan(value))
+    // would then be saved, shown and compared as one; refused instead, as is
+    // an infinite one, which is no normalized value either (ROBUST-21).
+    if (!std::isfinite(value))
         return kInvalidArgument;
     // The host's value goes over what the processor said before it.
     refresh_if_changed();
@@ -567,12 +594,15 @@ tresult PLUGIN_API Controller::setParamNormalized(ParamID id, ParamValue value) 
     if (on_ui_thread())
         refresh(false);
     return result;
+} catch (...) {
+    return kInternalError;
 }
 namespace {
-// VST3-34: the parameter's default for a value that is not a number, as the
-// conversions in processor.cpp take it; any other value as it is.
+// VST3-34: the parameter's default for a value that is not a number (or,
+// ROBUST-21, an infinite one), as the conversions in processor.cpp take it;
+// any other value as it is.
 ParamValue defined(EditController& c, ParamID id, ParamValue value) {
-    if (!std::isnan(value))
+    if (std::isfinite(value))
         return value;
     auto* parameter = c.getParameterObject(id);
     return parameter ? parameter->getInfo().defaultNormalizedValue : 0;
@@ -582,12 +612,12 @@ ParamValue PLUGIN_API Controller::normalizedParamToPlain(ParamID id, ParamValue 
     return EditController::normalizedParamToPlain(id, defined(*this, id, value));
 }
 ParamValue PLUGIN_API Controller::plainParamToNormalized(ParamID id, ParamValue plain) {
-    if (std::isnan(plain))
+    if (!std::isfinite(plain))
         return defined(*this, id, plain);
     return EditController::plainParamToNormalized(id, plain);
 }
 tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue value,
-                                                     String128 string) {
+                                                     String128 string) try {
     value = defined(*this, id, value);
     if (id == latency_id) {
         // PLUG-44: the time the choice adds at the host's rate, once known.
@@ -614,8 +644,11 @@ tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue valu
         }
     }
     return EditController::getParamStringByValue(id, value, string);
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string, ParamValue& value) {
+tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string,
+                                                     ParamValue& value) try {
     if (!string)
         return kInvalidArgument;
     if (id == latency_id) {
@@ -635,8 +668,10 @@ tresult PLUGIN_API Controller::getParamValueByString(ParamID id, TChar* string, 
         return kResultOk;
     }
     return EditController::getParamValueByString(id, string, value);
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
+tresult PLUGIN_API Controller::setComponentState(IBStream* stream) try {
     if (!on_ui_thread()) {
         // VST3-29: the controller's state changes only on the UI thread. A
         // host may restore on another (an offline render): the restore
@@ -692,6 +727,8 @@ tresult PLUGIN_API Controller::setComponentState(IBStream* stream) {
         return kResultFalse;
     }
     return adopt_restore({state.settings.value_or(HostSettings{}), state.bypass});
+} catch (...) {
+    return kInternalError;
 }
 tresult Controller::adopt_restore(const RestoredSettings& restored) {
     // A choice or an edit made before pairing is older than this restore,
@@ -707,10 +744,12 @@ tresult Controller::adopt_restore(const RestoredSettings& restored) {
     EditController::setParamNormalized(latency_id, normalized_latency(saved.latency));
     return EditController::setParamNormalized(bypass_id, restored.bypass ? 1 : 0);
 }
-IPlugView* PLUGIN_API Controller::createView(FIDString name) {
+IPlugView* PLUGIN_API Controller::createView(FIDString name) try {
     if (!name || std::string_view(name) != ViewType::kEditor)
         return nullptr;
     return create_editor(*this);
+} catch (...) {
+    return nullptr;
 }
 std::optional<HostReport> Controller::report() {
     // First what the processor changed before (accepted_file reports
@@ -740,6 +779,14 @@ std::string Controller::diagnostics() {
     if (!report || format.empty())
         return {};
     return diagnostics_text(*report, format, meters());
+}
+void Controller::log(const std::string& line) {
+    std::string format;
+    {
+        std::lock_guard lock(status_lock_);
+        format = format_;
+    }
+    host_log(format.empty() ? "VST3" : format.c_str(), line);
 }
 std::optional<HostMeters> Controller::meters() {
     std::optional<HostMeters> m;
