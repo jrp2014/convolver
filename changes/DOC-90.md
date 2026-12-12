@@ -14,4 +14,4 @@
 ## Done
 
 - [x] **DOC-90 — Explain how Convolver processes audio, and how to tune it.**
-  12 December 2026 ([processing](../docs/use/processing.md)).
+  12 December 2026, PR #640 ([processing](../docs/use/processing.md)).

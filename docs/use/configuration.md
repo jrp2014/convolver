@@ -295,7 +295,7 @@ match them. See [speaker labels](command-line-formats.md#speaker-labels).
 ### Fields and their checks
 
 Each field, what it accepts, and what Convolver reports when it is wrong.
-Every message names the file, line and column, and `--validate` or
+The message names the file and, where it can, the line and column, and `--validate` or
 `--inspect` shows it without rendering; the code in brackets is the one a
 [JSON report](command-line-checks.md#inspecting-and-validating-configurations)
 gives.
@@ -323,8 +323,8 @@ with the two delay lines to add. A plug-in preset (`.vstpreset` or
 `.aupreset`) given as a filter is named as one.
 
 Convolver tells a `.cfg` from a configuration list by the first word of its
-first line, after comments: digits, with a sign at most, make a `.cfg`, and
-anything else a list. So a header whose sample rate has a decimal point,
+first line, after comments: a word of only digits and the signs `+` and `-`
+makes a `.cfg`, and anything else a list. So a header whose sample rate has a decimal point,
 such as `48000.5`, makes the file read as a list whose first entry is that
 whole line, and the message says that no file has that name.
 

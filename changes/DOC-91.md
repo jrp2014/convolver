@@ -12,5 +12,5 @@
 
 ## Done
 
-- [x] **DOC-91 — Add worked configuration examples.** 12 December 2026
+- [x] **DOC-91 — Add worked configuration examples.** 12 December 2026, PR #640
   ([configuration examples](../docs/use/configuration-examples.md)).

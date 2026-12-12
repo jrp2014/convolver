@@ -12,8 +12,8 @@ more or less processor time, and how to make a heavy setup lighter.
   grow from 64 to 16384 frames, each transformed with an FFT. That is why it
   can add no delay at all, and still play filters of minutes cheaply.
 - It processes in single-precision floating point. Against an independent
-  double-precision convolution, the worst difference measured is about
-  −128 dB of the output's peak.
+  double-precision convolution, the worst difference recorded is about
+  −126 dB of the output's peak: a few steps of 24-bit audio.
 - The cost grows with the number of filter paths, their length and the
   sample rate. A larger Latency, shorter IRs and shared routes lower it;
   silence after the tail costs almost nothing.
@@ -85,14 +85,22 @@ render; above 32768 frames it no longer saves anything.
 
 Audio, IRs and every sum are 32-bit floating point (single precision); a
 host's 64-bit buffers are converted. Automated tests compare the output with
-a double-precision convolution written independently of Convolver. The worst
-difference recorded with each FFT library the plug-ins use is 3.1e-7 to
-4.1e-7 of the output's peak, about −128 to −130 dB
-([Linux](../develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux),
-[Mac](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
-That is far below the noise of 24-bit audio, and a 64-bit engine would add
-nothing audible. The FFT library and the CPU's instructions can change the
-last bits of a sample, so two builds can differ by that much.
+a double-precision convolution written independently of Convolver:
+
+- The worst difference recorded for the current engine is 3.1e-7 to
+  5.2e-7 of the output's peak, about −126 to −130 dB
+  ([Linux](../develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux),
+  [Mac](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon),
+  [largest block](../develop/fft-measurements.md#largest-block-on-the-x86-64-runners)).
+  One step of 24-bit audio is 1.2e-7 of full scale (−138 dB), so that is
+  about three to four steps, far below one step of 16-bit audio.
+- Long stress and soak runs stayed within 4e-6, about −108 dB
+  ([testing](../develop/testing.md#native-production-tests)).
+
+The FFT library and the CPU's instructions change the last bits of a
+sample: two Mac builds with different FFT libraries agreed within 9.5e-7
+of the peak, with a typical (RMS) difference of 8.5e-8, about −141 dB
+([Mac](../develop/fft-measurements.md#pffft-accelerate-and-ooura-on-apple-silicon)).
 
 ## What costs processor time
 
@@ -112,8 +120,6 @@ the measured share of a core for ten common filters, from stereo room
 correction to a 60-second true-stereo reverb.
 
 ## Making a setup lighter
-
-In order of how much they usually save:
 
 1. **Use a larger Latency** when nothing is monitored live, such as
    playback or a mix: 256 frames (5.3 ms at 48 kHz) is a common choice.
@@ -143,7 +149,8 @@ a host. Render a minute of audio and time it:
 time convolver --filter room.cfg --input music.wav --output out.wav
 ```
 
-Divide the audio's length by the elapsed (real) time: a one-minute file
+Divide the audio's length by the elapsed time (`real` in bash, `total` in
+zsh): a one-minute file
 rendered in 0.3 s is 200 times faster than real time, so playing it needs
 about 0.5% of one core. Run it again with `--block-size 256` to see what a
 larger Latency saves. The figure includes reading and writing the files,

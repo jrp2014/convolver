@@ -31,7 +31,7 @@ of their own.
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
 | `convolver-equalizer-apo` | [Equalizer APO export](equalizer-apo.md) |
 | `convolver-preset` | [Make a preset](presets.md#make-a-preset) |
-| Cross-talk cancellation | [A 2 × 2 matrix](configuration-examples.md) |
+| Cross-talk cancellation | [A two-by-two matrix](configuration-examples.md#a-two-by-two-matrix) |
 | Crossover | [A crossover example](configuration.md#a-crossover-example), [check a crossover in a host](check-a-crossover-in-a-host.md) |
 | Delays, input and output | [File layout](configuration.md#file-layout), [line up speakers in time](configuration-examples.md#line-up-speakers-in-time) |
 | Diagnostic codes (`syntax`, `missing-asset` and the rest) | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [fields](configuration.md#fields-and-their-checks) |
@@ -89,7 +89,7 @@ of their own.
 | Silence after the tail | [What costs processor time](processing.md#what-costs-processor-time) |
 | Speaker mask, `speaker-map` | [Speaker labels](command-line-formats.md#speaker-labels) |
 | Status | [The Status parameter](plugin-status.md#the-status-parameter) |
-| Subwoofer | [A subwoofer fed from both sides](configuration-examples.md) |
+| Subwoofer | [A subwoofer fed from both sides](configuration-examples.md#a-subwoofer-fed-from-both-sides-21) |
 | `syntax-only` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Tail | [Latency and tail](plugin-settings.md#latency-and-tail) |
 | True stereo | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |

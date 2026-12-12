@@ -17,6 +17,6 @@
 ## Done
 
 - [x] **DOC-89 — Complete the command-line and `.cfg` reference.**
-  12 December 2026
+  12 December 2026, PR #640
   ([options](../docs/use/command-line.md#options),
   [fields](../docs/use/configuration.md#fields-and-their-checks)).

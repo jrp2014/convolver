@@ -10,5 +10,5 @@
 
 ## Done
 
-- [x] **DOC-92 — Add an index to the user guide.** 12 December 2026
+- [x] **DOC-92 — Add an index to the user guide.** 12 December 2026, PR #640
   ([index](../docs/use/index-of-terms.md)).

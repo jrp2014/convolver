@@ -200,7 +200,7 @@ sub.wav
 2
 ```
 
-## A 2 × 2 matrix
+## A two-by-two matrix
 
 Four paths, one from each input to each output, the paths to one output
 adding together. Cross-talk cancellation for a pair of speakers takes this
@@ -237,8 +237,8 @@ cross.wav
 
 A matrix costs one path's work for each of its paths, so an 8 × 8 matrix
 costs 64 ([what costs processor time](processing.md#what-costs-processor-time)).
-Filters in series, one after another, are not possible in a `.cfg`: convolve
-their IRs into one in the program that designed them.
+For filters in series, see
+[making a setup lighter](processing.md#making-a-setup-lighter).
 
 ## Check a recipe
 
