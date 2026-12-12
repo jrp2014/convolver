@@ -331,6 +331,9 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> metered{0}; // Frames since reset_meters().
     // The level's fall over one frame, as the exponent of e.
     double meter_fall = 0;
+    // Audio thread only. A different chunk length needs its own decay.
+    std::size_t fall_frames = 0;
+    float fall_factor = 1;
     static void raise(std::atomic<std::uint32_t>& held, float magnitude) noexcept {
         const auto bits = std::bit_cast<std::uint32_t>(magnitude);
         auto seen = held.load(std::memory_order_relaxed);
@@ -780,11 +783,6 @@ struct HostProcessor::Impl {
                                          before * (1.0 - mix_before) * previous_level) +
                                bypassed * passed;
             }
-            if (steady) {
-                std::fill_n(wet_share.begin() + 1, n - 1, wet_share[0]);
-                std::fill_n(old_share.begin() + 1, n - 1, old_share[0]);
-                std::fill_n(dry_share.begin() + 1, n - 1, dry_share[0]);
-            }
             // Bypass passes input c to output c when the filter's counts are
             // equal. With unequal counts it plays silence on every output
             // (owner's decision, 22 October 2026): no channel has an unfiltered
@@ -796,7 +794,11 @@ struct HostProcessor::Impl {
             // The old filter's output only while it plays: what it last wrote
             // may be infinite, and 0 times that is not 0.
             const bool fading = previous != nullptr;
-            const auto fall = static_cast<float>(std::exp(-meter_fall * static_cast<double>(n)));
+            if (n != fall_frames) {
+                fall_factor = static_cast<float>(std::exp(-meter_fall * static_cast<double>(n)));
+                fall_frames = n;
+            }
+            const auto fall = fall_factor;
             for (std::size_t c = 0; c < outputs; ++c) {
                 T* const to = c < out.size() ? out[c] : nullptr;
                 const float* const new_wet = wet_at[c];
@@ -820,7 +822,8 @@ struct HostProcessor::Impl {
                     // With the defaults (gain 1, mix 1, no transition) the wet
                     // share is exactly 1 and the others 0, so every value is the
                     // filter's output, as before the settings existed.
-                    double value = wet_share[t] * new_wet[t] + dry_share[t] * dry_value;
+                    const auto index = steady ? 0 : t;
+                    double value = wet_share[index] * new_wet[t] + dry_share[index] * dry_value;
                     if (fading)
                         value += old_share[t] * old[t];
                     if (!std::isfinite(value) ||

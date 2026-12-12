@@ -77,6 +77,7 @@ Check the open pull requests for an ID before starting anything.
 | **DIAG-33** | Name the refused Downloads or Desktop folder in the red box, not only under Technical details | jrp asked for it after 1.2.19, now published |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
+| **PERF-70** | Reduce repeated work in the audio callback | Compare identical inputs and outputs before accepting a speedup |
 
 ### Order after 1.0
 
@@ -457,6 +458,11 @@ relevant to a convolver unless the product changes.
   fall by a measured amount for the supported workloads, measured with
   PFFFT and Accelerate, with the oracle tests passing and jrp's choice on
   rounding recorded.
+
+- [ ] **PERF-70 — Cut repeated work in each callback.** Measure direct
+  history reads, split-spectrum layout and dispatch, constant mixes and
+  output meter decay. **Done when** the retained changes save time on
+  representative workloads and keep the same output bits.
 
 ### Kernel rounding
 

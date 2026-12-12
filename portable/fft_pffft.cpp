@@ -7,6 +7,7 @@
 #include "convolver/engine.hpp"
 #include "fft_ooura_transform.hpp"
 #include "fft_setup_cache.hpp"
+#include "kernels.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -63,6 +64,7 @@ FftScratch::FftScratch(std::size_t max_length)
       work_(max_length ? max_length + 2 : 0) {}
 
 struct RealFft::Impl {
+    const Kernels& layout = kernels();
     std::size_t n;
     FftScratch owned;
     float* time = nullptr;
@@ -133,10 +135,10 @@ void RealFft::inverse() noexcept {
 // split it as the engine did.
 void RealFft::forward_split(float* to, float scale) noexcept {
     forward();
-    split_spectrum(impl_->spectrum, to, impl_->n / 2 + 1, scale);
+    impl_->layout.deinterleave(impl_->spectrum, to, impl_->n / 2 + 1, scale);
 }
 void RealFft::inverse_split(float* re, float* im) noexcept {
-    join_spectrum(re, im, impl_->spectrum, impl_->n / 2 + 1);
+    impl_->layout.interleave(re, im, impl_->spectrum, impl_->n / 2 + 1);
     inverse();
 }
 } // namespace detail

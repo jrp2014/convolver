@@ -336,7 +336,7 @@ struct Engine::Impl {
         std::vector<Route> routes;
         std::size_t head = 0;      // Taps of the longest member's direct sum.
         std::vector<float> recent; // The mixed signal, input_ring frames.
-        // The last head - 1 frames before the current chunk, then the chunk.
+        // Scratch only when the direct sum straddles the start of recent.
         std::vector<float> head_history;
         std::vector<MixStage> stages;
     };
@@ -736,8 +736,14 @@ struct Engine::Impl {
             for (const auto& route : mix.routes)
                 for (std::size_t t = 0; t < frames; ++t)
                     x[t] += delayed[route.channel * first + t] * route.gain;
-            if (mix.head)
-                std::copy_n(x, frames, mix.head_history.data() + mix.head - 1);
+            // A chunk never crosses the ring boundary. Only the preceding
+            // head - 1 samples can wrap. Gather those once per input mix.
+            if (mix.head > from + 1) {
+                const auto wrap = mix.head - 1 - from;
+                auto* scratch = mix.head_history.data();
+                std::copy_n(mix.recent.data() + (mix.recent.size() - wrap), wrap, scratch);
+                std::copy_n(mix.recent.data(), from + frames, scratch + wrap);
+            }
         }
         const std::size_t ring = ring_mask + 1;
         const auto position = static_cast<std::size_t>(time) & ring_mask;
@@ -747,8 +753,9 @@ struct Engine::Impl {
             if (!taps)
                 continue;
             const auto& mix = mixes[path.mix];
-            k.direct(direct.data(), mix.head_history.data() + mix.head - 1, head.data(), taps,
-                     frames);
+            const auto* x = mix.head > from + 1 ? mix.head_history.data() + (mix.head - 1)
+                                                : mix.recent.data() + from;
+            k.direct(direct.data(), x, head.data(), taps, frames);
             // Tap k plays at output time k + planned (planned < first here).
             const auto tap_start = static_cast<std::size_t>(time + planned) & ring_mask;
             const auto before_wrap = std::min(frames, ring - tap_start);
@@ -760,12 +767,6 @@ struct Engine::Impl {
                     out[tap_start + t - ring] += direct[t] * route.gain;
             }
         }
-        for (auto& mix : mixes)
-            if (mix.head > 1)
-                std::copy(mix.head_history.begin() + static_cast<std::ptrdiff_t>(frames),
-                          mix.head_history.begin() +
-                              static_cast<std::ptrdiff_t>(frames + mix.head - 1),
-                          mix.head_history.begin());
         for (std::size_t c = 0; c < outputs; ++c) {
             float* out = output_rings.data() + c * ring + position;
             for (std::size_t t = 0; t < frames; ++t) {
@@ -813,7 +814,6 @@ struct Engine::Impl {
         // reset independent of the filter length.
         for (auto& m : mixes) {
             std::fill(m.recent.begin(), m.recent.end(), 0.f);
-            std::fill(m.head_history.begin(), m.head_history.end(), 0.f);
             for (auto& s : m.stages)
                 s.valid = 0;
         }
