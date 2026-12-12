@@ -58,8 +58,9 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   macOS 27.2 wrote the usual file); the system log has the same lines ([status and the Convolver log](plugin-status.md)).
 - That sandbox never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: a filter, a sound file or a
-  preset there is refused, and the window says the host never lets
-  Convolver read that folder. Dragging such a file onto the window did
+  preset there is refused: the window's red box asks for a copy in Music,
+  and its Technical details say the host never lets Convolver read that
+  folder. Dragging such a file onto the window did
   nothing in the same test. Copy the filter's folder, with
   every sound file its `.cfg` names, into your Music folder (for example
   `Music/Convolver`), keeping the folders inside it as they are, and choose
