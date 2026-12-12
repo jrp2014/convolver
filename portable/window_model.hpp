@@ -298,6 +298,7 @@ inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
 inline constexpr const char* recent_filters = "Recent Filters";
 inline constexpr const char* no_recent_filters = "No Recent Filters";
 inline constexpr const char* clear_recent_filters = "Clear Recent Filters";
+inline constexpr const char* try_an_example = "Try an Example"; // PLUG-45: the submenu.
 inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
 inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
 inline constexpr const char* host_and_signal = "Host and signal";
@@ -315,6 +316,38 @@ struct RecentEntry {
 // The menu's entries for `files` (recent_files(), UTF-8 paths, newest
 // first), leaving out files that are no longer there.
 std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
+
+// PLUG-45 (jrp, 11 December 2026): Choose Filter's Try an Example submenu.
+// Each example is a configuration list of generated FIR files
+// (examples/try/generate.py, whose examples.json holds the
+// same names and descriptions, in this order), so the plug-in plays the
+// entry for the host's rate and channels. The files are in the folder
+// try_examples_folder inside the plug-in bundle's Contents/Resources, and in
+// the package's examples/try.
+struct TryExample {
+    const char* file;        // The list, in that folder.
+    const char* name;        // What it is.
+    const char* description; // What it does to the sound.
+};
+inline constexpr TryExample try_examples[] = {
+    {"echo.txt", "Echo", "three fading repeats"},
+    {"ping-pong.txt", "Ping-pong", "repeats that bounce between left and right"},
+    {"small-room.txt", "Small room", "a short, close room"},
+    {"concert-hall.txt", "Concert hall", "a large hall with a 1.8-second decay"},
+    {"cathedral.txt", "Cathedral", "a vast stone space with a 3-second decay"},
+    {"reverse-swell.txt", "Reverse swell", "a reverb that rises after each sound, then stops"},
+    {"telephone.txt", "Telephone", "the narrow sound of an old phone line"},
+    {"identity.txt", "Identity", "unchanged sound, to check that audio passes"},
+};
+inline constexpr const char* try_examples_folder = "Examples";
+// The submenu's entries for the examples in `folder` (UTF-8 paths), as
+// "Echo — three fading repeats" with the list it loads, in menu order,
+// leaving out any that is not there; empty without the folder, and the
+// window then shows no submenu.
+std::vector<RecentEntry> try_entries(const std::filesystem::path& folder);
+// Whether `path` (UTF-8) is one of the examples in `folder`. The window
+// keeps them out of Recent Filters: they are always in the submenu.
+bool is_try_example(const std::string& path, const std::filesystem::path& folder);
 
 // Auto-Reload While Window Is Open: follows the filter that plays, as the report
 // names it, with its files' modification times and sizes when it was

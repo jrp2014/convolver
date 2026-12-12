@@ -23,31 +23,52 @@ from pathlib import Path
 # more than double both.
 RATES = (44100, 48000, 88200, 96000)
 
-# (file stem, menu title, what it does), in menu order. The window's menu and
-# the guide use the same titles (portable/window_model.cpp).
+# (file stem, name, what it does to the sound), in menu order: the window's
+# submenu shows "Echo — three fading repeats" from the same table
+# (view::try_examples in portable/window_model.hpp), which
+# tests/native/try_examples_tests.cpp compares with examples.json.
 EXAMPLES = (
-    ('identity', 'Identity', 'unchanged sound, a check that audio passes'),
-    ('echo', 'Echo', 'three fading repeats, 0.3 s apart'),
+    ('echo', 'Echo', 'three fading repeats'),
     ('ping-pong', 'Ping-pong', 'repeats that bounce between left and right'),
     ('small-room', 'Small room', 'a short, close room'),
-    ('concert-hall', 'Concert hall', 'a large hall with a 2.2 s decay'),
-    ('cathedral', 'Cathedral', 'a vast stone space with a 5 s decay'),
-    ('telephone', 'Telephone', 'the narrow band of an old phone line'),
+    ('concert-hall', 'Concert hall', 'a large hall with a 1.8-second decay'),
+    ('cathedral', 'Cathedral', 'a vast stone space with a 3-second decay'),
     ('reverse-swell', 'Reverse swell', 'a reverb that rises after each sound, then stops'),
+    ('telephone', 'Telephone', 'the narrow sound of an old phone line'),
+    ('identity', 'Identity', 'unchanged sound, to check that audio passes'),
 )
 
 
-def wav_bytes(rate, channels):
-    """A canonical 32-bit IEEE float WAV (tag 3, 16-byte fmt chunk) from planar lists."""
+# PLUG-45 (jrp, 11 December 2026): 16-bit PCM files, half the size of float
+# ones, except the single-sample direct impulses, kept as 32-bit float so
+# their gain of exactly 1 stays exact. Plug-ins save the decoded float
+# samples, so the bit depth changes the files only, never a saved project.
+FLOAT_PARTS = {('identity', 'mono'), ('ping-pong', 'dry')}
+
+
+def wav_bytes(rate, channels, *, bits=16):
+    """A canonical WAV (16-byte fmt chunk) from planar lists: 16-bit PCM, rounded
+    to the nearest step (no dither, so a tail ends in silence rather than a
+    floor of noise), or 32-bit IEEE float."""
     count = len(channels)
     frames = len(channels[0])
-    interleaved = array.array('f', bytes(4 * count * frames))
-    for index, channel in enumerate(channels):
-        interleaved[index::count] = array.array('f', channel)
+    if bits == 32:
+        interleaved = array.array('f', bytes(4 * count * frames))
+        for index, channel in enumerate(channels):
+            interleaved[index::count] = array.array('f', channel)
+        tag = 3
+    else:
+        interleaved = array.array('h', bytes(2 * count * frames))
+        for index, channel in enumerate(channels):
+            steps = [round(x * 32768) for x in channel]
+            if steps and (max(steps) > 32767 or min(steps) < -32768):
+                raise ValueError('a sample is outside 16-bit PCM')
+            interleaved[index::count] = array.array('h', steps)
+        tag = 1
     if sys.byteorder != 'little':
         interleaved.byteswap()
     data = interleaved.tobytes()
-    block = 4 * count
+    block = bits // 8 * count
     header = struct.pack(
         '<4sI4s4sIHHIIHH4sI',
         b'RIFF',
@@ -55,12 +76,12 @@ def wav_bytes(rate, channels):
         b'WAVE',
         b'fmt ',
         16,
-        3,
+        tag,
         count,
         rate,
         rate * block,
         block,
-        32,
+        bits,
         b'data',
         len(data),
     )
@@ -251,11 +272,11 @@ def concert_hall(rate):
             rate,
             2,
             predelay=0.022,
-            decay=2.2,
-            length=2.3,
+            decay=1.8,
+            length=1.8,
             onset=0.03,
             bright=7000,
-            darken=0.8,
+            darken=0.65,
             floor=1200,
             early=(14, 0.012, 0.09, 0.4, 0.1),
             direct_share=0.42,
@@ -269,11 +290,11 @@ def cathedral(rate):
             rate,
             3,
             predelay=0.045,
-            decay=5.0,
-            length=4.5,
+            decay=3.0,
+            length=3.0,
             onset=0.08,
             bright=5000,
-            darken=1.6,
+            darken=1.0,
             floor=700,
             early=(12, 0.03, 0.16, 0.3, 0.08),
             direct_share=0.3,
@@ -330,14 +351,15 @@ GENERATORS = {
 def generate(output, rates=RATES):
     output.mkdir(parents=True, exist_ok=True)
     summary = []
-    for stem, title, description in EXAMPLES:
+    for stem, name, description in EXAMPLES:
         folder = output / stem
         folder.mkdir(exist_ok=True)
         entries = []
         for rate in rates:
             parts = GENERATORS[stem](rate)
             for layout, channels in parts.items():
-                (folder / f'{stem}-{rate}-{layout}.wav').write_bytes(wav_bytes(rate, channels))
+                bits = 32 if (stem, layout) in FLOAT_PARTS else 16
+                (folder / f'{stem}-{rate}-{layout}.wav').write_bytes(wav_bytes(rate, channels, bits=bits))
             if 'mono' in parts:
                 # A mono IR file filters each channel of any audio.
                 entries.append(f'{stem}/{stem}-{rate}-mono.wav')
@@ -352,12 +374,12 @@ def generate(output, rates=RATES):
                 dry, echoes = f'{stem}-{rate}-dry.wav', f'{stem}-{rate}-echoes.wav'
                 stereo = [(dry, 0, '0.5', 0), (dry, 0, '1.5', 1), (echoes, 0, '0.5 1.5', 0), (echoes, 1, '0.5 1.5', 1)]
                 one = [(dry, 0, '0.5', 0), (echoes, 0, 0, 0), (echoes, 1, 0, 0)]
-                for name, inputs, paths in (('stereo', 2, stereo), ('one-channel', 1, one)):
-                    cfg = f'{stem}-{rate}-{name}.cfg'
+                for layout, inputs, paths in (('stereo', 2, stereo), ('one-channel', 1, one)):
+                    cfg = f'{stem}-{rate}-{layout}.cfg'
                     (folder / cfg).write_text(config(rate, inputs, inputs, paths), encoding='utf-8')
                     entries.append(f'{stem}/{cfg}')
         (output / f'{stem}.txt').write_text('\n'.join(entries) + '\n', encoding='utf-8')
-        summary.append({'file': f'{stem}.txt', 'title': title, 'description': description})
+        summary.append({'file': f'{stem}.txt', 'name': name, 'description': description})
     (output / 'examples.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
 
 

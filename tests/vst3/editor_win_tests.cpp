@@ -362,6 +362,18 @@ void window(const fs::path& picture) {
 
     // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
     convolver::forget_recent_files();
+    // PLUG-45: the Try an Example filters where a window looks for them,
+    // Resources/Examples beside the folder that holds its module: the
+    // plug-in's DLL in a bundle, this program here.
+    std::wstring program(32768, L'\0');
+    program.resize(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
+    const auto examples =
+        fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
+    std::error_code stale;
+    fs::remove_all(examples, stale);
+    fs::create_directories(examples.parent_path());
+    fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), examples,
+             fs::copy_options::recursive);
     require(c.createView("other") == nullptr, "a view for another name");
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
@@ -900,6 +912,17 @@ void window(const fs::path& picture) {
             "the window opened with the closed refusal's height: " +
                 std::to_string(fixed_window.bottom - fixed_window.top) + ", refused " +
                 std::to_string(refused_window.bottom - refused_window.top));
+    // PLUG-45: an example from Try an Example loads its list, which plays
+    // an entry for any channels at 48 kHz, and stays out of Recent Filters;
+    // a number past the examples loads nothing.
+    const auto recent = convolver::recent_files();
+    const int tried = handler.dirty;
+    menu(win::menu_example_first);
+    require(handler.dirty == tried + 1 && text(item(shown, win::status)) == L"Active",
+            "Echo from Try an Example: " + utf8(text(item(shown, win::status))));
+    require(convolver::recent_files() == recent, "an example joined Recent Filters");
+    menu(win::menu_example_first + 100);
+    require(handler.dirty == tried + 1, "an example the menu lacks loaded");
     // A host that destroys its window before removing the view.
     DestroyWindow(host);
     pump();
@@ -908,6 +931,7 @@ void window(const fs::path& picture) {
     view->release();
     std::error_code ignored;
     fs::remove_all(folder, ignored);
+    fs::remove_all(examples.parent_path(), ignored);
     convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);

@@ -318,14 +318,16 @@ void window() {
             "a fact heading has no tooltip with a filter loaded: " + text(heading));
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
-    // (after its title, Choose File…, Reload, the automatic reload and a
-    // separator), and Reload, named for it, reads it again.
+    // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
+    // automatic reload and a separator), and Reload, named for it, reads it
+    // again.
     [shown updateFilterMenu];
     NSMenu* menu = shown.chooseButton.menu;
-    require(menu.numberOfItems >= 7 && [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
-                [menu.itemArray[5].title isEqualToString:@"Recent Filters"] &&
-                [menu.itemArray[6].title hasPrefix:@"room.wav — "] &&
-                [menu.itemArray[6].toolTip isEqualToString:@(file.c_str())] &&
+    require(menu.numberOfItems >= 8 && [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
+                menu.itemArray[2] == shown.tryItem &&
+                [menu.itemArray[6].title isEqualToString:@"Recent Filters"] &&
+                [menu.itemArray[7].title hasPrefix:@"room.wav — "] &&
+                [menu.itemArray[7].toolTip isEqualToString:@(file.c_str())] &&
                 [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
             "Choose Filter menu: " + text(menu.itemArray.lastObject.title));
     require(shown.reloadItem.enabled &&
@@ -406,9 +408,29 @@ void window() {
     std::filesystem::remove(folder / "list.txt");
 
     [shown updateFilterMenu];
-    require([menu.itemArray[5].title isEqualToString:@"No Recent Filters"] &&
-                !menu.itemArray[5].enabled && menu.numberOfItems == 6,
+    require([menu.itemArray[6].title isEqualToString:@"No Recent Filters"] &&
+                !menu.itemArray[6].enabled && menu.numberOfItems == 7,
             "a missing file in the Choose Filter menu");
+
+    // PLUG-45: Try an Example lists the generated examples (this test is not
+    // in a bundle, so its own folder has none and the item is hidden);
+    // choosing one loads its list, which plays its mono 48 kHz entry here,
+    // and leaves Recent Filters as it was.
+    require(shown.tryItem.hidden, "Try an Example shown without examples");
+    shown.examplesFolder = [NSString stringWithUTF8String:CONVOLVER_TRY_EXAMPLES_DIR];
+    [shown updateFilterMenu];
+    NSMenu* examples = shown.tryItem.submenu;
+    require(
+        !shown.tryItem.hidden && examples.numberOfItems == 8 &&
+            [examples.itemArray.firstObject.title isEqualToString:@"Echo — three fading repeats"] &&
+            [examples.itemArray.lastObject.title hasPrefix:@"Identity — "],
+        "Try an Example: " + text(examples.itemArray.firstObject.title));
+    const auto recent = convolver::recent_files();
+    const int tried = handler.dirty;
+    [examples performActionForItemAtIndex:0];
+    require(handler.dirty == tried + 1 && [shown.statusField.stringValue isEqualToString:@"Active"],
+            "Echo not loaded: " + text(shown.explanationView.string));
+    require(convolver::recent_files() == recent, "an example joined Recent Filters");
     std::filesystem::remove_all(folder);
 
     // Copy Diagnostics puts the report and the log lines on the pasteboard.

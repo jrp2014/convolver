@@ -5,6 +5,7 @@
 #include "window_model.hpp"
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -251,6 +252,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // The Choose Filter menu asks the view to fill in its recent files as it opens.
 @interface CONVOLVER_DIAGNOSTIC_VIEW () <NSMenuDelegate>
+// PLUG-45: examplesFolder as a path, empty without one.
+- (std::filesystem::path)examplesFolderPath;
 @end
 
 @implementation CONVOLVER_DIAGNOSTIC_VIEW {
@@ -444,6 +447,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                        action:@selector(chooseFilter:)
                                                 keyEquivalent:@""];
     choose.target = self;
+    // PLUG-45: the examples, a submenu filled as the menu opens.
+    _tryItem = [_chooseButton.menu addItemWithTitle:@(words::try_an_example)
+                                             action:nil
+                                      keyEquivalent:@""];
+    _tryItem.submenu = [[NSMenu alloc] initWithTitle:@(words::try_an_example)];
+    _examplesFolder = [[NSBundle bundleForClass:[self class]].resourcePath
+        stringByAppendingPathComponent:@(try_examples_folder)];
     _reloadItem = [_chooseButton.menu addItemWithTitle:@"Reload"
                                                 action:@selector(reloadFilter:)
                                          keyEquivalent:@""];
@@ -1047,6 +1057,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // file's name and its folder's, since several folders often hold a
 // filter.cfg; the full path is the item's tooltip.
 - (void)updateFilterMenu {
+    // PLUG-45: Try an Example lists the examples that are there.
+    NSMenu* examples = _tryItem.submenu;
+    [examples removeAllItems];
+    for (const auto& entry : try_entries([self examplesFolderPath])) {
+        NSMenuItem* item = [examples addItemWithTitle:ns(entry.title)
+                                               action:@selector(exampleChosen:)
+                                        keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = ns(entry.path);
+    }
+    _tryItem.hidden = examples.numberOfItems == 0;
     NSMenu* menu = _chooseButton.menu;
     const NSInteger fixed = [menu indexOfItem:_watchItem] + 1; // The title and the file actions.
     while (menu.numberOfItems > fixed)
@@ -1083,6 +1104,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSString* path = item.representedObject;
     if (![path isKindOfClass:[NSString class]] || ![self loadFile:path])
         NSBeep();
+}
+
+// PLUG-45: an example loads as a chosen list does, and stays out of Recent
+// Filters (loadFile:).
+- (void)exampleChosen:(NSMenuItem*)item {
+    NSString* path = item.representedObject;
+    if (![path isKindOfClass:[NSString class]] || ![self loadFile:path])
+        NSBeep();
+}
+
+- (std::filesystem::path)examplesFolderPath {
+    return self.examplesFolder.length > 0
+               ? std::filesystem::path(self.examplesFolder.fileSystemRepresentation)
+               : std::filesystem::path();
 }
 
 - (void)clearRecent:(id)sender {
@@ -1128,7 +1163,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (BOOL)loadFile:(NSString*)path {
     const BOOL accepted = loader_ && path.length > 0 && loader_(path);
-    if (accepted && path.UTF8String)
+    // PLUG-45: not the examples, which Try an Example always lists.
+    if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);
     [self refresh]; // The report says what plays now, and why a refused file was refused.
     if (accepted)

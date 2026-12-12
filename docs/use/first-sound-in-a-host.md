@@ -4,20 +4,20 @@
 [Using Convolver](README.md) · [Install](install.md)
 
 For anyone who has [installed](install.md) the Convolver plug-in and wants to
-hear it work. You will choose an example filter in Convolver's window, check
-that it fits the track, play, and save the project.
+hear it work. You will choose an example in Convolver's window, check that
+it plays, and save the project.
 
-**In short:** on macOS or Windows, on a stereo track at 48000 Hz, add
-Convolver as an effect ([in your host](add-to-a-track.md)), choose
-**Choose Filter** > **Choose File…** in its window and pick
-`examples/identity-48000-stereo/filter.cfg` from the
-[installed or extracted package](#where-the-examples-are). The
-window shows 48000 Hz and `2 in → 2 out`, and you hear no change. Choose `echo-48000-stereo/filter.cfg` (each sound
-three more times, fading) and `repeat-48000-stereo/filter.cfg` (each sound
-once more, a quarter of a second later), then save, close and reopen the project: the filter is still
-there. Your own IR file, `.cfg` or configuration list loads the same way,
-from any folder. Presets are an [optional route](#optional-load-a-preset).
-Audacity needs a few extra steps ([use Convolver in Audacity](audacity.md)).
+**In short:** on macOS or Windows, add Convolver to a track as an effect
+([in your host](add-to-a-track.md)) and choose **Choose Filter** >
+**Try an Example** > **Echo** in its window: each sound comes back three
+times, fading. Each example plays at 44100, 48000, 88200 and 96000 Hz on a
+track with any number of channels, so there is nothing to set first. Try
+the others ([the examples](#try-an-example)), then save, close and reopen
+the project: the filter is still there. Your own IR file, `.cfg` or
+configuration list loads with **Choose Filter** > **Choose File…**, from
+any folder ([example files](#example-files)). Presets are an
+[optional route](#optional-load-a-preset). Audacity needs a few extra
+steps ([use Convolver in Audacity](audacity.md)).
 
 You need a plug-in host that loads VST® 3, such as REAPER or Audacity
 (version 4 or later), or one that loads Audio Units, such as GarageBand or
@@ -28,10 +28,49 @@ Convolver never resamples.
 
 ## 1. Choose a filter
 
-The package's `examples/` folder holds 18 examples: `identity`, `echo` and
-`repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each folder is
-named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`) and holds the filter
-as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
+### Try an example
+
+1. Add Convolver to a track as an effect
+   ([in your host](add-to-a-track.md)). Its window opens from the
+   plug-in's slot: in GarageBand, from the plug-in's button in the track's
+   Plug-ins area.
+
+   <img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
+
+2. Choose **Choose Filter** > **Try an Example** under the filter's name,
+   then one of:
+
+   | Example | What you hear |
+   | --- | --- |
+   | **Echo** | Each sound three more times, 0.3 s apart, each quieter |
+   | **Ping-pong** | Repeats that bounce between left and right (on a stereo track) |
+   | **Small room** | A short, close room |
+   | **Concert hall** | A large hall with a 1.8-second decay |
+   | **Cathedral** | A vast stone space with a 3-second decay |
+   | **Reverse swell** | A reverb that rises after each sound, then stops |
+   | **Telephone** | The narrow sound of an old phone line |
+   | **Identity** | No change: a check that audio passes |
+
+Each example is a [configuration list](plugin-filters.md#configuration-lists)
+of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
+inside the plug-in, so Convolver plays the one for your track and plays
+another if you change the host's rate. On a track with more than two
+channels each channel gets the mono version. At 176400 or 192000 Hz the
+status reads Mismatch: use your own filter at those rates. The window names
+the list (`echo.txt`), and **Technical details** names the entry that plays.
+Choosing an example leaves **Recent Filters** as it was. The
+[example files](#example-files) include the same lists.
+
+### Example files
+
+The package's `examples/` folder holds the files of every example: the
+Try an Example lists in `examples/try/`, and 18 more examples, `identity`,
+`echo` and `repeat`, in mono and stereo, at 44100, 48000 and 96000 Hz. Each
+of those folders is named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`)
+and holds the filter as `filter.cfg` and `impulse.wav`, and the same filter
+as a preset. Choose one with **Choose Filter** > **Choose File…**, or use
+them with the [command-line tool](command-line.md) or where the plug-in
+has no window ([on Linux](#on-linux)).
 
 ### Where the examples are
 
@@ -45,17 +84,11 @@ as `filter.cfg` and `impulse.wav`, and the same filter as a preset.
 A Mac file dialog hides the Library folders: press **Command-Shift-G**,
 paste the folder's path and press Return.
 
-### Steps
+To load one of these files instead of a Try an Example entry:
 
 1. Set the host to 44100, 48000 or 96000 Hz, and select a mono or stereo
    track.
-2. Add Convolver to the track as an effect
-   ([in your host](add-to-a-track.md)). Its window opens from the
-   plug-in's slot: in GarageBand, from the plug-in's button in the track's
-   Plug-ins area.
-
-   <img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
-
+2. Add Convolver to the track, as above.
 3. Choose **Choose Filter** > **Choose File…** under the filter's name, or drop
    the file on the window,
    and pick `examples/identity-RATE-LAYOUT/filter.cfg` for your track's rate
@@ -106,16 +139,20 @@ audio when you chose the file: start playback, then choose it again.
 ## 3. Play
 
 1. Play quiet audio and watch the meters. At the default settings (Gain
-   0 dB, Mix 100%, Latency 0 frames) identity leaves the sound unchanged,
-   with no added delay.
-2. Choose the matching `echo` folder's `filter.cfg`. Its filter is half the
-   input at once, then three repeats 0.3 s apart, each 6 dB quieter than the
-   one before: each sound comes back three times, fading, and the meters
-   show each repeat. The change fades over while audio plays.
-3. Choose the matching `repeat` folder's `filter.cfg`: half the input at
-   once and a quarter of it a quarter of a second later, so you hear each
-   sound once more, quieter.
+   0 dB, Mix 100%, Latency 0 frames) **Identity** leaves the sound
+   unchanged, with no added delay.
+2. Choose **Echo**. Its filter is half the input at once, then three
+   repeats 0.3 s apart, each 6 dB quieter than the one before: each sound
+   comes back three times, fading, and the meters show each repeat. The
+   change fades over while audio plays.
+3. Choose **Concert hall** or **Cathedral** to hear a space, and turn **Mix**
+   down to hear less of it.
 4. Switch the host's bypass on and off to compare.
+
+With the example files instead, choose the matching `echo` folder's
+`filter.cfg`, then the `repeat` folder's: half the input at once and a
+quarter of it a quarter of a second later, so you hear each sound once
+more, quieter.
 
 At the default Gain mode, Manual, Convolver plays your Gain and does not
 lower the level for you. With your own filters, leave headroom, turn down
@@ -126,9 +163,11 @@ crossovers) or **Estimated** (reverbs), which set the level for each filter
 ## 4. Save the project
 
 Save the project, close it and reopen it. The filter is back, and the window
-names it (`filter.cfg`). The project holds a copy of the whole filter, so it
-keeps working after the WAV and `.cfg` files move or are deleted. It keeps
-the file's name but not its folder.
+names it (`echo.txt`, or `filter.cfg` for an example file). The project
+holds a copy of the whole filter, every rate of an example included, so it
+keeps working after the WAV and `.cfg` files move or are deleted, and on a
+computer without Convolver's examples. It keeps the file's name but not its
+folder.
 
 **Check it worked:** the status reads Active and you hear the filter after
 reopening, and an export or render of a few seconds sounds as the track did
