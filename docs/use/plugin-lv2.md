@@ -51,7 +51,8 @@ URIs are `https://github.com/jrp2014/convolver/lv2#discrete-N-M`.
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
 other formats' [Output section](plugin-window.md#what-the-window-shows):
-hosts such as Ardour and Carla show output ports as meters or numbers.
+hosts such as Ardour and Carla show output ports as meters or numbers. Both
+are optional: a host may leave them unconnected, and the audio is the same.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. It also shows for a kept filter that does not

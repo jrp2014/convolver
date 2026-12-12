@@ -121,9 +121,9 @@ void cases() {
          },
          HostStatus::no_filter,
          {"Fix: Choose an IR file, .cfg, configuration list or Convolver .vstpreset",
-          "load a Convolver preset",
-          "Try an Example in the Choose Filter menu has filters to try."},
-         {"Silent"}},
+          "load a Convolver preset"},
+         // PLUG-94: only the window, which sees its menu, names Try an Example.
+         {"Silent", "Try an Example"}},
         // DIAG-28 (jrp, 4 December 2026): a restored failure says what is
         // heard, why and how to hear audio again, and no more.
         {"restored failure, the window chooses files",
@@ -542,7 +542,7 @@ void cases() {
         auto b = facts(stereo);
         b.bypassed = true;
         const auto dry_report = host_report(dry, b);
-        const auto dry_content = view::window_content(&dry_report, true);
+        const auto dry_content = view::window_content(&dry_report, true, true);
         require(!dry_content.message_shown() && dry_report.plays.empty() &&
                     dry_report.status.text == "Bypassed: the input plays unfiltered." &&
                     contains(diagnostics_text(dry_report, "", std::nullopt),
@@ -558,7 +558,7 @@ void cases() {
         auto xb = facts(two_to_four);
         xb.bypassed = true;
         const auto xover_report = host_report(silent_filter, xb);
-        require(view::window_content(&xover_report, true).message_shown() &&
+        require(view::window_content(&xover_report, true, true).message_shown() &&
                     contains(xover_report.plays, "The outputs are silent"),
                 "crossover bypass message: " + xover_report.plays);
 
@@ -567,7 +567,7 @@ void cases() {
         auto ub = facts(std::nullopt);
         ub.bypassed = true;
         const auto unknown_report = host_report(unknown, ub);
-        require(view::window_content(&unknown_report, true).message_shown() &&
+        require(view::window_content(&unknown_report, true, true).message_shown() &&
                     contains(unknown_report.plays, "No filter is applied while bypassed."),
                 "unknown-host bypass message: " + unknown_report.plays);
     }
@@ -920,7 +920,7 @@ void cases() {
     require(fact(rr, "Host sample rate").problem &&
                 fact(rr, "Host sample rate").note == "the refused file is for 48000 Hz",
             "refused rate: " + fact(rr, "Host sample rate").note);
-    const auto window = view::window_content(&rr, true);
+    const auto window = view::window_content(&rr, true, true);
     require(rr.status.status == HostStatus::load_failed && window.status_name == "Active" &&
                 window.problem == rr.problem && !window.problem.empty() &&
                 window.fix == "Choose a filter made for 44100 Hz." && window.cause.empty() &&
@@ -931,11 +931,11 @@ void cases() {
             "the badge, refusal and first remedy: " + window.status_name + " / " + window.problem +
                 " / " + window.fix);
     const auto new_rate = host_report(refused, facts(HostLayout{48000, 2, 2}));
-    require(view::window_content(&new_rate, true).fix.find("Try the filter again") !=
+    require(view::window_content(&new_rate, true, true).fix.find("Try the filter again") !=
                 std::string::npos,
             "the refused rate now fits");
     const auto new_buses = host_report(refused, facts(HostLayout{48000, 1, 1}));
-    require(view::window_content(&new_buses, true).fix == "Choose a filter for 1 in, 1 out.",
+    require(view::window_content(&new_buses, true, true).fix == "Choose a filter for 1 in, 1 out.",
             new_buses.refusal_advice);
     HostRequest other_file{HostFilterSource::file, "/presets/Alternative.vstpreset"};
     other_file.preset = "Stereo echo";
@@ -944,7 +944,7 @@ void cases() {
                 "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
     const auto unknown = host_report(refused, facts(std::nullopt));
-    const auto waiting_badge = view::window_content(&unknown, true);
+    const auto waiting_badge = view::window_content(&unknown, true, true);
     require(waiting_badge.status_name == "Waiting for host" &&
                 waiting_badge.tone == view::StatusTone::plain &&
                 waiting_badge.message_tone() == view::StatusTone::failure,
@@ -955,6 +955,68 @@ void cases() {
                 rr.plays == "The previous filter keeps playing." &&
                 reference(rr, "Refused file") == "/filters/room-48k.cfg (request 2 in the log)",
             "refused file: " + rr.filter_note);
+    // DIAG-33: a refused file and the kept filter that share a name are
+    // told apart by folder, or the kept one as last loaded for the same
+    // file; a refusal with its own fix shows its cause in the box.
+    {
+        HostFilter same(8);
+        same.load(
+            HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
+        const detail::Advice unreadable{
+            "filter.cfg: cannot read this file",
+            "The host runs plug-ins in Apple's Audio Unit hosting process, which macOS never lets "
+            "read the Downloads folder.",
+            "Copy the file into your Music folder.",
+            {}};
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
+        const auto r1 = host_report(same, facts(stereo));
+        const auto w1 = view::window_content(&r1, true, true);
+        require(r1.filter_note == "Could not load “filter.cfg” from Downloads." &&
+                    r1.plays == "The filter “filter.cfg” from Convolver keeps playing." &&
+                    w1.cause == unreadable.cause && w1.fix == unreadable.fix &&
+                    w1.problem == "filter.cfg: cannot read this file.",
+                "same names, other folders: " + r1.filter_note + " / " + r1.plays + " / " +
+                    w1.cause);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Volumes/Old/Convolver/filter.cfg"});
+        const auto r2 = host_report(same, facts(stereo));
+        require(r2.filter_note == "Could not load “filter.cfg” from /Volumes/Old/Convolver." &&
+                    r2.plays ==
+                        "The filter “filter.cfg” from /Users/me/Music/Convolver keeps playing.",
+                "same names, same folder names: " + r2.filter_note + " / " + r2.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Music/Convolver/filter.cfg"});
+        const auto r3 = host_report(same, facts(stereo));
+        require(r3.filter_note == "Could not load “filter.cfg”." &&
+                    r3.plays == "The filter “filter.cfg”, as it was last loaded, keeps playing.",
+                "the same file: " + r3.filter_note + " / " + r3.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/Users/me/Downloads/other.cfg"});
+        const auto r4 = host_report(same, facts(stereo));
+        require(r4.filter_note == "Could not load “other.cfg”." &&
+                    r4.plays == "The filter “filter.cfg” keeps playing.",
+                "other names: " + r4.filter_note + " / " + r4.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/filter.cfg"});
+        const auto r5 = host_report(same, facts(stereo));
+        require(r5.filter_note == "Could not load “filter.cfg” from /." &&
+                    r5.plays == "The filter “filter.cfg” from Convolver keeps playing.",
+                "a file at the root: " + r5.filter_note + " / " + r5.plays);
+        // Kept from a project or preset that saved the filter's name.
+        HostFilter saved(8);
+        HostRequest restored{HostFilterSource::state, "", 3};
+        restored.name = "filter.cfg";
+        saved.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {}, restored);
+        saved.reject(HostFailureKind::filter_file, unreadable,
+                     HostRequest{HostFilterSource::file, "C:\\Users\\me\\Downloads\\filter.cfg"});
+        const auto r6 = host_report(saved, facts(stereo));
+        require(r6.filter_note == "Could not load “filter.cfg” from Downloads." &&
+                    r6.plays ==
+                        "The filter “filter.cfg”, saved with the project or preset, keeps playing.",
+                "kept from saved state: " + r6.filter_note + " / " + r6.plays);
+    }
     // DIAG-28: state the host restored or chose (its preset menu) is a
     // refused preset, not a file, in the file lines.
     {
@@ -991,11 +1053,11 @@ void cases() {
                     "The filter “room.cfg” is still selected.",
                 "stopped after refusal");
         const auto rb = host_report(unreadable, bypassed);
-        require(view::window_content(&rb, true).status_name == "Bypassed",
+        require(view::window_content(&rb, true, true).status_name == "Bypassed",
                 "refused while bypassed");
         unreadable.fail_activation("no memory");
         const auto silent = host_report(unreadable, bypassed);
-        require(view::window_content(&silent, true).status_name == "Load failed" &&
+        require(view::window_content(&silent, true, true).status_name == "Load failed" &&
                     contains(silent.plays, "plays silence"),
                 "the retained filter cannot start");
         require(has_fact(ru, "Host audio settings") && !has_fact(ru, "Host sample rate") &&
@@ -1166,9 +1228,12 @@ void diagnostics() {
         // Lines from another process and another instance, which are left out.
         std::ofstream other(path, std::ios::binary);
         other << "2026-10-25 10:00:00 Convolver 0.6.0 Test #7 in other (process 1): not mine\n";
+        other << "2026-10-25 10:00:00 Convolver 0.6.0 Editor in other (process 1): not mine\n";
     }
     host_log("Test #7", "first of mine");
     host_log("Test #70", "another instance");
+    // DIAG-34: the windows' shared lines (Recent Filters) of this process.
+    host_log("Editor", "shared by the windows");
     host_log("Test #7", "second of mine", false);
     HostFilter f(8);
     auto r = host_report(f, facts(std::nullopt));
@@ -1177,6 +1242,7 @@ void diagnostics() {
     require(contains(text, "Output meters: none, as the host has not started the plug-in.\n"),
             "diagnostics without meters:\n" + text);
     require(contains(text, ": first of mine\n") && contains(text, ": second of mine\n") &&
+                contains(text, ": shared by the windows\n") &&
                 contains(text, "Session: Convolver "),
             "diagnostics lack this instance's lines:\n" + text);
     require(!contains(text, "not mine") && !contains(text, "another instance"),
@@ -1543,7 +1609,7 @@ void wider_inputs() {
     HostFilter failed(8);
     failed.reject(HostFailureKind::filter_file, {"The filter file could not be read."});
     const auto rf = host_report(failed, facts(six, {0, .5}));
-    require(view::window_content(&rf, true).status_name == "Load failed" &&
+    require(view::window_content(&rf, true, true).status_name == "Load failed" &&
                 rf.mix_note ==
                     "A load failed and no filter is kept, so there is no dry signal: Mix "
                     "has no effect, and bypass plays silence." &&
@@ -1594,6 +1660,12 @@ void awaiting_validation() {
     require(contains(started_line(f, placeholder, 512, nullptr, false), "44100 Hz"),
             "the log no longer says what the start found: " +
                 started_line(f, placeholder, 512, nullptr, false));
+    // DIAG-34: nor do Mix's note and Bypass's help say that it does not suit
+    // the host, while the status hides that; the log's rule still does.
+    require(r.mix_note.empty() && r.bypass_silence.empty() &&
+                dry_signal_rule(f, std::nullopt) == HostDrySignal::present &&
+                dry_signal_rule(f, placeholder) == HostDrySignal::mismatch,
+            "a placeholder start's mismatch leaks: " + r.mix_note + " | " + r.bypass_silence);
     // ROBUST-14: no failure is shown while it waits, so a fault the audio
     // side meets shows as Audio fault, and the fault signal is not held over it.
     HostFaults fault;
@@ -1665,7 +1737,7 @@ void awaiting_validation() {
                     HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
-    require(view::window_content(&r, true).status_name == "Mismatch" &&
+    require(view::window_content(&r, true, true).status_name == "Mismatch" &&
                 r.filter_note == "Could not load “broken.wav”." &&
                 reference(r, "Refused file") == "/filters/broken.wav (request 2 in the log)" &&
                 s.status == HostStatus::load_failed &&
@@ -1687,7 +1759,7 @@ void awaiting_validation() {
         g.reject(HostFailureKind::filter_file, {"The file could not be read."},
                  HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto gr = host_report(g, facts(placeholder));
-        const auto window = view::window_content(&gr, true);
+        const auto window = view::window_content(&gr, true, true);
         require(g.waiting() && window.status_name == "Waiting for host" &&
                     window.tone == view::StatusTone::plain &&
                     window.message_tone() == view::StatusTone::failure,
@@ -1751,6 +1823,28 @@ void kept_list() {
                 contains(r.fix, "Set the host's project or audio device to 48000 Hz to play "
                                 "stereo48.cfg."),
             "explanation: " + r.explanation);
+    // DIAG-34: a list with entries at two rates, neither the host's, names
+    // both wherever it says what it waits for, not only the suggested one.
+    {
+        const auto both = std::make_shared<const HostList>(HostList{
+            {1, false, false, "slow.cfg", std::make_shared<const Configuration>(filter(44100, 2))},
+            {2, false, false, "fast.cfg",
+             std::make_shared<const Configuration>(filter(96000, 2))}});
+        HostFilter g(8);
+        HostState two;
+        two.list = both;
+        g.load(
+            two, stereo, [](const HostPlayback&) {}, request, nullptr,
+            HostLoadCheck::keep_until_suited);
+        g.confirm();
+        const auto line = host_status(g, stereo, true, {});
+        const auto gr = host_report(g, facts(stereo));
+        require(
+            g.kept_unsuited() &&
+                contains(line.text, "waiting for 44100 or 96000 Hz: the host runs at 48000 Hz") &&
+                fact(gr, "Host sample rate").note == "the filter is for 44100 or 96000 Hz",
+            "a list's rates: " + line.text + " | " + fact(gr, "Host sample rate").note);
+    }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});
     require(quad.failure && quad.failure->kind == HostFailureKind::channels && quad.failure->list &&
@@ -2172,7 +2266,7 @@ void bypass_follows_status() {
         all.push_back({"no filter", host_report(empty, bypassed(stereo)), false});
     }
     for (const auto& [name, report, silent] : all) {
-        const auto c = view::window_content(&report, true);
+        const auto c = view::window_content(&report, true, true);
         const auto status = report.status.text;
         const bool status_silent = contains(status, "ilent") || contains(report.plays, "silence") ||
                                    contains(report.plays, "silent");
@@ -2341,6 +2435,15 @@ void meters_words() {
     m.outputs = {{}, {}};
     require(contains(meters_text(m), "Peak: silent on every output; 0 samples over full scale\n"),
             "silent meters:\n" + meters_text(m));
+    // Without a rate the time is left out, not shown empty.
+    auto no_rate = m;
+    no_rate.sample_rate = 0;
+    require(contains(meters_text(no_rate), "Reset Peaks was pressed:\n"),
+            "meters without a rate:\n" + meters_text(no_rate));
+    // A count no audio could reach in a lifetime still reads as a time.
+    no_rate.sample_rate = 1;
+    no_rate.frames = std::numeric_limits<std::uint64_t>::max();
+    require(measured_time(no_rate) == "8784 h 0 min", "a huge count: " + measured_time(no_rate));
     m.outputs[1].overs = 1;
     m.outputs[1].peak = 1.01f;
     require(contains(meters_text(m), "; 1 sample over full scale\n"), "one sample over");

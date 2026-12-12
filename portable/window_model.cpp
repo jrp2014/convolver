@@ -118,7 +118,7 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
 }
 } // namespace
 
-WindowContent window_content(const HostReport* report, bool can_load) {
+WindowContent window_content(const HostReport* report, bool can_load, bool examples) {
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
@@ -153,7 +153,12 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         c.plays = r.plays;
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
-            // box; the whole explanation stays under the details.
+            // box; the whole explanation stays under the details. DIAG-33:
+            // with the failure's own fix, its cause too, which that fix
+            // answers (a folder the host never lets Convolver read); a fix
+            // for the host's rate or channels answers the problem itself.
+            if (r.refusal_advice == r.fix)
+                c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {
@@ -170,10 +175,14 @@ WindowContent window_content(const HostReport* report, bool can_load) {
         if (status == HostStatus::no_filter && can_load) {
             c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
-            // REL-32: the fix's last sentence, which the button does not say.
+        }
+        // REL-32, PLUG-94: with nothing loaded, where filters to try are,
+        // which the button does not say; only where the menu lists them.
+        const bool unloaded = status == HostStatus::no_filter ||
+                              (status == HostStatus::fault && !refused && r.filter_rate.empty());
+        if (unloaded && can_load && examples)
             c.note = c.note.empty() ? std::string(host_examples_hint)
                                     : c.note + " " + host_examples_hint;
-        }
         c.facts_shown = !c.filter_rate.empty();
     }
     // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
@@ -255,9 +264,11 @@ std::string choice_help(std::string_view name) {
     if (name == "Gain mode")
         // DIAG-25: in the host's terms; the command line's options are not
         // named in a plug-in.
+        // DIAG-34: since PLUG-87 worked out from the filter's taps, not by
+        // playing noise through it.
         return "Which gain plays. Manual: the Gain setting. Auto (Estimated): a gain "
-               "Convolver works out for the filter by passing test noise through it, out of "
-               "earshot. Clip-safe (Static): "
+               "Convolver works out from how loud noise would come out of the filter. "
+               "Clip-safe (Static): "
                "the gain at which no input within full scale can clip; it is not a limiter, so "
                "input above full scale still can. Each filter plays at its own figure; the Gain "
                "setting is kept for Manual.";
@@ -448,11 +459,15 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
     return false;
 }
 
-void FileWatch::follow(std::string path, const std::vector<std::string>& files) {
-    path_ = std::move(path);
-    if (files == files_)
+void FileWatch::follow(std::string path, const std::vector<std::string>& files,
+                       const std::filesystem::path& examples) {
+    static const std::vector<std::string> none;
+    const bool example = is_try_example(path, examples);
+    path_ = example ? std::string() : std::move(path);
+    const auto& followed = example ? none : files;
+    if (followed == files_)
         return;
-    files_ = files;
+    files_ = followed;
     watched_.clear();
     for (const auto& file : files_)
         if (!file.empty())
@@ -530,24 +545,12 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     }
     const bool stopped = now - changed_ >= std::chrono::milliseconds(meter_stop_ms);
     content.available = true;
-    std::size_t loudest = 0;
-    std::uint64_t overs = 0;
-    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
-        if (m.outputs[c].peak > m.outputs[loudest].peak)
-            loudest = c;
-        overs += m.outputs[c].overs;
-    }
+    const auto overs = m.total_overs();
     const auto time = measured_time(m);
-    const auto over_words = [](std::uint64_t n) {
-        return std::to_string(n) + (n == 1 ? " sample" : " samples") + " over full scale";
-    };
-    if (m.outputs.empty() || m.outputs[loudest].peak == 0)
-        content.summary = "No audio";
-    else
-        content.summary =
-            "Peak " + dbfs_text(m.outputs[loudest].peak) + " on Out " + std::to_string(loudest + 1);
+    const auto loudest = loudest_words(m);
+    content.summary = loudest.empty() ? std::string("No audio") : "Peak " + loudest;
     content.summary += (time.empty() ? std::string() : " in " + time) + "; " +
-                       (overs ? over_words(overs) : std::string("no samples over full scale"));
+                       (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     if (content.over)
         content.advice = "Samples over full scale clip where the audio becomes fixed point, as "
@@ -564,7 +567,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         // Just after Reset Peaks the level can still be high from before
         // it: an output is receiving audio only once it has played since.
         row.active = !stopped && o.peak > 0 && o.level >= active;
-        row.over = o.overs != 0;
         row.text = "Out " + std::to_string(c + 1) + ": ";
         if (o.peak == 0) {
             row.text += "no audio yet";
@@ -572,7 +574,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
             row.text += (row.active ? dbfs_text(o.level) + " now" : std::string("no audio now")) +
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
-                row.text += ", " + over_words(o.overs);
+                row.text += ", " + overs_words(o.overs);
         }
         content.rows.push_back(std::move(row));
     }
@@ -582,7 +584,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
             more.active =
                 more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
-            more.over = more.over || m.outputs[c].overs != 0;
         }
         more.text = "Out " + std::to_string(meter_rows + 1) + " to Out " +
                     std::to_string(m.outputs.size()) + ": " + std::to_string(rest) +

@@ -432,6 +432,12 @@ void window() {
     require(handler.dirty == tried + 1 && [shown.statusField.stringValue isEqualToString:@"Active"],
             "Echo not loaded: " + text(shown.explanationView.string));
     require(convolver::recent_files() == recent, "an example joined Recent Filters");
+    // PLUG-94: the bundled list never changes, so it is neither watched nor
+    // reloaded.
+    require(!shown.reloadItem.enabled && !shown.watchItem.enabled &&
+                [shown.reloadItem.title isEqualToString:@"Reload"] &&
+                shown.watchNoteField.stringValue.length == 0,
+            "an example is watched: " + text(shown.watchNoteField.stringValue));
     std::filesystem::remove_all(folder);
 
     // Copy Diagnostics puts the report and the log lines on the pasteboard.
@@ -556,9 +562,13 @@ void output_section_follows_meters() {
     view.meterSource = ^std::optional<convolver::HostMeters> {
         return *meters;
     };
-    view.meterReset = ^{
-      ++resets;
+    // Refused once, as the Audio Unit refuses while a load holds it: the
+    // view asks again at the next refresh.
+    view.meterReset = ^BOOL {
+      if (++resets == 1)
+          return NO;
       *meters = {{{}, {}}, 0, 48000};
+      return YES;
     };
     [view refresh];
     require(
@@ -573,10 +583,14 @@ void output_section_follows_meters() {
         "Output section: " + text(view.outputSummaryField.stringValue) + " | " +
             text(view.outputRowsField.stringValue));
     [view.resetPeaksButton performClick:nil];
-    require(resets == 1 && view.outputAdviceField.hidden &&
+    require(resets == 1 && !view.outputAdviceField.hidden, "a refused Reset Peaks");
+    [view refresh];
+    require(resets == 2 && view.outputAdviceField.hidden &&
                 [view.outputSummaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"],
             "after Reset Peaks: " + text(view.outputSummaryField.stringValue));
+    [view refresh];
+    require(resets == 2, "Reset Peaks asked again once taken");
 }
 } // namespace
 

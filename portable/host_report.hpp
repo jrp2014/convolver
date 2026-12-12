@@ -26,10 +26,11 @@ inline constexpr std::array<const char*, 7> host_status_names{
     "Audio fault", "Bypassed",  "Mismatch"};
 static_assert(static_cast<std::size_t>(HostStatus::mismatch) == host_status_names.size() - 1);
 
-// REL-32: where to find filters to try, said with no filter loaded: at the
-// end of the report's fix, and as the window's note, since a window that
-// chooses files shows no fix then (its Choose Filter button is the fix).
-// PLUG-45: the window's own examples, which play at once.
+// REL-32: where to find filters to try, said with no filter loaded as the
+// window's note, since a window that chooses files shows no fix then (its
+// Choose Filter button is the fix). PLUG-45: the window's own examples,
+// which play at once. PLUG-94: only a window whose menu lists them says it
+// (window_content()); the report, which cannot see the menu, does not.
 inline constexpr const char* host_examples_hint =
     "Try an Example in the Choose Filter menu has filters to try.";
 
@@ -250,6 +251,12 @@ std::string report_text(const HostReport&);
 // "+1.5 dBFS". Anything that rounds to 0.0 reads "0.0 dBFS"; 0 reads
 // "silent".
 std::string dbfs_text(float magnitude);
+// PLUG-10: "14 samples over full scale", "1 sample over full scale".
+std::string overs_words(std::uint64_t);
+// PLUG-10: the loudest output's peak and which output it is, as the window's
+// summary and Copy Diagnostics give it ("+3.5 dBFS on Out 2"); empty while
+// every output is silent.
+std::string loudest_words(const HostMeters&);
 // PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);

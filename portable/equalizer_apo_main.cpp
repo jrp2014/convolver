@@ -39,7 +39,8 @@ constexpr const char* usage =
     "channels) is silenced, not played unfiltered.\n"
     "Copy the folder into Equalizer APO's config folder and add a line such as\n"
     "  Include: NEW_FOLDER\\convolver.txt\n"
-    "to its config.txt. See docs/use/equalizer-apo.md.\n";
+    "to its config.txt. See docs/use/equalizer-apo.md.\n"
+    "Exit status: 0 success, 1 failure (a file or filter problem), 2 invalid usage.\n";
 
 std::string location(const convolver::SourcePosition& p) {
     if (p.file.empty())

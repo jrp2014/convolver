@@ -187,14 +187,12 @@ up.
 ## How long filters are calculated
 
 The engine sums an IR's first taps directly, so that at Latency 0 it adds no
-delay. It divides the rest into blocks that grow from 64 to 16384 frames,
-choosing the sizes for each filter, and transforms them with an FFT. Each
-size of block is combined with a history of transformed input blocks,
-converted back to samples, and added to the output, with the part that
-overlaps the next block carried forward. The work of a large block is spread
-over the callbacks that follow it, so no single callback carries it all. This
-is **non-uniform partitioned overlap-add**: long filters cost far less
-processor time than with blocks of one size.
+delay, and divides the rest into blocks that grow from 64 to 16384 frames,
+each transformed with an FFT, spreading a large block's work over the
+buffers that follow it. This is **non-uniform partitioned convolution**:
+long filters cost far less processor time than with blocks of one size.
+[How Convolver processes audio](processing.md) explains it, with what
+makes a setup cost more or less and how to measure it.
 
 For developers, the [implementation map](../develop/architecture.md#processing-data-flow)
 shows where those steps live, and the [FFT guide](../develop/fft-backends.md)

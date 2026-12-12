@@ -8,7 +8,9 @@ name: Overnight CI watchdog
 # noticed. It opens an issue assigned to NIGHTLY_OWNER when the newest
 # scheduled overnight run is missing or more than a day old, has not
 # finished after six hours, or failed without opening an incident
-# (docs/develop/ci.md#overnight-full-ci).
+# (docs/develop/ci.md#overnight-full-ci). The morning check does nothing
+# when main has had no commit since the previous one and the newest night,
+# on that commit, finished with nothing to test (CI-103).
 'on':
   schedule:
     - cron: '47 9 * * *'

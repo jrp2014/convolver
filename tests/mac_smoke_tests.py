@@ -133,19 +133,138 @@ class ScriptText(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode != 0, bool(expected), lines)
 
+    @staticmethod
+    def functions(*names):
+        """say, run and the named functions, as the script defines them."""
+        text = TEXT[TEXT.index('LOG_FAILED=0') : TEXT.index('pause() {')]
+        for name in names:
+            text += re.search(rf'^{name}\(\) \{{.*?^\}}', TEXT, re.MULTILINE | re.DOTALL).group(0) + '\n'
+        return text
+
     def test_failed_transcript_does_not_prevent_restoration(self):
-        functions = TEXT[TEXT.index('LOG_FAILED=0') : TEXT.index('pause() {')]
-        functions += re.search(r'^restore_arm\(\) \{.*?^\}', TEXT, re.MULTILINE | re.DOTALL).group(0)
         stubs = """
-LOG=log VERSION=1 ARM_PKG=arm.pkg SYS_VST3=vst SYS_AU=au INTEL_INSTALLED=yes
+LOG=log VERSION=1 ARM_PKG=arm.pkg USER_VST3=vst USER_AU=au INTEL_INSTALLED=yes
+mkdir vst au
 tee() { cat >/dev/null; return 1; }
-sudo() { echo "$1" >>calls; }
+sudo() { echo sudo >>calls; }
+installer() { echo "installer $*" >>calls; }
 reset_au_cache() { :; }
-restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED"
+restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e vst && test ! -e au
 """
         with tempfile.TemporaryDirectory() as folder:
-            subprocess.run(['bash', '-uc', functions + '\n' + stubs], cwd=folder, check=True)
-            self.assertEqual((pathlib.Path(folder) / 'calls').read_text().splitlines(), ['rm', 'installer'])
+            subprocess.run(['bash', '-uc', self.functions('restore_arm') + stubs], cwd=folder, check=True)
+            calls = (pathlib.Path(folder) / 'calls').read_text().splitlines()
+            self.assertEqual(calls, ['installer -pkg arm.pkg -target CurrentUserHomeDirectory'])
+
+    def test_installs_for_the_user_and_asks_for_a_password_only_to_uninstall(self):
+        # HOST-19: every installer runs for the account alone, without sudo;
+        # sudo appears once, with its own prompt, to clear /Library.
+        self.assertNotIn('-target /', TEXT)
+        self.assertEqual(TEXT.count('installer -pkg'), 3)
+        self.assertEqual(TEXT.count('-target CurrentUserHomeDirectory'), 3)
+        commands = [
+            line
+            for line in TEXT.splitlines()
+            if re.search(r'\bsudo\b', line) and not re.match(r'\s*(#|say |ask |pause )', line)
+        ]
+        self.assertEqual(len(commands), 1, commands)
+        self.assertIn('sudo -p "Mac login password, to remove Convolver from /Library: "', commands[0])
+
+    def test_copies_for_all_users_are_named_then_uninstalled_once(self):
+        stubs = """
+LOG=log
+SYS_SUPPORT="$PWD/system/Application Support/Convolver"
+SYS_VST3=$PWD/system/Convolver.vst3 SYS_AU=$PWD/system/Convolver.component
+mkdir -p "$SYS_SUPPORT/presets" "$SYS_VST3" "$SYS_AU"
+touch "$SYS_SUPPORT/presets/mine.vstpreset"
+# An older uninstaller, which leaves itself behind.
+printf 'rm -rf "%s"\\n' "$SYS_AU" >"$SYS_SUPPORT/uninstall.sh"
+version_of() { echo 1.2.3; }
+reset_au_cache() { :; }
+sudo() { [ "$1" = -p ] && printf '%s\\n' "$2" >>prompts && shift 2 && "$@"; }
+uninstall_for_all_users
+test ! -e "$SYS_VST3" && test ! -e "$SYS_AU" && test ! -e "$SYS_SUPPORT/uninstall.sh"
+test -f "$SYS_SUPPORT/presets/mine.vstpreset"
+uninstall_for_all_users
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(
+                ['bash', '-euc', self.functions('version_of', 'uninstall_for_all_users') + stubs],
+                cwd=folder,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            self.assertEqual(len((pathlib.Path(folder) / 'prompts').read_text().splitlines()), 1)
+            log = (pathlib.Path(folder) / 'log').read_text()
+            for name in ('Convolver.vst3 (1.2.3)', 'Convolver.component (1.2.3)', 'Convolver (tools and examples)'):
+                self.assertIn(name, log)
+            self.assertIn('sudo asks once for your Mac login password', log)
+            self.assertIn('which holds files no uninstaller removes', log)
+
+    def test_copies_for_all_users_go_before_each_installation(self):
+        # Before part B parks and installs, and before part H replaces the
+        # plug-ins, so a copy for all users never sits beside the session's.
+        part_b = TEXT[TEXT.index('say "== B.') : TEXT.index('say "== C.')]
+        self.assertLess(part_b.index('uninstall_for_all_users || exit 1'), part_b.index('for bundle in'))
+        part_h = TEXT[TEXT.index('say "== H.') : TEXT.index('say "== I.')]
+        self.assertLess(part_h.index('uninstall_for_all_users || exit 1'), part_h.index('run rm -rf'))
+
+    def test_a_failed_password_stops_before_any_installation(self):
+        stubs = """
+LOG=log SYS_SUPPORT=$PWD/support SYS_VST3=$PWD/Convolver.vst3 SYS_AU=$PWD/Convolver.component
+mkdir -p "$SYS_SUPPORT"
+touch "$SYS_SUPPORT/uninstall.sh"
+reset_au_cache() { :; }
+sudo() { return 1; }
+! uninstall_for_all_users
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(
+                ['bash', '-euc', self.functions('version_of', 'uninstall_for_all_users') + stubs],
+                cwd=folder,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            self.assertIn('Could not remove Convolver from /Library', (pathlib.Path(folder) / 'log').read_text())
+
+    def test_only_newer_own_copies_go_back_in_place_of_the_sessions(self):
+        # The session leaves the candidate in ~/Library, and the next run
+        # parks it as an own copy: that one must not come back over a newer
+        # candidate. A newer copy, or one of unknown version, does.
+        stubs = """
+LOG=log PARKED=$PWD/parked USER_VST3_DIR=$PWD/vst3 USER_AU_DIR=$PWD/components
+version_of() { cat "$1/version" 2>/dev/null || echo none; }
+setup() {
+  rm -rf "$PARKED" "$USER_VST3_DIR" "$USER_AU_DIR"
+  mkdir -p "$PARKED/Convolver.vst3" "$USER_VST3_DIR/Convolver.vst3" "$USER_AU_DIR"
+  echo 1.2.20 >"$USER_VST3_DIR/Convolver.vst3/version"
+  if [ "$1" != none ]; then echo "$1" >"$PARKED/Convolver.vst3/version"; fi
+}
+for own in 1.2.21+g0123456789ab 1.10.0 none; do
+  setup "$own"
+  mkdir "$PARKED/Convolver.component"
+  restore_parked
+  test "$(version_of "$USER_VST3_DIR/Convolver.vst3")" = "$own"
+  test -d "$USER_AU_DIR/Convolver.component"
+  test ! -e "$PARKED"
+done
+for own in 1.2.20 1.2.19 1.1.30; do
+  setup "$own"
+  restore_parked
+  test "$(version_of "$USER_VST3_DIR/Convolver.vst3")" = 1.2.20
+  test "$(version_of "$PARKED/Convolver.vst3")" = "$own"
+done
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(
+                ['bash', '-euc', self.functions('newer_version', 'restore_parked') + stubs],
+                cwd=folder,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            log = (pathlib.Path(folder) / 'log').read_text()
+            self.assertIn('goes back in place of the session', log)
+            self.assertIn('your own copy (1.2.19) is no newer. It stays in', log)
 
     def test_parts_run_in_the_order_the_header_gives(self):
         parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)

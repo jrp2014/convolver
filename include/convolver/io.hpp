@@ -222,7 +222,11 @@ struct ConfigurationSelection {
 // is returned laid out on each channel (on_each_channel()), or a four-channel
 // IR file on two inputs as true stereo, LL, LR, RL, RR (EDGE-3).
 // raw_filters receives the selected configuration's IR files that were read as
-// headerless raw filters, with selection.raw_filter_encoding.
+// headerless raw filters, with selection.raw_filter_encoding. source_paths
+// receives every file the filter names, canonical where it can be: each list
+// and configuration and every IR they name, those of entries not chosen
+// included (IO-25: after the chosen entry too), so a caller can refuse to
+// write over any of them. An entry that is not chosen may be missing.
 Configuration load_configuration(const std::filesystem::path&, const ConfigurationSelection&,
                                  std::vector<std::filesystem::path>* source_paths = nullptr,
                                  std::vector<std::filesystem::path>* raw_filters = nullptr);

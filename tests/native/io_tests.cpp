@@ -1357,6 +1357,29 @@ void wave64_tests(const fs::path& dir) {
         reader.close();
         rejects([&] { reader.read(got); });
     }
+    // ROBUST-21: a file cut short after it was opened, on a whole frame (as
+    // while a program writes or replaces it), is refused, not read as
+    // shorter. 64-bit samples, so the audio chunk needs no padding. A
+    // megabyte of them: macOS's C library reads the block it seeks to when
+    // the file is opened, so the cut must lie well past it. POSIX only:
+    // Windows may not shorten a file that is open.
+#ifndef _WIN32
+    {
+        const auto cut = dir / "float64-cut-later.w64";
+        convolver::test::extensible_wave64(
+            cut, 1, 3, 64, convolver::test::wave64_samples(std::vector<double>(1 << 17, .5), 64));
+        AudioReader reader(cut);
+        fs::resize_file(cut, fs::file_size(cut) - 16);
+        std::vector<float> got(4096);
+        const auto why = message([&] {
+            while (reader.read(got) != 0) {
+            }
+        });
+        require(why.find("its audio ends before the length its header records") !=
+                    std::string::npos,
+                "a Wave64 file cut short after opening is read as shorter: " + why);
+    }
+#endif
 #ifndef _WIN32
     // Through a pipe the header cannot be looked at first: a Wave64 file
     // that libsndfile reports as integer PCM is refused, as an extensible
@@ -2236,12 +2259,28 @@ void run(const fs::path& dir) {
                                           fs::weakly_canonical(dir / "good.cfg"),
                                           fs::weakly_canonical(dir / fs::path(u8"ir ü.wav"))},
                 "list provenance order");
-        // Selection stops at the first match; later entries are not read.
+        // Selection stops at the first match, so a later entry that cannot
+        // be read does not stop the load; IO-25: the sources still name it
+        // and every file the later entries name, missing ones too, so the
+        // command line never writes over a filter the list plays elsewhere.
         text_file(dir / "later-broken.cfg", "48000 x\n");
-        text_file(dir / "early.txt", "good.cfg\nlater-broken.cfg\n");
-        require(load_configuration(dir / "early.txt", 48000, 2, &sources).sample_rate == 48000 &&
-                    sources.size() == 3,
-                "first-match early exit");
+        text_file(dir / "later.cfg", "44100 1 1 0\n0\n0\nlater-ir.wav\n0\n0\n0\n");
+        text_file(dir / "early.txt", "good.cfg\nlater-broken.cfg\nlater.cfg\nlater-missing.cfg\n");
+        require(
+            load_configuration(dir / "early.txt", 48000, 2, &sources).sample_rate == 48000 &&
+                sources == std::vector<fs::path>{fs::weakly_canonical(dir / "early.txt"),
+                                                 fs::weakly_canonical(dir / "good.cfg"),
+                                                 fs::weakly_canonical(dir / fs::path(u8"ir ü.wav")),
+                                                 fs::weakly_canonical(dir / "later-broken.cfg"),
+                                                 fs::weakly_canonical(dir / "later.cfg"),
+                                                 fs::weakly_canonical(dir / "later-ir.wav"),
+                                                 fs::weakly_canonical(dir / "later-missing.cfg")},
+            "first-match early exit, with the later entries' files: " + [&] {
+                std::string named;
+                for (const auto& source : sources)
+                    named += " " + source.string();
+                return named;
+            }());
     }
 #ifndef _WIN32
     descriptor_tests();
