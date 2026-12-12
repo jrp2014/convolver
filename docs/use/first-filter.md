@@ -106,8 +106,10 @@ each candidate filter and what differs.
 
 - **"cannot find" an IR:** paths in a `.cfg` are relative to the `.cfg`
   file's folder. Check the spelling, including upper and lower case.
-- **The output is too loud or clips:** lower it with `--gain-db -6`, or let
-  Convolver estimate the gain with `--gain-db no-clip`
+- **The output is too loud or clips:** lower it with `--gain-db -6`, or
+  let Convolver work out the gain: `--gain-db no-clip` lowers it until no
+  input within full scale can clip, and `--gain-db auto` estimates a
+  gain that suits music, such as through a reverb
   ([gain](command-line.md#gain-and-attenuation)).
 - Anything else: [troubleshooting](troubleshooting.md).
 

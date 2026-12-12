@@ -32,7 +32,7 @@ them for the transform size actually used. Run this once on the target machine
 with a Release binary and little competing CPU activity:
 
 ```sh
-convolver --tune-fft machine.fftw --block-size 0
+convolver --tune-fft machine.fftw
 convolver --filter room.cfg --input music.wav --output corrected.wav \
   --fft-wisdom machine.fftw
 ```

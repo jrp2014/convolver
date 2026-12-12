@@ -11,8 +11,8 @@ suits a filter, and what plays when Convolver is bypassed.
 
 - Every format (VST® 3, Audio Unit and LV2) has four settings: **Gain** (−100 to +24 dB), **Gain mode**
   (Manual, Auto (Estimated) or Clip-safe (Static)), **Mix** (0 to 100%) and
-  **Latency** (0 to 4096 frames). At their defaults Convolver plays exactly
-  as it did before the settings existed.
+  **Latency** (0 to 4096 frames). At their defaults (0 dB, Manual, 100%
+  and 0 frames) Convolver plays the filter as it is, with no added delay.
 - Choose Clip-safe for room correction or a crossover, Auto (Estimated) for
   a reverb, and Manual for a filter you have already levelled.
 - At Latency 0, the default, Convolver adds no processing delay. A larger
@@ -30,14 +30,14 @@ Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
 Every format has four settings, which hosts show with their other
 parameters (in LV2, as the controls `gain`, `gain_mode`, `mix` and
 `latency_frames`), and Convolver's window shows as sliders and menus (in
-GarageBand, the window replaces the generic controls). Their
-defaults play exactly as Convolver did before the settings existed.
+GarageBand, the window replaces the generic controls). At their
+defaults Convolver plays the filter as it is, with no added delay.
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
 | **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
 | **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays. **Manual** plays Gain. **Auto (Estimated)** plays the filter's own estimate of how much to turn it down, worked out from how loud noise would come out of it, as the command line's `--gain-db auto`; music rarely clips at it, but it can. **Clip-safe (Static)** plays the gain at which no input within full scale can clip (up to the float rounding of the convolution), found from the filter's taps as `--gain-db no-clip`; it is usually quieter than Estimated, and louder than 0 dB for a filter that can only make input quieter. A filter that plays as silence (every tap zero or below the smallest normal float) has 0 dB for both. It is not a limiter: input above full scale, such as floating-point audio another plug-in makes louder than 0 dBFS, can still clip. Each filter plays at its own figure, so loading another filter changes the level to suit it, and Gain keeps its value for Manual. In the window the menu starts the Gain row, whose box then shows the gain the mode plays. When Clip-safe plays a filter far quieter than music needs, as it does a long reverb, the note under the Gain row says so and suggests Estimated, as does the log when Clip-safe is chosen. |
-| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Whenever bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays. Where bypass passes the input, the input share of Mix still plays while a kept filter is silent. |
+| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because it has no gain figure (see below) still lets Mix's input share through. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
 The settings act on the sound in this order. Gain scales only the filtered
@@ -89,16 +89,11 @@ Which Gain mode to choose:
   and plays at once: the plug-in works out both figures when it loads a
   filter, in under a second even for a two-minute true-stereo one,
   so an export plays the chosen figure from its first sample, and the log
-  names it. The plug-in remembers the
-  figures of the 64 filters it used most recently while the host runs: another
-  instance of the same filter, the same project reopened, or Audacity's
-  next Play (which starts a fresh plug-in each time) uses the figures
-  already found. Each plug-in
-  format keeps its own, so a VST3 and an Audio Unit instance in one host
-  do not share them. Every filter with a Clip-safe
-  figure has an estimate too; one too loud for both plays silence, and
-  the log and window say so. An LV2 preset saved before this
-  setting existed has no Gain mode, so loading it leaves the mode as it is.
+  names it. A filter whose taps add up to more than a floating-point
+  number can hold has neither figure: it plays silence in Auto (Estimated)
+  and Clip-safe (Static), and the window and log say why. An LV2 preset
+  saved before Gain mode existed has none, so loading it leaves the mode
+  as it is.
 - The host saves the settings in the project and in presets it saves itself.
   A preset made by `convolver-preset` holds the filter only, so loading it
   leaves the settings as they are. In VST3 and the Audio Unit, the
@@ -205,7 +200,7 @@ tell that is safe:
 | --- | --- |
 | No filter loaded yet, on a track with as many inputs as outputs | Pass the input |
 | A filter is kept but does not suit the track (Mismatch: for example another sample rate) | Silent, as after a failed load: you cannot miss the mismatch behind Mix, and a crossover never sends full-range audio. Use the host's own effect bypass to hear the track meanwhile |
-| A load failed and no earlier filter is kept: a missing or unreadable file or preset, a configuration list with no entry for the track, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
+| A load failed and no earlier filter is kept: a missing or unreadable file or preset, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter or configuration list whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
 | The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
 

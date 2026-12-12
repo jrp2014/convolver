@@ -153,8 +153,9 @@ differ in its lowest bit between such machines
 ([measurements](../develop/fft-backends.md#avx2-kernels-chosen-at-run-time)).
 Convolver does not promise identical metadata: float and double WAV and
 AIFF files record the time they were written, so two such files can differ
-in that field alone. Float and double formats reject dither, noise shaping
-and valid bits.
+in that field alone. Float and double formats refuse `--valid-bits` and
+any dither or noise shaping but `none`; `--dither-seed` changes nothing
+there.
 
 `--noise-shaping` selects one of the historical engine's error-feedback
 shapers: `simple` (first order), `third-order`, `ninth-order` or `none`
@@ -176,7 +177,7 @@ the note saying that dither was added. The best choices measured:
 | Sample rate | Best choice | Less audible than plain triangular dither |
 | --- | --- | --- |
 | 8 to 16 kHz | `--dither triangular` (the default) | 0 dB; shaping makes noise worse at these rates |
-| 22.05 kHz | `--dither triangular-highpass --noise-shaping third-order` | 3 dB, too little to be suggested |
+| 22.05 kHz | `--dither triangular-highpass --noise-shaping third-order` | 2.9 dB, just short of the 3 dB needed to be suggested |
 | 32 kHz | `--dither triangular --noise-shaping third-order` | 5 dB |
 | 44.1 and 48 kHz | `--dither triangular-highpass --noise-shaping ninth-order` | 17 to 18 dB |
 | 64 kHz | `--dither triangular-highpass --noise-shaping ninth-order` | 17 dB |
@@ -188,7 +189,7 @@ another always does better, and naming them is an error that says why:
 modulation), which triangular dither removes for 1.8 dB more noise;
 `second-order` shaping gives the same result as `third-order` (within 1 dB);
 and `sony-sbm` is at least 3 dB more audible than another choice. Both were
-measured with either dither at every rate in the table above, 8 to 384 kHz. The library's `Quantizer` keeps all of them.
+measured with either dither at every rate in the table above, 8 to 384 kHz. The C++ library still offers all of them.
 
 ### How the advice was measured
 

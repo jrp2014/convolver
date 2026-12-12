@@ -24,8 +24,8 @@ You need a plug-in host that loads VST® 3, such as REAPER or Audacity
 (version 4 or later), or one that loads Audio Units, such as GarageBand or
 Logic. On macOS both formats have the same window, and the VST3 plug-in on
 Windows has it too, so the steps are the same. On Linux, see
-[on Linux](#on-linux). Set the host to the filter's sample rate first:
-Convolver never resamples.
+[on Linux](#on-linux). For your own filter, set the host to the filter's
+sample rate first: Convolver never resamples.
 
 ## 1. Choose a filter
 
@@ -163,8 +163,9 @@ more, quieter.
 
 At the default Gain mode, Manual, Convolver plays your Gain and does not
 lower the level for you. With your own filters, leave headroom, turn down
-**Gain**, or choose the Gain mode **Clip-safe** (room correction and
-crossovers) or **Estimated** (reverbs), which set the level for each filter
+**Gain**, or choose the Gain mode **Clip-safe (Static)** (room correction
+and crossovers) or **Auto (Estimated)** (reverbs), which set the level for
+each filter
 ([which Gain mode to choose](plugin-settings.md#settings)).
 
 ## 4. Save the project

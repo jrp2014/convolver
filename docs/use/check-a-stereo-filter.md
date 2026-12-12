@@ -190,21 +190,30 @@ loaded.
 
 ## 5. Choose a filter that does not fit
 
-Choose each of these in turn (without the window, load the `.vstpreset`
-named after its folder instead):
+Start playback, and keep it running (loop a section), so that the host
+plays audio through Convolver while you choose each of these in turn in
+its window:
 
 1. `examples/echo-44100-stereo/filter.cfg`, made for 44100 Hz. The stereo
    filter keeps playing, and Status reads `Load failed, previous filter
    kept: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the
    Convolver log.` Some hosts also report the failure themselves.
 2. `examples/first-use/crossover/filter.cfg`, a crossover with two inputs
-   and six outputs (its preset is `first-use-crossover.vstpreset`). The
-   stereo filter keeps playing, and Status says the filter has `2 in, 6 out`,
-   the host `2 in, 2 out`. (A mono filter would not show this: it plays on
-   each channel of a stereo track.)
-3. Render again and compare: still `Match`. To recover, choose the stereo
-   filter from step 3 again, or a filter made for your host's rate and the
-   track's channels.
+   and six outputs. The stereo filter keeps playing, and Status says the
+   filter has `2 in, 6 out`, the host `2 in, 2 out`. (A mono filter would
+   not show this: it plays on each channel of a stereo track.)
+3. Stop, render again and compare: still `Match`.
+
+A file chosen while the host is stopped is not refused: it is kept and
+plays silence until the host's settings suit it. So is a preset from the
+host's preset menu, whether the host plays or not, the only way without the
+window (Linux): loading
+`examples/echo-44100-stereo/echo-44100-stereo.vstpreset` replaces the stereo
+filter, Status reads Mismatch (`Silent, waiting for 44100 Hz: the host
+runs at 48000 Hz.`), and a render is silent, so `--compare` prints
+`Different` ([when a filter does not fit](plugin-filters.md#when-a-filter-does-not-fit)).
+To recover in either case, load the stereo filter from step 3 again, or a
+filter made for your host's rate and the track's channels.
 
 ## If something went wrong
 

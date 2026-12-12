@@ -35,7 +35,8 @@ if you need more time. The silence at either end makes looping the whole
 file clean, but a settings change during silence cannot be judged by ear.
 
 For a latency check, compare the rendered click onsets against the source
-waveform. Listening alone cannot reliably establish a 256-frame offset.
+waveform. Listening alone cannot reliably show a few milliseconds' offset, such as
+the 5.3 ms of a 256-frame Latency at 48 kHz.
 
 ## Regeneration and provenance
 

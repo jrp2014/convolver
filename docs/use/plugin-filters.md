@@ -102,9 +102,10 @@ before any audio plays starts at once; one loaded during playback fades in
 - **Before the host has played, or while it has stopped the plug-in**
   (some hosts keep it running after the transport stops), the host may not
   have given its real rate yet: Audacity sets up the plug-in at 44.1 kHz
-  until it first plays, whatever the project's rate. A single IR file or
-  `.cfg` is then kept, saved with the project, and checked when the host
-  plays audio through the plug-in. (A four-channel file marked as
+  until it first plays, whatever the project's rate. An IR file, `.cfg` or
+  configuration list is then kept, saved with the project, and checked
+  when the host plays audio through the plug-in; a list then plays its
+  entry for the host's rate and channels. (A four-channel file marked as
   Ambisonics B-format is refused as soon as the host has started the
   plug-in with two channels:
   [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files).) Until then the window keeps the file's
@@ -243,8 +244,9 @@ happens next depends on the format:
   runs at 48000 Hz.`), since nothing was refused; the log says Convolver
   checks it each time the host starts the plug-in, and the window says it
   plays when the host starts the plug-in with them. A configuration list
-  with no entry for the host's rate and channels is refused, since there is
-  no entry to keep.
+  with no entry for the host's rate and channels is treated the same way
+  as a single filter that does not fit: refused in the one case above,
+  otherwise kept whole until the host's settings suit one of its entries.
 - **LV2** keeps the filter too, and `status` shows Load failed, with the
   reason in the host's log. An LV2 plug-in's rate and channels are fixed
   for the session, so it plays silence until the session is opened at the

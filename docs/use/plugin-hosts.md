@@ -30,9 +30,9 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 
 - Audacity sets up the plug-in at 44.1 kHz until it first plays, and
   starts it briefly at 44.1 kHz after a parameter edit, whatever the
-  project's rate. A filter chosen before playback waits until the host
-  plays; a configuration list needs one playback first, and loads by
-  itself then if Convolver's window is open
+  project's rate. A filter or configuration list chosen before playback
+  waits until the host plays, then plays (a list, its entry for the
+  project's rate)
   ([loading a filter](plugin-filters.md#loading-a-filter)).
 - Audacity 4 plays real-time effects at its *Audio setup › Audio settings ›
   Default sample rate* (44100 Hz unless changed), which can differ from the

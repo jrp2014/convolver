@@ -63,9 +63,10 @@ room.wav
 ```
 
 This filters input 0 with IR channel 0 and sends it to output 0. The second path
-does the same for channel 1. A path that names IR channel `0` of a mono file
-on both inputs gives each channel the same response, as the mono file used
-directly does; written out, each channel can have its own delay or gain.
+does the same for channel 1. To give both channels the same response from a
+mono file, write the same two paths with IR channel `0` in each, as the mono
+file used directly does; written out, each channel can have its own delay or
+gain. One path with both inputs would mix them to mono first.
 
 Check and render it with:
 
@@ -283,7 +284,7 @@ Windows can't hold such a name.
 
 Delays must be nonnegative. Milliseconds are converted using the parser's
 single-precision arithmetic, then truncated to whole frames, not rounded.
-For example, at 48 kHz, `0.5` ms is 24 frames. Inspection shows both the original
+For example, at 44.1 kHz, `0.5` ms is 22.05 frames, so it plays as 22. Inspection shows both the original
 value and the effective frame count. Different paths may use IRs of different
 lengths, but each IR must have the configuration's sample rate.
 
@@ -354,7 +355,8 @@ truncated chunk or too many channels.
 
 A filename ending in `.pcm` or `.raw` (in any letter case) is a raw filter,
 unless the file's content is a sound file: one that libsndfile recognises, or
-one that starts like a WAV, RF64, BW64, AIFF, CAF, AU, FLAC or Ogg file. A WAV
+one that starts like a WAV, RF64, BW64, W64, RIFX, AIFF, CAF, AU, FLAC or Ogg
+file. A WAV
 or AU file named `.pcm` is still read through its header, and a header that
 cannot be read is reported as an error rather than read as samples. Two
 libsndfile signatures are too short to tell from sample data, so a file

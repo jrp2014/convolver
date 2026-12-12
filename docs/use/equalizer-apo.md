@@ -24,7 +24,9 @@ install the export in Equalizer APO.
   choose the filter. A device whose sample rate or channel count no filter
   fits is **silenced**, not played unfiltered, and so are device channels the
   filter does not use. This follows the plug-ins' rule: a crossover must never
-  send full-range audio to a tweeter.
+  send full-range audio to a tweeter. A mono or four-channel true-stereo IR
+  file needs a short `.cfg` to play on a stereo device
+  ([mono](#a-mono-ir-on-a-stereo-device), [true stereo](#a-true-stereo-ir-on-a-stereo-device)).
 - Copy the whole folder. Equalizer APO plays a path whose IR file it cannot
   read unfiltered, and the export cannot detect that.
 - ASIO and WASAPI exclusive-mode playback bypass Equalizer APO, so they are not
@@ -35,6 +37,7 @@ install the export in Equalizer APO.
 Contents: [make the export](#make-the-export) · [install it on Windows](#install-it-on-windows) ·
 [how a filter is chosen](#how-a-filter-is-chosen) ·
 [a mono IR on a stereo device](#a-mono-ir-on-a-stereo-device) ·
+[a true-stereo IR](#a-true-stereo-ir-on-a-stereo-device) ·
 [what the export contains](#what-the-export-contains) ·
 [differences from the CLI](#differences-from-the-cli) ·
 [troubleshooting](#troubleshooting)
@@ -78,6 +81,9 @@ installation steps.
 
    Other lines in `config.txt`, such as a `Preamp:` or an equalizer, still
    apply before and after it. Equalizer APO reloads the file when it changes.
+   If it filters several devices, a `Device:` line naming one before the
+   `Include:` line keeps the filter to that device, as Equalizer APO's own
+   configuration reference describes.
 4. In Windows sound settings, open the device's properties and, on the
    *Advanced* tab, choose the filter's sample rate (for example "24 bit,
    48000 Hz"). Equalizer APO does not resample IRs: another rate is silent.
@@ -137,6 +143,40 @@ impulse.wav
 
 The tool prints a note whenever it exports a one-channel filter.
 
+## A true-stereo IR on a stereo device
+
+A four-channel true-stereo IR file exports a four-channel filter, as the
+file is read: unlike the CLI and the plug-ins, the export cannot tell that
+it will play on stereo audio. A stereo device has too few channels for it,
+so Equalizer APO silences the device. Export a `.cfg` that routes it as
+true stereo instead (here for a 48 kHz `reverb.wav`, its channels left to
+left, left to right, right to left and right to right):
+
+```text
+48000 2 2 3
+0 0
+0 0
+reverb.wav
+0
+0
+0
+reverb.wav
+1
+0
+1
+reverb.wav
+2
+1
+0
+reverb.wav
+3
+1
+1
+```
+
+The tool's summary names each filter's channels (`2 in, 2 out` here), so
+check it before you install the folder.
+
 ## What the export contains
 
 - `convolver.txt`: Equalizer APO commands, with comments that explain each
@@ -169,7 +209,7 @@ Windows receives 32-bit samples.
   add a negative `Preamp:` line before the `Include:` in `config.txt`.
 - **Latency.** Equalizer APO's convolution adds no latency, so there is nothing
   to trim. The CLI keeps the full tail when a file ends; a device keeps playing.
-- **Sample rate.** The device's rate must be the filter's, within 1 Hz. Export
+- **Sample rate.** The device's rate must equal the filter's exactly. Export
   a list with one entry per rate to cover several.
 - **Near half the sample rate.** Equalizer APO's own convolution can leave out
   up to three frequency bins just below half the sample rate (about 22 kHz at
@@ -181,7 +221,9 @@ Windows receives 32-bit samples.
 
 - **Silence.** The device's sample rate or channel count fits no exported
   filter. Compare the device's *Advanced* tab with the rates the tool printed,
-  and check that the device has at least the filter's channels.
+  and check that the device has at least the filter's channels: a
+  four-channel true-stereo IR file needs a `.cfg` on a stereo device
+  ([true stereo](#a-true-stereo-ir-on-a-stereo-device)).
 - **No change at all.** The device is not selected in Equalizer APO's
   Configurator, `config.txt` lacks the `Include:` line, the folder is not
   inside the `config` folder, or the player uses ASIO or WASAPI exclusive
