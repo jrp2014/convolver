@@ -27,6 +27,25 @@
   available. The installed library API is considered separately after
   API-1, and plain `--inspect` stays fast. See
   [computing the analysis](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#computing-the-analysis).
+- **12 December 2026.** jrp, reviewing the whole-window mock-ups: "The
+  window should help someone make a listening decision. The measurements
+  support that decision." Every interpretation in the window distinguishes
+  what Convolver measured, what it might mean audibly and what the
+  listener can try next, and claims nothing a filter alone cannot show
+  (a 63 Hz cut does not establish a room resonance or a successful
+  correction without a room measurement). The suggested next step is a
+  neutral question ("Which correction do you prefer?") with one prominent
+  action, not a button repeated beside each finding. Hear Without
+  Correction is offered only when a slot is marked as an uncorrected
+  reference that keeps the crossover, never as Bypass. The plot keeps its
+  annotations and gains a precision cursor on demand, with keyboard and
+  screen-reader access; speakers show "Peak so far: 4 dB below clipping"
+  and a visible indication of current activity; a reverb's plain
+  interpretation is backed by its individual decay times in an optional
+  Details disclosure and in Copy Data. The column layout must work in 720
+  points of available height with the essential controls and any failure
+  message immediately accessible. See
+  [the window](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-window).
 
 ## Decisions: Plug-in behaviour
 
