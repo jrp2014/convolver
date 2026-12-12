@@ -27,6 +27,9 @@ the gain, read input and write to a pipe. New to it? Start with
 - `--inspect` and `--validate` explain what a configuration resolves to without
   rendering; `--json` gives a machine-readable report
   ([inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations)).
+- `--pipewire-config FILTER` prints the PipeWire configuration that adds a
+  Linux sound device filtering everything played through it
+  ([PipeWire configuration](#pipewire-configuration)).
 - `--compare OUTPUT EXPECTED` checks a render, such as a plug-in host's,
   against the file it should match, and says why when it does not
   ([comparing two files](command-line-checks.md#comparing-two-files)).
@@ -39,7 +42,7 @@ the gain, read input and write to a pipe. New to it? Start with
 
 | Page | What it covers |
 | --- | --- |
-| This page | Rendering a file, gain, output safety, input files, RAW streams and FFmpeg, limits |
+| This page | Rendering a file, gain, output safety, input files, RAW streams and FFmpeg, PipeWire configuration, limits |
 | [Output formats and dither](command-line-formats.md) | Every container and sample type, FLAC and Ogg, integer output with dither and noise shaping, speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | `--inspect` and `--validate` for a configuration, `--compare` for a render |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Saving and reusing tuned FFT plans in FFTW builds |
@@ -47,7 +50,8 @@ the gain, read input and write to a pipe. New to it? Start with
 Contents: [file rendering](#file-rendering) ·
 [gain](#gain-and-attenuation) · [output safety](#output-safety) ·
 [input files](#input-files) · [RAW streams](#raw-streams) and
-[FFmpeg](#with-ffmpeg) · [limits](#limits)
+[FFmpeg](#with-ffmpeg) · [PipeWire configuration](#pipewire-configuration) ·
+[limits](#limits)
 
 The examples assume `convolver` is on your `PATH`; from a source build, use
 `./build/convolver`. `convolver --version` names the FFT library it was built
@@ -367,6 +371,22 @@ The new audio keeps the filter tail, so it can run past the video; add
 `-shortest` to cut it. It starts at time zero, so check sync for files whose
 audio starts late. FFmpeg has no built-in Convolver filter; this pipe is the way
 to use the two together.
+
+## PipeWire configuration
+
+`convolver --pipewire-config FILTER` prints the configuration that makes
+PipeWire run the Convolver LV2 plug-in with FILTER as a sound device; save it
+in `~/.config/pipewire/pipewire.conf.d/`
+([system-wide filtering with PipeWire](pipewire.md#add-the-room-correction-device)).
+It checks FILTER as `--validate` does at PipeWire's rate and writes nothing
+when it cannot be played. It takes:
+
+| Option | Effect |
+| --- | --- |
+| `--name TEXT` | The device's name in the sound settings (default: Convolver and the filter's file name) |
+| `--target NODE` | Send the filtered sound to this PipeWire device, by its `node.name`, instead of the default output |
+| `--sample-rate HZ` | The rate PipeWire runs at, to check the filter and choose a list's entry (default 48000) |
+| `--input-channels N`, `--output-channels N` | Choose a list's entry, as for `--inspect` |
 
 ## Limits
 

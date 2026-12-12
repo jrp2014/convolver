@@ -259,6 +259,12 @@ cases.
   tabs and Unicode in names, invalid UTF-8 filenames on Linux, the
   `portable-paths` profile with `--warnings-as-errors`, and diagnosis of every
   bundled historical sample in `historical/configs/`.
+- `native.pipewire_config`: `--pipewire-config` prints a balanced PipeWire
+  filter-chain configuration naming the absolute filter path, the LV2 layout
+  that plays it (a mono filter on 2→2) and its speaker positions (the
+  `.cfg`'s mask, else PipeWire's for the count), escapes names, and refuses
+  a filter with no layout, another rate, a missing file and options that do
+  not apply, writing nothing.
 - `native.compare_cli`: `--compare` matches the CLI's float and dithered
   16-bit renders of the stereo example, a dithered 16-bit render of the
   quieter crossover and a longer silent tail; explains a render 256 frames

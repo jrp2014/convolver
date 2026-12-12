@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""convolver --pipewire-config (LV2-15): the PipeWire filter-chain
+configuration it prints, the layout and speaker positions it chooses, and
+the filters and options it refuses. Standard library only. The printed
+configurations of the first-use examples were played through PipeWire
+1.6.11 by hand (docs/develop/host-testing.md#lv2-hosts)."""
+
+import json
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import wav_header
+
+EXE = str(Path(sys.argv[1]).resolve())
+EXAMPLES = Path(__file__).resolve().parents[2] / 'examples' / 'first-use'
+BASE = json.loads((Path(__file__).resolve().parents[2] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))[
+    'lv2'
+]['base_uri']
+
+
+def wav(path, values, rate=48000, channels=1):
+    data = struct.pack(f'<{len(values)}f', *values)
+    path.write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
+
+
+def call(args, code, cwd=None):
+    p = subprocess.run([EXE, *args], capture_output=True, cwd=cwd, check=False)
+    assert p.returncode == code, (args, p.returncode, p.stdout, p.stderr)
+    return p.stdout.decode('utf-8'), p.stderr.decode('utf-8')
+
+
+def balanced(text):
+    """Brackets and braces outside quoted strings and comments pair up."""
+    stack, quoted, escaped = [], False, False
+    for line in text.splitlines():
+        if not quoted and line.lstrip().startswith('#'):
+            continue
+        for c in line:
+            if quoted:
+                quoted = not (c == '"' and not escaped)
+                escaped = c == '\\' and not escaped
+            elif c == '"':
+                quoted = True
+            elif c in '[{':
+                stack.append(c)
+            elif c in ']}':
+                assert stack and stack.pop() == {']': '[', '}': '{'}[c], text
+    assert not stack and not quoted, text
+
+
+def value(text, key):
+    m = re.search(re.escape(key) + r' = ("(?:[^"\\]|\\.)*"|[^\s]+)', text)
+    assert m, (key, text)
+    return m.group(1)
+
+
+def positions(text, props):
+    m = re.search(props + r' = \{[^}]*audio\.position = \[ ([A-Z0-9 ]+) \]', text)
+    assert m, (props, text)
+    return m.group(1).split()
+
+
+def config(args, cwd=None):
+    out, err = call(['--pipewire-config', *args], 0, cwd)
+    balanced(out)
+    assert 'note: the device runs' in err, err
+    return out
+
+
+def examples():
+    stereo = EXAMPLES / 'stereo' / 'filter.cfg'
+    out = config([str(stereo), '--name', 'Room correction'])
+    assert value(out, 'plugin') == f'"{BASE}discrete-2-2"', out
+    assert value(out, f'"{BASE}filter"') == f'"{stereo.resolve().as_posix()}"', out
+    assert value(out, 'node.description') == '"Room correction"', out
+    assert value(out, 'node.name') == '"convolver_room_correction"', out
+    assert positions(out, 'capture.props') == ['FL', 'FR'] == positions(out, 'playback.props'), out
+    assert 'flags = [ nofail ]' in out and 'target.object' not in out, out
+
+    # The crossover's six outputs take PipeWire's 5.1 positions, in order,
+    # and --target sends them to one device.
+    crossover = EXAMPLES / 'crossover' / 'filter.cfg'
+    out = config([str(crossover), '--target', 'alsa_output.usb-dac'])
+    assert value(out, 'plugin') == f'"{BASE}discrete-2-6"', out
+    assert positions(out, 'playback.props') == ['FL', 'FR', 'FC', 'LFE', 'RL', 'RR'], out
+    assert value(out, 'target.object') == '"alsa_output.usb-dac"', out
+    assert '1=FL 2=FR 3=FC 4=LFE 5=RL 6=RR' in out, out
+    assert value(out, 'node.description') == '"Convolver: filter.cfg"', out
+
+    # A mono IR plays on each channel of the stereo layout.
+    out = config([str(EXAMPLES / 'mono' / 'impulse.wav')])
+    assert value(out, 'plugin') == f'"{BASE}discrete-2-2"', out
+    assert value(out, 'node.name') == '"convolver_impulse"', out
+
+    # A list is named itself, so PipeWire's rate chooses the entry.
+    formats = EXAMPLES / 'formats' / 'formats.txt'
+    for rate in ('48000', '96000'):
+        out = config([str(formats), '--sample-rate', rate])
+        assert value(out, f'"{BASE}filter"') == f'"{formats.resolve().as_posix()}"', out
+
+
+def made_here():
+    with tempfile.TemporaryDirectory(prefix='convolver-pipewire-') as directory:
+        d = Path(directory)
+        wav(d / 'ir.wav', [1.0, 0.0])
+        # A relative name is written as an absolute path: PipeWire starts elsewhere.
+        (d / 'mono.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
+        out = config(['mono.cfg'], cwd=d)
+        assert value(out, f'"{BASE}filter"') == f'"{(d / "mono.cfg").resolve().as_posix()}"', out
+        # The speaker mask names the outputs: 0x33 is FL FR RL RR.
+        quad = '48000 2 4 51\n0 0\n0 0 0 0\n' + ''.join(f'ir.wav\n0\n{i % 2}\n{i}\n' for i in range(4))
+        (d / 'quad.cfg').write_text(quad, encoding='utf-8')
+        out = config(['quad.cfg'], cwd=d)
+        assert value(out, 'plugin') == f'"{BASE}discrete-2-4"', out
+        assert positions(out, 'playback.props') == ['FL', 'FR', 'RL', 'RR'], out
+        # Quotes and backslashes in names are escaped.
+        out = config(['mono.cfg', '--name', 'My "room" \\ PC'], cwd=d)
+        assert value(out, 'node.description') == '"My \\"room\\" \\\\ PC"', out
+        # Three outputs: no LV2 layout plays them.
+        three = '48000 1 3 0\n0\n0 0 0\n' + ''.join(f'ir.wav\n0\n0\n{i}\n' for i in range(3))
+        (d / 'three.cfg').write_text(three, encoding='utf-8')
+        out, err = call(['--pipewire-config', 'three.cfg'], 1, cwd=d)
+        assert not out and 'no Convolver LV2 plug-in plays' in err and '2->6' in err, err
+        # A filter for another rate, and a missing one, write nothing.
+        out, err = call(['--pipewire-config', 'mono.cfg', '--sample-rate', '44100'], 1, cwd=d)
+        assert not out and 'cannot be played at 44100 Hz' in err, err
+        out, err = call(['--pipewire-config', 'missing.cfg'], 1, cwd=d)
+        assert not out and 'no configuration written' in err, err
+
+
+def usage():
+    cfg = str(EXAMPLES / 'stereo' / 'filter.cfg')
+    for args in (
+        ['--inspect', cfg, '--name', 'x'],
+        ['--validate', cfg, '--target', 'x'],
+        ['--pipewire-config', cfg, '--json'],
+        ['--pipewire-config', cfg, '--block-size', '256'],
+        ['--pipewire-config', cfg, '--inspect', cfg],
+        ['--pipewire-config', cfg, '--name', ''],
+        ['--pipewire-config', '-'],
+    ):
+        out, err = call(args, 2)
+        assert not out and 'error' in err, (args, err)
+    out, _ = call(['--pipewire-config', cfg, '--help'], 0)
+    assert '--pipewire-config FILTER' in out, out
+
+
+if __name__ == '__main__':
+    examples()
+    made_here()
+    usage()
+    print('PASS: PipeWire filter-chain configurations')
