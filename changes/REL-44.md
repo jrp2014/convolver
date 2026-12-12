@@ -35,6 +35,12 @@
   engine, FFT, scheduling or loading changes; a genuine failure is
   investigated, not overridden by a local pass. The real-host smoke test
   stays separate (jrp, after PERF-69 made the macOS CI timings qualify).
+  A case that passes only on a retry counts, keeping the harness's three
+  attempts: one complete attempt must meet both limits, functional failures
+  stay immediate failures, every attempt is kept and the notes give the
+  cases that needed a retry, a case with no qualifying attempt falls back to
+  the reference machine, and first-attempt failures that recur for the same
+  workload are investigated (jrp, choosing this on 12 December 2026).
   This replaces the 5 November 2026 rule that a named machine qualifies
   each release. See
   [responsiveness qualification](../docs/develop/releasing.md#responsiveness-qualification).

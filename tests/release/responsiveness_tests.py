@@ -39,6 +39,8 @@ def run(seconds, entry, verdict='passed', held=0.05, attempt=1, *, warm=False):
         'filter_seconds': seconds,
         'verdict': verdict,
         'hold': 'passed' if verdict == 'passed' else verdict,
+        'errors': 0,
+        'why': '' if verdict == 'passed' else "held the host's thread 110.2 ms, over 100 ms",
         'phases': phases,
     }
 
@@ -116,6 +118,25 @@ class JudgeTests(unittest.TestCase):
         verdict = responsiveness.judge(four(VST3_cold=records(runs=runs)))
         self.assertTrue(verdict['qualified'], verdict['problems'])
         self.assertEqual(verdict['passed_after_a_run_that_did_not'], 1)
+        self.assertEqual(
+            verdict['retried_cases'],
+            [
+                {
+                    'run': 'VST3 cold',
+                    'workload': '1 s',
+                    'entry': 'setState',
+                    'earlier': [{'verdict': 'not qualified', 'why': "held the host's thread 110.2 ms, over 100 ms"}],
+                }
+            ],
+        )
+
+    def test_a_functional_error_is_not_a_pass(self):
+        # Functional failures stay immediate failures, whatever else passed.
+        runs = [run(s, e) for s in FILTERS for e in ENTRIES]
+        runs[2]['errors'] = 1
+        verdict = responsiveness.judge(four(AU_cold=records(runs=runs)))
+        self.assertFalse(verdict['qualified'])
+        self.assertIn('AU cold: 1 functional errors', verdict['problems'])
 
     def test_longest_holds_come_from_judged_phases_of_passed_runs(self):
         runs = [run(s, e, held=0.02 * s / 10 + 0.01, warm=True) for s in FILTERS for e in ENTRIES]
@@ -153,7 +174,11 @@ class NotesTests(unittest.TestCase):
         runs.insert(0, runs.pop())
         verdict = responsiveness.judge(four(AU_cold=records(runs=runs)))
         text = responsiveness.notes_text(verdict, 'a Mac', 'https://example.invalid/run/1')
-        self.assertIn(', 1 only after a run that did not pass (kept in the records)', text)
+        self.assertIn(
+            ', 1 only after a run that did not pass (AU cold, 1 s setState; every run is kept in the records)', text
+        )
+        markdown = responsiveness.summary_markdown(verdict, four(), text)
+        self.assertIn("| AU cold | 1 s | setState | FAILED: held the host's thread 110.2 ms, over 100 ms |", markdown)
 
     def test_an_unqualified_candidate_has_no_sentence(self):
         verdict = responsiveness.judge(four(AU_cold=None))

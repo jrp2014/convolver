@@ -63,7 +63,32 @@ def judge_one(label, records):
     )
     if records.get('result') != 'PASSED':
         problems.append(f'{label}: {records.get("result")}')
+    # A functional error fails its entry at once, with no retry (the
+    # harness's verdict); counted here too, whatever the entry counts say.
+    errors = sum(run.get('errors', 0) for run in records.get('runs', []))
+    if errors:
+        problems.append(f'{label}: {errors} functional errors')
     return problems
+
+
+def retried_cases(label, records):
+    """The entries that passed only after a run that did not, each with the
+    verdicts and reasons of its earlier runs. jrp (12 December 2026): they
+    count, are disclosed, and one that recurs for the same workload is
+    investigated."""
+    runs = {}
+    for run in records.get('runs', []):
+        runs.setdefault((run.get('workload'), run.get('entry')), []).append(run)
+    return [
+        {
+            'run': label,
+            'workload': workload,
+            'entry': entry,
+            'earlier': [{'verdict': r.get('verdict'), 'why': r.get('why', '')} for r in attempts[:-1]],
+        }
+        for (workload, entry), attempts in runs.items()
+        if len(attempts) > 1 and attempts[-1].get('verdict') == 'passed'
+    ]
 
 
 def holds(records):
@@ -102,7 +127,7 @@ def unjudged_late(records):
 def judge(results):
     """The verdict on the four runs: `results` is [(format, kind, records or
     None)]. Qualified only when every run passed every entry it judged."""
-    problems, passed, reported, retried, unjudged = [], 0, 0, 0, 0
+    problems, passed, reported, retried, unjudged = [], 0, 0, [], 0
     short = long = 0.0
     for name, kind, records in results:
         label = f'{name} {kind}'
@@ -114,11 +139,8 @@ def judge(results):
             held, held_30s = holds(records)
             short, long = max(short, held), max(long, held_30s)
             # An entry that passed only after a run that did not: its earlier
-            # runs are in the records, and the notes say so.
-            seen = {}
-            for run in records.get('runs', []):
-                seen.setdefault((run.get('workload'), run.get('entry')), []).append(run.get('verdict'))
-            retried += sum(1 for v in seen.values() if v[-1] == 'passed' and len(v) > 1)
+            # runs are in the records, and the notes name it.
+            retried += retried_cases(label, records)
     if len(results) != len(RUNS):
         problems.append(f'{len(results)} runs, not {len(RUNS)}')
     # Every case passed: one reported only could not be judged (none can be
@@ -129,7 +151,8 @@ def judge(results):
         'qualified': not problems,
         'passed': passed,
         'reported_only': reported,
-        'passed_after_a_run_that_did_not': retried,
+        'passed_after_a_run_that_did_not': len(retried),
+        'retried_cases': retried,
         'unjudged_phases_with_late_callbacks': unjudged,
         'longest_hold': short,
         'longest_hold_30s': long,
@@ -143,12 +166,17 @@ def notes_text(verdict, machine, run_url):
     replacement or a reset ran (the limits in docs/develop/load-timing.md)."""
     if not verdict['qualified']:
         raise ValueError('only a qualified candidate has a qualification sentence')
-    retried = verdict['passed_after_a_run_that_did_not']
+    retried = verdict.get('retried_cases', [])
+    named = '; '.join(f'{c["run"]}, {c["workload"]} {c["entry"]}' for c in retried)
     unjudged = verdict.get('unjudged_phases_with_late_callbacks', 0)
     return (
         f"Qualified by the release's macOS CI job ([run]({run_url})) on {machine}: all {CASES} cold and "
         "warm VST3 and Audio Unit loading cases passed on the candidate's own source"
-        + (f', {retried} only after a run that did not pass (kept in the records)' if retried else '')
+        + (
+            f', {len(retried)} only after a run that did not pass ({named}; every run is kept in the records)'
+            if retried
+            else ''
+        )
         + '. In each passing run no audio callback was late or over half its period while a load, a '
         'replacement or a reset ran'
         + (
@@ -193,6 +221,20 @@ def summary_markdown(verdict, results, text):
             f'{entries.get("failed", "-")} | {entries.get("not_qualified", "-")} | '
             f'{entries.get("reported_only", "-")} |'
         )
+    if verdict.get('retried_cases'):
+        lines += [
+            '',
+            'Passed only after a run that did not (investigate one that recurs for the same workload):',
+            '',
+            '| Run | Filter | Entry | Earlier runs |',
+            '| --- | --- | --- | --- |',
+        ]
+        lines += [
+            f'| {c["run"]} | {c["workload"]} | {c["entry"]} | '
+            + '; '.join(f'{e["verdict"]}: {e["why"]}'.replace('|', '/') for e in c['earlier'])
+            + ' |'
+            for c in verdict['retried_cases']
+        ]
     if text:
         lines += ['', 'For the release notes:', '', text]
     return '\n'.join(lines) + '\n'
@@ -244,6 +286,12 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
             summary.write(markdown)
+    for case in verdict['retried_cases']:
+        print(
+            f'::warning title=Passed only on a retry::{case["run"]}, {case["workload"]} {case["entry"]}: '
+            + '; '.join(f'{e["verdict"]}: {e["why"]}' for e in case['earlier'])
+            + '. Investigate it if it recurs for the same workload.'
+        )
     if not verdict['qualified']:
         print(
             '::error title=Loading responsiveness not qualified::'

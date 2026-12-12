@@ -263,9 +263,15 @@ runs [`responsiveness.py`](../../scripts/release/responsiveness.py):
    passed. An entry that failed, was not qualified or was reported only, a
    run that wrote no records or took over 30 minutes, or a build that did
    not enforce the limits means it did not, and the job fails with an error
-   naming them. Each entry already gets up to three runs and keeps every
-   one; an entry that passed only after a run that did not is a pass, and
-   the notes say how many. The "warm first" and "warm second" phases are
+   naming them. Each entry gets up to three runs, and every run is kept.
+   An entry passes when one complete run met both limits; a functional
+   error fails it at once, with no retry. An entry that passed only after a
+   run that did not counts (jrp, 12 December 2026): the notes name it, and
+   the job's summary and a warning on the run's page give its earlier runs'
+   verdicts. One that needs a retry for the same workload again, in a later
+   release or run, is investigated as a possible regression. An entry with
+   no qualifying run in three leaves the candidate to the
+   [reference machine](#a-reference-machine). The "warm first" and "warm second" phases are
    shown, not judged; the notes say when callbacks were late in them or
    in the baselines.
 4. **The evidence.** The run's `responsiveness` artifact keeps each
