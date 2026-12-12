@@ -44,6 +44,9 @@ class GitHub:
         self.polls = 0
         self.poll_errors = 0  # Polls of a run that fail before it answers.
         self.issue_time = '2026-12-12T09:00:00Z'
+        self.comments = {}  # Issue number: its comments.
+        self.reruns = {}  # Workflow run id: (conclusion, jobs) for each attempt started again.
+        self.stale = {}  # Workflow run id: its next attempt, shown after one more poll.
 
     def __call__(self, path, body=None, method=None):
         if body is not None:
@@ -80,6 +83,9 @@ class GitHub:
                 'files': [{'filename': name} for name in self.files],
                 'commits': commits,
             }
+        match = re.fullmatch(rf'/repos/{REPOSITORY}/issues/(\d+)/comments\?.*', path)
+        if match:
+            return self.comments.get(int(match[1]), [])
         if path.startswith(f'/repos/{REPOSITORY}/issues?'):
             return [issue for issue in self.issues if 'state=all' in path or issue['state'] == 'open']
         match = re.fullmatch(rf'/repos/{REPOSITORY}/actions/runs/(\d+)/jobs\?filter=latest&per_page=100', path)
@@ -99,7 +105,10 @@ class GitHub:
             if self.poll_errors:
                 self.poll_errors -= 1
                 raise OSError('502 Bad Gateway')
-            return self.started[int(match[1])]
+            number = int(match[1])
+            answer = dict(self.started[number])
+            self.started[number].update(self.stale.pop(number, {}))
+            return answer
         raise AssertionError(f'unexpected request {path}')
 
     def write(self, path, body, method):
@@ -119,6 +128,17 @@ class GitHub:
             if self.on_dispatch:
                 self.on_dispatch(match[1])
             return {'workflow_run_id': number}
+        match = re.fullmatch(rf'/repos/{REPOSITORY}/actions/runs/(\d+)/rerun-failed-jobs', path)
+        if match:
+            number = int(match[1])
+            if not self.reruns.get(number):
+                raise OSError('403 Forbidden')
+            conclusion, jobs = self.reruns[number].pop(0)
+            run = self.started[number]
+            # GitHub answers with the finished attempt for a moment after.
+            self.stale[number] = {'conclusion': conclusion, 'run_attempt': run.get('run_attempt', 1) + 1}
+            self.jobs[number] = jobs
+            return None
         match = re.fullmatch(rf'/repos/{REPOSITORY}/actions/runs/(\d+)/cancel', path)
         if match:
             self.started[int(match[1])].update(conclusion='cancelled')
@@ -133,6 +153,9 @@ class GitHub:
         if match:
             issue = self.issues[int(match[1]) - 1]
             issue['updated_at'] = self.issue_time
+            if match[2]:
+                comment = {'body': body['body'], 'user': {'login': nightly.BOT}}
+                self.comments.setdefault(int(match[1]), []).append(comment)
             if not match[2]:
                 issue.update(body)
             return {}
@@ -160,13 +183,14 @@ class GitHub:
             self.tested[number] = sha if commit is True else commit
 
 
-def incident(number=1, kind=nightly.KIND_FAILED, created='2026-12-12T03:30:00Z', state='open', updated=None):
+def incident(number=1, kind=nightly.KIND_FAILED, created='2026-12-12T03:30:00Z', state='open', updated=None, run=None):
+    named = f'\n{nightly.RUN_MARKER.format(run)}' if run else ''
     return {
         'number': number,
         'state': state,
         'created_at': created,
         'updated_at': updated or created,
-        'body': f'{nightly.MARKER}\n{kind}\ntext',
+        'body': f'{nightly.MARKER}\n{kind}\ntext{named}',
         'html_url': f'https://example.invalid/issues/{number}',
     }
 
@@ -296,6 +320,8 @@ class NoNewCommit(unittest.TestCase):
             answer = original(path, body, method)
             if path.endswith('/vst3.yml/dispatches'):
                 self.github.started[answer['workflow_run_id']]['conclusion'] = conclusion
+                # A test that failed: the project's verdict.
+                self.github.jobs[answer['workflow_run_id']] = [job('Test')] if conclusion == 'failure' else []
             return answer
 
         self.github.write = fail
@@ -310,6 +336,49 @@ class NoNewCommit(unittest.TestCase):
                 nightly.run_nightly(self.github, REPOSITORY, HEAD, OLD, 'jrp', **waiting)
                 notice = f'::notice title={nightly.TESTED_NOTICE}::{HEAD}'
                 self.assertEqual(notice in self.printed(), recorded)
+
+    def test_a_night_whose_report_failed_is_tested_again(self):
+        """A failed night records TESTED_NOTICE only once its incident is
+        written: if writing it fails, the next night tests the commit."""
+
+        def fail(path, body, method, original=self.github.write):
+            if path == f'/repos/{REPOSITORY}/issues':
+                raise OSError('502 Bad Gateway')
+            answer = original(path, body, method)
+            if path.endswith('/vst3.yml/dispatches'):
+                self.github.started[answer['workflow_run_id']]['conclusion'] = 'failure'
+                self.github.jobs[answer['workflow_run_id']] = [job('Test')]
+            return answer
+
+        self.github.write = fail
+        clock = iter(range(0, 10**6, 60))
+        with self.assertRaises(OSError):
+            nightly.run_nightly(
+                self.github, REPOSITORY, HEAD, OLD, 'jrp', sleep=lambda seconds: None, clock=lambda: next(clock)
+            )
+        self.assertNotIn(nightly.TESTED_NOTICE, self.printed())
+
+    def test_later_quiet_nights_do_not_hide_an_unreported_failure(self):
+        """A review of 12 December 2026: night 6 failed after the morning
+        check without reporting; night 7, with no new commit, had nothing to
+        test. Neither the morning check nor a push may pass over night 6."""
+        self.github.watchdog_runs = [
+            {'id': 21, 'head_sha': HEAD, 'html_url': 'u'},
+            {'id': 20, 'head_sha': HEAD, 'html_url': 'u'},
+        ]
+        self.github.nightly_run(7, HEAD, tested='skipped', created=NOW - timedelta(hours=6))
+        self.github.nightly_run(6, HEAD, tested='cancelled', conclusion='cancelled', created=NOW - timedelta(hours=30))
+        for event in ('schedule', 'push'):
+            with self.subTest(event):
+                self.github.issues.clear()
+                self.assertEqual(self.watchdog(event), 1)
+                self.assertIn('nightly/6 ended "cancelled" without opening an incident', self.github.issues[0]['body'])
+        # Reported (an incident names night 6): nothing to say, and the
+        # morning check skips again.
+        self.github.issues = [incident(1, created='2026-12-11T05:00:00Z', run=6)]
+        self.stdout.reset_mock()
+        self.assertEqual(self.watchdog('schedule'), 0)
+        self.assertIn('Watchdog skipped', self.printed())
 
     def test_the_nightly_command_passes_its_event_and_run(self):
         self.github.nightly_run(7, HEAD, tested=None, status='in_progress')
@@ -372,6 +441,116 @@ class NoNewCommit(unittest.TestCase):
                 self.github.issues.clear()
                 self.assertEqual(self.watchdog('schedule'), 1)
                 self.assertIn('started 3 days', self.github.issues[0]['body'])
+
+
+def job(step, conclusion='failure'):
+    """A failed job whose first failed step is step (None: no step failed)."""
+    steps = [{'name': 'Set up job', 'conclusion': 'success'}]
+    if step:
+        steps.append({'name': step, 'conclusion': 'failure'})
+    return {'name': 'linux', 'conclusion': conclusion, 'html_url': 'https://example.invalid/job', 'steps': steps}
+
+
+class OutsideTheProject(unittest.TestCase):
+    """jrp, 12 December 2026: a night that failed for reasons outside the
+    project is run again until it reaches a verdict."""
+
+    def setUp(self):
+        self.github = GitHub()
+        patcher = mock.patch('sys.stdout')
+        self.stdout = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def printed(self):
+        return ''.join(call.args[0] for call in self.stdout.write.call_args_list)
+
+    def night(self, first, reruns=()):
+        """Run a night whose vst3 run fails first as (conclusion, jobs), then
+        as each of reruns when started again."""
+
+        def fail(path, body, method, original=self.github.write):
+            answer = original(path, body, method)
+            if path.endswith('/vst3.yml/dispatches'):
+                number = answer['workflow_run_id']
+                self.github.started[number]['conclusion'] = first[0]
+                self.github.jobs[number] = first[1]
+                self.github.reruns[number] = list(reruns)
+                self.number = number
+            return answer
+
+        self.github.write = fail
+        clock = iter(range(0, 10**6, 60))
+        return nightly.run_nightly(
+            self.github,
+            REPOSITORY,
+            HEAD,
+            OLD,
+            'jrp',
+            run_id='77',
+            sleep=lambda seconds: None,
+            clock=lambda: next(clock),
+        )
+
+    def reran(self):
+        return [path for _, path, _ in self.github.sent if path.endswith('/rerun-failed-jobs')]
+
+    def test_the_action_steps_come_from_the_workflows(self):
+        actions = nightly.action_steps()
+        self.assertTrue({'Compiler cache', 'Keep test evidence', 'Newest VST3 SDK'} <= actions)
+        self.assertNotIn('Decide whether main changed since the last full pass', actions)
+        self.assertNotIn(nightly.TESTING_STEP, actions)
+
+    def test_which_failures_are_outside_the_project(self):
+        actions = {'Compiler cache'}
+        for failure, outside in (
+            (job('Test'), False),
+            (job('Build the VST3 plug-in'), False),
+            (job('Set up job'), True),
+            (job('Run actions/checkout@v7'), True),
+            (job('Run ./.github/actions/newest-compiler'), True),
+            (job('Post Run actions/checkout@v7'), True),
+            (job('Compiler cache'), True),
+            (job(None), True),
+            (job('Test', conclusion='cancelled'), True),
+        ):
+            with self.subTest(step=failure['steps'][-1]['name'], conclusion=failure['conclusion']):
+                self.assertEqual(nightly.failed_outside(failure, actions), outside)
+
+    def test_a_project_failure_is_a_verdict(self):
+        self.assertEqual(self.night(('failure', [job('Test')])), 1)
+        self.assertEqual(self.reran(), [])
+        self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
+        # One project failure among failures outside it is a verdict too.
+        self.github = GitHub()
+        self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7'), job('Test')])), 1)
+        self.assertEqual(self.reran(), [])
+
+    def test_started_again_until_it_passes(self):
+        self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7')]), [('success', [])]), 0)
+        self.assertEqual(len(self.reran()), 1)
+        self.assertIn(f'::notice title={nightly.FULL_RUN_NOTICE}::{HEAD}', self.printed())
+        self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
+
+    def test_started_again_until_a_project_failure(self):
+        outside = ('cancelled', [job('Test', conclusion='cancelled')])
+        self.assertEqual(self.night(outside, [('failure', [job('Test')])]), 1)
+        self.assertEqual(len(self.reran()), 1)
+        self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
+        self.assertNotIn('No verdict', self.github.issues[0]['body'])
+
+    def test_no_verdict_after_every_round(self):
+        outside = ('failure', [job(None)])
+        self.assertEqual(self.night(outside, [outside] * nightly.RERUN_ROUNDS), 1)
+        self.assertEqual(len(self.reran()), nightly.RERUN_ROUNDS)
+        self.assertNotIn(nightly.TESTED_NOTICE, self.printed())
+        body = self.github.issues[0]['body']
+        self.assertIn('No verdict: vst3 failed only outside the project', body)
+        self.assertIn(nightly.RUN_MARKER.format(77), body)
+
+    def test_a_run_that_cannot_start_again_has_no_verdict(self):
+        self.assertEqual(self.night(('startup_failure', [])), 1)
+        self.assertIn('could not start again', self.printed())
+        self.assertNotIn(nightly.TESTED_NOTICE, self.printed())
 
 
 class Run(unittest.TestCase):
@@ -610,29 +789,41 @@ class Watch(unittest.TestCase):
         self.github.nightly_run(5, HEAD, tested=None, created=NOW - timedelta(hours=5), conclusion='failure')
         self.assertEqual(nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW)[1], True)
         self.assertIn('without opening an incident', self.github.issues[0]['body'])
-        # An incident opened after it started answers it, open or closed since.
+        # An incident opened for it answers it, open or closed since.
         for state in ('open', 'closed'):
             with self.subTest(state=state):
-                self.github.issues = [incident(1, created='2026-12-12T05:00:00Z', state=state)]
+                self.github.issues = [incident(1, created='2026-12-12T05:00:00Z', state=state, run=5)]
                 self.assertIsNone(self.watch())
-        # One opened before it started does not.
-        self.github.issues = [incident(1, created='2026-12-11T03:30:00Z', state='closed')]
-        self.assertIsNotNone(self.watch())
+        # One opened for another night does not, even when edited since
+        # (a review of 12 December 2026): an old incident's edit is no report.
+        for run in (4, None):
+            with self.subTest(run=run):
+                self.github.issues = [
+                    incident(1, created='2026-12-11T03:30:00Z', updated='2026-12-12T06:00:00Z', run=run)
+                ]
+                self.assertIsNotNone(self.watch())
 
     def test_a_failure_added_to_an_open_incident_is_reported(self):
         """jrp, 12 December 2026: night after night of failures, each added
         to the incident already open, must not raise a watchdog incident."""
         self.github.issues = [incident(1, created='2026-12-10T03:40:00Z')]
         self.github.nightly_run(5, HEAD, tested='failure', created=NOW - timedelta(hours=5), conclusion='failure')
+        # Edited since, but not by this night: no report.
+        self.github.issues[0]['updated_at'] = '2026-12-12T06:00:00Z'
+        self.github.comments[1] = [{'body': 'Looking at it.', 'user': {'login': 'jrp2014'}}]
+        self.assertIsNotNone(self.watch())
+        self.github.issues = [incident(1, created='2026-12-10T03:40:00Z')]
+        self.github.comments.clear()
         # The night failed and commented on incident 1 (as run_nightly() does).
-        nightly.open_or_add(self.github, REPOSITORY, nightly.KIND_FAILED, 'title', 'Failed again.', 'jrp')
+        nightly.open_or_add(self.github, REPOSITORY, nightly.KIND_FAILED, 'title', 'Failed again.', 'jrp', run_id=5)
         self.assertEqual(len(self.github.issues), 1)
         self.assertEqual(self.github.issues[0]['updated_at'], '2026-12-12T09:00:00Z')
         self.assertEqual(nightly.watch(self.github, REPOSITORY, 'jrp', now=NOW), (None, False))
         self.assertEqual(len(self.github.issues), 1)
-        # Not added to since the night started: the night did not report.
-        self.github.issues[0]['updated_at'] = '2026-12-11T03:40:00Z'
+        # A comment naming the run, but not the bot's, is no report.
+        self.github.comments[1][0]['user'] = {'login': 'someone'}
         self.assertIsNotNone(self.watch())
+        self.github.issues = self.github.issues[:1]
         # A "missing" incident is no report of a failed night.
         self.github.issues = [incident(1, nightly.KIND_MISSING, created='2026-12-12T05:00:00Z')]
         self.assertIsNotNone(self.watch())

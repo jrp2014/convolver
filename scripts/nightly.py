@@ -71,6 +71,10 @@ TESTED_NOTICE = 'Nightly tested'
 # started again when main moves while they start.
 REALIGN_ROUNDS = 2
 MARKER = '<!-- nightly-ci -->'
+# Each report names the overnight run it reports, so that the watchdog
+# knows that run was reported and an unrelated edit to an incident does not
+# pass for a report.
+RUN_MARKER = '<!-- nightly-run: {} -->'
 KIND_FAILED = '<!-- nightly-ci: failed -->'
 KIND_MISSING = '<!-- nightly-ci: missing -->'
 BOT = 'github-actions[bot]'
@@ -82,6 +86,17 @@ INPUTS = {'fuzz': {'seconds': '60'}}
 MISSING_HOURS = 27
 STUCK_HOURS = 6
 POLL_SECONDS = 60
+# A workflow run that failed only outside the project is started again,
+# its failed jobs only, up to this many times in the night; if it still has
+# no verdict the night records none, so the next night tests the commit
+# again (jrp, 12 December 2026).
+RERUN_ROUNDS = 2
+# Steps that are GitHub's or an action's, not the project's: a job that
+# failed in one of them, was cancelled, timed out, or lost its runner
+# (no step failed) failed outside the project.
+GITHUB_STEPS = ('Set up job', 'Complete job')
+OUTSIDE_PREFIXES = ('Post ', 'Run actions/', 'Run ./.github/actions/')
+WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / '.github' / 'workflows'
 RUNS_LOOKED_AT = 30
 CHANGES_LISTED = 50
 
@@ -107,6 +122,48 @@ def code_changed(paths):
     """Whether anything but documentation changed. The version bot's VERSION
     commit follows every merge and is left out, as on main (ci_scope.py)."""
     return any(ci_scope.classify(path) != 'documentation' for path in paths if path != 'VERSION')
+
+
+def action_steps(folder=WORKFLOWS_DIR):
+    """The names of the workflows' steps that run an action (a uses: step
+    with its own name): a failure there is the action's, not the project's."""
+    names = set()
+    for path in sorted(folder.glob('*.yml')):
+        name, indent = None, 0
+        for line in path.read_text(encoding='utf-8').splitlines():
+            step = re.match(r'^(\s*)- name: (.+?)\s*$', line)
+            if step:
+                name, indent = step[2].strip('\'"'), len(step[1])
+                continue
+            if name is None or not line.strip() or line.lstrip().startswith('#'):
+                continue
+            depth = len(line) - len(line.lstrip())
+            if depth <= indent:
+                name = None
+            elif depth == indent + 2 and line.lstrip().startswith('uses: '):
+                names.add(name)
+                name = None
+    return names
+
+
+def failed_outside(job, actions):
+    """Whether a failed job failed outside the project: cancelled, timed out,
+    lost its runner, or failed in GitHub's own step or an action's."""
+    if job.get('conclusion') in ('cancelled', 'timed_out'):
+        return True
+    failed = next((step for step in job.get('steps') or [] if step.get('conclusion') == 'failure'), None)
+    if failed is None:
+        return True
+    name = failed.get('name', '')
+    return name in GITHUB_STEPS or name.startswith(OUTSIDE_PREFIXES) or name in actions
+
+
+def no_verdict(api, repository, run, actions):
+    """Whether a finished workflow run that did not pass failed only outside
+    the project, so it says nothing about the commit."""
+    if run.get('conclusion') in ('cancelled', 'timed_out', 'startup_failure', 'stale'):
+        return True
+    return all(failed_outside(job, actions) for job in failed_jobs(api, repository, run))
 
 
 def nightly_runs(api, repository):
@@ -270,14 +327,21 @@ def realign(api, repository, started):
     return started, None
 
 
-def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=time.monotonic):
+def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=time.monotonic, after=None):
     """Each started run once it has finished, by workflow name; a run still
-    going when the time is up is returned as it stands."""
+    going when the time is up is returned as it stands. after: for a run
+    started again, the attempt it must have passed before it counts."""
     deadline = clock() + limit_hours * 3600
+    after = after or {}
     runs = {}
+
+    def finished(name):
+        run = runs.get(name, {})
+        return run.get('status') == 'completed' and run.get('run_attempt', 1) > after.get(name, 0)
+
     while True:
         for name, number in started.items():
-            if runs.get(name, {}).get('status') != 'completed':
+            if not finished(name):
                 try:
                     runs[name] = api(f'/repos/{repository}/actions/runs/{number}')
                 except (OSError, ValueError) as error:  # HTTPError and URLError are OSErrors.
@@ -285,7 +349,7 @@ def wait(api, repository, started, *, limit_hours=4.5, sleep=time.sleep, clock=t
                     # night's report: ask again next time.
                     print(f'::warning::Could not read run {number} ({name}): {error}; asking again.')
                     runs.setdefault(name, {'id': number, 'status': 'unknown'})
-        if all(run.get('status') == 'completed' for run in runs.values()) or clock() >= deadline:
+        if all(finished(name) for name in started) or clock() >= deadline:
             return runs
         sleep(POLL_SECONDS)
 
@@ -352,9 +416,12 @@ def report(api, repository, runs, since, head, *, nightly_url=''):
     return not failed, '\n'.join(lines)
 
 
-def open_or_add(api, repository, kind, title, text, owner):
+def open_or_add(api, repository, kind, title, text, owner, *, run_id=''):
     """Add text to the open incident of this kind, or open one assigned to
-    owner. Returns the issue's address."""
+    owner. Returns the issue's address. run_id: the overnight run reported,
+    named in the text (RUN_MARKER)."""
+    if run_id:
+        text = f'{text}\n\n{RUN_MARKER.format(run_id)}'
     found = incidents(api, repository, kind)
     if found:
         issue = found[0]
@@ -386,13 +453,55 @@ def close(api, repository, issues, text):
         )
 
 
-def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waiting):
+def run_again(api, repository, runs, waiting, deadline, clock):
+    """Start again, up to RERUN_ROUNDS times, the failed jobs of each run
+    that failed only outside the project, and wait for them. Returns the
+    runs and the names of those still without a verdict."""
+    actions = action_steps()
+
+    def outside():
+        return [
+            name
+            for name, run in runs.items()
+            if run.get('status') == 'completed'
+            and run.get('conclusion') != 'success'
+            and no_verdict(api, repository, run, actions)
+        ]
+
+    for _ in range(RERUN_ROUNDS):
+        again = {}
+        for name in outside():
+            run = runs[name]
+            try:
+                api(f'/repos/{repository}/actions/runs/{run["id"]}/rerun-failed-jobs', body={})
+            except (OSError, ValueError) as error:
+                print(
+                    f'::warning::{name} run {run["id"]} failed outside the project and could not start again: {error}'
+                )
+                continue
+            print(f'::warning::{name} run {run["id"]} failed outside the project; starting its failed jobs again.')
+            again[name] = run
+        if not again:
+            break
+        hours = max(0.0, (deadline - clock()) / 3600)
+        attempts = {name: run.get('run_attempt', 1) for name, run in again.items()}
+        started = {name: run['id'] for name, run in again.items()}
+        runs.update(wait(api, repository, started, **{**waiting, 'limit_hours': hours}, after=attempts))
+    return runs, outside()
+
+
+def run_nightly(api, repository, head, since, owner, *, nightly_url='', run_id='', **waiting):
     """Start, wait for and report tonight's runs. Returns the exit status."""
+    clock = waiting.get('clock', time.monotonic)
+    deadline = clock() + waiting.get('limit_hours', 4.5) * 3600
+    marked = {'run_id': run_id}
     try:
         started = dispatch(api, repository)
     except (OSError, RuntimeError, KeyError, ValueError) as error:
         text = f'The overnight run could not start every workflow on main at `{head[:12]}`: {error}'
-        url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner)
+        url = open_or_add(
+            api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner, **marked
+        )
         print(f'::error::{text} Incident: {url}')
         return 1
     print('Started: ' + ', '.join(f'{name} run {number}' for name, number in started.items()))
@@ -403,24 +512,30 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
             f'main moved while the overnight workflows started, and starting them again on it failed: {error}. '
             'Runs: ' + ', '.join(f'{name} {number}' for name, number in started.items())
         )
-        url = open_or_add(api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner)
+        url = open_or_add(
+            api, repository, KIND_FAILED, f'Overnight CI could not start on {head[:12]}', text, owner, **marked
+        )
         print(f'::error::{text} Incident: {url}')
         return 1
     runs = wait(api, repository, started, **waiting)
+    runs, unsettled = run_again(api, repository, runs, waiting, deadline, clock)
     passed, text = report(api, repository, runs, since, commit or head, nightly_url=nightly_url)
+    if unsettled:
+        text += (
+            '\n\nNo verdict: ' + ', '.join(sorted(unsettled)) + " failed only outside the project (GitHub's own "
+            'steps, an action, a cancellation, a time limit or a lost runner), also when started again. The next '
+            'night tests this commit again.'
+        )
     print(text)
-    if commit and all(
-        run.get('status') == 'completed'
-        and run.get('conclusion') not in (None, 'cancelled', 'timed_out', 'startup_failure', 'stale')
-        for run in runs.values()
-    ):
-        # Tested, passed or failed: a later scheduled night with main still
-        # here tests nothing (night_considered()).
-        print(f'::notice title={TESTED_NOTICE}::{commit}')
+    # Tested, passed or failed, and reported: a later scheduled night with
+    # main still here tests nothing (night_considered()). Printed only once
+    # the report is made, so a night whose report failed is tested again.
+    verdict = commit and not unsettled and all(run.get('status') == 'completed' for run in runs.values())
     if passed and commit:
         # The record later nights compare with (full_pass_commit()).
         print(f'::notice title={FULL_RUN_NOTICE}::{commit}')
         close(api, repository, incidents(api, repository), text + '\n\nEvery workflow passed in full: closing.')
+        print(f'::notice title={TESTED_NOTICE}::{commit}')
         return 0
     if passed:
         # Every workflow passed, but not on one commit: no full pass is
@@ -431,9 +546,11 @@ def run_nightly(api, repository, head, since, owner, *, nightly_url='', **waitin
         )
         return 0
     url = open_or_add(
-        api, repository, KIND_FAILED, f'Overnight CI failed on main at {(commit or head)[:12]}', text, owner
+        api, repository, KIND_FAILED, f'Overnight CI failed on main at {(commit or head)[:12]}', text, owner, **marked
     )
     print(f'::error::Overnight CI failed; incident {url}')
+    if verdict:
+        print(f'::notice title={TESTED_NOTICE}::{commit}')
     return 1
 
 
@@ -442,19 +559,45 @@ def parse_time(text):
 
 
 def reported(api, repository, run, runs):
-    """Whether a failed nightly run has been answered: an incident (open or
-    closed since) was opened after it started, or a newer night, scheduled
-    or started by hand, passed in full."""
+    """Whether a failed nightly run has been answered: an incident names it
+    (RUN_MARKER), in the text it was opened with or in a comment the bot
+    added, or a newer night, scheduled or started by hand, passed in full.
+    Any other edit to an incident is no report (review, 12 December 2026)."""
     started = parse_time(run['created_at'])
+    marker = RUN_MARKER.format(run['id'])
     query = urllib.parse.urlencode({'state': 'all', 'creator': BOT, 'since': run['created_at'], 'per_page': 100})
     for issue in api(f'/repos/{repository}/issues?{query}'):
         body = issue.get('body') or ''
-        # Opened, commented on or closed since: a failure added to an
-        # incident already open counts (jrp, 12 December 2026).
-        if 'pull_request' not in issue and KIND_FAILED in body and parse_time(issue['updated_at']) >= started:
+        if 'pull_request' in issue or KIND_FAILED not in body or parse_time(issue['updated_at']) < started:
+            continue
+        if marker in body:
             return True
+        # A failure added to the incident already open counts (jrp,
+        # 12 December 2026).
+        comments = urllib.parse.urlencode({'since': run['created_at'], 'per_page': 100})
+        for comment in api(f'/repos/{repository}/issues/{issue["number"]}/comments?{comments}'):
+            if marker in (comment.get('body') or '') and (comment.get('user') or {}).get('login') == BOT:
+                return True
     newer = [other for other in runs if parse_time(other['created_at']) > started]
     return last_full_pass(api, repository, newer) is not None
+
+
+def quiet(api, repository, run):
+    """Whether a nightly run finished having had nothing to test."""
+    return run.get('conclusion') == 'success' and testing_step(api, repository, run)[1] == 'skipped'
+
+
+def unreported_night(api, repository, scheduled, runs):
+    """The newest scheduled night that did more than decide there was
+    nothing to test, when it failed and nothing reported it; else None.
+    Later quiet nights do not hide it (a review of 12 December 2026)."""
+    for run in scheduled:
+        if run.get('status') == 'completed' and quiet(api, repository, run):
+            continue
+        if run.get('status') == 'completed' and run.get('conclusion') != 'success':
+            return None if reported(api, repository, run, runs) else run
+        return None
+    return None
 
 
 def watchdog_unchanged(api, repository, head, this_run):
@@ -470,10 +613,11 @@ def watchdog_unchanged(api, repository, head, this_run):
         return None
     # Scheduled nights only, as watch() checks: a night started by hand in
     # the morning must not hide the scheduled one before it.
-    nights = [run for run in nightly_runs(api, repository) if run.get('event') == 'schedule']
-    if not nights or nights[0].get('head_sha') != head or nights[0].get('conclusion') != 'success':
+    runs = nightly_runs(api, repository)
+    nights = [run for run in runs if run.get('event') == 'schedule']
+    if not nights or nights[0].get('head_sha') != head or not quiet(api, repository, nights[0]):
         return None
-    if testing_step(api, repository, nights[0])[1] != 'skipped':
+    if unreported_night(api, repository, nights, runs):
         return None
     return earlier
 
@@ -497,10 +641,12 @@ def watch(api, repository, owner, now=None):
             finding = f'the newest scheduled overnight run, {newest["html_url"]}, started {age} ago'
         elif newest.get('status') != 'completed' and age > timedelta(hours=STUCK_HOURS):
             finding = f'the overnight run {newest["html_url"]} has not finished after {age}'
-        elif newest.get('conclusion') not in (None, 'success') and not reported(api, repository, newest, runs):
-            finding = (
-                f'the overnight run {newest["html_url"]} ended "{newest["conclusion"]}" without opening an incident'
-            )
+        else:
+            failed = unreported_night(api, repository, scheduled, runs)
+            if failed:
+                finding = (
+                    f'the overnight run {failed["html_url"]} ended "{failed["conclusion"]}" without opening an incident'
+                )
     if finding is None:
         return None, False
     text = f'Watchdog: {finding}.'
@@ -544,7 +690,9 @@ def main(argv=None):
             server = os.environ.get('GITHUB_SERVER_URL', 'https://github.com')
             run_id = os.environ.get('GITHUB_RUN_ID')
             url = f'{server}/{args.repository}/actions/runs/{run_id}' if run_id else ''
-            return run_nightly(github, args.repository, args.head, args.since, args.owner, nightly_url=url)
+            return run_nightly(
+                github, args.repository, args.head, args.since, args.owner, nightly_url=url, run_id=run_id or ''
+            )
         if args.event == 'schedule':
             earlier = watchdog_unchanged(github, args.repository, args.head, args.run_id)
             if earlier:
