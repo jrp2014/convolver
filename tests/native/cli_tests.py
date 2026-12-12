@@ -1055,6 +1055,35 @@ def output_selection_tests(d):
     assert b'output channel count' in p.stderr, p.stderr
 
 
+def later_entry_tests(d):
+    """IO-25: a list is read only as far as the entry it chooses, yet the
+    output may not be written over a file any later entry names: an IR at
+    another rate, a configuration, the IRs that configuration names, or a
+    nested list and what it names. Writing over one would destroy a filter
+    the list plays at another rate. An entry after the chosen one that is
+    missing, or names IRs that are missing, still does not stop the render."""
+    src = d / 'le-in.wav'
+    pcm(src, [1000, -2000, 3000])
+    pcm(d / 'le-48k.wav', [16384])
+    pcm(d / 'le-44k.wav', [8192], rate=44100)
+    pcm(d / 'le-cfg-ir.wav', [4096], rate=44100)
+    (d / 'le-44k.cfg').write_text('44100 1 1 0\n0\n0\nle-cfg-ir.wav\n0\n0\n0\n')
+    (d / 'le-nested.txt').write_text('le-44k.cfg\n')
+    (d / 'le-list.txt').write_text('le-48k.wav\nle-44k.wav\nle-nested.txt\n')
+    for victim in ('le-44k.wav', 'le-44k.cfg', 'le-cfg-ir.wav', 'le-nested.txt'):
+        target = d / victim
+        original = target.read_bytes()
+        p = call(['--filter', d / 'le-list.txt', '--input', src, '--output', target], ok=False)
+        assert b'the output is the same file as' in p.stderr, (victim, p.stderr)
+        assert target.read_bytes() == original, f'{victim}, named after the chosen entry, must not be overwritten'
+    # The 48 kHz IR is chosen; what comes after it need not be there.
+    (d / 'le-missing-ir.cfg').write_text('44100 1 1 0\n0\n0\nle-not-there.wav\n0\n0\n0\n')
+    (d / 'le-sparse.txt').write_text('le-48k.wav\nle-missing-ir.cfg\nle-not-there.cfg\n')
+    out = d / 'le-out.wav'
+    call(['--filter', d / 'le-sparse.txt', '--input', src, '--output', out])
+    assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
+
+
 def repeatability_tests(d):
     """Separate runs on the same input must write bit-identical samples.
 
@@ -1744,6 +1773,7 @@ def main():
         piped_path_tests(d)
         piped_filter_tests(d)
         output_selection_tests(d)
+        later_entry_tests(d)
         # Errors must be failures, not successful silent output.
         for extra in (['--block-size', '1048577'], ['--block-size', '-1'], ['--gain-db', 'nan'], ['--unknown']):
             call(['--filter', ir, '--input', src, '--output', dst, *extra], ok=False)
