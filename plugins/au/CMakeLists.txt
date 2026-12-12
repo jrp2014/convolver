@@ -206,32 +206,6 @@ if(CONVOLVER_BUILD_TESTS)
     set_tests_properties(au.load_timing PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
         RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     list(APPEND au_test_targets convolver_au_lifecycle)
-    # PERF-69 EXPERIMENT (temporary, to be reverted): the time-constraint thread
-    # and the old thread alternating on one runner, to compare the holds.
-    add_test(NAME au.load_timing_ab_1_rt COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-1")
-    set_tests_properties(au.load_timing_ab_1_rt PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-    add_test(NAME au.load_timing_ab_2_std COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-2" --standard-thread)
-    set_tests_properties(au.load_timing_ab_2_std PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-    add_test(NAME au.load_timing_ab_3_std COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-3" --standard-thread)
-    set_tests_properties(au.load_timing_ab_3_std PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-    add_test(NAME au.load_timing_ab_4_rt COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-4")
-    set_tests_properties(au.load_timing_ab_4_rt PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-    add_test(NAME au.load_timing_ab_5_rt COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-5")
-    set_tests_properties(au.load_timing_ab_5_rt PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-    add_test(NAME au.load_timing_ab_6_std COMMAND convolver_au_lifecycle --load-timing
-        "${PROJECT_BINARY_DIR}/au-load-timing-ab-6" --standard-thread)
-    set_tests_properties(au.load_timing_ab_6_std PROPERTIES LABELS "au;real-libraries;timing" TIMEOUT 600
-        RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
     foreach(target IN ITEMS convolver_au_tests convolver_au_harness convolver_au_lifecycle
             convolver_au_editor_tests)
         if(TARGET ${target})

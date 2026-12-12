@@ -380,32 +380,6 @@ if(CONVOLVER_BUILD_IO)
             set_tests_properties(vst3.load_timing PROPERTIES LABELS "vst3;real-libraries;timing"
                 TIMEOUT 600 RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
             add_dependencies(check convolver_vst3_lifecycle)
-            # PERF-69 EXPERIMENT (temporary, to be reverted): the time-constraint thread
-            # and the old thread alternating on one runner, to compare the holds.
-            add_test(NAME vst3.load_timing_ab_1_rt COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-1")
-            set_tests_properties(vst3.load_timing_ab_1_rt PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-            add_test(NAME vst3.load_timing_ab_2_std COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-2" --standard-thread)
-            set_tests_properties(vst3.load_timing_ab_2_std PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-            add_test(NAME vst3.load_timing_ab_3_std COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-3" --standard-thread)
-            set_tests_properties(vst3.load_timing_ab_3_std PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-            add_test(NAME vst3.load_timing_ab_4_rt COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-4")
-            set_tests_properties(vst3.load_timing_ab_4_rt PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-            add_test(NAME vst3.load_timing_ab_5_rt COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-5")
-            set_tests_properties(vst3.load_timing_ab_5_rt PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
-            add_test(NAME vst3.load_timing_ab_6_std COMMAND convolver_vst3_lifecycle --load-timing
-                "${PROJECT_BINARY_DIR}/vst3-load-timing-ab-6" --standard-thread)
-            set_tests_properties(vst3.load_timing_ab_6_std PROPERTIES LABELS "vst3;real-libraries;timing" TIMEOUT 600
-                RUN_SERIAL TRUE SKIP_RETURN_CODE 77)
         endif()
         # Tracktion pluginval: an independent (JUCE) host, downloaded separately.
         if(CONVOLVER_PLUGINVAL)
