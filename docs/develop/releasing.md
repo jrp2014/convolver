@@ -110,7 +110,7 @@ from the files (`set`), from the Mac that holds them (REL-25).
 Each run records the compiler, runtime choice, architecture, backend, system
 build, runtime dependency inventory, source commit, source-archive checksum and
 file hashes. The CI logs and artifact manifests are the authoritative record.
-The source bundle holds the SDK, FFTW and libsndfile sources it was built from
+The source bundle holds the SDK, PFFFT, FFTW and libsndfile sources it was built from
 (its `source-manifest.json` records each release, commit and checksum), the
 build materials and notices, and rebuilds without fetching anything; it holds
 every SDK in the policy, AudioUnitSDK included, whichever packages use it. The
