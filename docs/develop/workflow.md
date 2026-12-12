@@ -446,6 +446,10 @@ approve or merge; jrp does that.
   ([CI-53](ci.md#drafts-and-later-pushes)) counts as green: its `scope`
   job names that run. A failure that is also red on `main` is reported in the
   pull request, not ignored.
+- While an [overnight CI incident](ci.md#overnight-full-ci) is open (an
+  issue opened by the overnight run or its watchdog), investigate it before
+  merging further unrelated work, and say so when asking jrp to merge
+  (jrp, 11 December 2026).
 - After a merge, the version workflow bumps `VERSION` and tags `main`: a
   patch, or a minor or major step when the pull request carries the
   `version:minor` or `version:major` label

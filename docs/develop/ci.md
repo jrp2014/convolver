@@ -130,10 +130,12 @@ Every job but the few-second `scope` jobs has a time limit
 which runs its Release, both sanitizer and (except on pull requests, CI-86)
 PFFFT builds in turn (CI-51), and for
 the fuzz job, whose manual runs, lasting as long as asked, keep GitHub's 360
-(CI-52); 60 for the native Windows job, the VST3 matrix (which has a
+(CI-52), apart from the overnight run's 60-second campaigns; 60 for the native Windows job, the VST3 matrix (which has a
 Windows leg), the VST3 sanitizer builds and the release candidates, whose
 build-and-verify steps have 40; and 90 for the manual workload
-measurements. That is a few
+measurements; 300 for the [overnight run](#overnight-full-ci), which waits
+up to four and a half hours for the workflows it starts, and 5 for its
+watchdog. That is a few
 times the longest successful job of the 60 most recent runs (13 minutes, a
 candidate). A process that CTest
 cannot end then fails the job instead of holding a runner for GitHub's
@@ -162,7 +164,10 @@ only when it changes what the fuzz targets are built from
 ([below](#when-pull-requests-run-the-fuzz-targets)). The workload
 measurement workflow runs only when started by hand, as on each preview's
 tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
-([supported workloads](fft-measurements.md#supported-workloads)). A commit pushed to a branch that has a pull request runs
+([supported workloads](fft-measurements.md#supported-workloads)). After
+code changed on `main`, the overnight workflow runs every building workflow
+in full on it each night, and its watchdog checks that it did
+([below](#overnight-full-ci)). A commit pushed to a branch that has a pull request runs
 once, as part of that pull request; a branch without one gets no automatic
 run, so open the draft pull request early ([workflow](workflow.md#before-you-start))
 or use Actions, then "Run workflow" on the branch. A draft pull request runs
@@ -216,8 +221,10 @@ commit and this one ([`ci_scope.py`](../../scripts/ci_scope.py),
 `carried_from()`). On a pull request, when none of those files needs the
 workflow (by the same rules as below), its jobs are skipped, and the
 `scope` job's log and summary name the run whose result stands. A page
-whose first-use commands a test runs counts as code here, whatever changed
-in it. A guide in `docs/use/` changed since then needs the candidates when
+whose first-use commands a test runs counts as code here only when those
+commands differ between now and the commits whose results stand, or cannot
+be read there (CI-96: two merges of prose in `README.md` reran every
+workflow on `main` before). A guide in `docs/use/` changed since then needs the candidates when
 its marked commands or images differ between now and the commits whose
 results stand (that run's commit, and on a pull request the `main` commit
 it was merged into), read from GitHub because CI checks out only the last
@@ -250,7 +257,7 @@ or 300 files or more), nothing is carried. Merging `main` into the branch
 changes its code, so it runs again. Each `scope` job makes few API
 calls with the run's token (a list of runs, the jobs of the passed runs
 among the last ten, the notices of one job, two comparisons, and the
-earlier text of any changed guide). Every release and
+earlier text of any changed guide or first-use page). Every release and
 preview also passes every workflow started by hand on its tag
 ([publishing](releasing.md#publishing-an-unsigned-preview)).
 
@@ -536,6 +543,7 @@ unlisted header.
 | Later push to a pull request, when nothing it needs changed since the last full run that passed | Skipped; the `scope` job names that run ([CI-53](#drafts-and-later-pushes)) | — |
 | Push to `main` that changes anything but documentation since the last full run | Run | 60 |
 | Each Monday at 06:23 UTC | Run | 600 |
+| [Overnight full CI](#overnight-full-ci), after code changed on `main` | Run | 60 |
 | Started by hand ("Run workflow" on any branch) | Run | the `seconds` input, 600 by default |
 
 The committed seeds and regression inputs still replay through each harness,
@@ -547,6 +555,43 @@ pull-request runs of 10 to 18 November 2026 included 37 complete fuzz runs
 of their 118 runner-minutes, would have been skipped. The job was never the
 last to finish, so the saving is in Linux runners and jobs, not in the time
 to a result.
+
+### Overnight full CI
+
+Every night at 03:17 UTC, when code or tests changed on `main` since the
+last night that passed in full, the overnight workflow
+([`nightly.yml`](../../.github/workflows/nightly.yml), CI-98) starts every
+workflow that builds (native, VST3, LV2, Audio Unit, fuzz and the
+candidates) by hand on `main`, so each runs in full on every platform with
+nothing carried forward or scoped, and waits for them. A night is a full
+pass only when every workflow passed on one commit, which the run records
+as a notice titled "Nightly full pass" for later nights to compare with
+(jrp, 12 December 2026). When `main` moves while the workflows start, those
+testing the older commit are cancelled and started again on the newer one,
+twice at most; if they still differ, the night records no pass and closes
+no incident, so the next night runs again. Only documentation since the last
+full pass, or `main` unchanged, skips the night, unless an incident is
+open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
+stay as they are, so a Monday after a code change runs the full set twice,
+the second with the longer fuzz campaigns.
+
+The arrangements are jrp's (11 December 2026):
+
+| Responsibility | Arrangement |
+| --- | --- |
+| Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
+| Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
+| Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening or adding to an incident and no later night passed in full; a failure added to the incident already open raises none; its own run fails when it opens one |
+| Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
+| Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night runs |
+
+The nightly runs alongside the full post-merge run for at least a week
+before anything is taken off `main` (jrp). The incidents are issues opened
+by `github-actions[bot]` whose text holds `<!-- nightly-ci -->`;
+[`nightly.py`](../../scripts/nightly.py) finds them by that, and its tests
+are `tests/nightly_tests.py`. To run a night by hand, start "Overnight full
+CI" from Actions on `main`.
 
 ### Which configurations run which tests
 
@@ -565,6 +610,17 @@ another job runs only its own format's tests. The CTest labels select them.
 | Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the one Mac job of a ready pull request that changes only portable code), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
+
+Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`
+(the full build's suite, the core-only preset and the portable analysis)
+and `backends` (the PFFFT and Ooura builds and their analysis, and their
+output compared with the FFTW command-line tool it builds alone). Every
+test, flag, sanitizer and comparison is as before; on the 90 passed runs of
+7 to 11 December the one job took a median 10.8 minutes and finished last
+in all 24 passed pull request runs that ran Linux jobs alone; its parts about 5
+and 6.5 minutes by the same steps' times. This is a trial: keep it if
+Linux-scoped pull requests' feedback improves without costing Linux runner
+waits.
 
 CTest still runs a fixture's setup when a selected test needs it, so
 `ctest -L vst3` runs `examples.first_use` before `vst3.harness`. A new CI
@@ -668,6 +724,16 @@ command; fallback archives are still
 checked by vcpkg's ABI matching before reuse. Only dependency archives are cached,
 not installed trees, Convolver builds or test results. Dependency installation,
 lint and every build/test step run even on a cache hit.
+
+Ubuntu packages are installed with
+[`apt_install.sh`](../../scripts/apt_install.sh) (CI-99), which fetches them
+before installing and gives the runner's first mirror four minutes for the package index and four for the packages: on
+8 December 2026 an Ardour job spent 27 min 53 s fetching 80.9 MB from it, a
+download that usually takes seconds (of about 990 install steps from 7 to
+11 December, four took over five minutes). When the time runs out or apt
+fails, the script drops that mirror from the runner's list
+(`/etc/apt/apt-mirrors.txt`) and tries again; the third try has no limit of
+its own. Each switch leaves a warning in the job's annotations.
 
 To verify caching, compare two successful runs of the same workflow revision:
 the first should save a cache and the next should restore it. For vcpkg, also check

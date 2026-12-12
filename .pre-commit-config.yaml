@@ -172,6 +172,18 @@ repos:
         language: python
         pass_filenames: false
         always_run: true
+      - id: nightly-tests
+        name: Overnight full CI, its incidents and watchdog (CI-98)
+        entry: python tests/nightly_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/(nightly|ci_scope|helpers)\.py|tests/nightly_tests\.py|\.github/workflows/nightly.*\.yml)$
+      - id: apt-install-tests
+        name: Workflow package installs leave a slow mirror (CI-99)
+        entry: python tests/apt_install_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/apt_install\.sh|tests/apt_install_tests\.py|\.github/workflows/.*\.yml)$
       - id: release-notes-tests
         name: Release notes text and the script that reads it
         entry: python tests/release/prepare_release_tests.py

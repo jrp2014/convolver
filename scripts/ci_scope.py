@@ -282,6 +282,13 @@ RECORD_CHECKS = (
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
     'tests/helpers_tests.py',
+    # The overnight full CI and its watchdog (CI-98): only their own
+    # workflows run the script, and lint's pre-commit its tests.
+    'scripts/nightly.py',
+    'tests/nightly_tests.py',
+    # The test of the workflows' package installer (CI-99); the script
+    # itself counts as code, as every workflow that builds runs it.
+    'tests/apt_install_tests.py',
     # Selene's settings for the Ardour scripts (CI-93): only Lint reads them.
     'tests/plugins/ardour.yml',
     'tests/plugins/selene.toml',
@@ -348,6 +355,7 @@ CANDIDATES = (
     'plugins/vst3/moduleinfo_reader.cpp',
     'tests/vst3/moduleinfo_fixture.py',
     '.gitattributes',  # git archive writes the source archive with it.
+    'scripts/apt_install.sh',  # Installs the Linux candidate's packages (CI-99).
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).
     'portable/third_party/',  # Shipped dependencies and their records.
 )
@@ -361,6 +369,7 @@ FUZZED = (
     'tests/fuzz/',  # Harnesses, seeds, regression inputs and the scheduler's tests.
     'scripts/fuzz_campaigns.sh',  # Runs the campaigns.
     'scripts/ci_scope.py',  # The workflow checks its sources with it.
+    'scripts/apt_install.sh',  # Installs its packages (CI-99).
     '.github/actions/use-every-cpu/',  # The workflow uses it.
     '.github/actions/newest-compiler/',  # Chooses the Clang that builds them (CI-43).
     # Build options, compiler flags and the FFTW and libsndfile lookups.
@@ -663,11 +672,36 @@ def light(paths, kind_of=page_kind):
     return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(paths, kind_of)
 
 
-def carried_kind(path):
+def carried_kind(path, commits=()):
     """page_kind() for a file changed since an earlier run (CI-53). A page in
-    COMMANDED counts as code, as page_kind() compares its commands with the
-    base commit, not with the earlier run's."""
-    return classify(path) if path in COMMANDED else page_kind(path)
+    COMMANDED counts as code unless its marked first-use commands are the
+    same now as at each of COMMITS, the commits whose results are carried
+    (CI-96); page_kind() compares them with the base commit instead, which
+    can miss a change made and tested since. Without COMMITS, or when a text
+    cannot be read, the page counts as code."""
+    if path not in COMMANDED:
+        return page_kind(path)
+    texts = carried_versions(path, commits) if commits else None
+    if texts is None or len(texts) != 1 + len(commits):
+        return classify(path)
+    first = FIRST_USE.findall(texts[0])
+    if any(FIRST_USE.findall(text) != first for text in texts[1:]):
+        return classify(path)
+    return 'packaged' if matches(path, PACKAGED) else 'documentation'
+
+
+def carried_kinds(commits):
+    """carried_kind() for files changed since the run whose result COMMITS
+    carry, remembering each answer: a page in COMMANDED is read from GitHub
+    once per run, however often the rules ask about it."""
+    known = {}
+
+    def kind(path):
+        if path not in known:
+            known[path] = carried_kind(path, commits)
+        return known[path]
+
+    return kind
 
 
 def candidates(paths, kind_of=page_kind, commits=None):
@@ -960,7 +994,7 @@ def changed_between(repository, old, new):
     return paths
 
 
-def main_carries(since, commits):
+def main_carries(since, commits, kind=None):
     """Whether a push to main carries the last full run's result forward:
     only when everything changed since is documentation, packaged pages
     included, that the candidates need not run for (jrp, 21 November 2026:
@@ -968,11 +1002,11 @@ def main_carries(since, commits):
     bot's VERSION commit after each merge starts no run, so it is always in
     the comparison; it is left out, and the tag's own runs test it before a
     release. A guide is compared with its text at COMMITS, the commits
-    whose results are carried (CI-69)."""
+    whose results are carried (CI-69), as is a page in COMMANDED (CI-96);
+    KIND, carried_kinds(commits) when not given, says what each file is."""
     paths = [path for path in since if path != 'VERSION']
-    return all(carried_kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(
-        paths, carried_kind, commits
-    )
+    kind = kind or carried_kinds(commits)
+    return all(kind(path) in ('documentation', 'packaged') for path in paths) and not candidates(paths, kind, commits)
 
 
 def matrix(text, *, full, ready=False):
@@ -1058,15 +1092,16 @@ def main(argv=None):
             lines.append(f'Nothing carried forward: {base}.')
         else:
             commits = base['compared']
+            kind = carried_kinds(commits)
             if args.event == 'push':
-                carried = main_carries(since, commits)
+                carried = main_carries(since, commits, kind)
             else:
-                carried = not since or not runs(decide(since, args.workflow, carried_kind, commits))
+                carried = not since or not runs(decide(since, args.workflow, kind, commits))
             lines.append(
                 f'Since run {base["id"]} passed in full on {base["head_sha"][:12]} ({base.get("html_url", "")}), '
                 f'{len(since)} file(s) changed, on the branch or on main:'
             )
-            lines.extend(f'  {carried_kind(path):13} {path}' for path in since)
+            lines.extend(f'  {kind(path):13} {path}' for path in since)
             if carried:
                 answer = {'build': False, 'package': False}
                 lines.append(

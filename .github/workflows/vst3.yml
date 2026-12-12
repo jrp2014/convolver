@@ -146,7 +146,7 @@ jobs:
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev xvfb libasound2t64
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev xvfb libasound2t64
       - name: macOS libraries
         if: runner.os == 'macOS'
         run: brew install fftw libsndfile
@@ -437,8 +437,7 @@ jobs:
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Ardour and libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ardour ninja-build libsndfile1-dev
+          scripts/apt_install.sh --no-install-recommends ardour ninja-build libsndfile1-dev
           python scripts/release/resolve.py packages ardour
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
@@ -522,7 +521,7 @@ jobs:
           lock: vst3-sdk-lock
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
-        run: sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:

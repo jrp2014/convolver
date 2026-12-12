@@ -52,7 +52,16 @@ jobs:
             [
               # Checks of the repository itself (CTest label "repository") run in
               # one full build per OS; see docs/develop/ci.md#which-configurations-run-which-tests.
-              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": ""},
+              # CI-100: the Linux Clang job, the last to finish on every
+              # Linux-scoped pull request, runs as two parts side by side with
+              # the same builds, tests and analysis: "fftw" (the FFTW build's
+              # full suite, the core-only preset and the portable analysis)
+              # and "backends" (the PFFFT and Ooura builds, their adapters'
+              # analysis and the comparisons with the FFTW CLI it builds).
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
+               "part": "fftw"},
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
+               "part": "backends"},
               # FFMPEG-1: native.ffmpeg_pipe runs where FFmpeg is installed.
               {"os": "ubuntu-latest", "cxx": "g++", "build": "Release", "sanitizers": "OFF",
                "full_tests": "-LE repository", "packages": "ffmpeg"},
@@ -77,7 +86,8 @@ jobs:
   unix:
     needs: scope
     if: needs.scope.outputs.build == 'true'
-    name: ${{ matrix.os }} / ${{ matrix.cxx }} / ${{ matrix.build }}
+    name: >-
+      ${{ matrix.os }} / ${{ matrix.cxx }} / ${{ matrix.build }}${{ matrix.part && format(' / {0}', matrix.part) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -99,7 +109,7 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: >-
-          sudo apt-get update && sudo apt-get install -y libfftw3-dev libsndfile1-dev serdi
+          scripts/apt_install.sh libfftw3-dev libsndfile1-dev serdi
           ${{ matrix.packages }}
       - name: macOS dependencies
         if: runner.os == 'macOS'
@@ -113,7 +123,8 @@ jobs:
       - name: Compiler cache
         uses: ./.github/actions/compiler-cache
         with:
-          key: native-${{ matrix.os }}-${{ matrix.cxx }}-${{ matrix.build }}
+          key: >-
+            native-${{ matrix.os }}-${{ matrix.cxx }}-${{ matrix.build }}${{ matrix.part && '-' }}${{ matrix.part }}
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
@@ -121,8 +132,14 @@ jobs:
           -DCONVOLVER_FFT_BACKEND=${{ matrix.fft || 'AUTO' }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           ${{ matrix.legacy && format('-DCONVOLVER_LEGACY_TESTS={0}', matrix.legacy) || '' }}
       - name: Build production targets and tests
+        if: matrix.part != 'backends'
         run: cmake --build build
+      # CI-100: the backends part builds only the FFTW CLI it compares with.
+      - name: Build the FFTW command-line tool for the comparisons
+        if: matrix.part == 'backends'
+        run: cmake --build build --target convolver_cli
       - name: Test
+        if: matrix.part != 'backends'
         run: ctest --test-dir build --output-on-failure --output-junit junit.xml ${{ matrix.full_tests }}
       # FFMPEG-1: CMake registers native.ffmpeg_pipe only where it finds
       # FFmpeg, so the job that installs it checks that the test exists.
@@ -132,7 +149,7 @@ jobs:
           ctest --test-dir build -N -R '^native\.ffmpeg_pipe$' | grep -q 'Total Tests: 1$'
       # Formatting is checked by the lint workflow (pre-commit), not here.
       - name: Portable static analysis
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++'
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'backends'
         run: |
           python -m pip install --upgrade clang-tidy
           clang-tidy --version
@@ -146,6 +163,7 @@ jobs:
       - name: Linked versions
         run: ./build/convolver --version
       - name: Core-only preset without file or Python dependencies
+        if: matrix.part != 'backends'
         run: |
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -178,6 +196,7 @@ jobs:
       # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
       # which ships Accelerate, Release without sanitizers since CI-86).
       - name: Build and test the built-in PFFFT backend
+        if: matrix.part != 'fftw'
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -192,8 +211,10 @@ jobs:
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
           grep -Fq "FFT backend: PFFFT / $pffft_version, " <<<"$version"
       - name: Compare FFTW and PFFFT output
+        if: matrix.part != 'fftw'
         run: python tests/native/backend_equivalence.py build/convolver build-pffft/convolver
       - name: Build and test the dependency-free Ooura backend
+        if: matrix.part != 'fftw'
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -205,12 +226,19 @@ jobs:
             -LE 'repository|backend-independent'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
+        if: matrix.part != 'fftw'
         run: python tests/native/backend_equivalence.py build/convolver build-ooura/convolver
       # The analysis above covers the FFTW build; the built-in backends'
       # adapters are compiled only in their own builds.
       - name: Static analysis of the built-in FFT backends
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++'
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'fftw'
         run: |
+          # The same newest clang-tidy as the portable analysis, which the
+          # backends part does not run (CI-100).
+          if [ '${{ matrix.part }}' = backends ]; then
+            python -m pip install --upgrade clang-tidy
+            clang-tidy --version
+          fi
           run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
           run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
