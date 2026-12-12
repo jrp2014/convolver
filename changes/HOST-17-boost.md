@@ -21,6 +21,9 @@
 - Tests (HOST-17): when a load-timing phase has a callback over half its
   period, its reason also names the longest call: its place in the phase,
   its time and CPU time, and the callback a reset ran in. The first macOS
-  run found a reset at 64 frames taking 2.03 ms of a 1.33 ms period, on
-  the CPU, which the Linux machine does not reproduce. See
+  run found a reset at 64 frames taking 2.03 ms of a 1.33 ms period; the
+  second placed that slow call 163 callbacks after the reset, and the
+  runner's slow calls do not recur where Convolver's costliest callbacks
+  are (0.23 ms at 64 frames on Linux), so they are the virtual machine's.
+  See
   [load timing](../docs/develop/load-timing.md).

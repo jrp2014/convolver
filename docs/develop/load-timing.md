@@ -234,14 +234,26 @@ were on the CPU: the report did not call them mostly off it. While the
 full-history 30 s filter played, 0 to 2 of each phase's 189 or 376
 callbacks were late, the worst by 0.70 ms at 64 frames and, once, 8.17 ms
 at 128 frames. Every one of those was the thread waking late (the `sched.`
-column), not Convolver's work. The reset is not explained yet. On the
-Linux cloud machine the engine's reset took 0.05 ms, and the reset
-callback and the eight after it at most 0.12 ms, at full history, at 43
-points in its largest block, staggered or not. The lifecycle test's reset
-calls there took at most 0.27 ms. So a slow call's reason now also names
-the longest call: its place in the phase, its time and its CPU time, and
-in which callback the reset ran (HOST-17), for the next macOS run to
-place it.
+column), not Convolver's work. On the Linux cloud machine the engine's
+reset took 0.05 ms, and the reset callback and the eight after it at most
+0.12 ms, at full history, at 43 points in its largest block, staggered or
+not. So a slow call's reason now also names the longest call: its place in
+the phase, its time and its CPU time, and in which callback the reset ran
+(HOST-17). The second run (run 49026830709 at `cd108f5`) qualified and
+passed all 10 cases, three after a retry. Its slow calls were all on the
+CPU but in no fixed place. In the reset phase the reset ran in callback 1
+and the slow call was callback 164 (1.30 ms). At full history, calls took
+1.3 to 1.6 ms at 64 frames and 3.74 ms at 128. In the same job's
+ordinary timing, at 512 frames, a 30 s replacement's callback 28 of 33
+took 10.49 ms of a 10.67 ms period, and the retry passed. Convolver's own
+work does not explain these. The engine's costliest callback position,
+the least of three identical runs at each position (Release, FFTW, 30 s
+stereo, staggered), is 0.23 ms at 64 frames, 0.25 ms at 128 and 0.66 ms at
+512 on the Linux machine: 6 to 17% of the period, and the same on every
+run. A slow call that does not recur in the same place on a retry is the
+runner's: a virtual machine counts time its host takes the processor away
+as the thread's CPU time. Deadlines on real hardware still need a Mac
+that is not a virtual machine.
 
 ## The audio thread's scheduling
 

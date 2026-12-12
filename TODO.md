@@ -214,10 +214,12 @@ Media Foundation items are parked by owner decision instead.
   [the audio thread's scheduling](docs/develop/load-timing.md#the-audio-threads-scheduling)):
   the first manual macOS run (12 December 2026,
   [load timing](docs/develop/load-timing.md)) qualified and found a reset at
-  64 frames taking a callback over half its period twice, on the CPU, which
-  Linux does not reproduce: to be placed by the next run, then explained or
-  fixed (its late callbacks at full history were all late wakes). Also a
-  host's exported tail. **Done when** each is tested
+  64 frames taking a callback over half its period twice. The second run
+  placed it 163 callbacks after the reset, and like the runner's other slow
+  calls it does not recur where Convolver's costliest callbacks are (0.23
+  ms at 64 frames on Linux), so it is the virtual machine's. What remains is
+  a run on a Mac that is not a virtual machine (jrp's), and a host's
+  exported tail. **Done when** each is tested
   automatically or recorded from a host as
   [every report](docs/develop/host-testing.md#every-report) asks, with an
   item for each defect found.
