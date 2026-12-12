@@ -20,4 +20,12 @@
 ## For contributors
 
 - Tests (DIAG-33): `native.host_report` checks the cause in the box and
-  the four ways the names are told apart.
+  the ways the names are told apart. jrp checked it in GarageBand 10.4.15
+  on 12 December 2026
+  ([record](../docs/archive/reviews/2026-12-12-pr624-mac-checks.md)).
+
+## Done
+
+- [x] **DIAG-33 — Say in the red box why GarageBand refused a file in
+  Downloads.** 12 December 2026, PR #624
+  ([Convolver's window](../docs/use/plugin-window.md#what-the-window-shows)).

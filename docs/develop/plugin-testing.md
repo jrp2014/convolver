@@ -184,7 +184,7 @@ operation of a fixed or seeded one, it compares with the model:
   off and without the out-of-memory restores below, which the guard brings
   about, and says so; and the LV2 tests keep the plug-in's library loaded,
   since unloading and loading it again fails under that sanitizer there
-  (LV2-13; not yet run on a Mac). Linux CI's sanitizer builds check them.
+  (LV2-13). Linux CI's sanitizer builds check them.
 
 **Running out of memory.** As `native.host` does for `HostFilter` alone
 (`allocation_failures`), fixed sequences load filter B with the plug-in's
