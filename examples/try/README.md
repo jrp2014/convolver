@@ -40,9 +40,10 @@ so the bit depth makes the files smaller, not the projects:
 - **Small room, Concert hall, Cathedral and Reverse swell** are a stereo
   file per rate, with a different response on each side, and a `.cfg` that
   plays its left response on each channel of mono or multichannel audio.
-- **Reservoir** is a stereo file per rate and nothing else: at 30 s, a
-  project that saved a mono version as well would pass the plug-in's 64 MiB
-  limit for its saved state. It plays on stereo audio only.
+- **Reservoir** is a stereo file per rate and nothing else: at 30 s, its
+  four rates already take about 63 MiB of a project, for each instance
+  that plays it, and a mono version as well would pass the plug-in's
+  64 MiB limit. It plays on stereo audio only.
 - **Ping-pong** is a `.cfg` per rate for stereo, which mixes both inputs
   for the repeats and sends them alternately left (0.3 and 0.9 s) and right
   (0.6 and 1.2 s), and one for other audio, with every repeat on each

@@ -186,7 +186,8 @@ installer neither replaces nor removes those files. So after installing:
 
 ## Linux
 
-Linux has the ZIP archive only ([check the download](#check-the-download)
+Linux has the ZIP archive only, for x86-64 with glibc 2.35 or later
+(Ubuntu 22.04 or later) ([check the download](#check-the-download)
 if you wish). Extract it into a new folder and copy the
 bundles for your account:
 

@@ -314,6 +314,11 @@ given with `--raw-input`; its sample type is little-endian 32-bit float unless
 producer | convolver --filter room.cfg --input - --raw-input 48000 2 --output - --output-format raw-float | consumer
 ```
 
+On Windows, pipe audio in Command Prompt (`cmd`) or PowerShell 7.4 or
+later. Windows PowerShell 5.1, the one Windows includes, and earlier
+PowerShell 7 versions pass what one program writes to the next as text,
+which corrupts audio; use a file there instead.
+
 Headerless `.pcm` and `.raw` filters in a configuration are a separate
 choice, `--raw-filter-format`, with the same names; see
 [IR file formats](configuration.md#ir-file-formats).

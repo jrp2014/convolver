@@ -176,6 +176,16 @@ whole list, as saved by a newer version.
 
 ## When a filter does not fit
 
+**To make a filter that does not fit play** (Status reads Mismatch, or the
+window says why it refused the file), do one of these:
+
+- Set the project or host to the filter's sample rate, and give the track
+  the filter's channels.
+- Choose a filter made for the host's rate and the track's channels; make
+  one with your design program, since Convolver never resamples.
+- Choose a [configuration list](#configuration-lists) with a filter for
+  each rate you use, so the right one plays whatever the host's settings.
+
 A filter, chosen as a file or loaded as a preset, has one sample rate and
 fixed input and output channel counts. Each plug-in checks it against the
 host. Two filters fit more than their own counts: one with one input and

@@ -62,7 +62,9 @@ outputs gets a stereo one. Reservoir is stereo only, and no example plays
 at 176400 or 192000 Hz: there, as a first filter, its status reads
 Mismatch; while another filter plays, the window says why it cannot play
 the example and the other filter keeps playing. Use your own filter at
-those rates. The window names
+those rates. Like any filter, an example is saved inside the project:
+Reservoir, at 30 s for each of four rates, adds about 63 MiB to the
+project for each instance that plays it. The window names
 the list (`echo.txt`), and **Technical details** names the entry that plays.
 Choosing an example leaves **Recent Filters** as it was. The
 [example files](#example-files) include the same lists.

@@ -21,8 +21,9 @@ here even if you installed the
 plug-ins with an installer: the commands write their output files into
 the folder they run in.
 Open Terminal in that folder (on Windows, PowerShell, and use
-`.\bin\convolver.exe` in place of `./bin/convolver`) and check the tool
-runs:
+`.\bin\convolver.exe` in place of `./bin/convolver`; the tools need
+Microsoft's Visual C++ runtime, `vc_redist.x64.exe`, which the installer
+asks for and many computers already have) and check the tool runs:
 
 ```sh
 ./bin/convolver --version

@@ -30,9 +30,10 @@ says what is ready and what has not been checked yet, and
 Write down, while you remember them:
 
 - What you did, what you expected and what happened instead.
-- How the filter was loaded: **Choose File…**, a recent file or **Reload** in
-  Convolver's window (macOS and Windows), a preset from the host's preset
-  menu, or a reopened project.
+- How the filter was loaded: **Choose File…**, **Try an Example**, a
+  recent file, **Reload** or dropping a file on Convolver's window (macOS
+  and Windows), the host's file chooser (LV2), a preset from the host's
+  preset menu, or a reopened project.
 - Where the problem shows: in what you hear while playing, in an export or
   render, or after reopening the project.
 - The host and its version (for example REAPER 7.2), your system and its
