@@ -378,7 +378,10 @@ relevant to a convolver unless the product changes.
   program list (`IUnitInfo`, `IProgramListData`) over a filter bank's
   filters (EDGE-4, rank 1 since 12 December 2026), switched with the
   usual crossfade; a configuration list's entries still follow the format
-  and are not programs.
+  and are not programs. Named Filter Bank, over the Filter Slot parameter
+  (jrp, 12 December 2026;
+  [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#which-slot-plays-one-record),
+  step 3).
 - [ ] **VST3-5 — Progress for slow filter preparation.** `IProgress` or a
   worker. **Worth doing when** the load-timing tests, run with 60 s or large
   96 kHz multichannel filters, show `setState` holding a host's thread over
@@ -509,10 +512,17 @@ only after the plan's
 and the owner's decision its row names, and keeps its
 [non-negotiables](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#non-negotiables).
 
-- [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
-  and the library report each path's magnitude, phase, group delay and
-  decay, checked independently, and the macOS window plots them and the
-  routing (jrp, 12 December 2026). Effort M.
+- [ ] **EDGE-2 — Show what a filter does.** Steps 5 to 7 of the
+  [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-filter-display).
+  **Done when** `--inspect --response` reports each
+  input-to-output pair's impulse response, magnitude, phase, group delay,
+  decay, decay times and routing, with text and JSON output checked
+  against independent double-precision calculations; the macOS and
+  Windows plug-in windows present the same information graphically and
+  accessibly, including comparisons between filters; individual
+  contributing paths remain identifiable where the source information is
+  available (jrp, 12 December 2026). The installed library API is
+  considered separately after API-1. Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -521,14 +531,14 @@ and the owner's decision its row names, and keeps its
   keeps the crossover), each with its own sample-rate variants, kept
   separate from configuration lists, which follow the format. Comparing
   two filters is a bank of two, including the previous version when
-  Auto-Reload replaces a file. Suggested: prepare a filter that is not
-  playing only when it is chosen or compared, so everyday memory stays as
-  it is (a 30 s true-stereo filter took 76 MiB playing and 165 MiB while
-  being replaced). **Done when** a bank's filters are held and switched
-  from the window, host automation and the host's program selection with
-  the crossfade, optionally at matched loudness, within the saved-state
-  limit together; needs jrp's decision on state, how a bank is written,
-  the switching IDs and the loudness measure. Effort M to L.
+  Auto-Reload replaces a file
+  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#filter-banks),
+  steps 1 to 3, with jrp's decisions of 12 December 2026). **Done when** a
+  bank's filters are held and switched from the window, host automation
+  and the host's program selection with the crossfade, optionally at
+  matched loudness (attenuation only), within the saved-state limit
+  together, a host switch landing the same in every render and a project
+  reopening as it sounded when saved. Effort M to L.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
@@ -609,8 +619,10 @@ and the owner's decision its row names, and keeps its
   each change is smoothed, leaves the crossover's filtering in place (solo
   mutes the others and never bypasses the filter), costs no allocation or
   lock on the audio thread and keeps today's failure behaviour, tested
-  against an independent computation; needs jrp's decision on saving and
-  parameter IDs. Effort M.
+  against an independent computation
+  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel),
+  step 4; saved with the bank, host automation deferred, jrp,
+  12 December 2026). Effort M.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
   Rank 6 ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#16-control-from-other-applications)):
   a documented local interface for the standalone engine, usable from
@@ -635,7 +647,10 @@ and the owner's decision its row names, and keeps its
   that it cannot see the host or the device; complements PERF-2's planned
   indication beside the Latency menu. **Done when** the figures match an
   external timing within a stated margin and measuring them neither
-  allocates nor locks; needs jrp's decision on where it shows. Effort S to M.
+  allocates nor locks
+  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#processing-time),
+  step 8: a Processing time line of figures, no gauge, jrp,
+  12 December 2026). Effort S to M.
 - [ ] **EDGE-24 — Volume-dependent correction.** Beside the ranks
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#19-volume-dependent-correction)):
   loudness filters for quiet listening, chosen first as filter banks

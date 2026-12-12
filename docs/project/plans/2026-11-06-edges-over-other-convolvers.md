@@ -615,10 +615,12 @@ each path, as data from `--inspect` (S) and as a plot in the window (M).
 Room-correction users check filters in REW; reverb users expect to see the
 decay.
 
-**jrp decides first.** The window's layout (an addition to the editor
-plan). On 12 December 2026 jrp asked for a graphical area with selectable
-views (impulse, frequency, phase and group delay, decay, and routing),
-useful before anyone presses Play; its design is sketched separately.
+**Design.** On 12 December 2026 jrp asked for a graphical area with
+selectable views (impulse, frequency, phase and group delay, decay, and
+routing), useful before anyone presses Play. Its
+[design](2026-12-12-filter-banks-outputs-and-display.md#the-filter-display), with jrp's
+decisions of the same day (the mock-up as the visual baseline, and the
+acceptance in TODO's EDGE-2), is steps 5 to 7 of that plan.
 
 ### 9. Compare two filters, level-matched
 
@@ -646,7 +648,9 @@ matching. Convolver replaces one filter with another.
 keep the previous version for a while so it can be compared with the
 revised one: A the previous filter, B the new one, optional level
 matching, an overlay of the difference (EDGE-2), an optional blind
-comparison, then keep A or B. Its design is sketched separately.
+comparison, then keep A or B. The
+[design](2026-12-12-filter-banks-outputs-and-display.md#filter-banks) covers banks and
+this comparison in steps 1 to 3.
 
 **Evidence.** BruteFIR users have asked about, and scripted, switching
 preloaded filter banks by remote control since 2011, and one installation
@@ -654,10 +658,13 @@ of 2019 kept
 several room corrections and two loudness filters for quiet listening
 ([what BruteFIR's users show](#what-brutefirs-users-show)).
 
-**jrp decides first.** The saved state (every filter of a bank must fit
-the saved-state limit together), how a bank is written (CFG-4), the
-parameter or program IDs that switch it, and the loudness measure used for
-matching.
+**jrp decided (12 December 2026).** Eight slots in a new saved-state
+version within the limit together; host switching only for banks prepared
+inside the load, so a render never switches late; the Filter Slot
+parameter, Filter Bank program list and `filter_slot` port; matching by
+EDGE-14's measure to the quietest filter, attenuation only
+([jrp's decisions](2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)). How a
+bank is written in a configuration file (CFG-4) is still open.
 
 ### 10. Publish the evidence
 
@@ -748,8 +755,11 @@ never bypasses the filter), and failure behaves as it does now.
 **Gap.** Trim, delay and polarity are set only in the `.cfg`; a delay
 change needs a new filter preparation.
 
-**jrp decides first.** Whether the settings are saved with the project and
-how they are exposed to the host (parameter IDs), and the delay's range.
+**jrp decided (12 December 2026).** Saved with the project, beside the
+filter bank; host automation deferred; Trim −24 to +12 dB, Delay 0 to
+50 ms in whole samples; mute over solo; settings never applied to another
+speaker layout. The [design](2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)
+is step 4 of that plan.
 
 ### 16. Control from other applications
 
@@ -802,8 +812,12 @@ which would estimate the cost of each Latency before it is chosen.
 
 **Gap.** The callback measurements exist only in developer benchmarks.
 
-**jrp decides first.** Where it is shown and whether it is on by default;
-the timing itself must not allocate or lock on the audio thread.
+**jrp decided (12 December 2026).** A **Processing time** line under
+Technical details, figures only (callback budget, average, maximum,
+overruns), with no gauge or coloured indicator; the timing must not
+allocate or lock on the audio thread. The
+[design](2026-12-12-filter-banks-outputs-and-display.md#processing-time) is step 8 of
+that plan.
 
 ### 19. Volume-dependent correction
 

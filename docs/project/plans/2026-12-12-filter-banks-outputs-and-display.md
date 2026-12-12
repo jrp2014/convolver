@@ -14,16 +14,16 @@ the repository:
   well, "not cyberpunk candy for kids";
 - his study of BruteFIR's users, which ranks first **selectable filter
   banks with level-matched comparison** (EDGE-4 with VST3-2), second
-  **individual output mute, solo, trim and delay** (new, building on
+  **individual output mute, solo, trim and delay** (EDGE-20, building on
   PLUG-10's meters), third the display (EDGE-2), and adds a
-  **processing-time display** (new) further down. That study replaces the
+  **processing-time display** (EDGE-23) further down. That study replaces the
   narrower A/B design of this plan's first draft: the comparison of a
   reloaded filter with its previous version is now one use of a bank.
 
-The design is against `main` at `e131528` (1.3.2), with pull
-requests #633, #634 and #637 (window keyboard access, background file checks, and
-catching edits that keep a file's size and time) and #639 (jrp's new order
-and positioning) still open.
+The design is against `main` at `84b20c5` (1.3.3), which has jrp's new
+order and the new items (pull request #639), with pull requests #633, #634
+and #637 (window keyboard access, background file checks, and catching
+edits that keep a file's size and time) still open.
 
 **In short:**
 
@@ -90,9 +90,9 @@ Contents: [the gate](#the-gate) · [filter banks](#filter-banks) ·
 
 Every EDGE item passes the edges plan's
 [gate](2026-11-06-edges-over-other-convolvers.md#before-an-item-starts)
-before it starts; the new items need the same.
+before it starts.
 
-| Gate | Filter banks (EDGE-4, VST3-2) | Outputs panel | Display (EDGE-2) |
+| Gate | Filter banks (EDGE-4, VST3-2) | Outputs panel (EDGE-20) | Display (EDGE-2) |
 | --- | --- | --- | --- |
 | A reproducible Convolver limitation | An instance holds one filter or one list; Auto-Reload discards the version it replaces; checked on `main` | Output gain, delay, polarity and mute exist only in a `.cfg`, so each change is an edit and a reload; checked on `main` | The window and `--inspect` give rate, channels, length and peak, never the response |
 | An affected intended workflow | Room correction switched from the listening chair (BruteFIR users since 2011, in jrp's study); designing a filter with Auto-Reload on | Aligning and measuring a crossover's drivers (BruteFIR users, 2025) | Checking a correction or a reverb before playing it |
@@ -935,16 +935,16 @@ and covers the macOS and Windows windows unless it says otherwise.
 | 1. Banks in the window (EDGE-4) | Slots with stable letters and names, CNVS 7 (bank and neutral output settings, written only when used), re-prepared switching through the new request kind, Before and Now on Auto-Reload with the pause and Keep, the bank bar, `convolver-preset` banks, the present controls restyled to step 0 | None: a switch is an ordinary replacement | M | `native.journeys` (add, remove keeping letters, switch, refuse unsuited, Before kept, paused and ended, Keep A not reloading, same-filter restore), state round trips (saving during a comparison reopens the selected version; earlier versions written while unused) and the 64 MiB refusal, a render test of a switch (crossfade, no gap), `native.window_model` |
 | 2. Level matching and blind (EDGE-4, the EDGE-14 measure) | `convolver_analysis` with the double-precision transform and loudness; the per-filter offset, attenuation only | A fixed gain per filter, bit-identical while unset | S–M | Oracle tests with the worst error reported; loudness against the oracle; matched slots within 0.1 dB of the quietest and never raised; silent slots left out; Clip-safe peaks still within full scale; blind hides names in the window and Status and restores the settings after |
 | 3. Host switching (EDGE-4, VST3-2) | Prepared slots in `HostProcessor` with their figures, the size rule's constants fixed by measurement, the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port, the identities registered | Prepared engines chosen by index and reset on the audio thread | M–L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; rapid switching and a switch during a switch; filters of long delay; refused selections keep playing and recall correctly; `engine_tests.cpp`'s allocation check; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
-| 4. Outputs panel (new item) | The output stage, its saved settings and layout check, peaks with trim, the compact table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; Clip-safe with positive trim |
+| 4. Outputs panel (EDGE-20) | The output stage, its saved settings and layout check, peaks with trim, the compact table in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; Clip-safe with positive trim |
 | 5. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
 | 6. The display on macOS (EDGE-2) | Disclosure with the height rule, five views, paths, cursor, Audio Graph, Copy Data, the overlay, remembered preferences | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 7. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
-| 8. Processing time (new item) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
+| 8. Processing time (EDGE-23) | The timing atomics and the Technical details line | Two clock reads a callback | S | Counts and resets in `native.host_report`; the line's wording |
 
 The window steps wait for pull requests #633, #634 and #637, which change
 the same files. jrp's other ranked items stay separate designs: the
 filter's own delay and alignment (EDGE-13, EDGE-9), runtime control from
-other applications, and combining filters offline.
+other applications (EDGE-21), and combining filters offline (EDGE-22).
 
 ## Deferred
 
@@ -954,10 +954,10 @@ other applications, and combining filters offline.
 - **Hearing the difference** between two slots. Needs both running.
 - **ABX with a score**, and saving blind results (jrp, 12 December 2026).
 - **Volume-dependent correction** chosen automatically by playback level
-  (jrp's study): a plug-in cannot tell the listening level from its input.
+  (EDGE-24): a plug-in cannot tell the listening level from its input.
   A bank of loudness-compensation filters switched by the user, or by host
   automation tied to the volume control, covers it first.
-- **Runtime control from other applications** (jrp's rank 6): a documented
+- **Runtime control from other applications** (EDGE-21): a documented
   control interface for the command-line engine, a separate design.
 - **Fractional output delays** (EDGE-9), and the filter's own delay
   (EDGE-13).
@@ -1067,6 +1067,5 @@ visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the name of
 `convolver-preset`'s bank option (step 1), and the constants of the size
-rule, which step 3 fixes by measurement and reports to jrp. TODO's EDGE-2
-and EDGE-4 lines take this plan's link and EDGE-2's new wording once pull
-request #639, which renames EDGE-4, is merged.
+rule, which step 3 fixes by measurement and reports to jrp. TODO's EDGE-2,
+EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.
