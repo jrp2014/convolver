@@ -19,6 +19,7 @@ Convolver applies that response continuously to every input sample.
 | Write a filter configuration | [Configuration files](use/configuration.md) |
 | Use a configuration from Roon, JRiver, Audiolense or the old Windows Convolver | [Other programs](use/other-programs.md) |
 | Try a reverb without one of my own | [Free impulse responses to try](use/free-impulse-responses.md) |
+| Share filters I made or recorded with other people | [Publish filters for Convolver](use/publish-filters.md) |
 | Fix a filter that does not load or play | [Troubleshooting](use/troubleshooting.md) |
 | Report a problem or give feedback | [Report a problem](use/report-a-problem.md) |
 | Filter the audio of a video with FFmpeg | [FFmpeg pipe example](use/command-line.md#with-ffmpeg); a built-in filter was [planned](project/plans/2026-10-21-ffmpeg-filter.md) and is parked |
@@ -60,6 +61,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [System-wide filtering with PipeWire](use/pipewire.md) | How-to | The LV2 plug-in in PipeWire's `filter-chain` on Linux: the PipeWire version it needs, the configuration, a filter per rate, what it adds over PipeWire's own convolver |
 | [Other programs](use/other-programs.md) | How-to | Path portability, what other programs read, configurations from the old Windows Convolver |
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
+| [Publish filters for Convolver](use/publish-filters.md) | How-to | Packaging a filter collection for other people: a list for every rate, ASCII relative paths, the size limit, `--validate` with `portable-paths`, presets per rate, a `--compare` check for users |
 | [Troubleshooting](use/troubleshooting.md) | How-to | Symptoms, causes and fixes for plug-ins, configurations and tools |
 | [Report a problem](use/report-a-problem.md) | How-to | What to collect on macOS, Windows and Linux, and the GitHub issue forms for problems and feedback |
 | [Command-line reference](use/command-line.md) | Reference | Rendering with `convolver`: gain, output safety, input files, streams and FFmpeg, limits, and the map of the command-line pages |
