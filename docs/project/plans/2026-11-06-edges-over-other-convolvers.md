@@ -3,13 +3,26 @@
 
 For jrp and contributors deciding which improvements to convolution reverb and
 room correction to pursue. The product comparison began on 6 November 2026
-at `f6895f3`. The [backlog](../../../TODO.md#edges-over-other-convolvers)
+at `f6895f3`; jrp repositioned the product and re-ranked the edges on
+12 December 2026 at `d4eeb4e`, as [by task](#by-task-what-convolver-offers-and-what-comes-next)
+and the [ranked edges](#ranked-edges-to-build) record. The [backlog](../../../TODO.md#edges-over-other-convolvers)
 tracks open work and the [decisions](../decisions.md#direction) record the
 order jrp chose. The [user reports](#limitations-users-cite) were revisited
 on 29 November at `4656486b`.
 
 **In short:**
 
+- **Positioning (jrp, 12 December 2026).** Convolver is the open
+  reference player for impulse responses: "Your impulse response. Exactly
+  as intended." Nearly every feature it could advertise exists in some
+  other product (zero added latency, true stereo, long filters, free
+  source, filters embedded in the project, choosing a filter by sample
+  rate); its advantage is having them together and being able to show
+  that they work. The README leads with "Play the filter you intended" and
+  four demonstrations: lose the original files, change the design live,
+  play a 30-second reverb, build a six-output crossover. The
+  [by task](#by-task-what-convolver-offers-and-what-comes-next) section
+  says what each kind of user gets now and next.
 - **Which plug-ins.** Most of the recommended reverb plug-ins are
   algorithmic (13 of the 15 in LANDR's 2026 list); they use no impulse
   response, so Convolver cannot meet them on their own ground. This plan
@@ -42,19 +55,16 @@ on 29 November at `4656486b`.
   once an item passes the [gate](#before-an-item-starts): a reproducible
   Convolver limitation, an affected intended workflow and a measurable
   acceptance criterion.
-- **The ranked edges to build** (each tracked in TODO). First
-  those that answer a complaint: a filter for every sample rate in one
-  plug-in state, with opt-in resampling (EDGE-1, IO-2); savings in today's
-  engine, measured first (PERF-3, EDGE-11); long reverbs at low CPU with
-  lower and finer latency (PERF-2, with EDGE-10); true-stereo and other file
-  layouts without a `.cfg` (EDGE-3, done 25 November 2026); and an opt-in report of a filter's own
-  delay, which answers the lip-sync complaint in part (EDGE-13). Then edges
-  nobody was found citing: filters larger than the saved-state limit that
-  Convolver itself sets (EDGE-12), and the easy room-correction wins,
-  delays finer than a sample (EDGE-9), showing a filter's response (EDGE-2),
-  level-matched comparison (EDGE-4) and published evidence (EDGE-5). Then
-  the reverb features: pre-delay, start, length and fades (EDGE-6), decay
-  and damping (EDGE-7) and layouts beyond 8 channels (EDGE-8).
+- **The ranked edges to build** (each tracked in TODO; jrp's order of
+  12 December 2026). Show what a filter does (EDGE-2); compare two
+  filters, level-matched (EDGE-4, EDGE-14); publish reproducible
+  comparisons (EDGE-5, HOST-17); import IR collections without writing a
+  configuration (EDGE-19); longer filters at low cost (EDGE-11, EDGE-12);
+  a filter's own delay and delays finer than a sample (EDGE-13, EDGE-9);
+  simple reverb editing (EDGE-6). Decay shaping and what follows it
+  (EDGE-7, EDGE-8) are deferred. EDGE-1 (a filter for every sample rate)
+  and EDGE-3 (true-stereo and other file layouts without a `.cfg`) are
+  done. Every item still passes the [gate](#before-an-item-starts) first.
 - **What every edge keeps.** The rules in [non-negotiables](#non-negotiables)
   apply to each item: the oracle tests, no allocation or locks on the audio
   thread, failing safe, clear diagnostics, each platform's guidelines, `.cfg`
@@ -67,7 +77,8 @@ on 29 November at `4656486b`.
   chosen: the ranked order stays in the absence of better evidence
   ([decision 8](#decisions-for-jrp)).
 
-Contents: [the products compared](#the-products-compared) ·
+Contents: [by task](#by-task-what-convolver-offers-and-what-comes-next) ·
+[the products compared](#the-products-compared) ·
 [edges Convolver already has](#edges-convolver-already-has) ·
 [limitations users cite](#limitations-users-cite) ·
 [before an item starts](#before-an-item-starts) ·
@@ -78,6 +89,55 @@ Contents: [the products compared](#the-products-compared) ·
 [the identity these edges build](#the-identity-these-edges-build) ·
 [not pursued](#not-pursued) · [non-negotiables](#non-negotiables) ·
 [decisions for jrp](#decisions-for-jrp) · [sources](#sources)
+
+## By task: what Convolver offers and what comes next
+
+jrp's positioning of 12 December 2026, by the job a user brings. "Now" is
+what `main` does at `d4eeb4e`, with the page that shows it; "next" names
+the ranked items that would improve that job. The public statement is the
+README's opening, its [four demonstrations](../../../README.md#four-demonstrations)
+and [what sets it apart](../../../README.md#what-sets-it-apart).
+
+| Task | Now | Next |
+| --- | --- | --- |
+| Room correction | Plays the IR file or `.cfg` a design program wrote, with no added latency by default, and a [configuration list](../../use/plugin-filters.md#configuration-lists) with a filter for each sample rate; Gain mode Clip-safe for a filter that boosts | See the response (EDGE-2); compare two filters at matched level (EDGE-4, EDGE-14); report the filter's own delay (EDGE-13) |
+| Loudspeaker crossovers | One `.cfg` of up to 8 inputs and outputs, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13) |
+| Convolution reverb | Mono, stereo and four-channel true-stereo IR files without a `.cfg`; a 30 s stereo reverb took 0.9% of a core on the maintainer's M5 Max at Latency 0 ([measured load](../../../README.md#measured-load)); VST3 and the Audio Unit report the tail, so an export keeps it | Import IR collections without writing a configuration (EDGE-19); pre-delay, start, length and fades (EDGE-6); decay shaping deferred (EDGE-7) |
+| Designing filters | Auto-Reload While Window Is Open plays a design program's saved change within a second or two; the project saves the version that played; `--compare` checks a host's render ([Convolver's window](../../use/plugin-window.md#what-the-window-shows)) | Keep the previous version when a file is reloaded and compare the two (EDGE-4); see the difference (EDGE-2) |
+| Moving projects | A project keeps the whole filter, and a whole list, and plays without the original files; 64 MiB at most ([size limit](../../use/plugin-filters.md#when-a-filter-does-not-fit)) | Filters larger than the limit (EDGE-12) |
+| Publishing IRs | A collection packaged as a list, checked with `--validate --profile portable-paths`, with presets and a `--compare` check for users ([publish filters](../../use/publish-filters.md)) | Building the list from a folder, and exporting a portable preset, in the window (EDGE-19) |
+| Checking the result | Output tested against an independent double-precision convolution; renders of released presets kept and reproduced ([upgrade tests](../../../tests/upgrade/README.md)) | Publish reproducible comparisons and host evidence (EDGE-5, HOST-17) |
+
+jrp's review of 12 December 2026 compared ten products from their own
+pages that day: Altiverb 8, Reverberate 3, Pro-R 2, VintageVerb, Ableton's
+Hybrid Reverb, Convology XT, SIR3, Hang Loose Convolver, mcfx_convolver and
+Roon's convolution. Its lessons for Convolver: a reverb library's
+recordings are much of its value, and sound design would need substantial
+development (both [not pursued](#not-pursued)); loading unfamiliar IR
+collections should be effortless (EDGE-19); users expect sample-rate
+management to look after itself (EDGE-1, done; IO-2's conversion is jrp's
+decision); and level-matched switching between filters already exists in
+room-correction convolvers (EDGE-4).
+
+### Practical comparisons at 0.22.87
+
+jrp's summary, on 12 December 2026, of earlier Mac comparisons with
+Convolver 0.22.87 (around 29 November 2026): REAPER's bundled ReaVerb,
+with [`compare_reaverb.py`](../../develop/host-testing.md#compare-the-published-plug-in-with-reaverb),
+and mcfx_convolver. The results stay on his Mac, not in the repository,
+and were not repeated with a later version.
+
+| Task | Finding |
+| --- | --- |
+| Ordinary stereo convolution | ReaVerb and Convolver both reproduced the reference accurately |
+| Live monitoring | Both added zero samples in the cases tested |
+| Editing a reverb tail | ReaVerb was more convenient (EDGE-6) |
+| Revising a six-output crossover | Convolver's single configuration was much simpler than the six-instance ReaVerb arrangement tested |
+| Moving projects | Convolver embedded its filter; ReaVerb worked when its external files were collected with the project |
+| Multichannel | mcfx also handled the crossover and recalled it from the project; Convolver accepted the existing `.cfg` directly |
+
+The discipline jrp drew from them: when someone already has a good
+reverb, give them a concrete reason to install Convolver beside it.
 
 ## The products compared
 
@@ -207,37 +267,37 @@ roadmap from turning into another long round of speculative hardening.
 
 ## Ranked edges to build
 
-Ranked by jrp's priorities. First the edges that answer a limitation users
-cite ([above](#limitations-users-cite)) (ranks 1 to 5); then edges nobody
-was found citing: the saved-state limit Convolver itself sets on long
-reverbs (rank 6) and the easy room-correction wins (ranks 7 to 10); then
-the reverb features (ranks 11 to 13). Within each group, by value to users,
-how clearly the gap shows and effort. The rank is an order of work once an
-item passes the [gate](#before-an-item-starts), not a promise to build it.
-Effort: **S** about a pull request, **M** a few, **L** a design and several.
-Each item starts with the owner's decision its row names
-([decisions for jrp](#decisions-for-jrp)); the hold on optional features
-until REL-3 ended with the freeze on 10 November
-([decision](../decisions.md#releases)), and platform- and chip-level
-micro-optimisation waits for the walkthroughs (jrp, 7 November 2026). Each
-row links to its section, which holds the gap, the approach and jrp's
-question; TODO holds the acceptance criteria.
+**Order since 12 December 2026** (jrp, [decision](../decisions.md#direction)),
+from his positioning review ([by task](#by-task-what-convolver-offers-and-what-comes-next)):
+first what makes Convolver the most useful place to play, understand and
+compare an impulse response, then what removes friction for ordinary
+users, then the engineering specialities. It replaces the order of
+7 November 2026, which put the limitations users cite first; EDGE-1 and
+EDGE-3 from that order are done. The rank is an order of work once an item
+passes the [gate](#before-an-item-starts), not a promise to build it, and
+each item starts with the owner's decision its section names
+([decisions for jrp](#decisions-for-jrp)). Effort: **S** about a pull
+request, **M** a few, **L** a design and several. The sections below keep
+their numbers from the earlier order so that links to them still work;
+each holds the gap, the approach and jrp's question, and TODO holds the
+acceptance criteria.
 
-| Rank | Edge | Answers a complaint | Effort | TODO |
+| Rank | Edge | Why (jrp) | Effort | TODO |
 | --- | --- | --- | --- | --- |
-| 1 | [A filter for every sample rate](#1-a-filter-for-every-sample-rate) | Yes | M | EDGE-1 (done), IO-2 |
-| 2 | [Savings in today's engine](#2-savings-in-todays-engine) | Yes | S–M each | PERF-3, EDGE-11 |
-| 3 | [Long reverbs at low CPU and latency](#3-long-reverbs-at-low-cpu-and-latency) | Yes | L | PERF-2, EDGE-10 |
-| 4 | [Reverb file layouts without a `.cfg`](#4-reverb-file-layouts-without-a-cfg) | Yes | S–M | EDGE-3 (done) |
-| 5 | [Report a filter's own delay](#5-report-a-filters-own-delay) | In part | S–M | EDGE-13 |
-| 6 | [Filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) | No | M | EDGE-12 |
-| 7 | [Delays finer than a sample](#7-delays-finer-than-a-sample) | No | S–M | EDGE-9 |
-| 8 | [Show what a filter does](#8-show-what-a-filter-does) | No | M | EDGE-2 |
-| 9 | [Compare two filters, level-matched](#9-compare-two-filters-level-matched) | No | M | EDGE-4 |
-| 10 | [Publish the evidence](#10-publish-the-evidence) | No | S–M | EDGE-5 |
-| 11 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | No | M | EDGE-6 |
-| 12 | [Decay and damping](#12-decay-and-damping) | No | L | EDGE-7 |
-| 13 | [Layouts beyond 8 channels](#13-layouts-beyond-8-channels) | No | M–L | EDGE-8 |
+| 1 | [Show what a filter does](#8-show-what-a-filter-does) | Makes Convolver immediately useful for analysing a filter, before anyone presses Play | M | EDGE-2 |
+| 2 | [Compare two filters, level-matched](#9-compare-two-filters-level-matched), with [matched loudness](#automatic-gain) | Makes it easier to choose and improve filters | M; S–M | EDGE-4, EDGE-14 |
+| 3 | [Publish the evidence](#10-publish-the-evidence), reproducibly | Turns technical claims into something users can verify | S–M | EDGE-5, HOST-17 |
+| 4 | [Import IR collections](#14-import-ir-collections) | Removes friction for musicians and correction users | M–L | EDGE-19 |
+| 5 | [Savings in today's engine](#2-savings-in-todays-engine) and [filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) | Builds on long filters, an existing strength | S–M each; M | EDGE-11, EDGE-12 |
+| 6 | [A filter's own delay](#5-report-a-filters-own-delay) and [delays finer than a sample](#7-delays-finer-than-a-sample) | Strengthens crossovers and correction | S–M each | EDGE-13, EDGE-9 |
+| 7 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Everyday reverb conveniences without changing the product's identity | M | EDGE-6 |
+| Deferred | [Decay and damping](#12-decay-and-damping), [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Elaborate decay shaping and modulation are well served by specialist reverbs | L; M–L | EDGE-7, EDGE-8 |
+
+Not re-ranked: EDGE-10 is still tried only when a workload falls short,
+beside EDGE-11 ([long reverbs](#3-long-reverbs-at-low-cpu-and-latency)
+holds PERF-2's part), EDGE-15 waits for jrp's decision, and IO-2's
+conversion for a rate no filter was made for is still his decision to make
+([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
 
 Two edges already have open items and need no new one: a window that a
 screen reader can use (VoiceOver, in VST3-11 and AU-6), which most
@@ -495,7 +555,9 @@ Room-correction users check filters in REW; reverb users expect to see the
 decay.
 
 **jrp decides first.** The window's layout (an addition to the editor
-plan).
+plan). On 12 December 2026 jrp asked for a graphical area with selectable
+views (impulse, frequency, phase and group delay, decay, and routing),
+useful before anyone presses Play; its design is sketched separately.
 
 ### 9. Compare two filters, level-matched
 
@@ -507,6 +569,12 @@ filter took 76 MiB playing and 165 MiB while being replaced
 
 **Gap.** Hang Loose Convolver switches filter sets in real time, with level
 matching. Convolver replaces one filter with another.
+
+**jrp's addition (12 December 2026).** When Auto-Reload replaces a file,
+keep the previous version for a while so it can be compared with the
+revised one: A the previous filter, B the new one, optional level
+matching, an overlay of the difference (EDGE-2), an optional blind
+comparison, then keep A or B. Its design is sketched separately.
 
 **jrp decides first.** The saved state (two filters together must fit the
 saved-state limit), and the loudness measure used for matching.
@@ -555,6 +623,32 @@ XL reaches 9.1.6 and X-MCFX 128 × 128.
 **jrp decides first.** Which layouts; existing identities and saved
 sessions are preserved, with additional identities only where a separate
 variant requires them (such as further fixed-layout LV2 variants).
+
+### 14. Import IR collections
+
+Added by jrp on 12 December 2026, rank 4.
+
+**Approach.** Someone should be able to play a sophisticated collection
+without learning the configuration language, while specialists keep all
+of it. jrp's list to investigate: dropping a pair of true-stereo WAV files
+(left and right halves) on the window; dropping a folder holding several
+rates and being offered a configuration list built from it; showing which
+rates the collection has, which are missing and which entry plays;
+recognising common channel arrangements, asking where one is ambiguous;
+an optional offline conversion of a reverb at an unsuitable rate (IO-2's
+conversion, his decision); and exporting a complete portable preset for
+another Convolver user.
+
+**Gap.** Convolver plays a stereo, mono or four-channel true-stereo file
+directly (EDGE-3), and a list chosen in the window follows the host's rate
+(EDGE-1), but a collection split into several files, or a folder of rates,
+needs a `.cfg` or list written by hand; the
+[publishers' guide](../../use/publish-filters.md) is today's answer for
+people who share filters.
+
+**jrp decides first.** Which of these to build, what the window writes
+(a list file beside the IRs, or only the saved state), and whether
+conversion is offered at all.
 
 ## Automatic gain
 
@@ -740,9 +834,9 @@ warns against becoming a smaller Altiverb, with bundled libraries,
 modulation and deep reshaping of reverbs, where Audio Ease, LiquidSonics
 and Valhalla lead and Convolver has no structural advantage; that agrees
 with what this plan does [not pursue](#not-pursued). This section keeps the
-traits, each checked against `main` at `62bd9d3` (0.22.19). It does not
-change the [ranked order](#ranked-edges-to-build), which stays in the
-absence of better evidence ([decision 8](#decisions-for-jrp)). The
+traits, each checked against `main` at `62bd9d3` (0.22.19). It did not
+change the ranked order then; jrp's [order of 12 December 2026](#ranked-edges-to-build)
+adopts much of what it proposes ([decision 8](#decisions-for-jrp)). The
 public statement of the traits Convolver has is the README's
 [what sets it apart](../../../README.md#what-sets-it-apart).
 
@@ -759,7 +853,7 @@ with no copy protection. Four more:
 | Native windows without a GUI framework | AppKit on macOS (VST3 and the Audio Unit) and Windows' own controls (VST3); the controls carry names for VoiceOver and UI Automation, which CI checks on Windows, but nobody has tried a screen reader with either window yet, and on Linux the host shows its own controls | [Convolver's window](../../use/plugin-window.md) |
 | Renders that cannot outrun the convolution | The convolution runs on the thread that calls it, with the large blocks' work spread over the callbacks in between and no worker thread, so a faster-than-real-time bounce gets every sample. Apart from the convolution, the Estimated gain figure is found on a thread of its own (the settings say when a render waits for it), and the Audio Unit prepares a new Latency on one | [Latency and tail](../../use/plugin-settings.md#latency-and-tail), [settings](../../use/plugin-settings.md#settings) |
 | One filter in every format | The three plug-in formats save the same bytes for a filter, so it sounds the same in each; the plug-ins and the command-line tool read the same `.cfg` and IR files; Equalizer APO gets an export made from the same files, not a shared format | [Plug-in presets](../../use/presets.md), [Equalizer APO export](../../use/equalizer-apo.md) |
-| Live work on a filter | While the window is open, Reload When the File Changes plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugin-window.md) |
+| Live work on a filter | While the window is open, Auto-Reload While Window Is Open plays a saved change to the file within a few seconds, crossfading as any new filter does, so a filter written by REW, Audiolense, Octave or Python can be heard in the host as it changes | [Convolver's window](../../use/plugin-window.md) |
 
 The analysis also calls the window instant to open and the plug-ins tiny.
 Neither has been measured, so neither is claimed.
@@ -827,9 +921,10 @@ for them.
 
 This differs from the [ranked order](#ranked-edges-to-build): it puts
 EDGE-14, EDGE-5, EDGE-2 and EDGE-4 ahead of EDGE-13, EDGE-12 and EDGE-9,
-which it does not name, and puts the EDGE-10 experiment last. It is
-recorded, not adopted: the ranked order stands in the absence of better
-evidence ([decision 8](#decisions-for-jrp)).
+which it does not name, and puts the EDGE-10 experiment last. It was
+recorded, not adopted, on 29 November 2026; jrp's order of 12 December
+2026 now puts EDGE-2, EDGE-4, EDGE-14 and EDGE-5 first, as it proposed
+([decision 8](#decisions-for-jrp)).
 
 ## Not pursued
 
@@ -925,6 +1020,10 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
    first what serves both, the "never silently wrong" items. The decisions
    so far lean towards room correction: easy wins over the room-correction
    convolvers first (6 November 2026) and EDGE-1 first (23 November 2026).
+   Answered again on 12 December 2026: jrp chose to bridge both, as the
+   open reference player for impulse responses, and re-ranked the edges
+   with seeing and comparing filters first
+   ([ranked edges](#ranked-edges-to-build)).
 
 ## Sources
 
@@ -936,6 +1035,13 @@ page's history in git keeps the addresses.
   7 November 2026: Windows since 8.2.3, 7 April 2025), a Sound On Sound
   news item and the Altiverb 8 manual
 - Reverberate 3: the LiquidSonics product page
+- jrp's positioning review, 12 December 2026: the vendors' own pages for
+  Altiverb 8, Reverberate 3, FabFilter Pro-R 2 (IR import help), Valhalla
+  VintageVerb (Valhalla's blog on its modes and algorithms, 21 October
+  2022), Ableton Hybrid Reverb, Wave Arts Convology XT, SIR3 (its manual),
+  Accurate Sound's Hang Loose Convolver, kronihias/mcfx on GitHub and
+  Roon's DSP engine help on convolution; and a REAPER user's question on
+  r/Reaper about moving projects with impulse responses between machines
 - Popularity and prices: LANDR, "the 15 best reverb plugins in 2026"
 - Space Designer: Logic Pro 10.2 effects help
 - Waves IR series: Sound On Sound news, 17 January 2005

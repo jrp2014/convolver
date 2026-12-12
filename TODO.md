@@ -94,7 +94,7 @@ goes first whenever one is found.
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
 | 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
-| 3 | The edges | A pull request for each: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-2; EDGE-4 and EDGE-14; EDGE-5 and HOST-17; EDGE-19; EDGE-11 and EDGE-12 (EDGE-10 beside EDGE-11 when a workload falls short); EDGE-13 and EDGE-9; EDGE-6. EDGE-7 and EDGE-8 are deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand and compare an impulse response; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -479,9 +479,11 @@ the test in [load timing](docs/develop/load-timing.md) and the procedure in
 ## Edges over other convolvers
 
 jrp's goal: be better than the leading reverbs that play impulse responses
-and the room-correction convolvers. The
+and the room-correction convolvers, as the open reference player for
+impulse responses (12 December 2026). The
 [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md)
-holds the comparison, ranking, rationale and measurements. Each item starts
+holds the comparison, the [ranking](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build)
+(EDGE-2 first; EDGE-7 and EDGE-8 deferred), rationale and measurements. Each item starts
 only after the plan's
 [gate](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#before-an-item-starts)
 and the owner's decision its row names, and keeps its
@@ -493,7 +495,9 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-4 — Compare two filters, level-matched.** Suggested: prepare
   the second filter only when a comparison starts, so everyday memory stays
   as it is (a 30 s true-stereo filter took 76 MiB playing and 165 MiB while
-  being replaced). **Done when** two filters are held and switched with the
+  being replaced). jrp (12 December 2026) would also keep the previous
+  version when Auto-Reload replaces a file, to compare it with the revised
+  one. **Done when** two filters are held and switched with the
   crossfade at matched loudness, within the saved-state limit if both are
   saved; needs jrp's decision on state and the
   loudness measure. Effort M.
@@ -554,6 +558,19 @@ and the owner's decision its row names, and keeps its
   bit-identical and nothing new allocates or locks; needs jrp's decisions
   on the action, per output or global, and saving. Waits for REL-3.
   Effort S to M.
+- [ ] **EDGE-19 — Import IR collections without writing a configuration.**
+  jrp's list of 12 December 2026
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#14-import-ir-collections)):
+  a split true-stereo pair or a folder of rates dropped on the window, the
+  rates present, missing and playing shown, common channel arrangements
+  recognised with a question where ambiguous, an optional conversion
+  (IO-2's decision) and a portable preset exported for another user.
+  **Done when** the parts jrp chooses play such a collection in the window
+  without a hand-written `.cfg` or list, save it in the project as a
+  chosen list is saved, ask before guessing an ambiguous layout, and are
+  tested through the window model and each adapter that has a window;
+  needs jrp's decision on which parts and what the window writes.
+  Effort M to L.
 
 ## Developer tooling
 
