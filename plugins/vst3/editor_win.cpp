@@ -140,6 +140,19 @@ std::wstring wide(const std::string& text) {
         MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
     return out;
 }
+
+// PLUG-10: the Output section's texts, as the controls show them and as
+// arrange() measures them (also before the view is attached, for getSize).
+// Samples over full scale: the summary after a warning sign.
+std::wstring meter_summary_text(const OutputMeterContent& c) {
+    return c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary);
+}
+std::wstring meter_rows_text(const OutputMeterContent& c) {
+    std::wstring rows;
+    for (const auto& row : c.rows)
+        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
+    return rows;
+}
 std::string utf8(const std::wstring& text) {
     if (text.empty())
         return {};
@@ -339,6 +352,13 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reload();
     void check_files();
     void copy_diagnostics();
+    // DIAG-34: under this instance's tag, so its Copy Diagnostics has it.
+    void log(const std::string& line) {
+        if (controller)
+            owner().log(line);
+        else
+            host_log("VST3", line);
+    }
     void show_log();
     void dropped(HDROP drop);
 
@@ -364,7 +384,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND output_heading_ = nullptr, reset_peaks_ = nullptr, output_summary_ = nullptr;
     HWND output_advice_ = nullptr, output_rows_ = nullptr;
     OutputMeterReader meter_reader_;
-    OutputMeterContent meters_;
+    // What the Output section's controls show; before the first read (and
+    // before the view is attached), what it shows before the host starts.
+    std::optional<OutputMeterContent> meters_;
+    OutputMeterContent meter_content() const {
+        return meters_ ? *meters_ : OutputMeterReader().read(std::nullopt);
+    }
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
@@ -399,6 +424,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     SettingEdits edits_{host_edits()};
     ChooseRequests choose_requests_;
     IFileDialog* dialog_ = nullptr; // Choose File…'s dialog while it is open.
+    int modal_ = 0;                 // The file dialog or the menu is open (ROBUST-21).
     FileWatch watch_;
     bool watching_ = true; // Auto-Reload While Window Is Open, in the Choose Filter menu.
     const std::filesystem::path examples_ = examples_folder(); // PLUG-45: Try an Example's.
@@ -524,8 +550,10 @@ void Editor::add_setting(ParamID tag, const char* name, const char* unit) {
 }
 
 // The window is made when the host attaches the view, and goes when it
-// removes it.
-tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
+// removes it. ROBUST-21: no exception (memory running out) leaves a call
+// the host makes on the view; a window that could not be made whole is
+// closed, and the host told the view did not attach.
+tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue || !shared().window_class)
         return kResultFalse;
     if (hwnd_)
@@ -556,12 +584,21 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     SetCoalescableTimer(hwnd_, win::files_timer, static_cast<UINT>(files_ms), nullptr,
                         static_cast<ULONG>(files_ms / 10));
     return result;
+} catch (...) {
+    close_window();
+    parent_ = nullptr;
+    EditorView::removed();
+    return kResultFalse;
 }
 
-tresult PLUGIN_API Editor::removed() {
+tresult PLUGIN_API Editor::removed() try {
     // A file chosen for this window, or a drag it no longer sees, ends here.
     stop_choosing();
     edits_.close();
+    close_window();
+    parent_ = nullptr;
+    return EditorView::removed();
+} catch (...) { // ROBUST-21: the window goes all the same.
     close_window();
     parent_ = nullptr;
     return EditorView::removed();
@@ -608,7 +645,7 @@ void Editor::forget_controls() {
     box_ = {};
     reference_shown_ = false;
     shown_.reset();
-    meters_ = {};
+    meters_.reset();
     meter_reader_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
@@ -619,22 +656,48 @@ void Editor::forget_controls() {
     if (tips_ && IsWindow(tips_))
         DestroyWindow(tips_);
     tips_ = nullptr;
+    // ROBUST-21: the controls went with the window, so no handle to one is
+    // kept: Windows may give it to another window, which a layout before
+    // the next attach (setContentScaleFactor()) would read or move. What
+    // was typed in a box went with it, so the next window's box is not
+    // taken for typed in.
+    title_ = bypass_ = name_ = status_ = nullptr;
+    fact_headings_ = {};
+    fact_values_ = {};
+    choose_ = watch_note_ = nullptr;
+    filter_note_ = message_ = note_label_ = note_ = nullptr;
+    mix_note_ = audio_heading_ = nullptr;
+    reference_toggle_ = diagnostics_ = log_ = reference_ = nullptr;
+    output_heading_ = reset_peaks_ = output_summary_ = output_advice_ = output_rows_ = nullptr;
+    for (std::size_t i = 0; i < settings_.size(); ++i) {
+        auto& s = settings_[i];
+        s.label = s.control = s.value = s.unit_label = s.low_label = s.high_label = nullptr;
+        edits_.drop_typing(i);
+    }
 }
 
-tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) {
-    if (!(factor > 0))
+tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) try {
+    if (!(factor > 0) || !std::isfinite(factor)) // ROBUST-21: nor infinite.
         return kInvalidArgument;
     host_scale_ = factor;
     // A window that knows its DPI follows the DPI; the host's factor sizes
     // the view before it is attached. PLUG-93: on purpose, since hosts
     // differ in what they send: some send 1 whatever the screen's scaling
     // (Cubase 10 and REAPER, as JUCE's forum reports), others the screen's
-    // own, which the DPI already gives.
-    scale_to(hwnd_ ? GetDpiForWindow(hwnd_) / 96.0 : factor);
+    // own, which the DPI already gives. An unchanged scale makes no fonts
+    // and lays nothing out again (ROBUST-21).
+    const double scale = hwnd_ ? GetDpiForWindow(hwnd_) / 96.0 : factor;
+    if (!hwnd_ || scale != scale_)
+        scale_to(scale);
     return kResultTrue;
+} catch (...) { // ROBUST-21: out of memory laying the window out.
+    return kInternalError;
 }
 
-LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+// ROBUST-21: no exception (memory running out) leaves a window procedure,
+// which would unwind through Windows' own code into the host; the message
+// gets Windows' default handling instead.
+LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM l) try {
     if (message == WM_NCCREATE) {
         const auto* create = reinterpret_cast<CREATESTRUCTW*>(l);
         SetWindowLongPtrW(window, GWLP_USERDATA,
@@ -654,6 +717,8 @@ LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM
     if (!editor || editor->hwnd_ != window)
         return DefWindowProcW(window, message, w, l);
     return editor->handle(message, w, l);
+} catch (...) {
+    return DefWindowProcW(window, message, w, l);
 }
 
 LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
@@ -665,6 +730,11 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             return 0;
         break;
     case WM_TIMER:
+        // ROBUST-21: nothing loads or resizes the view under the file
+        // dialog or the menu, whose modal loops still deliver timers; the
+        // next tick after they close does it.
+        if (modal_ && (w == win::refresh_timer || w == win::files_timer))
+            return 0;
         if (w == win::refresh_timer) {
             // The report only while the window is on screen: a host that
             // keeps a hidden window does not have it polled.
@@ -744,7 +814,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
                                             : blend(tone_colour(content_.message_tone()),
                                                     GetSysColor(COLOR_WINDOW), 0.4);
             SetDCPenColor(dc, edge);
-            const auto old_brush = SelectObject(dc, tint_);
+            // ROBUST-21: in high contrast the box is the window's colour, as
+            // the text inside it is (WM_CTLCOLORSTATIC), not the tint.
+            const auto old_brush =
+                SelectObject(dc, contrast_ ? GetSysColorBrush(COLOR_WINDOW) : tint_);
             RoundRect(dc, box_.left, box_.top, box_.right, box_.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
         }
@@ -793,12 +866,14 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
 // the value) and Escape (show the setting again), a click on a slider drops
 // what was typed in its box, and Ctrl-click puts its default back.
 LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPARAM l, UINT_PTR,
-                                      DWORD_PTR data) {
+                                      DWORD_PTR data) try {
     auto* editor = reinterpret_cast<Editor*>(data);
     if (message == WM_NCDESTROY)
         RemoveWindowSubclass(control, control_proc, 1);
     else if (editor && editor->hwnd_ && editor->control_key(control, message, w))
         return 0;
+    return DefSubclassProc(control, message, w, l);
+} catch (...) { // ROBUST-21, as window_proc().
     return DefSubclassProc(control, message, w, l);
 }
 
@@ -1031,8 +1106,9 @@ void Editor::create_controls() {
     output_summary_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_summary);
     output_advice_ = make(L"STATIC", L"", label, win::output_advice);
     colours_[output_advice_] = RGB(196, 43, 28);
+    // Its own text is what a screen reader reads: a name set for it would
+    // hide every output's reading.
     output_rows_ = make(L"STATIC", L"", shown | label | SS_NOTIFY, win::output_rows);
-    name_for_screen_readers(output_rows_, L"Output levels");
     // The file, software and log lines, folded away, with Copy Diagnostics
     // and Show Log on their row.
     reference_toggle_ = make(L"BUTTON", L"Show technical details",
@@ -1491,13 +1567,14 @@ int Editor::arrange(bool place_controls, bool defer) {
         put(output_heading_, left, y + (title - line) / 2, full - reset_wide - px(8), line);
         put(reset_peaks_, left + full - reset_wide, y, reset_wide, button);
         y += title + px(4);
-        const int summary = wrapped_height(body_, window_text(output_summary_), full);
+        const auto meters = meter_content();
+        const int summary = wrapped_height(body_, meter_summary_text(meters), full);
         put(output_summary_, left, y, full, summary);
         y += summary + px(4);
-        const int advice = wrapped_height(small_, window_text(output_advice_), full);
+        const int advice = wrapped_height(small_, wide(meters.advice), full);
         put(output_advice_, left, y, full, advice, advice > 0);
         y += advice > 0 ? advice + px(4) : 0;
-        const int rows = wrapped_height(small_, window_text(output_rows_), full);
+        const int rows = wrapped_height(small_, meter_rows_text(meters), full);
         put(output_rows_, left, y, full, rows, rows > 0);
         y += rows;
     }
@@ -1553,7 +1630,7 @@ void Editor::follow_size() {
 
 WindowContent Editor::read_content() {
     const auto report = controller ? owner().report() : std::nullopt;
-    return window_content(report ? &*report : nullptr, true);
+    return window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
 }
 
 void Editor::refresh() {
@@ -1572,8 +1649,11 @@ void Editor::refresh() {
         return;
     }
     read_ = std::move(report);
-    const WindowContent c = window_content(read_ ? &*read_ : nullptr, true);
-    watch_.follow(c.filter_path, c.filter_files);
+    // PLUG-94: Try an Example named only when the menu lists it, and a
+    // bundled example neither watched nor reloaded.
+    const WindowContent c =
+        window_content(read_ ? &*read_ : nullptr, true, !try_entries(examples_).empty());
+    watch_.follow(c.filter_path, c.filter_files, examples_);
     EnableWindow(log_, !c.log_path.empty());
     // The settings once a refresh (PLUG-73): show() reads them for new
     // content, once content_ holds it (the Latency row's note uses the rate).
@@ -1591,22 +1671,19 @@ void Editor::show_meters() {
     if (!hwnd_)
         return;
     const auto c = meter_reader_.read(controller ? owner().meters() : std::nullopt);
-    if (c == meters_)
+    if (meters_ && c == *meters_)
         return;
     meters_ = c;
     // Samples over full scale: in red after a warning sign; the summary
     // says how many in words too.
-    set_text(output_summary_, c.over ? L"\u26A0 " + wide(c.summary) : wide(c.summary));
+    set_text(output_summary_, meter_summary_text(c));
     if (c.over)
         colours_[output_summary_] = RGB(196, 43, 28);
     else
         colours_.erase(output_summary_);
     set_tip(output_summary_, wide(c.help));
     set_text(output_advice_, wide(c.advice));
-    std::wstring rows;
-    for (const auto& row : c.rows)
-        rows += (rows.empty() ? L"" : L"\r\n") + wide(row.text);
-    set_text(output_rows_, rows);
+    set_text(output_rows_, meter_rows_text(c));
     set_tip(output_rows_, wide(c.help));
     EnableWindow(reset_peaks_, c.available);
     // Laid out again only when a text now needs another height (more rows,
@@ -2020,7 +2097,7 @@ void Editor::choose_filter() {
     auto result = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                    IID_IFileOpenDialog, reinterpret_cast<void**>(&dialog));
     if (FAILED(result)) {
-        host_log("VST3", "Cannot open Choose Filter. Windows error " + hresult_text(result));
+        log("Cannot open Choose Filter. Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
         return;
     }
@@ -2042,7 +2119,9 @@ void Editor::choose_filter() {
     dialog_ = dialog;
     addRef();
     std::wstring path;
+    ++modal_;
     result = dialog->Show(GetAncestor(hwnd_, GA_ROOT));
+    --modal_;
     if (SUCCEEDED(result)) {
         IShellItem* item = nullptr;
         result = dialog->GetResult(&item);
@@ -2063,8 +2142,7 @@ void Editor::choose_filter() {
     if (choose_requests_.finish(request) && hwnd_ &&
         result != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
         if (path.empty()) {
-            host_log("VST3",
-                     "Choose Filter returned no file. Windows result " + hresult_text(result));
+            log("Choose Filter returned no file. Windows result " + hresult_text(result));
             MessageBeep(MB_OK);
         } else if (!load(utf8(path)))
             MessageBeep(MB_OK);
@@ -2123,8 +2201,10 @@ void Editor::filter_menu() {
     RECT button;
     GetWindowRect(choose_, &button);
     addRef(); // The menu runs a modal loop, as the file dialog does.
+    ++modal_;
     const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
                                       button.left, button.bottom, 0, hwnd_, nullptr);
+    --modal_;
     DestroyMenu(menu);
     if (hwnd_ && chosen >= win::menu_recent_first &&
         static_cast<std::size_t>(chosen - win::menu_recent_first) < entries.size()) {

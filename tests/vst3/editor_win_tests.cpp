@@ -738,6 +738,11 @@ void window(const fs::path& picture) {
         const auto spoken = spoken_name(control);
         require(spoken == name, "UI Automation name " + utf8(spoken) + ", not " + utf8(name));
     }
+    // PLUG-10: the meter rows are read as they are, every output's reading.
+    if (!under_wine()) {
+        const auto spoken = spoken_name(item(shown, win::output_rows));
+        require(spoken.find(L"Out 1: ") == 0, "UI Automation reads the meters as " + utf8(spoken));
+    }
 
     // Tab moves from control to control, in reading order: Choose Filter,
     // then the Gain row's Gain mode list, its trackbar and its box.
@@ -942,6 +947,9 @@ void window(const fs::path& picture) {
     require(handler.dirty == tried + 1 && text(item(shown, win::status)) == L"Active",
             "Echo from Try an Example: " + utf8(text(item(shown, win::status))));
     require(convolver::recent_files() == recent, "an example joined Recent Filters");
+    // PLUG-94: the bundled list never changes, so it is not watched.
+    require(text(item(shown, win::watch_note)).empty(),
+            "an example is watched: " + utf8(text(item(shown, win::watch_note))));
     menu(win::menu_example_first + 100);
     require(handler.dirty == tried + 1, "an example the menu lacks loaded");
     // A host that destroys its window before removing the view.

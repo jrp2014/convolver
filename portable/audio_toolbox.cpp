@@ -204,7 +204,7 @@ class ToolboxFile final : public SoundFile {
         if (ExtAudioFileGetProperty(file_.ref, kExtAudioFileProperty_FileLengthFrames, &size,
                                     &frames) == noErr &&
             frames >= 0)
-            frames_ = static_cast<std::size_t>(frames);
+            frames_ = declared_count(static_cast<std::uint64_t>(frames));
     }
     ToolboxFile(const ToolboxFile&) = delete;
     ToolboxFile& operator=(const ToolboxFile&) = delete;

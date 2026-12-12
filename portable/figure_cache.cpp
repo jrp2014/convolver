@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "figure_cache.hpp"
 #include "denormals.hpp"
+#include "immortal.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -41,9 +42,11 @@ struct Cache {
     std::uint64_t clock = 0;
     FigureCacheCounts counts;
 };
+// ROBUST-21: never destroyed, as a filter may load on a host's thread while
+// the process exits; it holds no memory of its own, so nothing leaks.
 Cache& cache() noexcept {
-    static Cache c;
-    return c;
+    static Immortal<Cache> c;
+    return c.get();
 }
 constexpr std::uint64_t fnv_prime = 1099511628211ULL;
 constexpr std::uint64_t keyed_multiplier = 0x9E3779B97F4A7C15ULL;

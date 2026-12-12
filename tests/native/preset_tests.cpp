@@ -159,6 +159,19 @@ int main() {
         auto lost = file;
         put64(lost, 40, ~std::uint64_t{0});
         rejects([&] { presets::read_vst3_preset(lost); }, "list offset overflow");
+        // ROBUST-21: a list inside the header (in place of the version) is
+        // refused in the user's words; a list naming more entries than it
+        // holds ends at its last whole one, as the VST3 SDK reads it.
+        auto inside = file;
+        put(inside, 4, "List");
+        put64(inside, 40, 4);
+        require(rejects([&] { presets::read_vst3_preset(inside); }, "list in the header") ==
+                    "it is a damaged VST3 preset: the list of what it holds is missing",
+                "list in the header: in the user's words");
+        auto long_count = file;
+        put(long_count, list_at + 4, std::string_view("\2\0\0\0", 4));
+        require(same(presets::read_vst3_preset(long_count), stereo),
+                "a list naming more entries than it holds still reads");
 
         // PLUG-31: the filter file's name for the VST3 window, with the
         // filter's identity, as the 'Cont' chunk after 'Comp' (the

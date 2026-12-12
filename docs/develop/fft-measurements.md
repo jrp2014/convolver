@@ -360,7 +360,9 @@ defaults stayed as they were then; the [Linux run](#pffft-ooura-and-fftw-on-linu
 three weeks later made PFFFT the Linux and Windows plug-ins' FFT.
 
 Measured on 8 November 2026 on the same M5 Max at Convolver `c607fe9`, with
-PFFFT pinned to `237ffa283b17e5ef88ef8198b465f41b0268011d`. This is an
+PFFFT at `237ffa283b17e5ef88ef8198b465f41b0268011d`, the fork's head on
+5 November, fixed for this trial only. Builds take PFFFT's newest release
+instead ([supporting libraries](build.md#supporting-libraries)). This is an
 **experimental adapter outside production source**, not a supported backend.
 It uses PFFFT's ordered real transforms and NEON, Release `-O3 -DNDEBUG`,
 prepared aligned workspace and our unchanged spectrum/MAC contract. Thus
@@ -418,7 +420,7 @@ PocketFFT/KissFFT assessment are in the
 Evidence: [processing CSV](../benchmarks/2026-11-08-perf2-pffft-processing.csv),
 [preparation CSV](../benchmarks/2026-11-08-perf2-pffft-preparation.csv), and
 [run record](../benchmarks/2026-11-08-perf2-pffft-record.json). The record
-contains the scratch adapter, build recipe, pinned dependency and oracle
+contains the scratch adapter, build recipe, the trial's PFFFT commit and oracle
 output; the [driver](../benchmarks/2026-11-08-perf2-fft-run.py) accepts
 `--pffft-build PATH`. No installed plug-in or production engine was changed.
 

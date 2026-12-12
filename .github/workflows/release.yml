@@ -16,6 +16,10 @@ name: Plug-in distribution candidates
         description: Sign and notarize both Mac packages (approval required on main or a version tag)
         type: boolean
         default: false
+      responsiveness:
+        description: Qualify loading responsiveness on macOS (always on a vX.Y.Z tag; REL-44)
+        type: boolean
+        default: false
   # Each Monday, so that a new upstream release of a library or NSIS shows up
   # within a week even when nothing here changes (CI-6).
   schedule:
@@ -290,6 +294,50 @@ jobs:
             build/candidate/**/LastTest.log
             build/candidate/**/release-build-info-*.json
             build/candidate/**/release-compile-options-*.json
+
+  # REL-44: the release's qualification of loading responsiveness (jrp,
+  # 12 December 2026). On a vX.Y.Z tag's manual run, or when asked, it
+  # builds the corresponding source as the Apple silicon candidate is
+  # configured and runs the 24 cold and warm VST3 and Audio Unit cases, alone
+  # on its runner. It fails unless every case passed: a skipped or
+  # unqualified timing test is not a pass. It does not fail the run, so that
+  # a candidate CI could not qualify can still be published with the
+  # qualification from a named reference machine; publish.yml reads its
+  # result (docs/develop/releasing.md#responsiveness-qualification).
+  responsiveness:
+    needs: [scope, sources]
+    if: >-
+      github.event_name == 'workflow_dispatch' && needs.scope.outputs.package == 'true' &&
+      (startsWith(github.ref, 'refs/tags/v') || inputs.responsiveness)
+    continue-on-error: true
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: xcode
+      - uses: actions/download-artifact@v8
+        with:
+          name: corresponding-source
+          path: build/source
+      - name: Qualify loading responsiveness
+        timeout-minutes: 100
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python scripts/release/responsiveness.py --archive build/source/Convolver-source.tar.gz
+          --platform macos-arm64 --work build/responsiveness --output build/qualification
+          --run-url "$RUN_URL"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: responsiveness
+          path: build/qualification
+          if-no-files-found: ignore
 
   sign-macos:
     needs: candidates

@@ -74,13 +74,13 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **DIAG-33** | Name the refused Downloads or Desktop folder in the red box, not only under Technical details | jrp asked for it after 1.2.19, now published |
 | **CI-59** | Compare the macOS runner-minutes of cancelled full runs before and after the full CI rules | Its fortnight ended on 12 December 2026 |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 
 ### Order after 1.0
 
-jrp's order of 6 December 2026 ([decision](docs/project/decisions.md#direction)),
+jrp's order of 6 December 2026, with step 3's edges re-ranked on
+12 December 2026 ([decision](docs/project/decisions.md#direction)),
 weighed against the project's priorities: robustness, intuitiveness,
 accuracy, performance, ergonomics, maintainability. Each step is one pull
 request unless it says otherwise, with one commit and fragment for each
@@ -94,7 +94,7 @@ goes first whenever one is found.
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
 | 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
-| 3 | The edges | A pull request for each: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) (EDGE-11 and EDGE-10 when a workload falls short, then EDGE-13, EDGE-12, EDGE-9, EDGE-2, EDGE-4, EDGE-5, EDGE-6, EDGE-7, EDGE-8; EDGE-14 and EDGE-15 by jrp's decision) | Intuitiveness and accuracy features; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -109,7 +109,7 @@ goes first whenever one is found.
 | **HOST-8** | Ardour 9.0's abort as `new_session` exits | A fixed Ardour on `ubuntu-latest` |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
-| **VST3-13**, **VST3-2**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, switching filters from the host, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
+| **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **HOST-17** | Deadlines while a full-history 30 s filter plays at 64 and 128 frames, a host's exported tail, and a boosting impulse against the gain the window recommends | A machine the load-timing tests qualify (since PERF-69, CI's macOS runners), or jrp's Mac session after the checks left |
 | **PERF-34** | Accumulating in cache-sized tiles, which gave no gain on the Linux cloud VM | A measurement on Apple silicon or another CPU that shows a gain |
@@ -146,6 +146,7 @@ Media Foundation items are parked by owner decision instead.
 | --- | --- |
 | **ROBUST-1**, **PLUG-29** | Robustness and lifecycle corner cases |
 | **PERF-16**, **PERF-17** | Profiling and measurement-only work |
+| **PERF-72** | One preparation for a restore that changes Latency, found by the external review of 1.2.24: optimisation, so parked until jrp places it |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
@@ -282,16 +283,6 @@ AU (AUv2, macOS: Logic, GarageBand, SoundSource):
   GarageBand, the typed boxes, a light rendering, a manual Mix drag and
   listening to the Latency gap. **Done when** VoiceOver passes or jrp
   narrows it, and the rest are recorded.
-- [ ] **DIAG-33 — Say in the red box why GarageBand refused a file in
-  Downloads.** In jrp's 1.2.19 smoke test the window refused a `filter.cfg`
-  chosen from Downloads in GarageBand with "filter.cfg: cannot read this
-  file." and the advice to copy it into `Music/Convolver`; the reason, that
-  Apple's Audio Unit hosting process never lets a plug-in read Downloads or
-  the Desktop, was only under Technical details
-  ([record](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md)).
-  jrp, 12 December 2026: track the clearer red message after the release.
-  **Done when** the red box itself names the folder the host never lets
-  Convolver read, checked in GarageBand.
 - [ ] **PLUG-76 — Choose Filter under the filter's facts, messages only when
   there is something to say.** Built in PR #421
   ([decision](docs/project/decisions.md#plug-in-behaviour);
@@ -337,7 +328,9 @@ upstream, or state support in FFmpeg's `lv2` filter
   its owner expects, shows whether the two programs agree.
 - [ ] **CFG-2 — Configurations from and for other programs.** Import
   Equalizer APO, CamillaDSP and BruteFIR configurations, export to
-  CamillaDSP, each refusing what it cannot represent; after CFG-1.
+  CamillaDSP, each refusing what it cannot represent; after CFG-1. For
+  BruteFIR, first the configurations that translate faithfully into
+  Convolver's routing (jrp, 12 December 2026).
 - [ ] **CFG-4 — Consider a structured configuration format.** Think
   about YAML or another structured format for configurations, beside or in
   place of the `.cfg` text format (jrp, 6 December 2026). Any choice must
@@ -371,8 +364,10 @@ MIDI, transport, track-information and side-chain interfaces are not
 relevant to a convolver unless the product changes.
 
 - [ ] **VST3-2 — Switch filters from the host without an editor.** A
-  program list (`IUnitInfo`, `IProgramListData`) over a configuration
-  list's entries, switched with the usual crossfade.
+  program list (`IUnitInfo`, `IProgramListData`) over a filter bank's
+  filters (EDGE-4, rank 1 since 12 December 2026), switched with the
+  usual crossfade; a configuration list's entries still follow the format
+  and are not programs.
 - [ ] **VST3-5 — Progress for slow filter preparation.** `IProgress` or a
   worker. **Worth doing when** the load-timing tests, run with 60 s or large
   96 kHz multichannel filters, show `setState` holding a host's thread over
@@ -476,12 +471,28 @@ was set and the measurements behind it are in the
 the test in [load timing](docs/develop/load-timing.md) and the procedure in
 [responsiveness qualification](docs/develop/releasing.md#responsiveness-qualification).
 
+- [ ] **PERF-72 — One preparation for a restore that changes Latency.**
+  While audio plays, restored state whose Latency differs from the one
+  playing prepares its filter twice: at the old Latency, as any restore
+  does, then again for the new one (VST3's `Processor::install()` then
+  `choose_latency()`; the Audio Unit's `install()` then its Latency queue,
+  which also leaves the old Latency playing, and reported, until the queue
+  has built the new processor). Found by the external review of 1.2.24
+  and verified in ROBUST-21, which left it for its own change: the fix
+  passes the filter to the new Latency's processor only, and must fall
+  back to preparing it at the old Latency when that processor cannot be
+  built. **Done when** such a restore prepares the filter once in each
+  format, with a test that counts the preparations.
+
 ## Edges over other convolvers
 
 jrp's goal: be better than the leading reverbs that play impulse responses
-and the room-correction convolvers. The
+and the room-correction convolvers, as the open reference player for
+impulse responses (12 December 2026). The
 [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md)
-holds the comparison, ranking, rationale and measurements. Each item starts
+holds the comparison, the [ranking](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build)
+(filter banks first, from what BruteFIR's users show), rationale and
+measurements. Each item starts
 only after the plan's
 [gate](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#before-an-item-starts)
 and the owner's decision its row names, and keeps its
@@ -489,18 +500,29 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
-  decay, checked independently, and the macOS window plots them. Effort M.
-- [ ] **EDGE-4 — Compare two filters, level-matched.** Suggested: prepare
-  the second filter only when a comparison starts, so everyday memory stays
-  as it is (a 30 s true-stereo filter took 76 MiB playing and 165 MiB while
-  being replaced). **Done when** two filters are held and switched with the
-  crossfade at matched loudness, within the saved-state limit if both are
-  saved; needs jrp's decision on state and the
-  loudness measure. Effort M.
+  decay, checked independently, and the macOS window plots them and the
+  routing (jrp, 12 December 2026). Effort M.
+- [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
+  12 December 2026, with VST3-2
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
+  several treatments of the same audio (such as two room corrections,
+  quiet listening, another seat, cinema, and an uncorrected reference that
+  keeps the crossover), each with its own sample-rate variants, kept
+  separate from configuration lists, which follow the format. Comparing
+  two filters is a bank of two, including the previous version when
+  Auto-Reload replaces a file. Suggested: prepare a filter that is not
+  playing only when it is chosen or compared, so everyday memory stays as
+  it is (a 30 s true-stereo filter took 76 MiB playing and 165 MiB while
+  being replaced). **Done when** a bank's filters are held and switched
+  from the window, host automation and the host's program selection with
+  the crossfade, optionally at matched loudness, within the saved-state
+  limit together; needs jrp's decision on state, how a bank is written,
+  the switching IDs and the loudness measure. Effort M to L.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
-  claims; after PERF-3. Effort S.
+  claims; after PERF-3. jrp (12 December 2026) would include real-world
+  comparisons with BruteFIR. Effort S.
 - [ ] **EDGE-6 — A reverb's pre-delay, start, length and fades.** **Done
   when** they shape the filter as it loads, match an independent
   computation and leave the output unchanged at their defaults; needs jrp's
@@ -512,8 +534,9 @@ and the owner's decision its row names, and keeps its
   identities and sessions kept. Effort M to L.
 - [ ] **EDGE-9 — Delays finer than a sample.** **Done when** an opt-in
   fractional delay is baked into the filter, its cost, bandwidth and error
-  stated and tested independently; `.cfg` delays stay whole samples.
-  Effort S to M.
+  stated and tested independently, and the applied delay is shown in
+  samples and milliseconds (jrp, 12 December 2026); `.cfg` delays stay
+  whole samples. Effort S to M.
 - [ ] **EDGE-10 — Sound-aware and platform-aware optimisation.** A
   [catalogue](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation),
   investigated one candidate at a time when a measured limitation points at
@@ -554,6 +577,60 @@ and the owner's decision its row names, and keeps its
   bit-identical and nothing new allocates or locks; needs jrp's decisions
   on the action, per output or global, and saving. Waits for REL-3.
   Effort S to M.
+- [ ] **EDGE-19 — Import IR collections without writing a configuration.**
+  jrp's list of 12 December 2026
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#14-import-ir-collections)):
+  a split true-stereo pair or a folder of rates dropped on the window, the
+  rates present, missing and playing shown, common channel arrangements
+  recognised with a question where ambiguous, an optional conversion
+  (IO-2's decision) and a portable preset exported for another user.
+  **Done when** the parts jrp chooses play such a collection in the window
+  without a hand-written `.cfg` or list, save it in the project as a
+  chosen list is saved, ask before guessing an ambiguous layout, and are
+  tested through the window model and each adapter that has a window;
+  needs jrp's decision on which parts and what the window writes.
+  Effort M to L.
+- [ ] **EDGE-20 — An Outputs panel: each output's mute, solo, trim, delay
+  and polarity.** Rank 2 since 12 December 2026
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#15-an-outputs-panel)),
+  built on PLUG-10's per-output meters, so a driver can be isolated,
+  measured and aligned without editing the configuration. **Done when**
+  each change is smoothed, leaves the crossover's filtering in place (solo
+  mutes the others and never bypasses the filter), costs no allocation or
+  lock on the audio thread and keeps today's failure behaviour, tested
+  against an independent computation; needs jrp's decision on saving and
+  parameter IDs. Effort M.
+- [ ] **EDGE-21 — Control a running engine from other applications.**
+  Rank 6 ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#16-control-from-other-applications)):
+  a documented local interface for the standalone engine, usable from
+  Python, that selects a prepared filter, loads a replacement, applies a
+  group of changes at one block, sets channel gains, delays and mutes, and
+  reports peaks, status and the active filter; plug-ins use the host's
+  controls. **Done when** each command is tested end to end and a change
+  group applies at one block boundary; needs jrp's decision on the program
+  and protocol. Effort M to L.
+- [ ] **EDGE-22 — Combine filters offline.** Rank 7
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#17-combine-filters-offline)):
+  filters in series (room correction, then a level correction, then a
+  crossover's per-driver corrections) written as one equivalent filter or
+  configuration, beside CFG-4. **Done when** the result matches the
+  series computed independently in double precision within the engine
+  oracle tests' bound; needs jrp's decision
+  on the tool and its output. Effort M.
+- [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
+  the buffer's time, average and longest processing time, peak share and
+  overruns of Convolver's own processing under Technical details, saying
+  that it cannot see the host or the device; complements PERF-2's planned
+  indication beside the Latency menu. **Done when** the figures match an
+  external timing within a stated margin and measuring them neither
+  allocates nor locks; needs jrp's decision on where it shows. Effort S to M.
+- [ ] **EDGE-24 — Volume-dependent correction.** Beside the ranks
+  ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#19-volume-dependent-correction)):
+  loudness filters for quiet listening, chosen first as filter banks
+  (EDGE-4). **Worth doing when** banks are in use and a player can give
+  the playback volume, which a plug-in cannot infer from its input.
+  Effort M.
 
 ## Developer tooling
 

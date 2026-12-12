@@ -243,16 +243,26 @@ bash mac_smoke.sh . RUN_ID
 ```
 
 It needs `gh` signed in (to download the candidates and find the previous
-release), your password for `sudo` (the installers), and quiet audio at a
-low volume. Without Rosetta (`softwareupdate --install-rosetta`) it skips
+release) and quiet audio at a low volume. Every installer installs for you
+only, in `~/Library`, which needs no password. Your password is asked for
+only if Convolver is also installed for all users (HOST-19). Without Rosetta (`softwareupdate --install-rosetta`) it skips
 the Intel part, which a release needs.
 
 What it takes care of, and what you do:
 
-- **Old copies.** A Convolver in your own `~/Library/Audio/Plug-Ins/`
-  overrides the one installed for all users: on 2 December 2026 REAPER
-  loaded a per-user 0.22.27 rather than the 0.22.68 candidate. The script
-  parks any such copy and puts it back at the end. The
+- **Old copies.** A host may load an older Convolver than the candidate:
+  on 2 December 2026 REAPER loaded a per-user 0.22.27 rather than the
+  0.22.68 candidate installed for all users. So before part B, and again
+  before part H, the script looks in both `~/Library/Audio/Plug-Ins/` and
+  `/Library/Audio/Plug-Ins/`. It parks your own copies until the end; then
+  each one newer than the session's, or of unknown version, goes back in
+  its place, and an older one stays in the parking folder the script names
+  (a candidate left by an earlier run is such a copy). Your own tools in
+  `~/Library/Application Support/Convolver` are updated, not parked. It
+  removes copies for all users with the uninstaller installed with them:
+  it first lists them, then `sudo` asks once for your Mac login password,
+  its prompt saying what it is for. Files you added to
+  `/Library/Application Support/Convolver` stay. The
   [host doctor](#prepare-the-mac) lists every copy, if in doubt.
 - **First questions.** After an update or on a first launch, macOS may ask
   whether a host may use the microphone (either answer works), REAPER may
@@ -281,14 +291,14 @@ The parts, common journeys first and corner cases last:
 | --- | --- | --- |
 | A | Automatic: checksums against the receipts, signatures, notarization, Gatekeeper, the command line on both packages, and the shipped `formats.txt` | 3 |
 | B | The previous release, installed by its own installer, saves a REAPER project with the echo at −3 dB | 5 |
-| C | The new Apple silicon installer over it, as a user runs it, then `auval` | 3 |
+| C | The new Apple silicon installer over it, as a user runs it, choosing **Install for me only**, then `auval` | 3 |
 | D | [REAPER from one command](#reaper-from-one-command) three times: render, save and reopen against the example's `expected.wav`, the first run with `auval` working in another process ([repeat runs](#repeat-runs-for-a-silent-reopened-render)) | 6 |
 | E | The previous release's project reopened in the new one, and Auto (Estimated) | 3 |
 | F | A list that follows the host's format (EDGE-1): the echo at 48 kHz and the repeat at 96 kHz with the window closed, the project reopened without the list's files, the shipped `formats.txt` at both rates and on a six-channel track | 10 |
 | G | The Audio Unit in GarageBand at 44.1 kHz, and bypass; a filter chosen from a copy in Downloads refused with the Music/Convolver advice while the echo plays on (AU-22) | 6 |
 | H | The Intel installer: `auval`, REAPER from one command and the Audio Unit in REAPER, all under Rosetta | 8 |
 | I | Corner cases: no list entry for 44.1 kHz (Mismatch), and a file at another rate refused while the list plays (the badge stays Active and a red box gives the reason) | 5 |
-| J | Your own copies back; the session's Convolver log saved and checked for Audio fault | 1 |
+| J | Your own copies back where newer than the session's; the session's Convolver log saved and checked for Audio fault | 1 |
 
 Part J fails if it cannot collect the log or finds no host lines for the candidate. A log
 with only auval probes gives no evidence about the host. The script exits

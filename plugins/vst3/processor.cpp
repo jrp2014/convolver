@@ -181,7 +181,10 @@ Processor::Processor() : core_(max_bus_channels, next_tag()) {
 Processor::~Processor() {
     detach_bridge(); // If the host did not terminate first.
 }
-tresult PLUGIN_API Processor::initialize(FUnknown* context) {
+// ROBUST-21: no exception (memory running out) leaves a call the host makes
+// on the processor, as it would end the host: each such call that can throw
+// returns kInternalError instead.
+tresult PLUGIN_API Processor::initialize(FUnknown* context) try {
     auto result = AudioEffect::initialize(context);
     if (result == kResultOk) {
         addAudioInput(STR16("Input"), SpeakerArr::kStereo);
@@ -201,8 +204,10 @@ tresult PLUGIN_API Processor::initialize(FUnknown* context) {
             }
     }
     return result;
+} catch (...) {
+    return kInternalError;
 }
-tresult PLUGIN_API Processor::terminate() {
+tresult PLUGIN_API Processor::terminate() try {
     // ROBUST-18: a host that terminates without deactivating first stops
     // here, so no processor outlives the buses terminate() removes.
     bool active = false;
@@ -214,6 +219,8 @@ tresult PLUGIN_API Processor::terminate() {
         setActive(false);
     detach_bridge();
     return AudioEffect::terminate();
+} catch (...) {
+    return kInternalError;
 }
 void Processor::detach_bridge() noexcept {
     // A controller's call in progress finishes first; later ones refuse.
@@ -224,12 +231,14 @@ void Processor::detach_bridge() noexcept {
     bridge_.reset();
 }
 tresult PLUGIN_API Processor::setBusArrangements(SpeakerArrangement* in, int32 ni,
-                                                 SpeakerArrangement* out, int32 no) {
+                                                 SpeakerArrangement* out, int32 no) try {
     const auto result = arrange(in, ni, out, no);
     if (result == kResultOk)
         signal_change(); // Whether the filter has been checked may have changed.
     write_log();
     return result;
+} catch (...) {
+    return kInternalError;
 }
 tresult Processor::arrange(SpeakerArrangement* in, int32 ni, SpeakerArrangement* out, int32 no) {
     const Locked lock(*this);
@@ -315,7 +324,7 @@ HostSettings Processor::settings() const noexcept {
 tresult PLUGIN_API Processor::canProcessSampleSize(int32 size) {
     return size == kSample32 || size == kSample64 ? kResultOk : kResultFalse;
 }
-tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
+tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) try {
     tresult result = kInvalidArgument;
     {
         const Locked lock(*this);
@@ -357,6 +366,8 @@ tresult PLUGIN_API Processor::setupProcessing(ProcessSetup& setup) {
     if (result == kResultOk)
         signal_change(); // Whether the filter has been checked may have changed.
     return result;
+} catch (...) {
+    return kInternalError;
 }
 HostLayout Processor::layout() const {
     HostLayout host{0, static_cast<std::size_t>(inputs_), static_cast<std::size_t>(outputs_),
@@ -374,11 +385,13 @@ HostLayout Processor::layout() const {
 std::optional<HostLayout> Processor::known_layout() const {
     return core_.settling.known(layout());
 }
-tresult PLUGIN_API Processor::setActive(TBool state) {
+tresult PLUGIN_API Processor::setActive(TBool state) try {
     const auto result = activate(state);
     write_log();
     signal_change();
     return result;
+} catch (...) {
+    return kInternalError;
 }
 tresult Processor::activate(TBool state) {
     const Locked lock(*this);
@@ -514,7 +527,7 @@ void Processor::send_key(std::uint64_t connection) noexcept {
         sendMessage(message);
     }
 }
-tresult PLUGIN_API Processor::connect(IConnectionPoint* other) {
+tresult PLUGIN_API Processor::connect(IConnectionPoint* other) try {
     const auto result = AudioEffect::connect(other);
     if (result != kResultOk)
         return result;
@@ -525,13 +538,15 @@ tresult PLUGIN_API Processor::connect(IConnectionPoint* other) {
         send_key(connection);
     ask_for_request();
     return result;
+} catch (...) {
+    return kInternalError;
 }
 void Processor::ask_for_request() noexcept {
     if (!getPeer())
         return;
     sendMessageID(pair_ask_message);
 }
-tresult PLUGIN_API Processor::notify(IMessage* message) {
+tresult PLUGIN_API Processor::notify(IMessage* message) try {
     if (!message || !message->getMessageID() ||
         std::string_view(message->getMessageID()) != pair_request_message)
         return AudioEffect::notify(message);
@@ -542,6 +557,8 @@ tresult PLUGIN_API Processor::notify(IMessage* message) {
     pair_connection_.store(static_cast<std::uint64_t>(connection));
     send_key(static_cast<std::uint64_t>(connection));
     return kResultOk;
+} catch (...) {
+    return kInternalError;
 }
 PairView Processor::view(std::uint64_t report_shown) {
     const Locked lock(*this);
@@ -675,11 +692,13 @@ tresult PLUGIN_API Processor::setProcessing(TBool state) {
         reset_requested_.store(true);
     return kResultOk;
 }
-tresult PLUGIN_API Processor::setState(IBStream* stream) {
+tresult PLUGIN_API Processor::setState(IBStream* stream) try {
     const auto result = load_state(stream);
     write_log();
     signal_change();
     return result;
+} catch (...) {
+    return kInternalError;
 }
 namespace {
 // Whether the host says the state is a project's (VST 3.6
@@ -840,7 +859,7 @@ HostSnapshot Processor::saved_state() const {
     state.settings = settings(); // Version 3, defaults included (PLUG-35).
     return state;
 }
-tresult PLUGIN_API Processor::getState(IBStream* stream) {
+tresult PLUGIN_API Processor::getState(IBStream* stream) try {
     bool faulted = false, queued = false;
     tresult result = kResultFalse;
     std::optional<HostSnapshot> state;
@@ -882,6 +901,8 @@ tresult PLUGIN_API Processor::getState(IBStream* stream) {
     if (faulted)
         signal_change();
     return result;
+} catch (...) {
+    return kInternalError;
 }
 template <class T>
 bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 count) noexcept {

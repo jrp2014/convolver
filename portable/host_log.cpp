@@ -4,6 +4,7 @@
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "host_common.hpp"
+#include "immortal.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -152,6 +153,40 @@ std::atomic<const char*> sdk_description{nullptr};
 
 void set_host_log_sdk(const char* description) noexcept {
     sdk_description.store(description, std::memory_order_relaxed);
+}
+
+ListChoices list_choices(const HostFilter& filter, const HostFailure& failure,
+                         const std::optional<HostLayout>& host) {
+    ListChoices choices;
+    // Only the kept list's own failure: a refused newer request's is not
+    // about these entries.
+    const auto& list = filter.list();
+    const auto& kept = filter.failure();
+    if (!list || !failure.list || !filter.kept_unsuited() || !kept || &*kept != &failure)
+        return choices;
+    for (const auto& entry : *list) {
+        const auto& c = *entry.filter;
+        if (failure.kind == HostFailureKind::sample_rate) {
+            if (std::find(choices.rates.begin(), choices.rates.end(), c.sample_rate) ==
+                choices.rates.end())
+                choices.rates.push_back(c.sample_rate);
+        } else if (failure.kind == HostFailureKind::channels &&
+                   (!host || c.sample_rate == host->sample_rate)) {
+            const std::pair counts{c.input_channels, c.output_channels};
+            if (std::find(choices.counts.begin(), choices.counts.end(), counts) ==
+                choices.counts.end())
+                choices.counts.push_back(counts);
+        }
+    }
+    std::sort(choices.rates.begin(), choices.rates.end());
+    return choices;
+}
+
+std::string either(const std::vector<std::string>& parts) {
+    std::string text;
+    for (std::size_t i = 0; i < parts.size(); ++i)
+        text += (i == 0 ? "" : i + 1 == parts.size() ? " or " : ", ") + parts[i];
+    return text;
 }
 
 std::string execution_line() {
@@ -565,8 +600,10 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
             os_log(OS_LOG_DEFAULT, "Convolver %{public}s: %{public}s", format, message.c_str());
 #endif
         // One writer at a time within the process; each line is one write.
-        static std::mutex writing;
-        std::lock_guard lock(writing);
+        // ROBUST-21: never destroyed, as a host's thread may log while the
+        // process exits.
+        static detail::Immortal<std::mutex> writing;
+        std::lock_guard lock(writing.get());
         // The execution line, once per process in the file and once on the
         // fall-back route, so the file still gets it after a failed start.
         static bool session_in_file = false, session_in_fall_back = false;
@@ -699,11 +736,16 @@ std::string host_log_recent(const std::string& format, std::size_t max_lines) {
                 return false;
             if (line.compare(at + process.size(), 9, "Session: ") == 0)
                 return true;
-            const auto named = " " + format;
-            const auto tag = line.find(named + " in ");
-            return (tag != std::string::npos && tag < at) ||
-                   (at >= named.size() &&
-                    line.compare(at - named.size(), named.size(), named) == 0);
+            // DIAG-34: and the windows' shared lines (Recent Filters), which
+            // name no instance.
+            for (const auto& named : {" " + format, std::string(" Editor")}) {
+                const auto tag = line.find(named + " in ");
+                if ((tag != std::string::npos && tag < at) ||
+                    (at >= named.size() &&
+                     line.compare(at - named.size(), named.size(), named) == 0))
+                    return true;
+            }
+            return false;
         };
         std::vector<std::string> lines;
         std::size_t begin = 0;

@@ -83,7 +83,10 @@ checks the adapter test's log after an abort and a kill, and
 A test that fails on one run and passes on the next has a cause, usually a
 race or a time limit that a busy runner exceeds; find and fix it rather than
 re-running until green. CI does not repeat failed tests automatically, as
-that would hide real races like the Audio Unit's lost stop. For a
+that would hide real races like the Audio Unit's lost stop; the overnight
+CI starts a job again only when it failed outside the project, never after
+a failed step of the project's or a time limit
+([overnight full CI](#overnight-full-ci)). For a
 recognised flake, a failure signature that an open TODO item or an upstream
 issue already names as unfixed, the failed job may be re-run once, on the
 current commit; if the signature differs or the failure recurs, investigate
@@ -500,6 +503,14 @@ Actions, then "Run workflow", or
 pull request's checks; link it in the pull request. A pull request whose
 changed files cannot be listed still builds everything.
 
+A manual run on a `vX.Y.Z` tag also runs the `responsiveness` job, which
+qualifies the release's loading responsiveness on a hosted Mac from the
+candidate's own source (REL-44,
+[responsiveness qualification](releasing.md#the-ci-job)); tick
+**responsiveness** (`-f responsiveness=true`) to run it on a branch. It
+holds a third macOS runner while it runs, and its failure does not
+fail the run.
+
 ### When pull requests run the fuzz targets
 
 The fuzz workflow builds five libFuzzer targets and runs each for 60
@@ -569,9 +580,37 @@ as a notice titled "Nightly full pass" for later nights to compare with
 (jrp, 12 December 2026). When `main` moves while the workflows start, those
 testing the older commit are cancelled and started again on the newer one,
 twice at most; if they still differ, the night records no pass and closes
-no incident, so the next night runs again. Only documentation since the last
-full pass, or `main` unchanged, skips the night, unless an incident is
-open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
+no incident, so the next night runs again. A night tests nothing when
+`main` has had no commit since the previous night that saw one through,
+even with an incident open (jrp, 12 December 2026, CI-103). A night sees a
+commit through when it decides there is nothing to test, or when every
+workflow reaches a verdict on that commit, which it records as a notice
+titled "Nightly tested" once its report is written; a night cancelled,
+timed out, unable to start its workflows or unable to write its report
+does not, so the next night tests. A night started by hand
+counts too.
+
+A workflow that failed for reasons outside the project has no verdict
+(jrp, 12 December 2026). That is a failed job that was cancelled other
+than at its time limit (usually by GitHub's own error, "GitHub Actions has
+encountered an internal error", the note on all 39 cancelled jobs found in
+recent failed runs on 12 December 2026), that lost its runner (no step failed), or
+that failed in GitHub's own step (setting up or completing the job) or in
+another party's action: a `uses:` step such as checkout, an artifact
+upload or a cache, its `Post` step, or the local compiler-cache action,
+which only runs another's, unless an upload failed because a project step
+left it no file. A failure in a step the project runs, its local
+actions with steps of their own included, is a verdict, even when the same
+run also failed outside the project; so is a job stopped at its time limit,
+as a hang is the project's to fix. A package or SDK download that fails
+inside a project step therefore counts as a verdict too. The night starts
+the failed jobs of a workflow with no verdict again, twice at most, and
+the incident lists each such attempt; if it still has none, the incident
+says so and the night records no "Nightly tested" notice, so the next night
+tests that commit again, with or without a new commit. The workflow still starts on its schedule, as a
+schedule cannot depend on a commit, and stops once it has decided, on one
+Linux runner. After a commit, only documentation since the last full pass skips
+the night, unless an incident is open. The Monday runs from 06:23 UTC ([supporting libraries](build.md#supporting-libraries))
 stay as they are, so a Monday after a code change runs the full set twice,
 the second with the longer fuzz campaigns.
 
@@ -580,11 +619,11 @@ The arrangements are jrp's (11 December 2026):
 | Responsibility | Arrangement |
 | --- | --- |
 | Owner | jrp, initially (`NIGHTLY_OWNER` in both workflows) |
-| Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open |
+| Failure | An issue assigned to the owner, titled "Overnight CI failed on main at …", or a comment on the one already open; each names the overnight run it reports |
 | Evidence | Each workflow's result and run, the failed jobs with links to their logs, the kept artifacts, the last commit that passed in full and the commits since |
-| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or failed without opening or adding to an incident and no later night passed in full; a failure added to the incident already open raises none; its own run fails when it opens one |
+| Missing run | The [watchdog](../../.github/workflows/nightly-watchdog.yml), each morning at 09:47 UTC and on every push to `main`, opens "Overnight CI did not run as expected" when the newest scheduled run is more than 27 hours old, has run more than six hours, or when the newest scheduled night that did more than decide it had nothing to test failed with no incident text naming that run (added by the night itself) and no later night passed in full: quiet nights after it do not hide it, and another edit to an incident does not count; a failure added to the incident already open raises none; its own run fails when it opens one. The morning check stops at once when `main` has had no commit since the previous morning's, the newest night, on that commit, finished with nothing to test, and no earlier failed night is unreported (CI-103), so a schedule that stops while nothing is committed is reported by the next push |
 | Response | Investigate before merging further unrelated work ([merging](workflow.md#merging-and-afterwards)) |
-| Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night runs |
+| Recovery | The next night that passes in full comments and closes every open incident; while one is open, every night after a commit runs, and a night started by hand always does |
 
 The nightly runs alongside the full post-merge run for at least a week
 before anything is taken off `main` (jrp). The incidents are issues opened

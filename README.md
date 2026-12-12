@@ -1,21 +1,83 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Convolver
 
-Convolver applies finite impulse response (FIR) filters to multichannel audio:
-digital room correction, crossovers, convolution reverb, and routing or mixing
-channels, using filters made by tools such as DRC, REW or Audiolense, or a
-reverb's impulse response. It applies filters; it does not measure your room
-or design them. It runs on macOS, Linux and Windows as:
+**Play the filter you intended.**
+
+A free, open-source convolution plug-in and command-line tool for room
+correction, loudspeaker crossovers, convolution reverb and experimental
+audio: the open reference player for impulse responses.
+
+Load your own impulse responses, from a short room correction to a
+30-second acoustic space. Apply a multichannel filter, such as a crossover
+from two inputs to six outputs, in one instance. Hear a filter change as
+you design it. Save the filters inside your project and take them to
+another computer. Then check that what played is what you made.
+
+No account. No copy protection. No added processing latency by default.
+
+**Formats:** VST® 3 · Audio Unit · LV2 · command line · C++ library
+
+Convolver applies finite impulse response (FIR) filters made by tools such
+as DRC, REW or Audiolense, or a reverb's impulse response; it does not
+measure your room or design filters. It runs on macOS, Linux and Windows
+as:
 
 - a **command-line tool** that filters sound files (WAV, RF64, W64, AIFF and
   CAF, and FLAC with a libsndfile built with it) or raw audio streams;
-- **plug-ins** for audio programs: VST® 3 (Windows, macOS, Linux), Audio Unit
+- **plug-ins** for audio programs: VST3 (Windows, macOS, Linux), Audio Unit
   (macOS) and LV2 (Linux), each with up to 8 input and 8 output channels;
 - an **Equalizer APO export**, for filtering everything Windows plays;
 - a **C++20 library** you can build into your own program.
 
 **Download:** [Convolver 1.2.19 for macOS, Windows and Linux](https://github.com/jrp2014/convolver/releases/tag/v1.2.19),
 the latest release ([every release](https://github.com/jrp2014/convolver/releases)).
+
+## Four demonstrations
+
+Each links the guide to follow and, where there is one, the record of the
+last time it was checked. Demonstrations 2 and 4 use Convolver's window,
+which the Audio Unit and the VST3 plug-in on macOS and Windows have; on
+Linux the plug-ins use the host's own controls.
+
+1. **Lose the original files.** Choose a
+   [configuration list](docs/use/plugin-filters.md#configuration-lists)
+   naming a filter for each sample rate, save the project, move the filter
+   folder away and reopen the project. It still plays, and changing its
+   sample rate plays the filter made for the new rate, with the plug-in
+   window closed. In the maintainer's
+   [1.2.19 check](docs/archive/reviews/2026-12-12-release-evidence-1.2.19.md#host-results)
+   in REAPER on a Mac, a list played its 48 kHz and 96 kHz filters that
+   way after its folder was moved, and a list's crossover entry played on a
+   six-channel track. A project holds up to 64 MiB of filters, and
+   Convolver never resamples: at a rate the list has no filter for, it
+   plays silence and says why.
+2. **Change the design and hear it.** Save a new version of the filter
+   from REW, Audiolense, DRC, Octave or Python in place of the file
+   Convolver is playing (a script should write it under a temporary name
+   and rename it over the old one). While the plug-in window is open,
+   **Auto-Reload While Window Is Open** plays it a second or two after the
+   file stops changing, crossfading as any new filter does
+   ([Convolver's window](docs/use/plugin-window.md#what-the-window-shows)).
+   The design program stays the place where you shape the filter;
+   Convolver plays it, saves the version you settle on in the project and,
+   with `convolver --compare`, checks a host's render against the
+   command-line tool's.
+3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
+   30-second stereo reverb took 0.9% of one processor core at 48 kHz in
+   64-sample buffers, with no added delay, measured with 0.22.17
+   ([measured load](#measured-load)).
+   VST3 and the Audio Unit tell the host how long the tail is, so an export
+   can include all of it
+   ([latency and tail](docs/use/plugin-settings.md#latency-and-tail)).
+4. **Build a six-output crossover.** One `.cfg` splits stereo into low,
+   mid and high bands for each side, with each driver's gain and delay, in
+   a single plug-in instance. The window shows which input feeds which
+   output, and a render checks every output against the expected file
+   ([check a crossover in a host](docs/use/check-a-crossover-in-a-host.md)).
+
+If you share filters with other people, [publish filters for
+Convolver](docs/use/publish-filters.md) shows how to package them so that
+one choice plays them at every rate, and how to check the package first.
 
 ## Quick start
 
@@ -75,6 +137,7 @@ The screenshot shows 0.22.87 in REAPER.
 | Use Convolver | [Using Convolver](docs/use/README.md), then [your first filter](docs/use/first-filter.md); every guide is also on the [user-guide website](https://jrp2014.github.io/convolver/), with search |
 | Download Convolver (macOS, Windows, Linux) | [1.2.19 release](https://github.com/jrp2014/convolver/releases/tag/v1.2.19), or [every release](https://github.com/jrp2014/convolver/releases) |
 | Use the plug-ins | [Install](docs/use/install.md) and [your first sound in a host](docs/use/first-sound-in-a-host.md) |
+| Share filters I made or recorded with other people | [Publish filters for Convolver](docs/use/publish-filters.md) |
 | Build it, embed it or change it | [Build from source](docs/develop/build.md), [library guide](docs/develop/library.md), [implementation map](docs/develop/architecture.md), [contributing](CONTRIBUTING.md) |
 | Ask a question about setting up or using it | [Q&A in Discussions](https://github.com/jrp2014/convolver/discussions/categories/q-a) |
 | Find any page | [Documentation index](docs/README.md) |
@@ -141,17 +204,22 @@ the usual causes; Windows builds use vcpkg ([Windows](docs/develop/build.md#wind
 
 ## What sets it apart
 
-Convolver's niche is playing a filter faithfully, to within float
-rounding: a room correction, a crossover or a reverb's impulse response,
-with no colouring of its own. Convolution itself is a well-known technique;
-the effort here has gone into making it accurate, light on the system,
-robust and unsurprising. Each point links to the guide, test or measurement
+Convolver's niche is playing an impulse response exactly as its maker
+intended, reliably, efficiently and wherever it is needed: a room
+correction, a crossover or a reverb, with no colouring of its own.
+Convolution itself is a well-known technique; the effort here has gone into
+making it accurate, light on the system, robust and unsurprising, and into
+letting you check that it is. Each point links to the guide, test or measurement
 behind it, and [status](#status) says what has not yet been
 tried.
 
-- **Accurate.** Automated tests on Linux, macOS and Windows compare the
-  engine's output with a double-precision convolution written independently
-  of it. With each FFT library the plug-ins use, the worst difference
+- **Accurate, and checkable.** Automated tests on Linux, macOS and Windows
+  compare the engine's output with a double-precision convolution written
+  independently of it. That catches the faults you would hear: a missing
+  channel, a displaced impulse, a wrong gain or a truncated tail. The
+  remaining differences are rounding, expected to be inaudible at normal
+  playback levels: with each FFT
+  library the plug-ins use, the worst difference
   recorded for the current engine is 3.1e-7 to 4.1e-7 of the output's peak,
   about −128 to −130 dB, on Linux and on an Apple M5 Max
   ([Linux](docs/develop/fft-measurements.md#pffft-ooura-and-fftw-on-linux),
