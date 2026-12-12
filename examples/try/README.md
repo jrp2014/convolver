@@ -11,8 +11,8 @@ without Convolver's window:
 
 | List | What you hear |
 | --- | --- |
-| `echo.txt` | Echo: three fading repeats, 0.3 s apart |
-| `ping-pong.txt` | Ping-pong: repeats that bounce between left and right |
+| `echo.txt` | Echo: three fading repeats, 0.3 s apart, after the sound at half level |
+| `ping-pong.txt` | Ping-pong: repeats that bounce between left and right, after the sound at half level |
 | `small-room.txt` | Small room: a short, close room |
 | `concert-hall.txt` | Concert hall: a large hall with a 2.2-second decay |
 | `cathedral.txt` | Cathedral: a vast stone space with a 5.5-second decay |
@@ -59,5 +59,5 @@ descriptions in the menu's order.
 Try one with the command-line tool, from the package's folder:
 
 ```sh
-convolver --filter examples/try/cathedral.txt --input music.wav --output cathedral.wav
+./bin/convolver --filter examples/try/cathedral.txt --input music.wav --output cathedral.wav
 ```

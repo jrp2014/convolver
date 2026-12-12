@@ -30,8 +30,11 @@
 
 ## Done
 
-- [x] **PLUG-45 — Try an example from the Choose Filter menu.** 11 December
-  2026 ([first sound](../docs/use/first-sound-in-a-host.md#try-an-example)).
+- [x] **PLUG-45 — Try an example from the Choose Filter menu.** 12 December
+  2026. With lists in the bundle in place of presets (jrp's choice), the
+  checks are `native.try_examples` and the `vst3.editor` and `au.editor`
+  tests choosing an example
+  ([first sound](../docs/use/first-sound-in-a-host.md#try-an-example)).
 
 ## Decisions: Plug-in behaviour
 
@@ -56,6 +59,6 @@
   design, in the same menu and the same single download, since the
   examples exist to save clicks. A list holding it for every layout at
   four rates would need about 166 MB of saved state, so he chose stereo
-  only at all four rates (about 63 MiB, inside the 64 MiB limit): other
-  tracks read Mismatch. It adds about 50 MB to each copy of the examples. See
+  only at all four rates (about 63 MiB, inside the 64 MiB limit); it does
+  not play on other tracks. It adds about 50 MB to each copy of the examples. See
   [your first sound in a host](../docs/use/first-sound-in-a-host.md#try-an-example).

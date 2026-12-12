@@ -52,6 +52,8 @@ HostFilter load(const fs::path& list) {
     // it fits; the others stay within half.
     const auto most = name == "reservoir.txt" ? max_host_state_bytes : max_host_state_bytes / 2;
     require(size <= most, name + " saves " + std::to_string(size) + " bytes");
+    // As a plug-in checks it, with room for its settings (PLUG-12, PLUG-13).
+    require(host_state_size_error(*state).empty(), name + " is too large for a plug-in to save");
     std::cout << name << ": " << state->list->size() << " entries, " << size / 1024
               << " KiB saved\n";
     HostFilter filter;

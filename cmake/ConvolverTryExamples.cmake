@@ -22,8 +22,10 @@ set(CONVOLVER_TRY_EXAMPLES_BUNDLE_FOLDER "Examples")
 
 # The commands that put the examples into `contents` (a bundle's Contents
 # folder), for `target`'s POST_BUILD step before it is signed. The target
-# waits for the examples and links again when they change, so its POST_BUILD
-# step never leaves an old copy in the bundle.
+# waits for the examples and, with the Makefile and Ninja generators, links
+# again when they change, so its POST_BUILD step does not leave an old copy
+# in the bundle (Xcode and Visual Studio ignore LINK_DEPENDS: rebuild the
+# plug-in there after the examples change; release builds start clean).
 function(convolver_try_examples_copy target out contents)
     add_dependencies(${target} convolver_try_examples)
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CONVOLVER_TRY_EXAMPLES_DIR}/examples.json")

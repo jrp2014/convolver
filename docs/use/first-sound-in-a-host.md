@@ -58,9 +58,11 @@ of filters made for 44100, 48000, 88200 and 96000 Hz, mono and stereo, held
 inside the plug-in, so Convolver plays the one for your track and plays
 another if you change the host's rate. On a track with more than two
 channels each channel gets the mono version, and a mono track with stereo
-outputs gets a stereo one. Reservoir is stereo only: its status reads
-Mismatch on any other track. At 176400 or 192000 Hz the
-status reads Mismatch: use your own filter at those rates. The window names
+outputs gets a stereo one. Reservoir is stereo only, and no example plays
+at 176400 or 192000 Hz: there, as a first filter, its status reads
+Mismatch; while another filter plays, the window says why it cannot play
+the example and the other filter keeps playing. Use your own filter at
+those rates. The window names
 the list (`echo.txt`), and **Technical details** names the entry that plays.
 Choosing an example leaves **Recent Filters** as it was. The
 [example files](#example-files) include the same lists.
