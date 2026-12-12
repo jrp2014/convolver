@@ -14,8 +14,8 @@ on 29 November at `4656486b`.
 
 - **Positioning (jrp, 12 December 2026).** Convolver is the open
   reference player for impulse responses: "Your impulse response. Exactly
-  as intended." For systems, the modern, cross-platform equivalent of
-  BruteFIR for the plug-in era. Nearly every feature it could advertise exists in some
+  as intended." After his BruteFIR study, also "the modern,
+  cross-platform equivalent of BruteFIR for the plug-in era". Nearly every feature it could advertise exists in some
   other product (zero added latency, true stereo, long filters, free
   source, filters embedded in the project, choosing a filter by sample
   rate); its advantage is having them together and being able to show
@@ -52,7 +52,8 @@ on 29 November at `4656486b`.
   filter recommended for every sample rate, with resampled filters that
   changed level; memory per instance; strict true-stereo file rules;
   room-correction delay that breaks lip sync; and bounces that drop out with
-  threaded convolvers. jrp's rule: remove the limitations users cite first,
+  threaded convolvers. jrp's rule until 12 December 2026: remove the
+  limitations users cite first,
   once an item passes the [gate](#before-an-item-starts): a reproducible
   Convolver limitation, an affected intended workflow and a measurable
   acceptance criterion.
@@ -164,7 +165,7 @@ verifiable results. The sources, named here without links as
 | BruteFIR capability | Evidence of use | Convolver on `main` | jrp's priority |
 | --- | --- | --- | --- |
 | Switching between preloaded filters | Strong: a 2011 question on switching banks by remote control, answered with configurations and scripts; a 2019 installation switching room corrections and loudness filters by infrared remote | Replacement with a crossfade, and a configuration list that follows the format; no selectable bank | High (EDGE-4, VST3-2) |
-| Each output's mute and level during playback | Strong: a 2025 discussion of delay and polarity measured in REW, then changed through the running command interface; a fault report on muting single outputs of ten-channel interfaces, fixed in later releases | Per-output meters (PLUG-10) and the routing gains a configuration sets | High (EDGE-20) |
+| Each output's mute and level during playback | Strong: a 2025 discussion of delay and polarity measured in REW, whose author then asked how to change the output delay through the running command interface; a fault report on muting single outputs of ten-channel interfaces, fixed in later releases | Per-output meters (PLUG-10) and the routing gains a configuration sets | High (EDGE-20) |
 | Remote and scripted control while it plays | Strong: sockets, pipes and scripts, several changes applied together at a block boundary; research systems (Parma's virtual microphones, the Binaural Sky) driving it from other programs | Host automation of its parameters, and Auto-Reload | High (EDGE-21) |
 | Changing a channel's delay while it plays | Good: the same 2025 discussion | Whole-sample delays set in the configuration, which needs a new filter preparation | High (EDGE-20) |
 | Volume-dependent correction | Good: the 2019 installation's loudness filters; Volumio's BruteFIR plug-in chose among up to seven filters by volume (VoBAF) | None | Medium (EDGE-24, through filter banks first) |
@@ -243,7 +244,7 @@ often users encounter them. The JUCE and HISE threads describe developers’
 experience. The last two columns relate each report to Convolver and the
 [criteria for starting work](#before-an-item-starts).
 
-| What users cite | Where (when) | Convolver today | Candidate edge |
+| What users cite | Where (when) | Convolver today | Candidate edge (section) |
 | --- | --- | --- | --- |
 | CPU spikes or dropouts with long responses at small host buffers; only one or two instances before the host overloads | Ableton's Hybrid Reverb FAQ advises a larger buffer or a shorter decay; JUCE forum: uniform partitions are not well suited to responses over a second (April 2018), and tiny host buffers mean frequent transforms (August 2018); Vienna Suite users report a limit of two instances (undated); HISE forum dropouts (2021–22) | Long filters use non-uniform partitions, and processing idles after the tail. The [workload measurements](../../develop/fft-measurements.md#supported-workloads) give callback time by filter, host block size and machine; [host check 9](../status.md#checks-left-before-publication) covers live playback and replacement | Ranks 2 and 3 |
 | Zero latency costs a lot of CPU; a Hang Loose Convolver user asked to turn its zero-latency filter switching off to save CPU | The Gear Forum (January 2023); AV NIRVANA (1 November 2023) | The default adds zero engine frames. A larger Latency setting trades monitoring delay for CPU. Delay in the IR itself still plays ([latency and tail](../../use/plugin-settings.md#latency-and-tail)) | Rank 3 |
@@ -338,7 +339,7 @@ the acceptance criteria.
 | 7 | [Combine filters offline](#17-combine-filters-offline) | Filters in series without a more complex real-time engine | M | EDGE-22 |
 | 8 | [Show whether the computer keeps up](#18-show-whether-the-computer-keeps-up) | Tells a user when to raise Latency | S–M | EDGE-23 |
 | 9 | [Filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) and [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Larger filters and specialist channel layouts | M; M–L | EDGE-12, EDGE-8 |
-| 10 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Conventional reverb editing, after the system-building features | M | EDGE-6 |
+| 10 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Conventional reverb editing | M | EDGE-6 |
 
 Beside the ranks:
 
@@ -349,10 +350,11 @@ Beside the ranks:
 - **Importing BruteFIR configurations** stays in CFG-2, starting with those
   that translate faithfully into Convolver's routing.
 - **Not placed by the revision:** importing IR collections (EDGE-19, added
-  by the positioning review), a reverb's loudness match (EDGE-14) and
-  HOST-17's host checks wait for jrp to place them. EDGE-11 and EDGE-10
-  are still tried only when a workload falls short; EDGE-15 waits for his
-  decision; IO-2's conversion for a rate no filter was made for is still
+  by the positioning review), a reverb's loudness match (EDGE-14),
+  HOST-17's host checks and the savings in today's engine (EDGE-11, ranked
+  fifth by the positioning review) wait for jrp to place them; meanwhile
+  EDGE-11 and EDGE-10 are tried only when a workload falls short, as their
+  entries say. EDGE-15 waits for his decision; IO-2's conversion for a rate no filter was made for is still
   his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
 - **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
   elaborate decay shaping and modulation are well served by specialist
@@ -646,8 +648,9 @@ revised one: A the previous filter, B the new one, optional level
 matching, an overlay of the difference (EDGE-2), an optional blind
 comparison, then keep A or B. Its design is sketched separately.
 
-**Evidence.** BruteFIR users have switched preloaded filter banks by
-remote control since at least 2011, and one installation of 2019 kept
+**Evidence.** BruteFIR users have asked about, and scripted, switching
+preloaded filter banks by remote control since 2011, and one installation
+of 2019 kept
 several room corrections and two loudness filters for quiet listening
 ([what BruteFIR's users show](#what-brutefirs-users-show)).
 
@@ -794,8 +797,8 @@ seen, the share of the buffer used at the peak and how many buffers ran
 over, like BruteFIR's real-time index. It measures only Convolver's own
 processing: a plug-in cannot see the host's scheduling or the audio
 device, so it cannot certify the whole system, and the display says so.
-It would complement PERF-2's indication beside the Latency menu, which
-estimates the cost of each Latency before it is chosen.
+It would complement PERF-2's planned indication beside the Latency menu,
+which would estimate the cost of each Latency before it is chosen.
 
 **Gap.** The callback measurements exist only in developer benchmarks.
 
@@ -1115,8 +1118,8 @@ stronger evidence of demand
 - **Stopping processing below a threshold.** It risks changing quiet
   audio; Convolver's idling only after exact silence for longer than the
   tail is preferable.
-- **Optional double precision**, as below: Torger himself considers single
-  precision enough in practice.
+- **Optional double precision**, as the last entry below says; Torger
+  himself considers single precision enough in practice.
 
 The earlier entries:
 
@@ -1185,7 +1188,9 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
    It also weighs the standing direction to favour stability and longevity
    over features ([decisions](../decisions.md#direction)): each item keeps
    the [non-negotiables](#non-negotiables), and the reverb-shaping items
-   wait for users to ask.
+   wait for users to ask. Replaced on 12 December 2026 by jrp's order from
+   his positioning review and BruteFIR study
+   ([ranked edges](#ranked-edges-to-build)).
 3. **When can work start?** The runtime freeze ended on 10 November
    ([release decision](../decisions.md#releases)). Each item still needs
    the [gate](#before-an-item-starts), and platform- and chip-level
@@ -1250,8 +1255,9 @@ page's history in git keeps the addresses.
   - Volumio's documentation for its BruteFIR plug-in, "DRC with Volumio"
     (VoBAF), in the volumio/docs repository as it stood that day
   - "3D Virtual Microphones System", University of Parma, section 5.1
+    (its date not checked)
   - "The Binaural Sky: A Virtual Headphone for Binaural Room Synthesis",
-    Technische Universität München
+    Technische Universität München (its date not checked)
 - Popularity and prices: LANDR, "the 15 best reverb plugins in 2026"
 - Space Designer: Logic Pro 10.2 effects help
 - Waves IR series: Sound On Sound news, 17 January 2005

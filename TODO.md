@@ -95,7 +95,7 @@ goes first whenever one is found.
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
 | 2 | **PERF-68** | A lone instance's costliest callbacks: the prototype's design needs more work, then jrp's decision on the rounding change | It lowers one instance's peaks (fewer dropouts at small buffers) but changes output by float rounding, so it needs jrp's decision first |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14 and HOST-17 wait for jrp to place them; EDGE-11 and EDGE-10 when a workload falls short; EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build) EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23; EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 
 ### Depends on
@@ -497,7 +497,8 @@ and the owner's decision its row names, and keeps its
 
 - [ ] **EDGE-2 — Show what a filter does.** **Done when** `--inspect --json`
   and the library report each path's magnitude, phase, group delay and
-  decay, checked independently, and the macOS window plots them. Effort M.
+  decay, checked independently, and the macOS window plots them and the
+  routing (jrp, 12 December 2026). Effort M.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):
@@ -517,7 +518,8 @@ and the owner's decision its row names, and keeps its
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
   the guides state PERF-3's workloads beside other convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
-  claims; after PERF-3. Effort S.
+  claims; after PERF-3. jrp (12 December 2026) would include real-world
+  comparisons with BruteFIR. Effort S.
 - [ ] **EDGE-6 — A reverb's pre-delay, start, length and fades.** **Done
   when** they shape the filter as it loads, match an independent
   computation and leave the output unchanged at their defaults; needs jrp's
@@ -529,8 +531,9 @@ and the owner's decision its row names, and keeps its
   identities and sessions kept. Effort M to L.
 - [ ] **EDGE-9 — Delays finer than a sample.** **Done when** an opt-in
   fractional delay is baked into the filter, its cost, bandwidth and error
-  stated and tested independently; `.cfg` delays stay whole samples.
-  Effort S to M.
+  stated and tested independently, and the applied delay is shown in
+  samples and milliseconds (jrp, 12 December 2026); `.cfg` delays stay
+  whole samples. Effort S to M.
 - [ ] **EDGE-10 — Sound-aware and platform-aware optimisation.** A
   [catalogue](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#sound-aware-and-platform-aware-optimisation),
   investigated one candidate at a time when a measured limitation points at
@@ -608,13 +611,14 @@ and the owner's decision its row names, and keeps its
   filters in series (room correction, then a level correction, then a
   crossover's per-driver corrections) written as one equivalent filter or
   configuration, beside CFG-4. **Done when** the result matches the
-  series computed independently in double precision; needs jrp's decision
+  series computed independently in double precision within the engine
+  oracle tests' bound; needs jrp's decision
   on the tool and its output. Effort M.
 - [ ] **EDGE-23 — Show whether the computer keeps up.** Rank 8
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#18-show-whether-the-computer-keeps-up)):
   the buffer's time, average and longest processing time, peak share and
   overruns of Convolver's own processing under Technical details, saying
-  that it cannot see the host or the device; complements PERF-2's
+  that it cannot see the host or the device; complements PERF-2's planned
   indication beside the Latency menu. **Done when** the figures match an
   external timing within a stated margin and measuring them neither
   allocates nor locks; needs jrp's decision on where it shows. Effort S to M.

@@ -54,9 +54,13 @@
   (EDGE-21); combining filters offline (EDGE-22); a processing-load display
   (EDGE-23); EDGE-12 and EDGE-8; EDGE-6. Volume-dependent correction
   (EDGE-24) starts through filter banks, BruteFIR import stays in CFG-2,
-  and EDGE-7 is deferred. He declined, without stronger evidence, user-set
-  FFT partitioning, assigning filters to processors, a built-in graphic
-  equaliser, managing the sound card directly, stopping processing below a
-  threshold and double precision. Each item still passes the plan's gate.
+  and EDGE-7 is deferred; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for
+  him to place them. He declined, without stronger evidence: user-set FFT
+  partitioning (Convolver keeps optimising it itself), assigning filters
+  to processors (too complex for ordinary users), a built-in graphic
+  equaliser (good design tools exist), managing the sound card directly
+  (suited to a standalone application), stopping processing below a
+  threshold (it risks changing quiet audio) and double precision (single
+  precision is enough in practice). Each item still passes the plan's gate.
   This replaces the order in force since 7 November 2026. See the
   [ranked edges](../docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build).
