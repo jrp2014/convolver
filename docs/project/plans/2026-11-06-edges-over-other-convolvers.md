@@ -14,7 +14,8 @@ on 29 November at `4656486b`.
 
 - **Positioning (jrp, 12 December 2026).** Convolver is the open
   reference player for impulse responses: "Your impulse response. Exactly
-  as intended." Nearly every feature it could advertise exists in some
+  as intended." For systems, the modern, cross-platform equivalent of
+  BruteFIR for the plug-in era. Nearly every feature it could advertise exists in some
   other product (zero added latency, true stereo, long filters, free
   source, filters embedded in the project, choosing a filter by sample
   rate); its advantage is having them together and being able to show
@@ -56,15 +57,20 @@ on 29 November at `4656486b`.
   Convolver limitation, an affected intended workflow and a measurable
   acceptance criterion.
 - **The ranked edges to build** (each tracked in TODO; jrp's order of
-  12 December 2026). Show what a filter does (EDGE-2); compare two
-  filters, level-matched (EDGE-4, EDGE-14); publish reproducible
-  comparisons (EDGE-5, HOST-17); import IR collections without writing a
-  configuration (EDGE-19); longer filters at low cost (EDGE-11, EDGE-12);
-  a filter's own delay and delays finer than a sample (EDGE-13, EDGE-9);
-  simple reverb editing (EDGE-6). Decay shaping and what follows it
-  (EDGE-7, EDGE-8) are deferred. EDGE-1 (a filter for every sample rate)
-  and EDGE-3 (true-stereo and other file layouts without a `.cfg`) are
-  done. Every item still passes the [gate](#before-an-item-starts) first.
+  12 December 2026, revised that day from [what BruteFIR's users
+  show](#what-brutefirs-users-show)). Selectable filter banks with
+  level-matched comparison (EDGE-4, VST3-2); each output's mute, solo,
+  trim, delay and polarity (EDGE-20); show what a filter does (EDGE-2); a
+  filter's own delay and delays finer than a sample (EDGE-13, EDGE-9);
+  published comparisons (EDGE-5); control from other applications
+  (EDGE-21); combining filters offline (EDGE-22); a processing-load
+  display (EDGE-23); larger filters and layouts beyond 8 channels
+  (EDGE-12, EDGE-8); reverb editing (EDGE-6). Volume-dependent correction
+  (EDGE-24) starts with filter banks, decay shaping (EDGE-7) is deferred,
+  and EDGE-19, EDGE-14 and HOST-17 wait for jrp to place them. EDGE-1 (a
+  filter for every sample rate) and EDGE-3 (true-stereo and other file
+  layouts without a `.cfg`) are done. Every item still passes the
+  [gate](#before-an-item-starts) first.
 - **What every edge keeps.** The rules in [non-negotiables](#non-negotiables)
   apply to each item: the oracle tests, no allocation or locks on the audio
   thread, failing safe, clear diagnostics, each platform's guidelines, `.cfg`
@@ -100,13 +106,14 @@ and [what sets it apart](../../../README.md#what-sets-it-apart).
 
 | Task | Now | Next |
 | --- | --- | --- |
-| Room correction | Plays the IR file or `.cfg` a design program wrote, with no added latency by default, and a [configuration list](../../use/plugin-filters.md#configuration-lists) with a filter for each sample rate; Gain mode Clip-safe for a filter that boosts | See the response (EDGE-2); compare two filters at matched level (EDGE-4, EDGE-14); report the filter's own delay (EDGE-13) |
-| Loudspeaker crossovers | One `.cfg` of up to 8 inputs and outputs, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13) |
+| Room correction | Plays the IR file or `.cfg` a design program wrote, with no added latency by default, and a [configuration list](../../use/plugin-filters.md#configuration-lists) with a filter for each sample rate; Gain mode Clip-safe for a filter that boosts | Filter banks switched from the listening chair, level-matched (EDGE-4, VST3-2), with loudness filters for quiet listening (EDGE-24); see the response (EDGE-2); report the filter's own delay (EDGE-13) |
+| Loudspeaker crossovers | One `.cfg` of up to 8 inputs and outputs, with routes, gains and per-driver delays, in one instance; no full-range audio reaches a tweeter when it fails or Convolver's own bypass is on ([check a crossover in a host](../../use/check-a-crossover-in-a-host.md)) | Each output's mute, solo, trim, delay and polarity while it plays (EDGE-20); delays finer than a sample (EDGE-9); the filter's own delay (EDGE-13); stages combined offline (EDGE-22) |
 | Convolution reverb | Mono, stereo and four-channel true-stereo IR files without a `.cfg`; a 30 s stereo reverb took 0.9% of a core on the maintainer's M5 Max at Latency 0, measured with 0.22.17 ([measured load](../../../README.md#measured-load)); VST3 and the Audio Unit report the tail, so an export keeps it | Import IR collections without writing a configuration (EDGE-19); pre-delay, start, length and fades (EDGE-6); decay shaping deferred (EDGE-7) |
 | Designing filters | Auto-Reload While Window Is Open plays a design program's saved change within a second or two; the project saves the version that played; `--compare` checks a host's render ([Convolver's window](../../use/plugin-window.md#what-the-window-shows)) | Keep the previous version when a file is reloaded and compare the two (EDGE-4); see the difference (EDGE-2) |
 | Moving projects | A project keeps the whole filter, and a whole list, and plays without the original files; 64 MiB at most ([size limit](../../use/plugin-filters.md#when-a-filter-does-not-fit)) | Filters larger than the limit (EDGE-12) |
 | Publishing IRs | A collection packaged as a list, checked with `--validate --profile portable-paths`, with presets and a `--compare` check for users ([publish filters](../../use/publish-filters.md)) | Building the list from a folder, and exporting a portable preset, in the window (EDGE-19) |
-| Checking the result | Output tested against an independent double-precision convolution; renders of released presets kept and reproduced ([upgrade tests](../../../tests/upgrade/README.md)) | Publish reproducible comparisons and host evidence (EDGE-5, HOST-17) |
+| Checking the result | Output tested against an independent double-precision convolution; renders of released presets kept and reproduced ([upgrade tests](../../../tests/upgrade/README.md)) | Publish reproducible comparisons and host evidence (EDGE-5, HOST-17); show whether the computer keeps up (EDGE-23) |
+| Building larger systems | The C++ library and the command-line tool; a host's automation of the plug-in's settings | Control from other applications (EDGE-21); layouts beyond 8 channels (EDGE-8) |
 
 jrp's review of 12 December 2026 compared ten products from their own
 pages that day: Altiverb 8, Reverberate 3, Pro-R 2, VintageVerb, Ableton's
@@ -138,6 +145,42 @@ and were not repeated with a later version.
 
 The discipline jrp drew from them: when someone already has a good
 reverb, give them a concrete reason to install Convolver beside it.
+
+## What BruteFIR's users show
+
+jrp's study of 12 December 2026 read BruteFIR's manual and release
+history, its development history, user discussions, installations and
+published research that used it. BruteFIR, by Anders Torger, was first
+released in 2001; in November 2025 it moved from several processes to
+threads, and its manual calls it an established reference convolution
+engine. Its value to this plan is evidence: people have built and run real
+systems with it for over two decades, so what they asked for and used shows
+demand better than speculation. jrp's aim from it: Convolver as the
+modern, cross-platform equivalent of BruteFIR for the plug-in era, keeping
+its own strengths in low latency, portable projects, diagnostics and
+verifiable results. The sources, named here without links as
+[sources](#sources) explains, are listed there.
+
+| BruteFIR capability | Evidence of use | Convolver on `main` | jrp's priority |
+| --- | --- | --- | --- |
+| Switching between preloaded filters | Strong: a 2011 question on switching banks by remote control, answered with configurations and scripts; a 2019 installation switching room corrections and loudness filters by infrared remote | Replacement with a crossfade, and a configuration list that follows the format; no selectable bank | High (EDGE-4, VST3-2) |
+| Each output's mute and level during playback | Strong: a 2025 discussion of delay and polarity measured in REW, then changed through the running command interface; a fault report on muting single outputs of ten-channel interfaces, fixed in later releases | Per-output meters (PLUG-10) and the routing gains a configuration sets | High (EDGE-20) |
+| Remote and scripted control while it plays | Strong: sockets, pipes and scripts, several changes applied together at a block boundary; research systems (Parma's virtual microphones, the Binaural Sky) driving it from other programs | Host automation of its parameters, and Auto-Reload | High (EDGE-21) |
+| Changing a channel's delay while it plays | Good: the same 2025 discussion | Whole-sample delays set in the configuration, which needs a new filter preparation | High (EDGE-20) |
+| Volume-dependent correction | Good: the 2019 installation's loudness filters; Volumio's BruteFIR plug-in chose among up to seven filters by volume (VoBAF) | None | Medium (EDGE-24, through filter banks first) |
+| Filters in series | Good: a 2025 question on a 65,536-tap filter followed by a short one | Parallel paths in one matrix, or several instances | Medium (EDGE-22, combined offline) |
+| Delays finer than a sample | Some: hundredths of a sample, changeable while playing | Whole samples, truncated | Medium (EDGE-9) |
+| A real-time load figure | Some: the "real-time index", above 1.0 when processing cannot keep up | Developer benchmarks only | Medium (EDGE-23) |
+| More than 8 channels in a plug-in | Strong in specialist systems | 8 × 8 in the plug-ins, 256 channels in the command line | Specialist (EDGE-8) |
+| A built-in graphic equaliser | Little evidence of demand | Filters designed elsewhere | Low: [not pursued](#not-pursued) |
+
+Two research systems show convolution as a controlled component: Parma's
+3D virtual microphones synthesised seven steerable microphones from 32
+capsules, preparing changes in 32 spare filters and crossfading between
+positions; the Binaural Sky changed binaural room responses with the
+listener's head position in one BruteFIR instance and fed 22 loudspeakers
+and a subwoofer from a second. No BruteFIR performance comparison was run
+for the study; EDGE-5 would publish one.
 
 ## The products compared
 
@@ -267,38 +310,53 @@ roadmap from turning into another long round of speculative hardening.
 
 ## Ranked edges to build
 
-**Order since 12 December 2026** (jrp, [decision](../decisions.md#direction)),
-from his positioning review ([by task](#by-task-what-convolver-offers-and-what-comes-next)):
-first what makes Convolver the most useful place to play, understand and
-compare an impulse response, then what removes friction for ordinary
-users, then the engineering specialities. It replaces the order in force
-since 7 November 2026 (adjusted on 23 November and kept on 29 November),
-which put the limitations users cite first; EDGE-1 and
-EDGE-3 from that order are done. The rank is an order of work once an item
-passes the [gate](#before-an-item-starts), not a promise to build it, and
-each item starts with the owner's decision its section names
-([decisions for jrp](#decisions-for-jrp)). Effort: **S** about a pull
-request, **M** a few, **L** a design and several. The sections below keep
-their numbers from the earlier order so that links to them still work;
-each holds the gap, the approach and jrp's question, and TODO holds the
-acceptance criteria.
+**Order since 12 December 2026** (jrp, [decision](../decisions.md#direction)).
+His positioning review that day ([by task](#by-task-what-convolver-offers-and-what-comes-next))
+put seeing and comparing filters first; his study of BruteFIR later the
+same day ([what BruteFIR's users show](#what-brutefirs-users-show)) revised
+that order towards controlling convolution while it runs, where two
+decades of real installations give the strongest evidence of demand. It
+replaces the order in force since 7 November 2026 (adjusted on
+23 November and kept on 29 November), which put the limitations users
+cite first; EDGE-1 and EDGE-3 from that order are done. The rank is an
+order of work once an item passes the [gate](#before-an-item-starts), not
+a promise to build it, and each item starts with the owner's decision its
+section names ([decisions for jrp](#decisions-for-jrp)). Effort: **S**
+about a pull request, **M** a few, **L** a design and several. Sections 1
+to 13 keep their numbers from the earlier order so that links to them still
+work; each holds the gap, the approach and jrp's question, and TODO holds
+the acceptance criteria.
 
 | Rank | Edge | Why (jrp) | Effort | TODO |
 | --- | --- | --- | --- | --- |
-| 1 | [Show what a filter does](#8-show-what-a-filter-does) | Makes Convolver immediately useful for analysing a filter, before anyone presses Play | M | EDGE-2 |
-| 2 | [Compare two filters, level-matched](#9-compare-two-filters-level-matched), with [matched loudness](#automatic-gain) | Makes it easier to choose and improve filters | M; S–M | EDGE-4, EDGE-14 |
-| 3 | [Publish the evidence](#10-publish-the-evidence), reproducibly | Turns technical claims into something users can verify | S–M | EDGE-5, HOST-17 |
-| 4 | [Import IR collections](#14-import-ir-collections) | Removes friction for musicians and correction users | M–L | EDGE-19 |
-| 5 | [Savings in today's engine](#2-savings-in-todays-engine) and [filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) | Builds on long filters, an existing strength | S–M each; M | EDGE-11, EDGE-12 |
-| 6 | [A filter's own delay](#5-report-a-filters-own-delay) and [delays finer than a sample](#7-delays-finer-than-a-sample) | Strengthens crossovers and correction | S–M each | EDGE-13, EDGE-9 |
-| 7 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Everyday reverb conveniences without changing the product's identity | M | EDGE-6 |
-| Deferred | [Decay and damping](#12-decay-and-damping), [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Elaborate decay shaping and modulation are well served by specialist reverbs | L; M–L | EDGE-7, EDGE-8 |
+| 1 | [Selectable filter banks, with level-matched comparison](#9-compare-two-filters-level-matched) | The strongest evidence of demand: users switching prepared corrections from the listening chair | M–L | EDGE-4, VST3-2 |
+| 2 | [Each output's mute, solo, trim, delay and polarity](#15-an-outputs-panel) | Setting up and measuring a system without editing and reloading a configuration | M | EDGE-20 |
+| 3 | [Show what a filter does](#8-show-what-a-filter-does), and its routing | Understanding a filter before anyone presses Play | M | EDGE-2 |
+| 4 | [A filter's own delay](#5-report-a-filters-own-delay) and [delays finer than a sample](#7-delays-finer-than-a-sample) | Alignment for crossovers and correction, the applied delay shown in samples and milliseconds | S–M each | EDGE-13, EDGE-9 |
+| 5 | [Publish the evidence](#10-publish-the-evidence), with real-world comparisons including BruteFIR | Turns technical claims into something users can verify | S–M | EDGE-5 |
+| 6 | [Control from other applications](#16-control-from-other-applications) | Convolution as a component of a larger system | M–L | EDGE-21 |
+| 7 | [Combine filters offline](#17-combine-filters-offline) | Filters in series without a more complex real-time engine | M | EDGE-22 |
+| 8 | [Show whether the computer keeps up](#18-show-whether-the-computer-keeps-up) | Tells a user when to raise Latency | S–M | EDGE-23 |
+| 9 | [Filters larger than the saved-state limit](#6-filters-larger-than-the-saved-state-limit) and [layouts beyond 8 channels](#13-layouts-beyond-8-channels) | Larger filters and specialist channel layouts | M; M–L | EDGE-12, EDGE-8 |
+| 10 | [Pre-delay, start, length and fades](#11-pre-delay-start-length-and-fades) | Conventional reverb editing, after the system-building features | M | EDGE-6 |
 
-Not re-ranked: EDGE-10 is still tried only when a workload falls short,
-beside EDGE-11 ([long reverbs](#3-long-reverbs-at-low-cpu-and-latency)
-holds PERF-2's part), EDGE-15 waits for jrp's decision, and IO-2's
-conversion for a rate no filter was made for is still his decision to make
-([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
+Beside the ranks:
+
+- **Volume-dependent correction** ([section 19](#19-volume-dependent-correction),
+  EDGE-24) is served first by filter banks of externally designed
+  loudness filters (rank 1); choosing one by volume needs a playback-volume
+  reference that a plug-in cannot infer from its input.
+- **Importing BruteFIR configurations** stays in CFG-2, starting with those
+  that translate faithfully into Convolver's routing.
+- **Not placed by the revision:** importing IR collections (EDGE-19, added
+  by the positioning review), a reverb's loudness match (EDGE-14) and
+  HOST-17's host checks wait for jrp to place them. EDGE-11 and EDGE-10
+  are still tried only when a workload falls short; EDGE-15 waits for his
+  decision; IO-2's conversion for a rate no filter was made for is still
+  his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
+- **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
+  elaborate decay shaping and modulation are well served by specialist
+  reverbs.
 
 Two edges already have open items and need no new one: a window that a
 screen reader can use (VoiceOver, in VST3-11 and AU-6), which most
@@ -562,6 +620,17 @@ useful before anyone presses Play; its design is sketched separately.
 
 ### 9. Compare two filters, level-matched
 
+**Since 12 December 2026: selectable filter banks** (jrp, rank 1, with
+VST3-2). A bank holds several treatments of the same audio, each with its
+own sample-rate variants; jrp's example: A the original room correction,
+B a revised one, C quiet listening, D another listening position, E
+cinema, F an uncorrected reference that keeps the crossover. The window,
+host automation and the host's program selection switch between them,
+so a host or an external controller can too, with the usual crossfade and
+optional level matching. A bank is kept separate from a configuration
+list: a list follows the audio's format, a bank chooses between treatments
+of the same format. Comparing two filters, below, is a bank of two.
+
 **Approach.** Hold two filters and switch between them with the existing
 crossfade, at matched loudness. Preparing the second filter only when a
 comparison starts keeps everyday memory as it is: a 30 s true-stereo
@@ -577,8 +646,15 @@ revised one: A the previous filter, B the new one, optional level
 matching, an overlay of the difference (EDGE-2), an optional blind
 comparison, then keep A or B. Its design is sketched separately.
 
-**jrp decides first.** The saved state (two filters together must fit the
-saved-state limit), and the loudness measure used for matching.
+**Evidence.** BruteFIR users have switched preloaded filter banks by
+remote control since at least 2011, and one installation of 2019 kept
+several room corrections and two loudness filters for quiet listening
+([what BruteFIR's users show](#what-brutefirs-users-show)).
+
+**jrp decides first.** The saved state (every filter of a bank must fit
+the saved-state limit together), how a bank is written (CFG-4), the
+parameter or program IDs that switch it, and the loudness measure used for
+matching.
 
 ### 10. Publish the evidence
 
@@ -627,7 +703,8 @@ variant requires them (such as further fixed-layout LV2 variants).
 
 ### 14. Import IR collections
 
-Added by jrp on 12 December 2026, rank 4.
+Added by jrp on 12 December 2026 (EDGE-19); his BruteFIR revision did not
+place it, so it waits for him to.
 
 **Approach.** Someone should be able to play a sophisticated collection
 without learning the configuration language, while specialists keep all
@@ -650,6 +727,99 @@ people who share filters.
 **jrp decides first.** Which of these to build, what the window writes
 (a list file beside the IRs, or only the saved state), and whether
 conversion is offered at all.
+
+### 15. An Outputs panel
+
+Added by jrp on 12 December 2026, rank 2 (EDGE-20).
+
+**Approach.** An optional panel, built on the per-output meters (PLUG-10),
+with each output's level, trim, delay, polarity, mute and solo. jrp's
+illustration for a three-way stereo crossover: six rows, Left bass to
+Right treble, each with its level in dB, a trim such as −1.0 dB, a delay
+such as 0.32 ms, polarity + or −, and Mute and Solo boxes. A user isolates
+one driver, measures it, aligns it and listens again without editing and
+reloading the configuration. Changes are smoothed, the crossover's
+filtering stays in place throughout (solo mutes the other outputs, it
+never bypasses the filter), and failure behaves as it does now.
+
+**Gap.** Trim, delay and polarity are set only in the `.cfg`; a delay
+change needs a new filter preparation.
+
+**jrp decides first.** Whether the settings are saved with the project and
+how they are exposed to the host (parameter IDs), and the delay's range.
+
+### 16. Control from other applications
+
+Added by jrp on 12 December 2026, rank 6 (EDGE-21).
+
+**Approach.** A documented control interface for the standalone engine,
+local and suitable for Python and other programs: select a prepared filter,
+load a replacement, apply a group of changes together at one block,
+adjust channel gains, delays and mutes, and read the output peaks, the
+processing status and which filter is active. Network access is left to
+the controlling program. Plug-ins use the host's own control facilities
+(automation, program changes) wherever they can.
+
+**Gap.** The library and the host layer can do much of this inside one
+program; nothing outside it can drive a running Convolver.
+
+**jrp decides first.** Which program carries the interface (the
+command-line tool streaming, or a new one) and its protocol.
+
+### 17. Combine filters offline
+
+Added by jrp on 12 December 2026, rank 7 (EDGE-22).
+
+**Approach.** A tool that takes compatible filters in series, such as room
+correction, then a listening-level correction, then a crossover with a
+correction per driver, and writes one equivalent filter or configuration.
+The real-time engine stays as simple as it is and the work is done once;
+BruteFIR's own manual recommends combining filters in advance where it can.
+Considered beside CFG-4's structured format, which could describe the
+series.
+
+**Gap.** A `.cfg` expresses parallel paths and mixing, not a chain of
+separately designed stages.
+
+**jrp decides first.** The tool's form and what it writes, and whether a
+series ever belongs in the configuration itself (CFG-4).
+
+### 18. Show whether the computer keeps up
+
+Added by jrp on 12 December 2026, rank 8 (EDGE-23).
+
+**Approach.** An optional display under Technical details: the host's
+buffer and the time it allows, the average and longest processing time
+seen, the share of the buffer used at the peak and how many buffers ran
+over, like BruteFIR's real-time index. It measures only Convolver's own
+processing: a plug-in cannot see the host's scheduling or the audio
+device, so it cannot certify the whole system, and the display says so.
+It would complement PERF-2's indication beside the Latency menu, which
+estimates the cost of each Latency before it is chosen.
+
+**Gap.** The callback measurements exist only in developer benchmarks.
+
+**jrp decides first.** Where it is shown and whether it is on by default;
+the timing itself must not allocate or lock on the audio thread.
+
+### 19. Volume-dependent correction
+
+Added by jrp on 12 December 2026 (EDGE-24), beside the ranks.
+
+**Approach.** First through filter banks (rank 1): externally designed
+loudness filters, such as corrections for listening 10 and 20 phon below a
+reference level, chosen by the user or a controller. Choosing one by
+volume automatically needs a playback-volume reference, which a plug-in
+in a DAW cannot infer from its input; a player integration could supply
+one, as Volumio's did with up to seven levels.
+
+**Gap.** None of Convolver's level features does this: Estimated finds a
+useful gain for a filter, Clip-safe bounds the output for full-scale
+input, and EDGE-14 would match a reverb's perceived level; none
+compensates for hearing's change in sensitivity with level.
+
+**jrp decides first.** Whether anything beyond banks is wanted, and the
+volume reference.
 
 ## Automatic gain
 
@@ -837,7 +1007,8 @@ and Valhalla lead and Convolver has no structural advantage; that agrees
 with what this plan does [not pursue](#not-pursued). This section keeps the
 traits, each checked against `main` at `62bd9d3` (0.22.19). It did not
 change the ranked order then; jrp's [order of 12 December 2026](#ranked-edges-to-build)
-adopts much of what it proposes ([decision 8](#decisions-for-jrp)). The
+puts seeing and comparing filters near the top, as it proposed
+([decision 8](#decisions-for-jrp)). The
 public statement of the traits Convolver has is the README's
 [what sets it apart](../../../README.md#what-sets-it-apart).
 
@@ -924,10 +1095,30 @@ This differs from the [ranked order](#ranked-edges-to-build): it puts
 EDGE-14, EDGE-5, EDGE-2 and EDGE-4 ahead of EDGE-13, EDGE-12 and EDGE-9,
 which it does not name, and puts the EDGE-10 experiment last. It was
 recorded, not adopted, on 29 November 2026; jrp's order of 12 December
-2026 now puts EDGE-2, EDGE-4, EDGE-14 and EDGE-5 first, as it proposed
-([decision 8](#decisions-for-jrp)).
+2026 puts EDGE-4, EDGE-2 and EDGE-5 among its first five, beside the
+new Outputs panel and EDGE-13 and EDGE-9 ([decision 8](#decisions-for-jrp)).
 
 ## Not pursued
+
+Declined by jrp on 12 December 2026 from BruteFIR's features, without
+stronger evidence of demand
+([what BruteFIR's users show](#what-brutefirs-users-show)):
+
+- **User-set FFT partitioning.** Convolver keeps choosing its partitions
+  itself, and keeps optimising that choice.
+- **Assigning filters to processors by hand.** Considerable complexity for
+  ordinary users.
+- **A built-in graphic equaliser.** Plenty of good filter design tools
+  exist, and Convolver plays what they make.
+- **Managing the sound card directly.** That suits a dedicated standalone
+  application, not a plug-in, whose host owns the device.
+- **Stopping processing below a threshold.** It risks changing quiet
+  audio; Convolver's idling only after exact silence for longer than the
+  tail is preferable.
+- **Optional double precision**, as below: Torger himself considers single
+  precision enough in practice.
+
+The earlier entries:
 
 - **A library of sampled spaces or hardware reverbs.** It is what Altiverb and
   LiquidSonics sell; it needs recordings and licences, not code. Convolver
@@ -1023,8 +1214,8 @@ Every EDGE item, and PERF-2, keeps these; a change that cannot is not done.
    convolvers first (6 November 2026) and EDGE-1 first (23 November 2026).
    Answered again on 12 December 2026: jrp chose to bridge both, as the
    open reference player for impulse responses, and re-ranked the edges
-   with seeing and comparing filters first
-   ([ranked edges](#ranked-edges-to-build)).
+   with filter banks and control of each output first, from BruteFIR's
+   users ([ranked edges](#ranked-edges-to-build)).
 
 ## Sources
 
@@ -1044,6 +1235,23 @@ page's history in git keeps the addresses.
   it stood that day and Roon's DSP engine help on convolution; and a
   question on r/Reaper (post 1k1fuk0, read that day) about moving projects
   with impulse responses between machines
+- jrp's BruteFIR study, 12 December 2026 (the addresses are in pull
+  request #639's description):
+  - Anders Torger's BruteFIR page on torger.se: the manual, its
+    integration and command interface, the real-time index, and the
+    release history (1.1.3, 15 November 2026)
+  - The atorger/brutefir repository, issue 1 (muting single outputs on
+    ten-channel MOTU and RME interfaces), as it stood that day
+  - aktives-hoeren.de forum: "BruteFIR – switching filter banks by remote
+    control" (thread 2112, June 2011); a working installation with
+    infrared switching and loudness filters (thread 4738, post of 1 May
+    2019); a configuration and optimisation discussion (thread 15128,
+    January 2025)
+  - Volumio's documentation for its BruteFIR plug-in, "DRC with Volumio"
+    (VoBAF), in the volumio/docs repository as it stood that day
+  - "3D Virtual Microphones System", University of Parma, section 5.1
+  - "The Binaural Sky: A Virtual Headphone for Binaural Room Synthesis",
+    Technische Universität München
 - Popularity and prices: LANDR, "the 15 best reverb plugins in 2026"
 - Space Designer: Logic Pro 10.2 effects help
 - Waves IR series: Sound On Sound news, 17 January 2005
