@@ -1183,11 +1183,33 @@ namespace {
 // destroy it. Every entry is read as a list, configuration text or sound
 // file header, and none is decoded. One that is missing or cannot be read
 // stops nothing, as an entry that is not chosen need not be there
-// (PERF-46); like an entry passed over, it is still named.
+// (PERF-46); like an entry passed over, it is still named. Nor is anything
+// but an ordinary file opened: a later entry that names a pipe, a device or
+// the standard input would otherwise stop the render waiting for it, or take
+// the input audio, though the entry is never played.
 void add_every_source(const std::filesystem::path& path, const SoundFiles& files,
                       std::vector<std::filesystem::path>& sources) {
+    auto read = Resolver::from(files);
+    const auto ordinary = [](const std::filesystem::path& p) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec))
+            throw ConfigurationError("unreadable", {p, 0, 0},
+                                     {"not an ordinary file: " + utf8_string(p),
+                                      "A list entry after the one chosen is only checked, and "
+                                      "this one is not a file that can be read without waiting.",
+                                      "Nothing to do: the entry is not played.",
+                                      {}});
+    };
+    read.open_audio = [ordinary, open = std::move(read.open_audio)](const auto& p) {
+        ordinary(p);
+        return open(p);
+    };
+    read.read_text = [ordinary](const std::filesystem::path& p) {
+        ordinary(p);
+        return read_configuration_text(p);
+    };
     Resolver resolver([](const Resolver::Leaf&) { return false; },
-                      [](const ConfigurationError&) { return true; }, {}, Resolver::from(files));
+                      [](const ConfigurationError&) { return true; }, {}, std::move(read));
     resolver.run(path);
     for (const auto& source : resolver.sources())
         if (std::find(sources.begin(), sources.end(), source) == sources.end())

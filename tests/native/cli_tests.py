@@ -105,8 +105,8 @@ def near(actual, expected):
         assert math.isfinite(a) and abs(a - b) <= 3e-5 + 3e-5 * abs(b), (i, a, b)
 
 
-def call(args, *, ok=True, data=None):
-    p = subprocess.run([EXE, *map(str, args)], input=data, capture_output=True, check=False)
+def call(args, *, ok=True, data=None, timeout=None):
+    p = subprocess.run([EXE, *map(str, args)], input=data, capture_output=True, check=False, timeout=timeout)
     assert (p.returncode == 0) == ok, (args, p.returncode, p.stderr.decode(errors='replace'))
     return p
 
@@ -1082,6 +1082,13 @@ def later_entry_tests(d):
     out = d / 'le-out.wav'
     call(['--filter', d / 'le-sparse.txt', '--input', src, '--output', out])
     assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
+    # A later entry that is not an ordinary file is not opened: reading a
+    # pipe that nothing writes would wait for ever.
+    if hasattr(os, 'mkfifo'):
+        os.mkfifo(d / 'le-pipe.wav')
+        (d / 'le-piped.txt').write_text('le-48k.wav\nle-pipe.wav\n')
+        call(['--filter', d / 'le-piped.txt', '--input', src, '--output', out], timeout=60)
+        assert floats(out)[2] == [v / 32768 / 2 for v in (1000, -2000, 3000)], floats(out)
 
 
 def repeatability_tests(d):

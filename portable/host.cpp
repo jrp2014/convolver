@@ -1700,7 +1700,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
                                        : "; plug-in " + ignored + " ignored.");
         const bool mix_dry_only = dry_known && clamp_mix(settings.mix) == 0;
         // DIAG-10: what the window's Gain mode note says, in short, before
-        // the notes below, so the 127-character limit cuts those first.
+        // the notes below; a line too long for the 127-character limit drops
+        // it before it cuts a notice (DIAG-34).
         // Without a figure the filter is silent, but Mix's dry share still
         // plays where there is one (PLUG-36's rule for "Silent: ").
         if (!applied_gain_db(settings, filter.gains())) {

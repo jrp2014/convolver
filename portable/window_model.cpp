@@ -461,9 +461,10 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 
 void FileWatch::follow(std::string path, const std::vector<std::string>& files,
                        const std::filesystem::path& examples) {
+    static const std::vector<std::string> none;
     const bool example = is_try_example(path, examples);
     path_ = example ? std::string() : std::move(path);
-    const auto& followed = example ? std::vector<std::string>() : files;
+    const auto& followed = example ? none : files;
     if (followed == files_)
         return;
     files_ = followed;

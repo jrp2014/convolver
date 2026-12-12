@@ -86,11 +86,18 @@ std::string file_name(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
-// The folder that holds `path`, as written ("/Users/me/Downloads"); empty
-// with none.
+// The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
+// the root); empty with none.
 std::string file_name_folder(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
-    return slash == std::string::npos ? std::string() : path.substr(0, slash);
+    return slash == std::string::npos ? std::string() : path.substr(0, slash == 0 ? 1 : slash);
+}
+// That folder's own name ("Downloads"), or the folder as written when it has
+// none, as the root has not.
+std::string folder_words(const std::string& path) {
+    const auto folder = file_name_folder(path);
+    const auto name = file_name(folder);
+    return name.empty() ? folder : name;
 }
 // The heading's name for the accepted filter (PLUG-53): a named preset's
 // own name; otherwise a chosen file's name with its extension, or the name
@@ -102,6 +109,13 @@ std::string heading_name(const HostRequest& accepted, const char* fallback) {
         return file_name(accepted.path);
     return accepted.name.empty() ? std::string(fallback) : accepted.name;
 }
+// The name a refused request is told by: a chosen file's own name, even when
+// a preset of another name was asked for, otherwise as in the heading.
+std::string attempted_name(const HostRequest& request) {
+    return request.source == HostFilterSource::file && !request.path.empty()
+               ? file_name(request.path)
+               : heading_name(request, "");
+}
 // DIAG-33: how a refused request and the filter kept after it are told
 // apart when the heading would give them the same name: by the folder of
 // each file ("from Downloads"; its whole path when the folders' names are
@@ -112,24 +126,24 @@ struct SameNames {
     std::string refused, kept;
 };
 SameNames same_names(const HostRequest& refused, const HostRequest& kept) {
-    const auto name = heading_name(refused, "");
+    const auto name = attempted_name(refused);
     if (name.empty() || name != heading_name(kept, ""))
         return {};
     const auto is_file = [](const HostRequest& r) {
         return r.source == HostFilterSource::file && !r.path.empty();
     };
     if (!is_file(kept))
-        return {is_file(refused) ? " from " + file_name(file_name_folder(refused.path)) : "",
+        return {is_file(refused) ? " from " + folder_words(refused.path) : "",
                 ", saved with the project or preset,"};
     if (!is_file(refused))
-        return {"", " from " + file_name(file_name_folder(kept.path))};
+        return {"", " from " + folder_words(kept.path)};
     if (refused.path == kept.path)
         return {"", ", as it was last loaded,"};
-    const auto refused_folder = file_name_folder(refused.path);
-    const auto kept_folder = file_name_folder(kept.path);
-    const bool alike = file_name(refused_folder) == file_name(kept_folder);
-    return {" from " + (alike ? refused_folder : file_name(refused_folder)),
-            " from " + (alike ? kept_folder : file_name(kept_folder))};
+    const bool alike = folder_words(refused.path) == folder_words(kept.path);
+    const auto told = [alike](const std::string& path) {
+        return " from " + (alike ? file_name_folder(path) : folder_words(path));
+    };
+    return {told(refused.path), told(kept.path)};
 }
 // Show the shortest way to a working choice at the host's current settings.
 std::string first_remedy(const HostFailure& refusal, const std::optional<HostLayout>& host,
@@ -889,9 +903,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const bool refused_request = refusal && refusal->request.number != accepted.number;
     if (refused_request) {
         const auto& request = refusal->request;
-        const auto attempted = request.source == HostFilterSource::file && !request.path.empty()
-                                   ? file_name(request.path)
-                                   : heading_name(request, "");
+        const auto attempted = attempted_name(request);
         r.filter_note = attempted.empty() ? "Could not load the requested filter."
                                           : "Could not load “" + attempted + "”" +
                                                 same_names(request, accepted).refused + ".";

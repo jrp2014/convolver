@@ -998,6 +998,24 @@ void cases() {
         require(r4.filter_note == "Could not load “other.cfg”." &&
                     r4.plays == "The filter “filter.cfg” keeps playing.",
                 "other names: " + r4.filter_note + " / " + r4.plays);
+        same.reject(HostFailureKind::filter_file, unreadable,
+                    HostRequest{HostFilterSource::file, "/filter.cfg"});
+        const auto r5 = host_report(same, facts(stereo));
+        require(r5.filter_note == "Could not load “filter.cfg” from /." &&
+                    r5.plays == "The filter “filter.cfg” from Convolver keeps playing.",
+                "a file at the root: " + r5.filter_note + " / " + r5.plays);
+        // Kept from a project or preset that saved the filter's name.
+        HostFilter saved(8);
+        HostRequest restored{HostFilterSource::state, "", 3};
+        restored.name = "filter.cfg";
+        saved.load(HostState{filter(44100, 2)}, stereo, [](const HostPlayback&) {}, restored);
+        saved.reject(HostFailureKind::filter_file, unreadable,
+                     HostRequest{HostFilterSource::file, "C:\\Users\\me\\Downloads\\filter.cfg"});
+        const auto r6 = host_report(saved, facts(stereo));
+        require(r6.filter_note == "Could not load “filter.cfg” from Downloads." &&
+                    r6.plays ==
+                        "The filter “filter.cfg”, saved with the project or preset, keeps playing.",
+                "kept from saved state: " + r6.filter_note + " / " + r6.plays);
     }
     // DIAG-28: state the host restored or chose (its preset menu) is a
     // refused preset, not a file, in the file lines.

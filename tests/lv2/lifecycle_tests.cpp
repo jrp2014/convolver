@@ -21,6 +21,7 @@
 #include <lv2/atom/atom.h>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -138,6 +139,12 @@ class Lv2 final : public lc::Driver {
             f.operations.push_back(Op::work);
             f.operations.push_back(Op::overtake);
         }
+        // LV2-13: running out of memory is the guard's work too (below).
+        if (!guard_sees_plugin)
+            std::erase_if(f.operations, [](Op op) {
+                return op == Op::state_b_starved || op == Op::state_b_shortage ||
+                       op == Op::state_malformed_starved;
+            });
         return f;
     }
     void create(const lc::Host& h, bool) override {
@@ -279,14 +286,15 @@ class Lv2 final : public lc::Driver {
     // LV2-13: AddressSanitizer on macOS interposes operator new for every
     // library, the plug-in's included, so there the guard cannot see the
     // plug-in's allocations (and macOS counts no locks): the sequences still
-    // run, with the audio-thread checks off, as the output says.
+    // run, with the audio-thread checks and the out-of-memory restores
+    // (which the guard brings about) left out, as the output says.
     void check_guard() {
         if (!guard_sees_plugin) {
             static bool said = false;
             if (!std::exchange(said, true))
-                std::cout << "lv2.lifecycle: no audio-thread allocation checks under "
-                             "AddressSanitizer on macOS, which takes the plug-in's operator "
-                             "new; a build without it checks them\n";
+                std::cout << "lv2.lifecycle: no audio-thread allocation checks or "
+                             "out-of-memory restores under AddressSanitizer on macOS, which "
+                             "takes the plug-in's operator new; a build without it runs them\n";
             return;
         }
         auto p = instance();
@@ -379,7 +387,8 @@ int main(int argc, char** argv) {
               // ROBUST-3: memory runs out just after a failed first load is
               // recorded, before audio and while it plays.
               "start state-malformed-starved listen", "start play state-malformed-starved listen"})
-            options.fixed.push_back(lc::parse(s));
+            if (guard_sees_plugin || std::string_view(s).find("starved") == std::string_view::npos)
+                options.fixed.push_back(lc::parse(s));
         std::size_t failures = 0;
         for (const lc::Host h : {lc::Host{48000, 2, 2}, lc::Host{48000, 1, 2}}) {
             auto filters = lc::make_filters(h);
