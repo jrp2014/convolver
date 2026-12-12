@@ -403,7 +403,7 @@ ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossove
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== G. Audio Unit on Apple silicon: GarageBand (about 5 minutes)"
+say "== G. Audio Unit on Apple silicon: GarageBand (about 6 minutes)"
 pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
 ask "G1. Does the window say $VERSION and No filter loaded?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
@@ -412,16 +412,15 @@ ask "G1. Does the window say $VERSION and No filter loaded?"
 pause "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
 ask "G2. Window: badge Active, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
 # AU-22, about a minute: GarageBand's Audio Unit hosting process never reads
-# the Downloads folder, and Convolver should say so and keep playing. A copy
-# goes there whatever FOLDER is, and is removed straight after.
-DOWNLOADS_COPY="$HOME/Downloads/convolver-smoke-$VERSION"
-rm -rf "$DOWNLOADS_COPY"
-if mkdir -p "$DOWNLOADS_COPY" && cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
-  pause "Turn the plug-in's bypass off and play. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg."
-  ask "G3. Did the window refuse it, saying that macOS never lets read the Downloads folder, and to copy it into Music/Convolver? Did the echo from G2 keep playing? Type the message's first line."
-  rm -rf "$DOWNLOADS_COPY"
+# the Downloads folder, and Convolver should say so and keep playing. The
+# copy goes in a new folder of its own there, whatever FOLDER is, and only
+# that folder is removed.
+if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
+  pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
+  ask "G3. Did the window refuse it, saying that macOS never lets read the Downloads folder, and to copy it into Music/Convolver? Badge still Active, and each click back 3 times on the meter? Type the sentence that names the Downloads folder."
+  run rm -rf "$DOWNLOADS_COPY"
 else
-  say "Could not copy the example into $DOWNLOADS_COPY: G3 skipped."
+  say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
 fi
 pause "Quit GarageBand (don't save)."
 

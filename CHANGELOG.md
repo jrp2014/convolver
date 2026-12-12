@@ -79,6 +79,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Host tests (AU-22): the Mac smoke test's GarageBand part chooses a filter
+  from a copy in a new folder in Downloads, which Convolver must refuse
+  with the Music folder advice while the playing echo carries on, then
+  removes that folder. See the
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release).
 - The Mac smoke test fails if the log has no host evidence or the
   installer cannot put the original plug-ins back.
 - Host layer (PLUG-92): a single filter and a configuration list share one

@@ -136,8 +136,8 @@ pre-commit runs it whenever the file changes.
   test machines for macOS, Windows and Linux: on Windows x64 and x86, a
   host unloading the plug-in's library with an instance still open after a
   filter change, which ended the host before the fix; list entries with
-  files of the same name labelled by their folders, before and after a
-  restore; each failed write and read named with the system's reason; and
+  files of the same name labelled by their folders; failed writes and
+  reads named with the system's reason; and
   the files kept from 1.2.7 and a REAPER project saved with 0.22.87,
   restored and rendered as those versions did.
 - <!-- full releases --> Opening a project in an earlier version: a project
